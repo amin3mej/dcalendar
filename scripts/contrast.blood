@@ -42,12 +42,13 @@ pub const COLORS: [(str, dcalendar.Paint); 35] = [
     ("GOOGLE_RED", dcalendar.GOOGLE_RED)
 ]
 
-pub const WORDS_ON: [(str, str); 16] = [
+pub const WORDS_ON: [(str, str); 17] = [
     ("GRID", "TEXT TEXT_2 HOUR SOFT NOW_TEXT LINK")
     ("WEEKEND", "TEXT TEXT_2 HOUR SOFT NOW_TEXT")
     ("PAST_WEEKEND", "TEXT HOUR SOFT")
     ("NOW", "GRID")
     ("KEY", "GRID")
+    ("LINK", "GRID")
     ("CONTROL", "TEXT TEXT_2")
     ("PILL", "TEXT TEXT_2")
     ("OPEN", "OPEN_ICON")

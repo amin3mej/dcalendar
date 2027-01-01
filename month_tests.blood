@@ -295,7 +295,7 @@ test "no connection, an ended login and a half loaded month say so, and Try agai
     provide { std.sys.Host, ui.WindowHost } {
         let d = desk(month_scene("month-offline") ?? return, true)
         defer d.r.close()
-        assert d.shows("No connection to Google. These events may be old.") && d.shows("Cabin weekend")
+        assert d.shows("No connection to Google. These events are from 09:12.") && d.shows("Cabin weekend")
         d.click("Next month")
         assert d.shows("No connection to Google. This month is not loaded.")
         d.click("Previous month")

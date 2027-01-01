@@ -20,6 +20,8 @@ The Mac week view works, light or dark as the Mac is or as the owner chooses, wi
 - macOS does not tell the app when a Focus hides its messages.
 - A calendar with a problem is asked again after 1, 2, 4, 8 and then every 15 minutes. Without internet the app tries every minute.
 - Google is asked once for a whole month, with one request for each calendar. Ask for the months before and after in advance if moving feels slow.
+- An empty week names the next event only from weeks that are already loaded, without a gap. The week view loads one week at a time, so after a start it often says only “Nothing this week.” Load some weeks in advance if that is too little.
+- In the month, nothing says that all calendars are hidden or that a month is empty.
 - Undo is for the last change only, for 10 seconds.
 - Only simple events can be changed for now: one time, confirmed, without guests and without a call, made by you, and with no detail that the app does not know. Everything else is read-only.
 - When you set a question aside, the event can still arrive at Google later. For one hour the app knows it, and the same event typed again is not doubled. After a restart it has forgotten the question: then the same event typed again can be there twice.

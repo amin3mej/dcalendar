@@ -170,11 +170,15 @@ pub fn open_hit(mut s: State, search: Option<Search>, i: u64) {
         s.accounts[k].weeks.remove(monday)
         s.accounts[k].asked_s = 0
     }
-    s.jump(hit.day)
-    s.details = .Some(Details { id: hit.key.clone(), day: (hit.day - s.span().0).to_u64() })
-    if s.view is .Week && !hit.event.all_day {
+    go_to(mut s, hit.key, hit.day, hit.event)
+}
+
+pub fn go_to(mut s: State, key: str, day: i64, e: Event) {
+    s.jump(day)
+    s.details = .Some(Details { id: key.clone(), day: (day - s.span().0).to_u64() })
+    if s.view is .Week && !e.all_day {
         s.to_morning = true
-        s.from_minute = .Some(hit.event.start)
+        s.from_minute = .Some(e.start)
     }
 }
 

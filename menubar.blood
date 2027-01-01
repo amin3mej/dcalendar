@@ -31,14 +31,14 @@ priv fn Bar.section(mut b: Bar, name: str, events: Vec<Coming>, now: i64) {
     if events.len() > MOST_ROWS { b.item("${events.len() - MOST_ROWS} more…", "", .Window) }
 }
 
-priv fn stamp(s: State, at_s: i64) -> str needs { std.sys.Clock } {
+priv fn age(s: State, at_s: i64) -> str needs { std.sys.Clock } {
     let (day, minute) = local(at_s / 60)
-    if day == std.time.days_from_civil(s.today) { clock(minute) } else { "${short_day(std.time.civil_from_days(day))}, ${clock(minute)}" }
+    since(s, day * 1440 + minute)
 }
 
 priv fn Bar.problems(mut b: Bar, s: State, now_s: i64) needs { std.sys.Clock } {
     for a in s.accounts {
-        let from = if a.whole_s == 0 { "Today is not loaded." } else { "Times from ${stamp(s, a.whole_s)}" }
+        let from = if a.whole_s == 0 { "Today is not loaded." } else { "Times from ${age(s, a.whole_s)}" }
         match a.problem {
             .SignedOut => { b.quiet("Google signed you out. ${from}"); b.item("Sign in to ${short(a.login.email, 40)}…", "", .SignIn) }
             .Offline => if !b.rows.any({ r => r.starts_with("quiet\tNo connection.") }) { b.quiet("No connection. ${from}") }
@@ -90,7 +90,7 @@ pub fn bar_of(s: State, all: Vec<Coming>, now_s: i64) -> Bar needs { std.sys.Clo
             else {
                 let oldest = std.i64.MAX
                 for a in s.accounts { oldest = std.num.min(oldest, a.whole_s) }
-                b.quiet(if oldest == 0 { "Today is not loaded" } else { "Nothing as of ${stamp(s, oldest)}" })
+                b.quiet(if oldest == 0 { "Today is not loaded" } else { "Nothing as of ${age(s, oldest)}" })
             }
         }
         if timed.len() == 0 {

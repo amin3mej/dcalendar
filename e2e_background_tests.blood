@@ -278,7 +278,7 @@ test "the menu says when Google ended the login or cannot be reached, and never 
         a.at("12:47")
         a.gives("bar", "(off) Google signed you out. Times from 12:31\nSign in to ana@example.com…\n")
         a.at("2027-01-08T09:00")
-        a.gives("bar", "(off) Nothing as of Wed, Jan 6, 12:31")
+        a.gives("bar", "(off) Nothing as of Wednesday")
         a.must(!a.read("bar").contains("Nothing more today"), "no promise")
         a.tell("menu bar Sign in to ana@example.com…")
         a.gives("visited", "accounts.google.com")

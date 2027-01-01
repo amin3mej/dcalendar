@@ -5,6 +5,7 @@ namespace dcalendar
     View(View), Day(i64), WeekOf(i64), Mini(i64)
     Details { id: str, day: u64 }, CloseDetails, Copy { link: str }, Edit(EditStep)
     Search, Type(str), Look(u64), Step(i64), Pick(u64)
+    Next, ShowAll
     Tick
 }
 
@@ -27,6 +28,7 @@ pub struct Account {
     login: Login
     calendars: Vec<Calendar> = []
     weeks: Map<i64, Vec<Event>> = Map.new()
+    loaded: Map<i64, i64> = Map.new()
     partial: Vec<i64> = []
     problem: Problem = .None
     asked: i64 = 0, asked_s: i64 = 0, asked_weeks: i64 = 1
@@ -260,6 +262,7 @@ pub fn arrived(mut s: State, id: u64, first: i64, now_s: i64, move got: Result<L
                     if j is .Some(cal) && failed.contains(cal) { later[w].push(Event { cal, ..e.clone() }) }
                 }
             }
+            s.accounts[i].stamp(first, later.len().to_i64(), failed.len() == 0, s.minute())
             if !same { s.accounts[i].weeks.clear(); s.accounts[i].partial.clear() }
             s.accounts[i].partial.retain({ w => w < first || w >= first + later.len().to_i64() * 7 })
             if failed.len() > 0 { for w in 0..later.len() { s.accounts[i].partial.push(first + w.to_i64() * 7) } }
@@ -289,6 +292,13 @@ pub fn in_place(mut s: State, place: str) {
         forget_weeks(mut s.removed[i].1, id)
     }
     search_again(mut s)
+}
+
+pub fn choose(mut a: Account, cal: u64, shown: bool) {
+    let id = a.calendars[cal].id.clone()
+    a.calendars[cal].shown = shown
+    a.login.picks.retain({ p => p.id != id })
+    a.login.picks.push(Pick { id, shown })
 }
 
 priv fn forget_weeks(mut a: Account, id: u64) {
@@ -336,7 +346,7 @@ pub fn notice(s: State) -> Option<(str, str, Msg)> {
         let gaps = 0i64
         for w in 0..weeks { if !a.weeks.contains(first + w * 7) { gaps += 1 } }
         let missing = gaps > 0
-        let rest = if gaps == weeks { "This ${word} is not loaded." } else if missing { "A part of this month is not loaded." } else { "These events may be old." }
+        let rest = if gaps == weeks { "This ${word} is not loaded." } else if missing { "A part of this month is not loaded." } else { old_events(s, a) }
         match a.problem {
             .SignedOut => return .Some(("Google signed you out of ${a.login.email}. ${rest}", "Sign in", .SignIn))
             .Offline => return .Some(("No connection to Google. ${rest}", "Try again", .Reload))
@@ -384,11 +394,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Mini(n) => { s.mini += n; if s.edit.draft is .Some(_) { s.details = before } }
         .Edit(step) => edit_step(mut s, step, before, mut cmds)
         .Show { account, cal } => {
-            let shown = !s.accounts[account].calendars[cal].shown
-            let id = s.accounts[account].calendars[cal].id.clone()
-            s.accounts[account].calendars[cal].shown = shown
-            s.accounts[account].login.picks.retain({ p => p.id != id })
-            s.accounts[account].login.picks.push(Pick { id, shown })
+            choose(mut s.accounts[account], cal, !s.accounts[account].calendars[cal].shown)
             s.asks.push(.SaveKeys)
         }
         .Turn(page) => s.turned = page.clone()
@@ -432,6 +438,8 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .CloseDetails | .JoinOnce { .. } => ()
         .Search => if search is .None { open_search(mut s, mut cmds) }
         .Pick(i) => open_hit(mut s, search, i)
+        .Next => open_next(mut s)
+        .ShowAll => show_all(mut s)
         .Type(_) | .Look(_) | .Step(_) => ()
         .Copy { link } => { s.details = before; s.asks.push(.Copy { link }) }
         .Tick => ()
