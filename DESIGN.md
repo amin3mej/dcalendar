@@ -91,7 +91,7 @@ Red is only for now and today. Never use it as a button color.
 - **Event without guests:** saved at once, with Undo.
 - **Event with guests:** nothing is sent until "Send to 4 guests" is pressed. Until then the old time still counts. This comes from the iPhone design and also applies on Mac.
 - **Details and create:** a popover that points to its event on Mac, a bottom sheet on iPhone.
-- **Guests:** a name shows alone only when it comes from your own contacts or your company's directory. The mouse on it shows the address in its place. A name that somebody else wrote, in the event or in an email, always has its address below it in small text. Without a name, the address shows.
+- **Guests:** the name in your own contacts wins, then the one in your company's directory. Only these show alone. The mouse on such a name shows the address in its place. A name that somebody else wrote, in the event or in an email, always has its address below it in small text. Without a name, the address shows.
 - **Shortcuts (Mac):** hold Command to see them. D, W, M for views, T for today, arrows for previous and next, C to create, / to search, G for the mini month, Command-J to join, Command-Z to undo, Command-comma for settings.
 - **Hover** never opens anything and never moves anything.
 - **Search (Mac):** a panel below the search button, 400 pt wide, in the style of the event details. The button or `/` opens it; Escape, the X or a click outside closes it. Coming events stand first, the nearest on top, then past ones, the newest on top. A repeated event shows only its nearest date in each part. Up and Down choose, Return or a click jumps to the event in the open week or month and opens its details.

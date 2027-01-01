@@ -10,7 +10,9 @@ priv const NAMES_AGE_S: i64 = 3600
 priv const NAMES_AGAIN_S: i64 = 300
 priv const MOST_ASKED: u64 = 5
 
-pub struct Known { name: str, sure: bool }
+@derive(Copy, Eq) pub enum Source { Own, Company, Other }
+
+pub struct Known { name: str, source: Source }
 
 pub struct Names { known: Map<str, Known>, allowed: bool }
 
@@ -31,7 +33,7 @@ priv struct PersonName { display_name: str = "", metadata: PersonMeta = PersonMe
 
 pub fn one_line(text: str) -> str { std.text.join(std.text.split_whitespace(text), " ") }
 
-priv fn add_people(path: str, sure: bool, token: str, mut known: Map<str, Known>) needs { http.Client } fails { Problem } {
+priv fn add_people(path: str, source: Source, token: str, mut known: Map<str, Known>) needs { http.Client } fails { Problem } {
     let page = ""
     for _ in 0..PAGES {
         let reply = http.Client.execute(get("${PEOPLE}/${path}&pageSize=1000&pageToken=${part(page)}", token)?) catch { _ => fail .Offline }
@@ -45,7 +47,7 @@ priv fn add_people(path: str, sure: bool, token: str, mut known: Map<str, Known>
                 if name == "" { continue }
                 for e in p.email_addresses {
                     let address = std.text.lower(e.value.trim())
-                    if address != "" && !known.contains(address) { known.insert(address, Known { name: name.clone(), sure }) }
+                    if address != "" && !known.contains(address) { known.insert(address, Known { name: name.clone(), source }) }
                 }
             }
         }
@@ -57,9 +59,9 @@ priv fn add_people(path: str, sure: bool, token: str, mut known: Map<str, Known>
 pub fn load_names(client: Client, login: Login) -> Names needs { http.Client, std.sys.Clock } fails { Problem } {
     let token = fresh_token(client, login)?
     let known: Map<str, Known> = Map.new()
-    if token.given.contains(SCOPE_CONTACTS) { add_people("people/me/connections?personFields=names,emailAddresses&sources=READ_SOURCE_TYPE_CONTACT", true, token.value, mut known)? }
-    if token.given.contains(SCOPE_DIRECTORY) { add_people("people:listDirectoryPeople?readMask=names,emailAddresses&sources=DIRECTORY_SOURCE_TYPE_DOMAIN_PROFILE&sources=DIRECTORY_SOURCE_TYPE_DOMAIN_CONTACT", true, token.value, mut known)? }
-    if token.given.contains(SCOPE_OTHERS) { add_people("otherContacts?readMask=names,emailAddresses", false, token.value, mut known)? }
+    if token.given.contains(SCOPE_CONTACTS) { add_people("people/me/connections?personFields=names,emailAddresses&sources=READ_SOURCE_TYPE_CONTACT", .Own, token.value, mut known)? }
+    if token.given.contains(SCOPE_DIRECTORY) { add_people("people:listDirectoryPeople?readMask=names,emailAddresses&sources=DIRECTORY_SOURCE_TYPE_DOMAIN_PROFILE&sources=DIRECTORY_SOURCE_TYPE_DOMAIN_CONTACT", .Company, token.value, mut known)? }
+    if token.given.contains(SCOPE_OTHERS) { add_people("otherContacts?readMask=names,emailAddresses", .Other, token.value, mut known)? }
     Names { known, allowed: token.given.contains(SCOPE_CONTACTS) }
 }
 
@@ -83,15 +85,17 @@ pub fn names_arrived(mut s: State, email: str, now_s: i64, move got: Result<Name
 priv fn known_as(s: State, home: u64, address: str) -> Option<Known> {
     let key = std.text.lower(address)
     if key == "" { return .None }
-    if home < s.accounts.len() && s.accounts[home].names.lookup(key) is .Some(k) { return .Some(k) }
-    for a in s.accounts { if a.names.lookup(key) is .Some(k) { return .Some(k) } }
+    let found: Vec<Known> = []
+    if home < s.accounts.len() && s.accounts[home].names.lookup(key) is .Some(k) { found.push(k) }
+    for a in s.accounts { if a.names.lookup(key) is .Some(k) { found.push(k) } }
+    for source in [Source.Own, Source.Company, Source.Other] { if found.find_index({ k => k.source == source }) is .Some(i) { return .Some(found[i].clone()) } }
     .None
 }
 
 pub fn shown_guest(s: State, home: u64, g: Guest) -> Shown {
     let known = known_as(s, home, g.address)
     let (name, sure) = match known {
-        .Some(k) => if g.named { (g.name.clone(), k.sure && k.name == g.name) } else { (k.name.clone(), k.sure) }
+        .Some(k) => if k.source is .Other && g.named { (g.name.clone(), false) } else { (k.name.clone(), !(k.source is .Other)) }
         .None => (g.name.clone(), !g.named)
     }
     Shown { name, address: g.address.clone(), sure, answer: g.answer }

@@ -43,8 +43,8 @@ pub fn sample() -> State {
     let s = State { sample: true, today: std.time.Date { year: 2027, month: 1, day: 6 }, now_min: 620, zone: "CET" }
     let a = Account { id: 1, login: Login { email: "sample@example.com", refresh: "" }, calendars: calendars.to_vec() }
     a.weeks.insert(s.first(), with_details(EVENTS.to_vec()))
-    for (who, name) in [("maya", "Maya Patel"), ("daniel", "Daniel Kim"), ("nora", "Nora de Vries"), ("jo", "Jo Adams")] { a.names.insert("${who}@example.com", Known { name: name.clone(), sure: true }) }
-    a.names.insert("sam@example.com", Known { name: "Sam Example", sure: false })
+    for (who, name) in [("maya", "Maya Patel"), ("daniel", "Daniel Kim"), ("nora", "Nora de Vries"), ("jo", "Jo Adams")] { a.names.insert("${who}@example.com", Known { name: name.clone(), source: .Own }) }
+    a.names.insert("sam@example.com", Known { name: "Sam Example", source: .Other })
     s.accounts.push(move a)
     s
 }
