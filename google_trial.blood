@@ -1,6 +1,16 @@
 namespace dcalendar
 
 priv const SCOPE_TEST: str = "https://www.googleapis.com/auth/calendar.app.created"
+priv const SCOPES_TRIAL: [str; 3] = [SCOPE_TEST, "openid", "https://www.googleapis.com/auth/userinfo.email"]
+
+@derive(std.Json) priv struct TrialPerson { email: str = "" }
+
+priv fn person_in(id_token: str) -> str {
+    let parts = id_token.split(".")
+    if parts.len() != 3 { return "" }
+    let bytes = std.enc.base64_decode_vec(std.bytes.of_str(parts[1]), .UrlNoPad) ?? return ""
+    std.text.lower((std.json.decode_bytes<TrialPerson>(bytes) ?? TrialPerson {}).email)
+}
 
 pub fn tell(name: str, ok: bool) -> bool needs { std.sys.Stdio } {
     std.sys.Stdio.eprintln("${if ok { "ok    " } else { "FAILED" }} ${name}")
@@ -79,9 +89,58 @@ pub fn trial_steps(client: Client, calendar: str, seed: str, mut token: Option<T
     }
     good = tell("the place is empty and the rest is still there", !page_text("${at}/${job.id}", value)?.contains("Room 4") && page_text("${at}/${job.id}", value)?.contains("&lt;")) && good
 
+    let abroad = Event { id: "${seed}3", title: "Test three", ..event.clone() }
+    let third = Job { id: "${seed}3", body: event_json(abroad, .None, "/zoneinfo/America/New_York"), ..job.clone() }
+    good = tell("create an event in another time zone", write(client, third, mut token) is .Saved { .. }) && good
+    good = trial_undo_steps(client, third, mut token)? && good
+
     let plain = request(.Delete, Job { act: .Delete, id: "${seed}2", ..job.clone() }, value, saved_etag(all_day), "")?
     let rest = request(.Get, Job { id: "${seed}2", ..job.clone() }, value, "", "")?
     let _ = tell("for information: a plain DELETE also leaves a cancelled event", plain is .Ok { .. } && rest is .Ok { item, .. } && item.status == "cancelled")
+    good
+}
+
+priv fn trial_change(client: Client, mut s: State, mut token: Option<Token>) -> Verdict needs { http.Client, std.sys.Clock } {
+    let job = next_job(mut s) ?? return .Stale
+    let got = write(client, job, mut token)
+    google_answered(mut s, got.clone())
+    got
+}
+
+priv fn trial_facts(item: EventItem) -> Vec<str> {
+    [item.status.clone(), item.summary.clone(), item.location.clone(), item.description.clone(), item.start.date.clone(), item.start.date_time.clone(), item.start.time_zone.clone(), item.end.date.clone(), item.end.date_time.clone(), item.end.time_zone.clone()]
+}
+
+priv fn trial_undo_steps(client: Client, job: Job, mut token: Option<Token>) -> bool needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Problem } {
+    let value = (token ?? return false).value.clone()
+    let good = true
+    for name in ["move to another day and time", "change the length", "edit the title, the place and the notes", "edit to two whole days"] {
+        let .Ok { item, simple } = request(.Get, job, value, "", "")? else { return tell(name, false) }
+        let old = absolute(item, simple) ?? return tell(name, false)
+        let login = Login { email: item.creator.email.clone(), refresh: "" }
+        let calendar = Calendar { id: job.calendar.clone(), name: "Dcalendar test", color: PLAIN, writable: true }
+        let s = State { today: std.time.civil_from_days(old.day), now_min: 0, place: "/zoneinfo/Europe/Amsterdam", accounts: [Account { id: 1, login, calendars: [calendar] }] }
+        let held = Change { act: .Update, email: item.creator.email.clone(), calendar: job.calendar.clone(), event: old.clone() }
+        let form = draft_of(held)
+        let next = match name {
+            "move to another day and time" => Option.Some(Change { event: Event { day: old.day + 1, start: old.start + 45, end: old.end + 45, began: "", ended: "", ..old.clone() }, old: .Some(old.clone()), ..held })
+            "change the length" => Option.Some(Change { event: Event { end: old.end + 45, began: "", ended: "", ..old.clone() }, old: .Some(old.clone()), ..held })
+            "edit the title, the place and the notes" => Draft { title: "Test four", place: "Room 5", notes: "c < d & e", ..form }.edits()
+            _ => Draft { whole: true, days: 2, ..form }.edits()
+        }
+        let change = next ?? return tell(name, false)
+        save_change(mut s, change.clone())
+        let done = trial_change(client, mut s, mut token)
+        let changed = request(.Get, job, value, "", "")?
+        let right = changed is .Ok { item: now, simple: known } && absolute(now, known) is .Some(event) && event.simple && same_event(event, change.event)
+        if changed is .Ok { item: now, .. } { std.sys.Stdio.eprintln("       Google has: ${std.text.join(trial_facts(now), " | ")}") }
+        good = tell("the app: ${name}", done is .Saved { .. } && right) && good
+        undo_change(mut s)
+        let undone = trial_change(client, mut s, mut token)
+        let restored = request(.Get, job, value, "", "")?
+        if restored is .Ok { item: now, .. } { std.sys.Stdio.eprintln("       Google has: ${std.text.join(trial_facts(now), " | ")}") }
+        good = tell("the app: Undo, and everything is as before, also the time zone", undone is .Saved { .. } && restored is .Ok { item: now, .. } && trial_facts(now) == trial_facts(item)) && good
+    }
     good
 }
 
@@ -91,9 +150,13 @@ priv fn utc_text(day: i64, hour: i64) -> str { std.time.format_rfc3339(std.time.
 
 priv const LEFT: str = "The calendar “Dcalendar test” is still at Google. To remove it, open calendar.google.com, go to Settings, choose “Dcalendar test” at the left, and press Delete at the bottom. Your own calendars were not touched."
 
-pub fn trial_all(client: Client, code: str, attempt: Attempt, seed: str) -> str needs { http.Client, std.sys.Clock, std.sys.Stdio } {
+pub fn trial_all(client: Client, code: str, attempt: Attempt, seed: str, account: str) -> str needs { http.Client, std.sys.Clock, std.sys.Stdio } {
     let reply = trade(client, "grant_type=authorization_code&code=${part(code)}&code_verifier=${part(attempt.verifier)}&redirect_uri=${part(attempt.redirect())}") catch { p => return "The test did not start. ${why(p)} Nothing is left at Google." }
-    if reply.scope != SCOPE_TEST { return "The test did not start, because this login can do more than the test needs. Nothing is left at Google." }
+    let person = person_in(reply.id_token)
+    if person == "" || person != std.text.lower(account.trim()) { return "The test did not start, because this is not the account of the test. Nothing is left at Google." }
+    let given = reply.scope.split(" ")
+    if !given.contains(SCOPE_TEST) { return "The test did not start, because Google did not get a yes to the test calendar. Nothing is left at Google." }
+    if given.any({ x => !SCOPES_TRIAL.to_vec().contains(x) }) { return "The test did not start, because this login can do more than the test needs. Nothing is left at Google." }
     let made: Result<str, Problem> = try { .Ok(read<CalendarItem>(plain_call(.Post, "/calendars", reply.access_token, r#"{"summary":"Dcalendar test"}"#)?.bytes())?.id) } catch { p => .Err(p) }
     let calendar = match made { .Ok(id) => id.clone(), .Err(p) => return "The test did not start. ${why(p)} If you see a calendar “Dcalendar test” at Google: ${LEFT}" }
     std.sys.Stdio.eprintln("The test calendar is made. If this program stops before it says “Finished”: ${LEFT}")
@@ -108,8 +171,8 @@ pub fn trial_all(client: Client, code: str, attempt: Attempt, seed: str) -> str 
     "Finished. ${result} ${LEFT}"
 }
 
-pub fn trial_run(client: Client) -> bool needs { http.Client, std.sys.Net, std.sys.Random, std.sys.Clock, std.sys.Stdio, ui.desktop.Host } fails { Problem } {
+pub fn trial_run(client: Client, account: str) -> bool needs { http.Client, std.sys.Net, std.sys.Random, std.sys.Clock, std.sys.Stdio, ui.desktop.Host } fails { Problem } {
     let seed = std.enc.hex_str(std.sys.Random.bytes(16) catch { _ => fail .Google { why: "No random number." } })
-    let (_, _, words) = allowed(client, SCOPE_TEST, { url => if (try ui.desktop.open_url(url)) is .Err(_) { let _ = tell("open the browser", false) } }, { => false }, { code, attempt => trial_all(client, code, attempt, seed) })?
+    let (_, _, words) = allowed(client, std.text.join(SCOPES_TRIAL.to_vec(), " "), { url => if (try ui.desktop.open_url(url)) is .Err(_) { let _ = tell("open the browser", false) } }, { => false }, { code, attempt => trial_all(client, code, attempt, seed, account) })?
     tell(words, words.starts_with("Finished. Everything worked. The test calendar is removed"))
 }

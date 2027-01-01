@@ -42,7 +42,7 @@ pub struct Loaded { calendars: Vec<Calendar>, events: Vec<Event>, failed: Vec<u6
 
 pub struct Token { value: str, until_s: i64, writes: bool = true, given: Vec<str> = [] }
 
-@derive(std.Json) priv struct TokenReply { access_token: str, expires_in: i64, refresh_token: str = "", scope: str = "" }
+@derive(std.Json) priv struct TokenReply { access_token: str, expires_in: i64, refresh_token: str = "", scope: str = "", id_token: str = "" }
 @derive(std.Json) priv struct ErrorReply { error: str = "" }
 
 @derive(std.Json) @std.Json(rename_all: "camelCase")
