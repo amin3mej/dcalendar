@@ -56,6 +56,12 @@ pub fn scene(name: str) -> State {
     let s = sample()
     match name {
         "create" | "create-more" | "create-month" | "create-calendars" | "create-days" | "create-failed" | "create-clock" => { draft_scene(mut s, name); return s }
+        "edit" => if changeable(s, id_of(s, "Dinner with parents"), s.first()) is .Some(c) { s.edit.draft = .Some(draft_of(c)); show_draft(mut s, .None); return s }
+        "move" => {
+            hold(mut s, id_of(s, "Focus time"), 2, .All, .None)
+            drag(mut s, .Move, 2, -195)
+            return s
+        }
         "delete" => { s.details = .Some(Details { id: id_of(s, "Dinner with parents"), day: 3, menu: true }); return s }
         "unsure" => {
             delete_event(mut s, id_of(s, "Dinner with parents"), s.first())

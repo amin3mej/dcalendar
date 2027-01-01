@@ -4,7 +4,7 @@ pub const DRAFT: str = "draft"
 pub const FORM_W: f32 = 335.0
 priv const FORM_PAD: f32 = 18.0
 
-@derive(Copy, Eq) pub enum Drop { None, Calendars, Days }
+@derive(Copy, Eq) pub enum Drop { None, Calendars, Days, LastDay }
 
 pub struct Draft {
     id: str, day: i64, start: i64, end: i64
@@ -13,11 +13,13 @@ pub struct Draft {
     from: str = "", to: str = ""
     more: bool = false, drop: Drop = .None, pulling: bool = false, base: i64 = 0
     why: str = "", real: (i64, i64)
+    old: Option<Change> = .None, days: i64 = 1
 }
 
 @derive(Eq) pub enum EditStep {
-    Day(i64), Focus, Save, Close, Open, More, Whole, Undo, Retry, Aside, Quit, Dots, Delete
+    Edit, Day(i64), Focus, Save, Close, Open, More, Whole, Undo, Retry, Aside, Quit, Dots, Delete
     Pull { day: i64, kind: ui.DragKind, from: i64, to: i64 }
+    Hold { key: str, day: u64, edge: Edge }, Drag { kind: ui.DragKind, days: i64, minutes: i64 }
     Stretch { top: bool, kind: ui.DragKind, by: i64 }
     Title(str), Place(str), Notes(str), From(str), To(str)
     Pick { email: str, calendar: str }, Drop(Drop)
@@ -26,9 +28,48 @@ pub struct Draft {
 pub fn Draft.name(d: Draft) -> str { if d.title.trim() == "" { "New event" } else { d.title.trim() } }
 
 pub fn Draft.event(d: Draft) -> Event {
-    Event {
-        day: d.day, start: if d.whole { 0 } else { d.real.0 }, end: if d.whole { 1440 } else { d.real.1 }, title: d.name(), cal: 0
-        all_day: d.whole || d.end - d.start >= 1440, id: d.id.clone(), place: d.place.trim(), notes: d.notes.trim(), simple: true, creator: d.email.clone()
+    let (start, end): (i64, i64) = if d.whole { (0, d.days * 1440) } else { d.real }
+    let fresh = Event {
+        day: d.day, start, end, title: d.name(), cal: 0, whole: d.whole, all_day: d.whole || end - start >= 1440
+        id: d.id.clone(), place: d.place.trim(), notes: d.notes.trim(), simple: true, creator: d.email.clone()
+    }
+    let .Some(c) = d.old else { return fresh }
+    let e = c.event
+    let untitled = e.untitled && d.title.trim() == ""
+    let next = Event { day: d.day, start, end, whole: d.whole, all_day: fresh.all_day, title: if untitled { e.title.clone() } else { d.name() }, untitled, place: d.place.trim(), ..e.clone() }
+    if !same_times(next, e) { next = Event { began: "", ended: "", ..next } }
+    if d.notes != e.notes { next = Event { notes: d.notes.trim(), raw: "", ..next } }
+    next
+}
+
+pub fn Draft.edits(d: Draft) -> Option<Change> {
+    let c = d.old.clone()?
+    let (next, e) = (d.event(), c.event.clone())
+    if !same_times(next, e) || next.title != e.title || next.untitled != e.untitled || next.place != e.place || next.notes != e.notes {
+        return .Some(Change { act: .Update, event: next, old: .Some(e), ..c })
+    }
+    .None
+}
+
+pub fn Draft.onto(d: Draft, now: Event) -> Draft {
+    let old = d.old.clone() ?? return d.clone()
+    let was = draft_of(old)
+    let next = draft_of(Change { event: now.clone(), ..old.clone() })
+    next.more = d.more || next.more
+    if d.title != was.title { next.title = d.title.clone() }
+    if d.place != was.place { next.place = d.place.clone() }
+    if d.notes != was.notes && !now.formatted && !now.notes.contains("\n") { next.notes = d.notes.clone() }
+    if same_times(d.event(), old.event) { return next }
+    Draft { day: d.day, start: d.start, end: d.end, whole: d.whole, days: d.days, from: d.from.clone(), to: d.to.clone(), real: d.real, ..next }
+}
+
+pub fn draft_of(c: Change) -> Draft {
+    let e = c.event
+    let (start, end): (i64, i64) = if e.whole { (540, 570) } else { (e.start, e.end) }
+    Draft {
+        id: e.id.clone(), day: e.day, start, end, email: c.email.clone(), calendar: c.calendar.clone(), title: if e.untitled { "" } else { e.title.clone() }
+        place: e.place.clone(), notes: e.notes.clone(), whole: e.whole, days: if e.whole { std.num.max(e.end / 1440, 1) } else { 1 }, from: clock(start), to: clock(end)
+        more: e.whole || e.place != "" || e.notes != "", real: (start, end), old: .Some(c.clone())
     }
 }
 
@@ -106,7 +147,7 @@ priv fn begin(mut s: State, day: i64, start: i64, end: i64, whole: bool) -> bool
 
 pub fn move_draft(mut s: State, day: i64, before: Option<Details>) {
     let .Some(d) = s.edit.draft.clone() else { return }
-    s.edit.draft = .Some(Draft { day, drop: .None, real: (d.start, d.end), ..d })
+    s.edit.draft = .Some(if d.drop is .LastDay { Draft { days: std.num.max(day - d.day + 1, 1), drop: .None, ..d } } else { Draft { day, drop: .None, real: (d.start, d.end), ..d } })
     show_draft(mut s, before)
 }
 
@@ -114,7 +155,7 @@ pub fn leave_draft(mut s: State) {
     let .Some(d) = s.edit.draft.clone() else { return }
     s.edit.draft = .None
     if s.details is .Some(open) && open.id == DRAFT { s.details = .None }
-    if d.title.trim() != "" { s.edit.unsaved.push(Draft { pulling: false, drop: .None, ..d }) }
+    if if d.old is .Some(_) { d.edits() is .Some(_) } else { d.title.trim() != "" } { s.edit.unsaved.push(Draft { pulling: false, drop: .None, ..d }) }
 }
 
 pub fn reopen(mut s: State) {
@@ -125,15 +166,20 @@ pub fn reopen(mut s: State) {
 
 priv fn save_draft(mut s: State, d: Draft) -> str {
     if s.edit.now is .Some(_) { return s.edit.blocked() }
-    if d.title.trim() == "" { return "Give the event a title first." }
+    if d.title.trim() == "" && !(d.old is .Some(c) && c.event.untitled) { return "Give the event a title first." }
     if !d.whole && (minute_from(d.from) is .None || minute_from(d.to) is .None) { return "Write the time like 16:00." }
     if !d.whole && d.end <= d.start { return "The event has to end after it starts." }
     if !s.accounts.any({ a => a.login.email == d.email }) { return "This account is no longer here. Choose another calendar." }
     s.edit.draft = .None
+    if d.old is .Some(_) {
+        let change = d.edits() ?? return ""
+        save_change(mut s, Change { draft: .Some(Draft { why: "", ..d.clone() }), ..change })
+        return ""
+    }
     s.edit.last_email = d.email.clone()
     s.edit.last_calendar = d.calendar.clone()
     let fresh = Change { act: .Create, email: d.email.clone(), calendar: d.calendar.clone(), event: d.event(), draft: .Some(Draft { why: "", ..d.clone() }) }
-    create_event(mut s, match set_aside_before(mut s, fresh.event, d.email, d.calendar) {
+    save_change(mut s, match set_aside_before(mut s, fresh.event, d.email, d.calendar) {
         .Some(c) => if c.act is .Create { Change { event: Event { id: c.event.id.clone(), ..fresh.event.clone() }, again: true, lost: true, ..fresh } } else { Change { draft: fresh.draft.clone(), unsure: "", sent: false, again: true, lost: true, ..c } }
         .None => fresh
     })
@@ -167,6 +213,9 @@ pub fn edit_step(mut s: State, move step: EditStep, move before: Option<Details>
             s.edit.draft = .Some(Draft { pulling: kind is .Move, ..d }.at(day, start, end))
             if !(kind is .Move) { show_draft(mut s, .None) }
         }
+        .Edit => if before is .Some(d) && changeable(s, d.id, d.monday(s)) is .Some(c) { s.edit.draft = .Some(draft_of(c)); show_draft(mut s, .None) }
+        .Hold { key, day, edge } => hold(mut s, key, day, edge, before)
+        .Drag { kind, days, minutes } => drag(mut s, kind, days, minutes)
         .Focus => { s.details = before; s.edit.focus = false; cmds.focus(title_id()) }
         .Save => if s.edit.draft.clone() is .Some(d) {
             let problem = save_draft(mut s, d)
@@ -185,7 +234,7 @@ pub fn edit_step(mut s: State, move step: EditStep, move before: Option<Details>
         .Delete => if before is .Some(d) { { let held = s.edit.now is .Some(_); if held { s.details = .Some(d.clone()) } else { delete_event(mut s, d.id, d.monday(s)) } } }
         _ => {
             s.details = before
-            if step == .Drop(.Days) && s.edit.draft is .Some(d) { s.mini = month_of(s, d.day) }
+            if step is .Drop(_) && s.edit.draft is .Some(d) { s.mini = month_of(s, d.day) }
             if s.edit.draft.clone() is .Some(d) {
                 let next = d.clone().changed(step)
                 if next.start != d.start || next.end != d.end { next.real = (next.start, next.end) }
@@ -209,7 +258,7 @@ priv fn Draft.changed(move d: Draft, step: EditStep) -> Draft {
             .None => Draft { from: text.clone(), ..d }
         }
         .To(text) => match minute_from(text) {
-            .Some(m) => Draft { to: text.clone(), end: if m < d.start { m + 1440 } else { m }, why: "", ..d }
+            .Some(m) => Draft { to: text.clone(), end: if d.end - d.start >= 1440 { std.num.max(d.end / 1440 * 1440 + m, d.start + 15) } else if m < d.start { m + 1440 } else { m }, why: "", ..d }
             .None => Draft { to: text.clone(), ..d }
         }
         .Stretch { top, kind, by } => {
@@ -257,11 +306,11 @@ pub fn form(s: State, mut v: ui.View<Msg>) {
     v.key(.Enter, ui.Mods {}, step(.Save))
     v.row("calendar", ui.Box { h: fixed(24.0), align: .Center }) { mut v =>
         v.row("pick", ui.Box { w: .Hug, h: .Fill, align: .Center, gap: 7.0 }) { mut v =>
-            v.on_click(step(.Drop(.Calendars)))
+            if d.old is .None { v.on_click(step(.Drop(.Calendars))) }
             v.describe_label("Calendar: ${name}")
             v.rect("color", ui.Box { w: fixed(11.5), h: fixed(11.5), style: v.style(ui.Style { radius: 3.5, bg: .Some(rgb(ink(color, false).bar)) }) })
             v.text("name", fitted(name, 13.5, ui.FACE_MEDIUM, 220.0, mut v), words)
-            symbol(mut v, "i", "chevron.down", 12.0, 9.5, TEXT_2)
+            if d.old is .None { symbol(mut v, "i", "chevron.down", 12.0, 9.5, TEXT_2) }
         }
     }
     if d.drop is .Calendars {
@@ -287,7 +336,17 @@ pub fn form(s: State, mut v: ui.View<Msg>) {
             symbol(mut v, "i", "chevron.down", 12.0, 9.5, TEXT_2)
         }
         v.space()
-        if d.whole { v.text("whole", "All day", quiet) } else {
+        if d.whole {
+            v.text("dash", "–", quiet)
+            v.spacer("g2", fixed(8.0), fixed(1.0))
+            v.row("last", ui.Box { w: .Hug, h: .Fill, align: .Center, gap: 7.0, pad: ui.Insets.xy(9.0, 0.0), style: v.style(chip(mut v)) }) { mut v =>
+                let last = short_day(std.time.civil_from_days(d.day + d.days - 1))
+                v.on_click(step(.Drop(.LastDay)))
+                v.describe_label("Last day: ${last}")
+                v.text("t", last, words)
+                symbol(mut v, "i", "chevron.down", 12.0, 9.5, TEXT_2)
+            }
+        } else {
             input("from", "Start", d.from, fixed(56.0), mut v, { move t => step(.From(t)) })
             v.spacer("g2", fixed(6.0), fixed(1.0))
             v.text("dash", "–", quiet)
@@ -295,7 +354,7 @@ pub fn form(s: State, mut v: ui.View<Msg>) {
             input("to", "End", d.to, fixed(56.0), mut v, { move t => step(.To(t)) })
         }
     }
-    if d.drop is .Days { v.col("days", ui.Box { h: .Hug, pad: ui.Insets { left: 0.0, top: 8.0, right: 0.0, bottom: 0.0 } }) { mut v => mini_month(s, 0, mut v) } }
+    if d.drop is .Days | .LastDay { v.col("days", ui.Box { h: .Hug, pad: ui.Insets { left: 0.0, top: 8.0, right: 0.0, bottom: 0.0 } }) { mut v => mini_month(s, 0, mut v) } }
     if d.more {
         v.col("more", ui.Box { h: .Hug, gap: 8.0, pad: ui.Insets { left: 0.0, top: 10.0, right: 0.0, bottom: 0.0 } }) { mut v =>
             v.row("whole", ui.Box { h: fixed(26.0), align: .Center, gap: 12.0 }) { mut v =>
@@ -311,7 +370,8 @@ pub fn form(s: State, mut v: ui.View<Msg>) {
             }
             v.row("notes", ui.Box { h: fixed(26.0), align: .Center, gap: 12.0 }) { mut v =>
                 symbol(mut v, "i", "text.alignleft", 18.0, 14.0, TEXT_2)
-                input("field", "Notes", d.notes, .Fill, mut v, { move t => step(.Notes(t)) })
+                if d.old is .Some(c) && (c.event.formatted || c.event.notes.contains("\n")) { v.text("same", "These notes can only be changed in Google Calendar.", quiet) }
+                else { input("field", "Notes", d.notes, .Fill, mut v, { move t => step(.Notes(t)) }) }
             }
         }
     }
@@ -336,8 +396,8 @@ pub fn form(s: State, mut v: ui.View<Msg>) {
         let back = v.style(ui.Style { corners: .Capsule, bg: .Some(rgb(ACTION)) })
         v.row("create", ui.Box { w: fixed(90.0), h: .Fill, align: .Center, justify: .Center, gap: 7.0, style: back }) { mut v =>
             v.on_click(step(.Save))
-            v.describe_label("Create")
-            v.text("t", "Create", v.style(font(13.5, ui.FACE_SEMIBOLD, ON_ACTION)))
+            v.describe_label(if d.old is .Some(_) { "Save" } else { "Create" })
+            v.text("t", if d.old is .Some(_) { "Save" } else { "Create" }, v.style(font(13.5, ui.FACE_SEMIBOLD, ON_ACTION)))
             symbol(mut v, "i", "return", 14.0, 11.5, ON_ACTION)
         }
     }
