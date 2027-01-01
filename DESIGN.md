@@ -96,7 +96,8 @@ Red is only for now and today. Never use it as a button color.
 - **Guests:** the name in your own contacts wins, then the one in your company's directory. Only these show alone. The mouse on such a name shows the address in its place. A name that somebody else wrote, in the event or in an email, always has its address below it in small text. Without a name, the address shows. A long address is never cut; under the mouse it shows its end.
 - **Shortcuts (Mac):** hold Command to see them. D, W, M for views, T for today, arrows for previous and next, / to search, G for the mini month, Command-J to join, Command-Z to undo, Command-comma for settings.
 - **Hover** never opens anything and never moves anything.
-- **Left panel (Mac):** one month, not the two in `design/mac/08-mini-month.png`, unless the owner chooses none, two or three. Each month keeps the height of six weeks, so the calendars below never jump.
+- **Left panel (Mac):** one month, not the two in `design/mac/08-mini-month.png`, unless the owner chooses none, two or three. Each month keeps the height of six weeks, so the calendars below never jump. There is no + next to "Calendars", although older pictures show one: an account is added in Settings and on the card of the first start. To try, since 2027-01-02.
+- **Time zone and "All-day" (Mac):** only the words. The small arrows in older pictures are gone, because they did nothing. An arrow comes back when it does something.
 - **Declined events (Mac):** they look as in section 10. The owner can hide them in the week, the month and search. The free time does not show where it would stand on a declined event.
 - **Week numbers (Mac):** off at first. The month then has no column at the left, also not the small arrows, and a click on the number of a day opens its week. See section 10.
 - **Top bar (Mac):** only search stands at the right. The + in the images is gone: a new event starts in the calendar itself.

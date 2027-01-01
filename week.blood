@@ -145,9 +145,8 @@ pub fn calendars(s: State, account: u64, large: bool, w: f32, mut v: ui.View<Msg
 priv fn day_names(s: State, mut v: ui.View<Msg>) {
     let zone = v.style(font(12.0, ui.FACE_REGULAR, HOUR))
     v.row("days", ui.Box { h: fixed(47.0), align: .Center }) { mut v =>
-        v.row("zone", ui.Box { w: fixed(GUTTER), align: .Center, gap: 4.0, pad: ui.Insets { left: 18.5, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+        v.row("zone", ui.Box { w: fixed(GUTTER), align: .Center, pad: ui.Insets { left: 18.5, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
             v.text("t", s.zone, zone)
-            symbol(mut v, "i", "chevron.down", 10.0, 8.0, HOUR)
         }
         for d in 0..7i64 {
             let date = std.time.civil_from_days(s.first() + d)
@@ -185,8 +184,7 @@ priv fn all_day(s: State, events: Vec<Event>, mut v: ui.View<Msg>) {
     let rows: u64 = 1
     for (lane, _) in places { rows = std.num.max(rows, lane + 1) }
     v.stack("all-day", ui.Box { h: fixed(35.0 + (rows - 1).to_f32() * 26.0) }) { mut v =>
-        v.row("label", ui.Box { w: fixed(GUTTER), h: fixed(33.0), align: .Center, gap: 5.0, pad: ui.Insets { left: 11.0, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
-            symbol(mut v, "i", "chevron.down", 9.0, 8.0, HOUR)
+        v.row("label", ui.Box { w: fixed(GUTTER), h: fixed(33.0), align: .Center, pad: ui.Insets { left: 18.5, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
             v.text("t", "All-day", label)
         }
         quiet_line(s, events, mut v)

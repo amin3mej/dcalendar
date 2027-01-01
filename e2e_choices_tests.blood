@@ -179,7 +179,7 @@ test "the left panel shows none, one, two or three months, and keeps the choice"
             a.restart()
             a.sees("Standup, 11:00–12:00")
             a.tell("Mini month and calendars")
-            a.sees("Add a Google account")
+            a.sees("Calendars")
             let days: Vec<str> = ["January 20, 2027", "February 20, 2027", "March 20, 2027", "April 20, 2027"]
             let shown = days.filter({ d => a.shows(d) })
             a.must(shown.len() == months && (months == 0 || shown[months - 1] == last), "${months} months show, not ${shown.len()}")
