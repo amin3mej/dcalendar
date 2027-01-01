@@ -49,7 +49,7 @@ pub fn Player.form(mut p: Player) needs { ui.WindowHost } {
     let .Some(draft) = p.d.s.edit.draft.clone() else { return }
     if p.d.s.edit.now is .Some(_) { return }
     if draft.why.contains("Create makes") { p.twice.push(draft.title.clone()) }
-    match p.roll(4) {
+    match if draft.old is .Some(_) { p.roll(2) * 3 } else { p.roll(4) } {
         0 => { p.told("again"); p.d.type_key(ui.engine.HOST_KEY_ENTER) }
         1 => {
             p.told("other-calendar")
@@ -177,7 +177,7 @@ pub fn Player.question(mut p: Player) needs { ui.WindowHost } {
         p.free.push(c.event.title.clone())
         let _ = p.d.r.send(mut p.d.s, ui.app.MAIN, .Edit(.Aside), on)
         p.d.settle()
-        if !(c.act is .Delete) && p.d.s.edit.draft is .None && p.roll(2) == 0 {
+        if c.act is .Create | .Restore && p.d.s.edit.draft is .None && p.roll(2) == 0 {
             p.told("same-again")
             let (day, minute) = (c.event.day - p.d.s.first(), c.event.start)
             p.d.pull(day, minute + 2, minute + 2)
@@ -235,7 +235,8 @@ pub fn Player.finish(mut p: Player) needs { ui.WindowHost, http.Client, std.sys.
     for i in 1..=p.made {
         let title = "E${i}."
         let live = rows.any({ r => r.contains(" confirmed ") && r.ends_with(" ${title}") })
-        let seen = visible(p.d.s).filter({ e => e.title == title && e.id != DRAFT }).len()
+        let edited = p.d.s.edit.draft is .Some(u) && u.old is .Some(_)
+        let seen = visible(p.d.s).filter({ e => e.title == title && (e.id != DRAFT || edited) }).len()
         std.test.assert_eq("${p.story}: the screen shows ${title} as Google has it", seen, rows.filter({ r => r.contains(" confirmed ") && r.ends_with(" ${title}") }).len())
         std.test.assert_eq("${p.story}: ${title} is not lost. Google has ${std.text.join(rows, ", ")}. The app says ${(edit_line(p.d.s) ?? ("nothing", "", Msg.Tick)).0} and keeps ${std.text.join(kept, ", ")}", live || p.gone.contains(title) || p.theirs.contains(title) || p.free.contains(title) || kept.contains(title), true)
     }

@@ -169,7 +169,13 @@ test "an edit never overwrites another version, and its text comes back when not
             Fake.change("gym", r#"{"location":"Hall 2"}"#)
             d.click("Save")
             d.save()
-            assert Fake.all() == ["me@example.com gym confirmed Gym"] && d.says("“Swim” changed in Google, so your change was not saved.") && d.shows("Gym, 18:00–19:00")
+            assert Fake.all() == ["me@example.com gym confirmed Gym"] && d.says("“Swim” changed in Google, so your change was not saved.")
+            assert d.says("Save puts your changes into the new version.") && d.s.edit.draft is .Some(x) && x.title == "Swim" && x.place == "Hall 2"
+            let _ = Fake.sent()
+            d.click("Save")
+            d.save()
+            sent("only the title, on the new version", ["PATCH ${AT} [\"v2\"] {\"summary\":\"Swim\"}"])
+            assert Fake.shows("gym").contains("Hall 2") && Fake.shows("gym").contains("Swim")
         } }
     }
 }
@@ -208,6 +214,37 @@ test "a move that Google never got goes back to the old place and says so" {
             d.save()
             assert d.titles() == ["Gym 1"] && d.shows("Gym, 18:00–19:00") && !d.shows("Gym, 17:00–18:00")
             assert d.says("“Gym” is not changed. No connection to Google.") && !d.shows("Undo")
+        } }
+    }
+}
+
+test "an edit of an event that was deleted elsewhere keeps its text, and a change that did arrive is not called lost" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, GYM)
+            let d = start()
+            defer d.r.close()
+            d.click("Gym, 18:00–19:00")
+            d.click("Edit")
+            d.replace("Title", "Swim")
+            Fake.trouble([.LostAnswer, .NoConnection])
+            d.click("Save")
+            d.save()
+            Fake.change("gym", r#"{"location":"Hall 2"}"#)
+            d.click("Try again")
+            d.save()
+            assert d.says("“Swim” is changed.") && d.s.edit.draft is .None && d.s.edit.unsaved.len() == 0
+            d.load()
+            d.click("Swim, 18:00–19:00")
+            d.click("Edit")
+            d.replace("Title", "Run")
+            Fake.change("gym", CANCEL)
+            d.click("Save")
+            d.save()
+            assert d.says("Google says that this event is deleted. Create makes a new one.") && d.shows("Create") && d.s.edit.draft is .Some(x) && x.title == "Run" && x.place == "Hall 2"
+            d.click("Create")
+            d.save()
+            assert cancelled("gym") && Fake.all().any({ r => r.ends_with(" confirmed Run") })
         } }
     }
 }

@@ -51,6 +51,18 @@ pub fn Draft.edits(d: Draft) -> Option<Change> {
     .None
 }
 
+pub fn Draft.onto(d: Draft, now: Event) -> Draft {
+    let old = d.old.clone() ?? return d.clone()
+    let was = draft_of(old)
+    let next = draft_of(Change { event: now.clone(), ..old.clone() })
+    next.more = d.more || next.more
+    if d.title != was.title { next.title = d.title.clone() }
+    if d.place != was.place { next.place = d.place.clone() }
+    if d.notes != was.notes && !now.formatted && !now.notes.contains("\n") { next.notes = d.notes.clone() }
+    if same_times(d.event(), old.event) { return next }
+    Draft { day: d.day, start: d.start, end: d.end, whole: d.whole, days: d.days, from: d.from.clone(), to: d.to.clone(), real: d.real, ..next }
+}
+
 pub fn draft_of(c: Change) -> Draft {
     let e = c.event
     let (start, end): (i64, i64) = if e.whole { (540, 570) } else { (e.start, e.end) }
