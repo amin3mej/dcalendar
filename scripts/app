@@ -7,6 +7,13 @@ plugin=$app/Contents/PlugIns/Dock.docktileplugin
 tmp=.build/icon
 mkdir -p $tmp
 
+found=$(security find-identity -v -p codesigning)
+identity=$(git config dcalendar.identity || echo "$found" | awk '/"Apple Development: / { print $2 }')
+if [ "$(echo "$identity" | wc -l)" -gt 1 ]; then
+    echo "Found more than one Apple Development certificate. Pick one from 'security find-identity -v -p codesigning' and run: git config dcalendar.identity <its 40-character id>" >&2
+    exit 1
+fi
+
 blood build -o .build/dcalendar & build=$!
 swiftc -O -target "$(uname -m)-apple-macos15.0" -module-name Dock -emit-library -Xlinker -bundle \
     icon/dock.swift icon/day.swift -o $tmp/Dock & dock=$!
@@ -21,6 +28,7 @@ wait $dock
 wait $check
 
 rm -rf "$app"
+trap 'rm -rf "$app"' EXIT
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$plugin/Contents/MacOS" "$plugin/Contents/Resources"
 cp .build/dcalendar "$app/Contents/MacOS/Dcalendar"
 cp icon/app.plist "$app/Contents/Info.plist"
@@ -30,9 +38,10 @@ cp $tmp/pictures/*.png "$plugin/Contents/Resources/"
 xcrun actool "$PWD/$tmp/Dcalendar.icon" --compile "$PWD/$app/Contents/Resources" --app-icon Dcalendar --platform macosx \
     --minimum-deployment-target 15.0 --output-partial-info-plist "$PWD/$tmp/partial.plist" --warnings --errors --output-format human-readable-text
 test -f "$app/Contents/Resources/Assets.car"
-codesign --force --sign - "$plugin"
-codesign --force --sign - "$app"
+codesign --force --sign "${identity:--}" "$plugin"
+codesign --force --sign "${identity:--}" "$app"
 
 codesign --verify --deep --strict "$app"
 $tmp/dcalendar-check "$plugin" .build/dock.png
+trap - EXIT
 echo "Built $app. .build/dock.png shows its icon in the Dock today."
