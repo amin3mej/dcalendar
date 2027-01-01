@@ -60,6 +60,8 @@ priv fn show(move s: State, still: bool) -> u8 needs { ui.WindowHost, std.sys.St
 priv fn live(args: Vec<str>, fakes: bool) -> u8 needs { ui.WindowHost, ui.desktop.Host, Look, CommandKey, Safe, http.Client, std.tasks.Tasks, std.sys.Net, std.sys.Random, std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Process, Updates } {
     let file = "${std.sys.Env.var("HOME") ?? ""}/Library/Application Support/Dcalendar/google-client.json"
     let s = State { keys: .Reading, asks: [.ReadKeys], update: update_state(args), version: Updates.version() }
+    let seen = "${std.sys.Env.var("HOME") ?? ""}/Library/Application Support/Dcalendar/last-version"
+    read_news(mut s, seen)
     let loads = std.sync.Channel.new<Load>(0)
     let signs = std.sync.Channel.new<u64>(0)
     let keys = std.sync.Channel.new<KeyJob>(0)
@@ -114,6 +116,7 @@ priv fn live(args: Vec<str>, fakes: bool) -> u8 needs { ui.WindowHost, ui.deskto
             }
             if Look.check_asked() == 1 && !s.checking { s.checking = true; let _ = checks.send(true) }
             take_update(mut s, ready, std.sys.Clock.now())
+            offer_news(mut s, seen)
             forget_copied(mut s, std.sys.Clock.now())
             tell_time(mut s, mut zone)
             if next_load(s, now_s()) is .Some(i) {
@@ -288,6 +291,7 @@ priv fn follow(mut r: ui.app.Runner<ui.app.Main, Msg>, mut s: State) {
     if move slot is .Some(win) {
         let moved = see_call(win.session.scene, mut s)
         if follow_event(win.session.scene, mut s) { moved = true }
+        if measure_news(win.session.scene, mut s) { moved = true }
         r.restore_slot(ix, move win)
         if moved { r.invalidate(ui.app.MAIN) }
     }

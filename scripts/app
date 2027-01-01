@@ -6,6 +6,10 @@ app=$PWD/.build/Dcalendar.app
 plugin=$app/Contents/PlugIns/Dock.docktileplugin
 tmp=$PWD/.build/icon
 mkdir -p "$tmp"
+if [ -n "${VERSION:-}" ] && [ ! -f "${NEWS:-}" ]; then
+    echo "Take scripts/release from main. This one does not collect what is new." >&2
+    exit 1
+fi
 
 found=$(security find-identity -v -p codesigning)
 identity=$(git config dcalendar.identity || echo "$found" | awk '/"Apple Development: / { print $2 }')
@@ -36,6 +40,7 @@ if [ -n "${VERSION:-}" ]; then
     plutil -replace CFBundleShortVersionString -string "$VERSION" "$app/Contents/Info.plist"
     plutil -replace CFBundleVersion -string "$VERSION" "$app/Contents/Info.plist"
 fi
+cat "${NEWS:-/dev/null}" whats-new.txt > "$app/Contents/Resources/whats-new.txt"
 cp "$tmp"/Dock "$plugin/Contents/MacOS/Dock"
 cp icon/dock.plist "$plugin/Contents/Info.plist"
 cp "$tmp"/pictures/*.png "$plugin/Contents/Resources/"
