@@ -1,0 +1,341 @@
+namespace dcalendar
+
+test "when the answer to a new event is lost and Google has another version, the app shows that one and writes nothing" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = start()
+            defer d.r.close()
+            d.coffee()
+            Fake.trouble([.LostAnswer, .NoConnection])
+            d.save()
+            assert d.says("It is not clear if “Coffee with Sam” is saved.") && d.shows("Coffee with Sam, 16:00–16:30") && !d.shows("Undo")
+            Fake.change("5eed1", r#"{"summary":"Coffee at nine","attendees":[{"email":"sam@example.com"}]}"#)
+            d.click("Try again")
+            d.save()
+            sent("the same event number twice, and no other write", [coffee(), coffee()])
+            assert Fake.all() == ["me@example.com 5eed1 confirmed Coffee at nine"] && Fake.shows("5eed1").contains("sam@example.com")
+            assert d.shows("Coffee at nine, 16:00–16:30") && !d.says("Coffee with Sam, ") && d.says("Google has other details than you typed.") && !d.shows("Undo")
+        } }
+    }
+}
+
+test "a create that arrives late is never called not saved, and cannot end up in a second calendar" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.calendars(r#"{"id":"me@example.com","summary":"Me","selected":true,"accessRole":"owner"},{"id":"family","summary":"Family","selected":true,"accessRole":"owner"}"#)
+            let d = start()
+            defer d.r.close()
+            d.coffee()
+            Fake.trouble([.LateArrival])
+            d.save()
+            assert d.says("It is not clear if “Coffee with Sam” is saved.") && !d.says("not saved") && d.s.edit.draft is .None
+            d.undo_key()
+            d.pull(1, 965, 965)
+            d.write_text("Other")
+            d.pick("Family")
+            d.click("Create")
+            assert d.shows("First answer the question about “Coffee with Sam” at the bottom.")
+            d.save()
+            sent("only the first", [coffee()])
+            Fake.arrive()
+            d.type_key(ui.engine.HOST_KEY_ESCAPE)
+            d.click("Try again")
+            d.save()
+            assert Fake.all() == ["me@example.com 5eed1 confirmed Coffee with Sam"] && d.shows("“Coffee with Sam” is saved.")
+        } }
+    }
+}
+
+test "a question can be set aside with a clear text, and then the app writes again" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = start()
+            defer d.r.close()
+            d.coffee()
+            Fake.trouble([.LateArrival])
+            d.save()
+            d.click("Set aside")
+            assert d.says("“Coffee with Sam” can still appear in Google Calendar for a while. If you create it again, it could be there twice.") && !d.says("Coffee with Sam, ")
+            Fake.arrive()
+            d.load()
+            assert d.shows("Coffee with Sam, 16:00–16:30")
+            d.delete("Coffee with Sam, 16:00–16:30")
+            d.save()
+            assert cancelled("5eed1")
+        } }
+    }
+}
+
+test "Undo of a delete uses the version from the same answer, and never brings back a later deletion by somebody else" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, GYM)
+            let d = start()
+            defer d.r.close()
+            d.delete("Gym, 18:00–19:00")
+            d.save()
+            sent("one request with the proof in its answer", ["PATCH ${HERE}/gym?sendUpdates=none [\"v1\"] ${CANCEL}"])
+            Fake.change("gym", r#"{"status":"confirmed","summary":"Secret"}"#)
+            Fake.change("gym", r#"{"status":"cancelled"}"#)
+            d.click("Undo")
+            d.save()
+            assert cancelled("gym") && d.says("“Gym” is not back, because Google has another version of it.") && !d.says("Secret") && !d.shows("Undo")
+        } }
+    }
+}
+
+test "only events that you made yourself can be deleted on a shared calendar" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let at = r#""start":{"dateTime":"2027-01-05T17:00:00Z"},"end":{"dateTime":"2027-01-05T18:00:00Z"}"#
+            Fake.calendars(r#"{"id":"family","summary":"Family","selected":true,"accessRole":"writer"}"#)
+            Fake.add("family", "{\"id\":\"a\",\"summary\":\"Made by Sam\",\"status\":\"confirmed\",\"eventType\":\"default\",\"organizer\":{\"self\":true},\"creator\":{\"email\":\"sam@example.com\"},${at}}")
+            Fake.add("family", "{\"id\":\"b\",\"summary\":\"Made by nobody\",\"status\":\"confirmed\",\"eventType\":\"default\",\"organizer\":{\"self\":true},${at}}")
+            Fake.add("family", "{\"id\":\"c\",\"status\":\"confirmed\",\"summary\":\"No organizer\",\"creator\":{\"email\":\"me@example.com\"},${at}}")
+            Fake.add("family", "{\"id\":\"d\",\"summary\":\"Made by me\",\"status\":\"confirmed\",\"eventType\":\"default\",\"organizer\":{\"self\":true},\"creator\":{\"email\":\"me@example.com\"},${at}}")
+            let d = start()
+            defer d.r.close()
+            for name in ["Made by Sam", "Made by nobody", "No organizer"] {
+                d.click("${name}, 18:00–19:00")
+                std.test.assert_eq(name, d.shows("Close") && !d.shows("More"), true)
+                d.type_key(ui.engine.HOST_KEY_ESCAPE)
+            }
+            d.click("Made by me, 18:00–19:00")
+            assert d.shows("More")
+        } }
+    }
+}
+
+test "an event that is only planned for now cannot be deleted yet" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, GYM.replace("confirmed", "tentative"))
+            Fake.add(ME, r#"{"id":"bare","summary":"Bare","start":{"dateTime":"2027-01-06T17:00:00Z"},"end":{"dateTime":"2027-01-06T18:00:00Z"},"eventType":"default","organizer":{"self":true},"creator":{"email":"me@example.com"}}"#)
+            let d = start()
+            defer d.r.close()
+            d.click("Gym, 18:00–19:00")
+            assert d.shows("Close") && !d.shows("More")
+            d.type_key(ui.engine.HOST_KEY_ESCAPE)
+            d.click("Bare, 18:00–19:00")
+            assert d.shows("Close") && !d.shows("More")
+        } }
+    }
+}
+
+test "while one change is being saved nothing else is written, and Undo belongs to the last thing you did" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = start()
+            defer d.r.close()
+            d.coffee()
+            d.pull(1, 965, 965)
+            d.write_text("Lunch")
+            d.type_key(ui.engine.HOST_KEY_ENTER)
+            assert d.shows("“Coffee with Sam” is still being saved. Try again in a moment.")
+            Fake.trouble([.LostAnswer])
+            d.save()
+            sent("only the first", [coffee()])
+            d.click("Create")
+            d.save()
+            assert d.shows("Created “Lunch”.")
+            let _ = Fake.sent()
+            d.undo_key()
+            d.save()
+            assert Fake.all() == ["me@example.com 5eed1 confirmed Coffee with Sam", "me@example.com 5eed2 cancelled Lunch"]
+        } }
+    }
+}
+
+test "when Google has another version, the app shows that one, or says that it could not be loaded" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, GYM)
+            let d = start()
+            defer d.r.close()
+            Fake.change("gym", r#"{"summary":"Gym with Sam"}"#)
+            d.delete("Gym, 18:00–19:00")
+            d.save()
+            assert d.shows("Gym with Sam, 18:00–19:00") && d.says("You see the version from Google.")
+            Fake.change("gym", r#"{"summary":"Gym at ten"}"#)
+            d.delete("Gym with Sam, 18:00–19:00")
+            Fake.trouble([.Status { code: 0 }, .NoConnection])
+            d.save()
+            assert d.says("The version from Google is not shown yet.") && !d.says("You see the version") && !cancelled("gym")
+        } }
+    }
+}
+
+test "an open question about a removed account leaves room for the account's own Undo, and can be set aside" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = start()
+            defer d.r.close()
+            d.coffee()
+            Fake.trouble([.LateArrival])
+            d.save()
+            d.comma()
+            d.click("Remove me@example.com")
+            assert d.shows("Removed me@example.com.")
+            d.click("Undo")
+            d.type_key(ui.engine.HOST_KEY_ESCAPE)
+            assert d.shows("Try again") && d.s.accounts.len() == 1
+            d.comma()
+            d.click("Remove me@example.com")
+            d.type_key(ui.engine.HOST_KEY_ESCAPE)
+            d.click("Next week")
+            assert d.says("Its account was removed.") && !d.shows("Try again")
+            d.click("Set aside")
+            assert d.says("can still appear in Google Calendar") && d.s.edit.now is .None
+            d.click("Next week")
+            d.s.edit.now_s = 99
+            d.save()
+            sent("only the first", [coffee()])
+        } }
+    }
+}
+
+test "an event that is already deleted in Google is only called deleted, and Undo does nothing" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, GYM)
+            let d = start()
+            defer d.r.close()
+            Fake.change("gym", r#"{"status":"cancelled"}"#)
+            d.delete("Gym, 18:00–19:00")
+            d.save()
+            assert d.says("Google says that “Gym” is deleted. Dcalendar cannot undo that.") && !d.shows("Undo") && !d.shows("Gym, 18:00–19:00")
+            let _ = Fake.sent()
+            d.undo_key()
+            d.save()
+            sent("no return", [])
+            assert cancelled("gym")
+        } }
+    }
+}
+
+test "after an account is removed, nothing more is written to it" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = start()
+            defer d.r.close()
+            d.coffee()
+            d.save()
+            let _ = Fake.sent()
+            d.comma()
+            d.click("Remove me@example.com")
+            d.type_key(ui.engine.HOST_KEY_ESCAPE)
+            d.click("Next week")
+            d.undo_key()
+            d.save()
+            sent("no undo", [])
+            assert !cancelled("5eed1") && d.s.edit.last is .None
+        } }
+    }
+}
+
+test "a change that still waits is not sent after its account is removed, and its text stays" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = start()
+            defer d.r.close()
+            d.coffee()
+            d.comma()
+            d.click("Remove me@example.com")
+            d.save()
+            sent("nothing", [])
+            d.type_key(ui.engine.HOST_KEY_ESCAPE)
+            assert d.s.edit.unsaved.len() == 1
+        } }
+    }
+}
+
+test "a time that does not exist is shown at its real place before and after saving" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = start_on(std.time.Date { year: 2027, month: 3, day: 28 })
+            defer d.r.close()
+            d.pull(6, 615, 615)
+            d.write_text("X")
+            d.replace("Start", "02:30")
+            d.replace("End", "03:00")
+            mind_the_clock(mut d.s)
+            d.settle()
+            assert d.shows("The clock changes that night. The event is at 03:30–04:00.")
+            d.click("Create")
+            assert d.shows("X, 03:30–04:00") && !d.says("X, 02:30")
+            d.save()
+            sent("real time", ["${COFFEE}${body("5eed1", "X", "2027-03-28T01:30:00Z", "2027-03-28T02:00:00Z")}"])
+            assert d.shows("X, 03:30–04:00")
+            d.load()
+            assert d.all("X, 03:30–04:00").len() == 1
+        } }
+    }
+}
+
+test "C and Command-Z do nothing while Settings is open" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = start()
+            defer d.r.close()
+            d.coffee()
+            d.save()
+            let _ = Fake.sent()
+            d.comma()
+            d.type_key(99)
+            d.undo_key()
+            d.save()
+            sent("nothing", [])
+            assert d.s.edit.draft is .None && d.s.edit.last is .Some(_)
+        } }
+    }
+}
+
+test "C and Command-Z do nothing while search is open" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = start()
+            defer d.r.close()
+            d.coffee()
+            d.save()
+            let _ = Fake.sent()
+            d.click("Search")
+            d.type_key(99)
+            d.undo_key()
+            d.save()
+            sent("nothing", [])
+            assert d.s.search is .Some(_) && d.s.edit.draft is .None && d.s.edit.last is .Some(_) && !cancelled("5eed1")
+        } }
+    }
+}
+
+test "the window closes by itself when the last change is saved" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = start()
+            defer d.r.close()
+            d.coffee()
+            d.post(ui.engine.EV_QUIT, ui.QUIT_APP.to_u64(), 0, 0)
+            d.settle()
+            assert d.turns()
+            d.save()
+            assert !cancelled("5eed1") && Fake.shows("5eed1") != "" && !d.turns()
+        } }
+    }
+}
+
+test "an open question does not keep the window open" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = start()
+            defer d.r.close()
+            d.coffee()
+            d.post(ui.engine.EV_QUIT, ui.QUIT_APP.to_u64(), 0, 0)
+            d.settle()
+            Fake.trouble([.LostAnswer, .NoConnection])
+            d.save()
+            assert d.turns() && !d.s.edit.leaving && d.says("It is not clear if “Coffee with Sam” is saved.")
+            d.post(ui.engine.EV_QUIT, ui.QUIT_APP.to_u64(), 0, 0)
+            assert !d.turns()
+        } }
+    }
+}

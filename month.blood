@@ -175,6 +175,15 @@ priv fn week_row(s: State, first: i64, row: u64, h: f32, day_w: f32, mut v: ui.V
             symbol(mut v, "i", "chevron.right", 10.0, 9.0, SOFT)
         }
     }
+    v.row("empty", ui.Box { h: .Fill }) { mut v =>
+        v.spacer("gutter", fixed(GUTTER), fixed(1.0))
+        for d in 0..7i64 {
+            v.row_ix(d.to_u64(), ui.Box { h: .Fill }) { mut v =>
+                v.on_click(.Edit(.Day(first + d)))
+                v.decorative()
+            }
+        }
+    }
     v.stack("bars", ui.Box { h: .Fill }) { mut v =>
         for k in 0..bars.len() {
             if places[k].0 >= fit { continue }
@@ -218,7 +227,7 @@ priv fn week_row(s: State, first: i64, row: u64, h: f32, day_w: f32, mut v: ui.V
 pub fn month(s: State, mut v: ui.View<Msg>) {
     let (first, weeks) = s.span()
     let day_w = (v.width() - GUTTER - if s.panel { PANEL } else { 0.0 }) / 7.0
-    let noticed = notice(s) is .Some(n) && n.1 != ""
+    let noticed = notice(s) is .Some(n) && n.1 != "" && !(s.edit.said is .Some(said) && said.text == n.0)
     let h = (v.height() - TOP - if noticed { NOTICE } else { 0.0 }) / weeks.to_f32()
     v.col("month", ui.Box { h: .Fill }) { mut v =>
         v.row("names", ui.Box { h: fixed(46.0), align: .Center }) { mut v =>

@@ -128,7 +128,7 @@ pub fn App.serve(mut a: App) needs { std.sys.Host } {
     }
     let text = raw.to_str() ?? ""
     let body = text[(text.find("\r\n\r\n") ?? 0)..text.len()].trim()
-    let asked = "${header(text, "authorization")} ${text.lines()[0]} ${body}"
+    let asked = "${header(text, "authorization")} ${text.lines()[0]} if-match:${header(text, "if-match")} ${body}"
     a.asked.push(asked.clone())
     if a.hold == "" || !matches(asked, a.hold) { a.reply(move fd, asked); return }
     a.hold = ""

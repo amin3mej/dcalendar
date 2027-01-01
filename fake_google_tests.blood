@@ -1,0 +1,193 @@
+namespace dcalendar
+
+@derive(Copy, Eq) priv enum Trouble { NoConnection, LostAnswer, LateArrival, Status { code: u16 } }
+
+priv struct Row { calendar: str, id: str, version: u64, doc: std.json.Value }
+
+priv struct World { calendars: str, rows: Vec<Row>, troubles: Vec<Trouble>, log: Vec<str>, versions: u64, scope: str, keep: bool = false, late: Vec<http.ClientRequest> = [] }
+
+priv shareable service Fake {
+    fn add(calendar: str, doc: str)
+    fn calendars(list: str)
+    fn permission(scope: str)
+    fn trouble(next: Vec<Trouble>)
+    fn keep_calendar(keep: bool)
+    fn arrive()
+    fn all() -> Vec<str>
+    fn can_still_change() -> Vec<str>
+    fn touch(id: str)
+    fn change(id: str, doc: str)
+    fn forget(id: str)
+    fn shows(id: str) -> str
+    fn sent() -> Vec<str>
+    fn answer(req: http.ClientRequest) -> Result<(u16, str), bool>
+}
+
+priv fn field_of(v: std.json.Value, key: str) -> str {
+    match v.get_view(key) { .Some(x) => x.as_str() ?? "", .None => "" }
+}
+
+priv fn merged(base: std.json.Value, over: std.json.Value, clean: bool) -> std.json.Value {
+    let built = std.json.object()
+    if !clean && base is .Object { keys, values } {
+        for i in 0..keys.len() { if over.get_view(keys[i]) is .None { built.push(keys[i], values[i]) } }
+    }
+    if over is .Object { keys, values } {
+        for i in 0..keys.len() {
+            if values[i].is_null() { continue }
+            built.push(keys[i], if !clean && base.get_view(keys[i]) is .Some(o) && o.is_object() && values[i].is_object() { merged(o, values[i], false) } else { values[i].clone() })
+        }
+    }
+    built.finish()
+}
+
+priv fn Row.text(r: Row) -> str {
+    let extra = std.json.Value.parse("{\"id\":\"${r.id}\",\"etag\":\"\\\"v${r.version}\\\"\"}") ?? return ""
+    merged(r.doc, extra, false).encode()
+}
+
+priv fn World.answer(mut w: World, req: http.ClientRequest) -> (u16, str) {
+    let address = std.url.parse(req.url) ?? return (400, "{}")
+    let path = address.path
+    if req.url.contains("/token") { return (200, "{\"access_token\":\"t\",\"expires_in\":3600,\"scope\":\"${w.scope}\"}") }
+    if path.ends_with("/calendarList") { return (200, "{\"items\":[${w.calendars}]}") }
+    if path.ends_with("/v3/calendars") { return (200, r#"{"id":"test"}"#) }
+    let parts = path.split("/")
+    if parts.len() == 5 { return if w.keep { (500, "") } else { (204, "") } }
+    let calendar = std.text.from_utf8_lossy(std.enc.percent_decode_bytes(std.bytes.of_str(parts[4])) ?? [])
+    let id = if parts.len() > 6 { parts[6].clone() } else { "" }
+    let body = match req.body { .Json { data } => data.clone(), _ => "{}" }
+    let doc = std.json.Value.parse(body) ?? return (400, "{}")
+    if req.method is .Get && id == "" {
+        let items = w.rows.filter({ r => r.calendar == calendar && field_of(r.doc, "status") != "cancelled" }).map({ r => r.text() })
+        return (200, "{\"items\":[${std.text.join(items, ",")}]}")
+    }
+    if req.method is .Post {
+        let new = field_of(doc, "id")
+        if w.rows.any({ r => r.calendar == calendar && r.id == new }) { return (409, "{}") }
+        w.versions += 1
+        let whose = std.json.Value.parse("{\"creator\":{\"email\":\"me@example.com\"},\"eventType\":\"default\",\"organizer\":{\"self\":true},\"status\":\"confirmed\"}") ?? return (500, "")
+        w.rows.push(Row { calendar, id: new, version: w.versions, doc: merged(whose, doc, false) })
+        return (200, w.rows[w.rows.len() - 1].text())
+    }
+    let .Some(i) = w.rows.find_index({ r => r.calendar == calendar && r.id == id }) else { return (404, "{}") }
+    if req.method is .Get { return (200, w.rows[i].text()) }
+    let gone = field_of(w.rows[i].doc, "status") == "cancelled"
+    if req.method is .Delete && gone { return (410, "{}") }
+    if req.headers.get("If-Match") != .Some("\"v${w.rows[i].version}\"") { return (412, "{}") }
+    w.versions += 1
+    w.rows[i].version = w.versions
+    if req.method is .Delete {
+        w.rows[i].doc = merged(w.rows[i].doc, std.json.Value.parse(r#"{"status":"cancelled"}"#) ?? return (500, ""), false)
+        return (204, "")
+    }
+    w.rows[i].doc = merged(w.rows[i].doc, doc, req.method is .Put)
+    (200, w.rows[i].text())
+}
+
+priv fn new_world() -> std.sync.Shared<std.sync.Mutex<World>> {
+    std.sync.Shared.new_mutex<World>(World {
+        calendars: r##"{"id":"me@example.com","summary":"My work","backgroundColor":"#9fe1e7","selected":true,"accessRole":"owner"}"##
+        rows: [], troubles: [], log: [], versions: 0, scope: "${SCOPE_CALENDARS} ${SCOPE_EVENTS}"
+    })
+}
+
+priv layer FakeWorld: Fake {
+    let world: std.sync.Shared<std.sync.Mutex<World>> = new_world()
+    fn add(calendar: str, doc: str) {
+        std.sync.Shared.with_mutex<World, ()>(world, |mut w: World| {
+            let parsed = std.json.Value.parse(doc) ?? return
+            w.versions += 1
+            w.rows.push(Row { calendar: calendar.clone(), id: field_of(parsed, "id"), version: w.versions, doc: parsed })
+        })
+    }
+    fn calendars(list: str) { std.sync.Shared.with_mutex<World, ()>(world, |mut w: World| { w.calendars = list.clone() }) }
+    fn permission(scope: str) { std.sync.Shared.with_mutex<World, ()>(world, |mut w: World| { w.scope = scope.clone() }) }
+    fn trouble(next: Vec<Trouble>) { std.sync.Shared.with_mutex<World, ()>(world, |mut w: World| { w.troubles = next.clone() }) }
+    fn arrive() {
+        std.sync.Shared.with_mutex<World, ()>(world, |mut w: World| { for req in std.mem.take(mut w.late) { let _ = w.answer(req) } })
+    }
+    fn can_still_change() -> Vec<str> {
+        std.sync.Shared.with_mutex<World, Vec<str>>(world, |mut w: World| -> Vec<str> {
+            let out: Vec<str> = []
+            for req in w.late {
+                let doc = match req.body { .Json { data } => std.json.Value.parse(data) ?? std.json.Value.Null, _ => std.json.Value.Null }
+                if req.method is .Post {
+                    if !w.rows.any({ r => r.id == field_of(doc, "id") }) { out.push(field_of(doc, "summary")) }
+                } else {
+                    for r in w.rows { if req.url.contains("/${r.id}?") && req.headers.get("If-Match") == .Some("\"v${r.version}\"") { out.push(field_of(r.doc, "summary")) } }
+                }
+            }
+            out
+        })
+    }
+    fn all() -> Vec<str> {
+        std.sync.Shared.with_mutex<World, Vec<str>>(world, |mut w: World| -> Vec<str> { w.rows.map({ r => "${r.calendar} ${r.id} ${field_of(r.doc, "status")} ${field_of(r.doc, "summary")}" }) })
+    }
+    fn keep_calendar(keep: bool) { std.sync.Shared.with_mutex<World, ()>(world, |mut w: World| { w.keep = keep }) }
+    fn touch(id: str) {
+        std.sync.Shared.with_mutex<World, ()>(world, |mut w: World| {
+            w.versions += 1
+            for r in mut w.rows { if r.id == id { r.version = w.versions } }
+        })
+    }
+    fn forget(id: str) { std.sync.Shared.with_mutex<World, ()>(world, |mut w: World| { w.rows.retain({ r => r.id != id }) }) }
+    fn change(id: str, doc: str) {
+        std.sync.Shared.with_mutex<World, ()>(world, |mut w: World| {
+            let parsed = std.json.Value.parse(doc) ?? return
+            w.versions += 1
+            for r in mut w.rows { if r.id == id { r.version = w.versions; r.doc = merged(r.doc, parsed, false) } }
+        })
+    }
+    fn shows(id: str) -> str {
+        std.sync.Shared.with_mutex<World, str>(world, |mut w: World| -> str {
+            for r in w.rows { if r.id == id { return r.doc.encode() } }
+            ""
+        })
+    }
+    fn sent() -> Vec<str> { std.sync.Shared.with_mutex<World, Vec<str>>(world, |mut w: World| -> Vec<str> { std.mem.take(mut w.log) }) }
+    fn answer(req: http.ClientRequest) -> Result<(u16, str), bool> {
+        std.sync.Shared.with_mutex<World, Result<(u16, str), bool>>(world, |mut w: World| -> Result<(u16, str), bool> {
+            let changes = !req.url.contains("/token") && !(req.method is .Get)
+            if changes {
+                let body = match req.body { .Json { data } => data.clone(), _ => "" }
+                let tail = req.url.replace("${API}/calendars/", "")
+                let verb = match req.method { .Post => "POST", .Put => "PUT", .Patch => "PATCH", .Delete => "DELETE", _ => "OTHER" }
+                w.log.push("${verb} ${tail} [${req.headers.get("If-Match") ?? "no version"}] ${body}")
+            }
+            if w.troubles.len() > 0 && !req.url.contains("/token") {
+                let now = w.troubles.remove(0) catch { _ => return .Err(false) }
+                match now {
+                    .NoConnection => return .Err(false)
+                    .LostAnswer => { let _ = w.answer(req); return .Err(true) }
+                    .LateArrival => { w.late.push(req.clone()); return .Err(true) }
+                    .Status { code } => if code != 0 { return .Ok((code, "{}")) }
+                }
+            }
+            .Ok(w.answer(req))
+        })
+    }
+}
+
+priv layer GoogleInMemory: http.Client needs { Fake, http.Client, http.ClientStubCtrl } {
+    fn open(req: http.ClientRequest) -> http.OpenedResponse fails { http.ClientError } {
+        http.ClientStubCtrl.set_default_reply(.Some(match Fake.answer(req) {
+            .Ok((status, body)) => http.StubReply.Ok { status, body: std.bytes.of_str(body) }
+            .Err(sent) => http.StubReply.Err { kind: if sent { .Transport { detail: "lost" } } else { .Dns { host: "x", detail: "" } } }
+        }))
+        http.Client.open(req)?
+    }
+    fn read_body(mut handle: http.BodyHandle, max_bytes: u64) -> http.ClientBodyChunk fails { http.ClientError } { http.Client.read_body(mut handle, max_bytes)? }
+    fn close_body(move handle: http.BodyHandle) fails { http.ClientError } { http.Client.close_body(move handle)? }
+    fn execute_all(reqs: [http.ClientRequest], _max: u64) -> Vec<Result<http.ClientResponse, http.ClientError>> {
+        let out: Vec<Result<http.ClientResponse, http.ClientError>> = []
+        for req in reqs {
+            http.ClientStubCtrl.set_default_reply(.Some(match Fake.answer(req) {
+                .Ok((status, body)) => http.StubReply.Ok { status, body: std.bytes.of_str(body) }
+                .Err(_) => http.StubReply.Err { kind: .Dns { host: "x", detail: "" } }
+            }))
+            out.push(try http.Client.execute(req))
+        }
+        out
+    }
+}

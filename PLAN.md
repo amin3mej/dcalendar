@@ -1,10 +1,10 @@
 # Plan
 
 ## Where we are
-The Mac week view works, light or dark as the Mac is, with real Google calendars, from more than one account. The month view and the mini month work too. Settings adds and removes accounts and remembers which calendars you show. Search finds events in every account. Keys work in the week and in the month, and holding Command shows them. Day is drawn but does nothing yet.
+The Mac week view works, light or dark as the Mac is, with real Google calendars, from more than one account. The month view and the mini month work too. Settings adds and removes accounts and remembers which calendars you show. Search finds events in every account. Keys work in the week and in the month, and holding Command shows them. You can create and delete events, with Undo. Day is drawn but does nothing yet.
 
 ## Next
-1. Event details, create, edit, move, Undo, with the key Command-Z. Edit also adds "Repeats" and the reminder to the details.
+1. Move, change the length and edit, with Undo. Then guests and repeated events, and "Repeats" and the reminder in the details. Until then these events are read-only.
 2. iPhone.
 
 ## Known limits
@@ -13,6 +13,15 @@ The Mac week view works, light or dark as the Mac is, with real Google calendars
 - A month day with more events than fit shows how many are left out. A click opens that week. Add a list of the day if that is too slow.
 - Loaded weeks stay in memory until the app quits, with their notes and guests. Keep only the newest ones if the app gets too large after long browsing.
 - Google is asked once for a whole month, with one request for each calendar. Ask for the months before and after in advance if moving feels slow.
+- Undo is for the last change only, for 10 seconds.
+- Only simple events can be changed for now: one time, confirmed, without guests and without a call, made by you, and with no detail that the app does not know. Everything else is read-only.
+- When you set a question aside, the event can still arrive at Google later. For one hour the app knows it, and the same event typed again is not doubled. After a restart it has forgotten the question: then the same event typed again can be there twice.
+- The app saves one change at a time. While it is not clear if a change arrived, it writes nothing else until you try again or set it aside.
+- When an answer from Google gets lost, there is no Undo for that change.
+- Quitting with a half-typed event loses its text.
+- Notes for a new event are one line. Editing adds more lines.
+- While you drag in the grid, it does not scroll by itself.
+- Changing "this and all following" events of a repeated event is left out. Google needs two separate changes for it.
 - Tinted and clear Dock icons show as light or dark. Draw them when the owner uses that style.
 - Search looks two years back and one year ahead. It asks Google once for each shown calendar after a pause of 0.3 seconds in typing.
 - Google does not document how it matches parts of words. Parts of words are only sure to match in weeks that are already loaded. Try it with a real calendar before changing this.

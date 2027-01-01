@@ -7,6 +7,7 @@ priv enum News {
     Loaded { id: u64, first: i64, got: Result<Loaded, Problem> }
     Keys { got: Result<Vec<Login>, Keys> }
     Saved { ok: bool }
+    Written { got: Verdict }
     Found { number: u64, id: u64, got: Result<Hits, Problem> }
 }
 
@@ -53,6 +54,7 @@ priv fn show(move s: State, still: bool) -> u8 needs { ui.WindowHost, std.sys.St
         if !told { told = true; std.sys.Stdio.eprintln("Dcalendar shows sample data.") }
         follow(mut r, mut s)
         scroll(mut r, mut s)
+        pretend(mut s)
     }
     if r.has_open_error(ui.app.MAIN) { 2 } else { 0 }
 }
@@ -60,6 +62,7 @@ priv fn show(move s: State, still: bool) -> u8 needs { ui.WindowHost, std.sys.St
 priv fn live(args: Vec<str>, fakes: bool) -> u8 needs { ui.WindowHost, ui.desktop.Host, Look, CommandKey, Safe, http.Client, std.tasks.Tasks, std.sys.Net, std.sys.Random, std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Process, Updates } {
     let file = "${std.sys.Env.var("HOME") ?? ""}/Library/Application Support/Dcalendar/google-client.json"
     let s = State { keys: .Reading, asks: [.ReadKeys], update: update_state(args), version: Updates.version() }
+    s.edit.seed = std.enc.hex_str(std.sys.Random.bytes(16) ?? return 2)
     let seen = "${std.sys.Env.var("HOME") ?? ""}/Library/Application Support/Dcalendar/last-version"
     read_news(mut s, seen)
     let choices = "${std.sys.Env.var("HOME") ?? ""}/Library/Application Support/Dcalendar/settings.json"
@@ -67,12 +70,14 @@ priv fn live(args: Vec<str>, fakes: bool) -> u8 needs { ui.WindowHost, ui.deskto
     let loads = std.sync.Channel.new<Load>(0)
     let signs = std.sync.Channel.new<u64>(0)
     let keys = std.sync.Channel.new<KeyJob>(0)
+    let saves = std.sync.Channel.new<Job>(0)
     let queries = std.sync.Channel.new<Query>(0)
     let news = std.sync.Channel.new<News>(0)
     let ready = std.sync.Channel.new<str>(0)
     let checks = std.sync.Channel.new<bool>(0)
     let code: u8 = scope {
         let loader = fork { load_worker(file, loads, news) }
+        let saver = fork { save_worker(file, saves, news) }
         let finder = fork { search_worker(file, queries, news) }
         let signer = fork { sign_worker(file, signs, news) }
         let keeper = fork { key_worker(keys, news) }
@@ -95,6 +100,7 @@ priv fn live(args: Vec<str>, fakes: bool) -> u8 needs { ui.WindowHost, ui.deskto
                     .Loaded { id, first, got } => arrived(mut s, id, first, now_s(), move got)
                     .Keys { got } => keys_read(mut s, got)
                     .Saved { ok } => { s.saving -= 1; s.keys = if ok { .Ready } else { .Unsaved } }
+                    .Written { got } => { s.saving -= 1; google_answered(mut s, move got) }
                     .Found { number, id, got } => found(mut s, number, id, move got)
                 }
             }
@@ -122,6 +128,9 @@ priv fn live(args: Vec<str>, fakes: bool) -> u8 needs { ui.WindowHost, ui.deskto
             offer_news(mut s, seen)
             forget_copied(mut s, std.sys.Clock.now())
             tell_time(mut s, mut zone)
+            mind_the_clock(mut s)
+            close_when_saved(mut r, s)
+            if next_job(mut s) is .Some(job) { s.saving += 1; let _ = saves.send(job) }
             if next_load(s, now_s()) is .Some(i) {
                 s.loading = true
                 let (first, weeks) = s.span()
@@ -140,18 +149,21 @@ priv fn live(args: Vec<str>, fakes: bool) -> u8 needs { ui.WindowHost, ui.deskto
         queries.close()
         signs.close()
         keys.close()
+        saves.close()
         checks.close()
         loader.cancel()
         finder.cancel()
         signer.cancel()
         updater.cancel()
         keeper.join_ok()
+        saver.join_ok()
         if failed { 2 } else { 0 }
     }
     loads.release()
     queries.release()
     signs.release()
     keys.release()
+    saves.release()
     news.release()
     ready.release()
     checks.release()
@@ -214,6 +226,21 @@ priv fn load_worker(file: str, loads: std.sync.Channel<Load>, news: std.sync.Cha
     }
 }
 
+priv fn save_worker(file: str, saves: std.sync.Channel<Job>, news: std.sync.Channel<News>) needs { http.Client, std.sys.Clock, std.sys.Fs } {
+    let tokens: Map<str, Option<Token>> = Map.new()
+    while true {
+        let job = saves.recv() catch { std.sync.ChannelClosed {} => return }
+        let token = tokens.lookup(job.login.refresh) ?? .None
+        let got: Result<Client, Problem> = try read_client(file)
+        let outcome = match got {
+            .Ok(client) => write(client, job, mut token)
+            .Err(p) => Verdict.Refused { why: why(p) }
+        }
+        tokens.insert(job.login.refresh.clone(), token)
+        let _ = news.send(.Written { got: outcome })
+    }
+}
+
 priv fn sign_worker(file: str, signs: std.sync.Channel<u64>, news: std.sync.Channel<News>) needs { http.Client, std.sys.Net, std.sys.Random, std.sys.Clock, std.sys.Fs } {
     while true {
         let attempt = signs.recv() catch { std.sync.ChannelClosed {} => return }
@@ -238,7 +265,7 @@ priv fn key_worker(keys: std.sync.Channel<KeyJob>, news: std.sync.Channel<News>)
 @derive(std.Json) priv struct ClientFile { installed: ClientKeys }
 @derive(std.Json) priv struct ClientKeys { client_id: str, client_secret: str }
 
-priv fn read_client(file: str) -> Client needs { std.sys.Fs } fails { Problem } {
+pub fn read_client(file: str) -> Client needs { std.sys.Fs } fails { Problem } {
     let missing = "The Google client file is missing or damaged."
     let text = std.sys.Fs.read_text(file) catch { _ => fail .Google { why: missing } }
     let keys = std.json.decode<ClientFile>(text) catch { std.json.Bad { .. } => fail .Google { why: missing } }
@@ -249,6 +276,8 @@ priv fn tell_time(mut s: State, mut zone: Option<(str, i64)>) needs { std.sys.Cl
     let t = std.sys.Clock.wall()
     let at = std.time.local(t) ?? std.time.utc(t)
     s.new_day(at.date)
+    s.edit.now_s = t.ns / 1_000_000_000
+    let_undo_end(mut s)
     s.now_min = at.time.hour.to_i64() * 60 + at.time.minute.to_i64()
     let noon = s.first() * 86400 + 43200
     in_place(mut s, std.sys.Fs.read_link("/etc/localtime") ?? "")
@@ -260,13 +289,24 @@ priv fn tell_time(mut s: State, mut zone: Option<(str, i64)>) needs { std.sys.Cl
 }
 
 priv fn shell(s: State, mut sh: ui.app.Shell<ui.app.Main, Msg>) {
+    let busy = s.edit.busy() && !s.sample
     sh.window_with(ui.app.MAIN, "Dcalendar", ui.app.WindowSpec {
-        kind: .Standard { initial_size: ui.Size { w: 1384.0, h: 852.0 }, min: .Some(ui.Size { w: 1180.0, h: 480.0 }), toolbar: .Unified {} }
+        kind: .Standard { initial_size: ui.Size { w: 1384.0, h: 852.0 }, min: .Some(ui.Size { w: 1180.0, h: 480.0 }), toolbar: .Unified {}, close: if busy { .Ask } else { .Close } }
         theme: if s.light { .Light } else { .Dark }
     })
     sh.traffic_light_inset(ui.TrafficLightInset { start: 21.0, top: 24.0 })
-    if !s.sample { sh.every("tick", std.time.millis(if s.loading || s.checking || s.sign_in is .Waiting | .Finishing || s.keys is .Reading || (s.search is .Some(q) && q.waiting.len() > 0) || (s.details is .Some(d) && d.copied != "") { 100 } else { 2000 }), .Tick) }
+    if busy {
+        sh.on_close(.Edit(.Quit))
+        sh.on_quit(.Edit(.Quit))
+    }
+    if !s.sample { sh.every("tick", std.time.millis(if busy || s.loading || s.checking || s.sign_in is .Waiting | .Finishing || s.keys is .Reading || (s.search is .Some(q) && q.waiting.len() > 0) || (s.details is .Some(d) && d.copied != "") { 100 } else { 2000 }), .Tick) }
 }
+
+priv fn pretend(mut s: State) {
+    if s.edit.now.clone() is .Some(c) && c.unsure == "" { s.edit.now = .Some(Change { sent: true, ..c }); google_answered(mut s, .Saved { etag: "sample" }) }
+}
+
+pub fn close_when_saved(mut r: ui.app.Runner<ui.app.Main, Msg>, s: State) { if s.edit.leaving && !s.edit.busy() { r.request_quit() } }
 
 priv fn scroll(mut r: ui.app.Runner<ui.app.Main, Msg>, mut s: State) {
     let moved = s.search is .Some(q) && q.moved
@@ -287,7 +327,7 @@ priv fn scroll(mut r: ui.app.Runner<ui.app.Main, Msg>, mut s: State) {
     if s.search is .Some(q) { s.search = .Some(Search { moved: false, ..q.clone() }) }
 }
 
-priv fn follow(mut r: ui.app.Runner<ui.app.Main, Msg>, mut s: State) {
+priv fn follow(mut r: ui.app.Runner<ui.app.Main, Msg>, mut s: State) needs { ui.WindowHost } {
     if s.to_morning { return }
     let .Some(ix) = r.find_slot(ui.app.MAIN) else { return }
     let slot = r.take_slot(ix)
@@ -297,5 +337,6 @@ priv fn follow(mut r: ui.app.Runner<ui.app.Main, Msg>, mut s: State) {
         if measure_news(win.session.scene, mut s) { moved = true }
         r.restore_slot(ix, move win)
         if moved { r.invalidate(ui.app.MAIN) }
+        else if s.edit.focus && s.details is .Some(d) && d.anchor.w > 0.0 && d.content_h > 0.0 { let _ = r.send(mut s, ui.app.MAIN, .Edit(.Focus), on) }
     }
 }

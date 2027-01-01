@@ -1,0 +1,7 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+PATH="$HOME/.blood/bin:$PATH"
+mkdir -p .build
+blood build dcalendar.google_trial.main -o .build/try-google
+.build/try-google "$@"

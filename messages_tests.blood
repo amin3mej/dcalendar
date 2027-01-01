@@ -1,0 +1,188 @@
+namespace dcalendar
+
+test "news ends by itself, and a sign-out, a lost connection and Restart are not hidden by it" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, GYM)
+            let d = start()
+            defer d.r.close()
+            Fake.change("gym", r#"{"location":"Room 2"}"#)
+            d.delete("Gym, 18:00–19:00")
+            d.save()
+            assert d.says("“Gym” changed in Google, so it was not deleted.")
+            d.s.accounts[0].problem = .SignedOut
+            d.settle()
+            assert d.says("Google signed you out of me@example.com.") && d.shows("Sign in") && !d.says("so it was not deleted")
+            d.s.accounts[0].problem = .Offline
+            d.settle()
+            assert d.says("No connection to Google.") && !d.says("so it was not deleted")
+            d.s.accounts[0].problem = .None
+            d.s.update = .Ready { version: "9.9.9" }
+            d.settle()
+            assert d.says("so it was not deleted") && !d.shows("Restart")
+            d.s.edit.now_s += 20
+            let_undo_end(mut d.s)
+            d.settle()
+            assert !d.says("so it was not deleted") && d.shows("Restart")
+        } }
+    }
+}
+
+test "without a connection, an open question and the warning after Set aside are still shown" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = start()
+            defer d.r.close()
+            d.coffee()
+            Fake.trouble([.LateArrival, .NoConnection])
+            d.save()
+            d.s.accounts[0].problem = .Offline
+            d.settle()
+            assert d.says("It is not clear if “Coffee with Sam” is saved.") && d.shows("Try again")
+            d.click("Set aside")
+            d.s.accounts[0].problem = .Offline
+            d.settle()
+            assert d.says("it could be there twice")
+            d.s.edit.now_s += 20
+            let_undo_end(mut d.s)
+            d.settle()
+            assert d.says("No connection to Google.")
+        } }
+    }
+}
+
+test "after a new sign-in the app no longer asks for one, also not in the form" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, GYM)
+            Fake.permission(SCOPE_CALENDARS)
+            let d = start()
+            defer d.r.close()
+            d.coffee()
+            d.save()
+            assert d.says("Not saved. Sign in once more")
+            d.click("Sign in")
+            Fake.permission("${SCOPE_CALENDARS} ${SCOPE_EVENTS}")
+            signed_in(mut d.s, d.s.attempt, .Ok(Login { email: ME, refresh: "r2" }))
+            d.load()
+            assert !d.says("Sign in once more")
+            if d.shows("Open") { d.click("Open") }
+            assert d.s.edit.draft is .Some(x) && x.title == "Coffee with Sam" && !d.says("Sign in once more")
+            d.type_key(ui.engine.HOST_KEY_ENTER)
+            d.save()
+            assert Fake.all().contains("me@example.com 5eed1 confirmed Coffee with Sam")
+        } }
+    }
+}
+
+test "notes that are typed the second time are kept when Google already has the event without them" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = start()
+            defer d.r.close()
+            d.coffee()
+            Fake.trouble([.LateArrival])
+            d.save()
+            d.click("Set aside")
+            Fake.arrive()
+            d.pull(3, 965, 965)
+            d.write_text("Coffee with Sam")
+            d.click("More options")
+            d.replace("Notes", "Bring the contract")
+            d.type_key(ui.engine.HOST_KEY_ENTER)
+            d.save()
+            assert Fake.all() == ["me@example.com 5eed1 confirmed Coffee with Sam"]
+            assert d.says("This event is in your calendar with other details. Create makes a second one.")
+            assert d.s.edit.draft is .Some(x) && x.notes == "Bring the contract" && x.id != "5eed1"
+            d.type_key(ui.engine.HOST_KEY_ENTER)
+            d.save()
+            assert Fake.all().len() == 2 && Fake.all().any({ r => Fake.shows(r.split(" ")[1]).contains("Bring the contract") })
+        } }
+    }
+}
+
+test "an event that was deleted elsewhere before you create it again keeps its text" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = start()
+            defer d.r.close()
+            d.coffee()
+            Fake.trouble([.LateArrival])
+            d.save()
+            d.click("Set aside")
+            Fake.arrive()
+            Fake.change("5eed1", CANCEL)
+            d.coffee()
+            d.save()
+            assert d.says("Google says that this event is deleted. Create makes a new one.") && d.s.edit.draft is .Some(x) && x.title == "Coffee with Sam"
+            d.type_key(ui.engine.HOST_KEY_ENTER)
+            d.save()
+            assert cancelled("5eed1") && Fake.all().filter({ r => r.contains(" confirmed ") }).len() == 1
+        } }
+    }
+}
+
+test "the same event typed again after its Undo was set aside is there once, whoever is first" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            for first in [true, false] {
+                Fake.forget("gym")
+                Fake.add(ME, GYM)
+                let d = start()
+                defer d.r.close()
+                d.delete("Gym, 18:00–19:00")
+                d.save()
+                d.click("Undo")
+                Fake.trouble([.LateArrival])
+                d.save()
+                d.click("Set aside")
+                assert d.says("“Gym” may be back or not.")
+                if first { Fake.arrive() }
+                d.pull(1, 1080, 1140)
+                d.write_text("Gym")
+                d.click("More options")
+                d.replace("Place", "Hall 3")
+                d.type_key(ui.engine.HOST_KEY_ENTER)
+                d.save()
+                if !first { Fake.arrive() }
+                assert Fake.all() == ["me@example.com gym confirmed Gym"]
+                assert d.s.edit.draft is .Some(x) && x.place == "Hall 3" && d.says("This event is in your calendar with other details.")
+            }
+        } }
+    }
+}
+
+test "the news after an update waits while the form is open, an event is being saved or a question is open" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = start()
+            defer d.r.close()
+            d.s.version = "0.7.0"
+            d.s.news = news_in("0.7.0 Drag in the week to create an event.")
+            d.s.updated_from = "0.6.0"
+            d.pull(3, 965, 965)
+            d.write_text("Coffee with Sam")
+            offer_news(mut d.s, "seen")
+            assert d.s.whats_new is .None && d.s.edit.draft is .Some(_)
+            d.type_key(ui.engine.HOST_KEY_ENTER)
+            offer_news(mut d.s, "seen")
+            assert d.s.whats_new is .None && d.s.edit.busy()
+            Fake.trouble([.LateArrival, .NoConnection])
+            d.save()
+            offer_news(mut d.s, "seen")
+            assert d.s.whats_new is .None && d.s.edit.asks()
+            d.click("Try again")
+            d.save()
+            offer_news(mut d.s, "seen")
+            assert d.s.whats_new is .None && d.says("Coffee with Sam")
+            d.s.edit.now_s += 20
+            let_undo_end(mut d.s)
+            d.settle()
+            offer_news(mut d.s, "seen")
+            d.settle()
+            assert d.s.whats_new is .Some(_) && d.says("Drag in the week to create an event.")
+            d.click("OK")
+            assert d.s.whats_new is .None
+        } }
+    }
+}

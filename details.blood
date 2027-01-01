@@ -4,7 +4,7 @@ pub struct Details {
     id: str, day: u64
     anchor: ui.Rect = ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
     content_h: f32 = 0.0
-    copied: str = ""
+    copied: str = "", menu: bool = false
     crowded: bool = false
 }
 
@@ -36,6 +36,8 @@ priv fn content_id() -> ui.Id { details_id().child("scroll").child("content") }
 
 pub fn Details.monday(d: Details, s: State) -> i64 { s.span().0 + (d.day / 7).to_i64() * 7 }
 
+priv fn Details.width(d: Details) -> f32 { if d.id == DRAFT { FORM_W } else { WIDTH } }
+
 priv fn event_id(s: State, e: Event, ix: u64, day: u64) -> ui.Id {
     if s.view is .Month { month_event_id(e, ix, day) }
     else if e.all_day { ui.key("root").child("app").child("body").child("week").child("all-day").index(ix).child("event") }
@@ -52,7 +54,7 @@ pub fn follow_event(scene: ui.Scene<Msg>, mut s: State) -> bool {
     }
     if !events[ix].all_day && part_of(events[ix], (d.day % 7).to_i64()) is .None { s.details = .None; return true }
     let drawn = scene.rect_of(event_id(s, events[ix], ix, d.day))
-    let crowded = drawn is .None && s.view is .Month && (d.anchor.w == 0.0 || d.crowded)
+    let crowded = drawn is .None && s.view is .Month && (d.anchor.w == 0.0 || d.crowded || d.id == DRAFT)
     let .Some(anchor) = (if crowded { scene.rect_of(month_day_id(d.day)) } else { drawn }) else {
         if s.view is .Week || d.anchor.w == 0.0 { return false }
         s.details = .None
@@ -62,12 +64,21 @@ pub fn follow_event(scene: ui.Scene<Msg>, mut s: State) -> bool {
         let .Some(grid) = scene.rect_of(grid_id()) else { return false }
         let top = std.num.max(anchor.y, grid.y)
         let bottom = std.num.min(anchor.y + anchor.h, grid.y + grid.h)
-        if bottom <= top { s.details = .None; return true }
+        if bottom <= top {
+            if d.id != DRAFT { s.details = .None; return true }
+            top = if anchor.y < grid.y { grid.y } else { grid.y + grid.h - 1.0 }
+            bottom = top + 1.0
+        }
         anchor = ui.Rect { x: anchor.x, y: top, w: anchor.w, h: bottom - top }
     }
+    let changed = anchored(mut s, d, anchor, crowded, scene)
+    changed
+}
+
+priv fn anchored(mut s: State, d: Details, anchor: ui.Rect, crowded: bool, scene: ui.Scene<Msg>) -> bool {
     let content_h = if scene.rect_of(content_id()) is .Some(r) { r.h } else { 0.0 }
     if anchor == d.anchor && content_h == d.content_h { return false }
-    s.details = .Some(Details { anchor, content_h, crowded, ..d })
+    s.details = .Some(Details { anchor, content_h, crowded, ..d.clone() })
     true
 }
 
@@ -84,55 +95,58 @@ priv fn event_of_key(s: State, monday: i64, id: str) -> Option<(Event, Calendar)
 
 @derive(Copy) priv enum Side { Right, Left, Below }
 
-priv fn place(at: ui.Rect, h: f32, win_w: f32, win_h: f32) -> (Side, f32, f32) {
+priv fn place(at: ui.Rect, width: f32, h: f32, win_w: f32, win_h: f32) -> (Side, f32, f32) {
     let beside = std.f32.clamp(at.y + at.h / 2.0 - h * 0.35, WINDOW_GAP, std.num.max(win_h - WINDOW_GAP - h, WINDOW_GAP))
     let right = at.x + at.w + EVENT_GAP
-    if right + WIDTH + WINDOW_GAP <= win_w { return (.Right, right, beside) }
-    let left = at.x - EVENT_GAP - WIDTH
+    if right + width + WINDOW_GAP <= win_w { return (.Right, right, beside) }
+    let left = at.x - EVENT_GAP - width
     if left >= WINDOW_GAP { return (.Left, left, beside) }
-    let x = std.f32.clamp(at.x + at.w / 2.0 - WIDTH / 2.0, WINDOW_GAP, win_w - WINDOW_GAP - WIDTH)
+    let x = std.f32.clamp(at.x + at.w / 2.0 - width / 2.0, WINDOW_GAP, win_w - WINDOW_GAP - width)
     (.Below, x, std.num.max(std.num.min(at.y + at.h + EVENT_GAP, win_h - WINDOW_GAP - h), WINDOW_GAP))
 }
 
 pub fn details(s: State, mut v: ui.View<Msg>) {
     let .Some(d) = s.details else { return }
-    let .Some((e, calendar)) = event_of_key(s, d.monday(s), d.id) else { return }
+    let (e, calendar) = if d.id == DRAFT { (draft_in(s, d.monday(s)) ?? return, Calendar { id: "", name: "", color: PLAIN }) } else { event_of_key(s, d.monday(s), d.id) ?? return }
+    let mine = changeable(s, d.id, d.monday(s)) is .Some(_)
+    let wide = d.width()
     let ready = d.content_h > 0.0 && d.anchor.w > 0.0
     let win_w = v.width()
     let win_h = v.height()
     let room = std.num.min(win_h - 2.0 * WINDOW_GAP, MAX_HEIGHT)
     let h = if ready { std.num.min(d.content_h, room) } else { room }
-    let (side, x, y) = place(d.anchor, h, win_w, win_h)
+    let (side, x, y) = place(d.anchor, wide, h, win_w, win_h)
     let c = ink(e.color ?? PLAIN, false)
     let layer = v.style(ui.Style { overlay: true, blocks_input: false, opacity: if ready { 1.0 } else { 0.0 } })
     let back = v.style(ui.Style { overlay: true, blocks_input: true, radius: RADIUS, bg: .Some(rgb(POPOVER)), glass: .Surface, border_w: 1.0, border: .Some(rgb(EDGE)), shadow_blur: 28.0, shadow_dy: 10.0, shadow_alpha: 0.45, clip_children: true })
     let ring = v.style(ui.Style { radius: 7.0, border_w: 1.5, border: .Some(rgb(Paint { light: c.bar.light, ..c.strong })) })
-    v.key(ui.KeyIn.Escape, ui.Mods {}, .CloseDetails)
+    v.key(ui.KeyIn.Escape, ui.Mods {}, if d.id == DRAFT { .Edit(.Close) } else { .CloseDetails })
     v.stack("details", ui.Box { h: .Fill, style: layer }) { mut v =>
         v.col("ring", ui.Box { pad: ui.Insets { left: d.anchor.x - 1.0, top: d.anchor.y - 1.0, right: 0.0, bottom: 0.0 } }) { mut v =>
             v.rect("line", ui.Box { w: fixed(d.anchor.w + 2.0), h: fixed(d.anchor.h + 2.0), style: ring })
         }
         v.col("place", ui.Box { pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0 } }) { mut v =>
-            v.stack("panel", ui.Box { w: fixed(WIDTH), h: fixed(h), style: back }) { mut v =>
+            v.stack("panel", ui.Box { w: fixed(wide), h: fixed(h), style: back }) { mut v =>
                 v.describe_dialog()
                 v.describe_label(e.title)
                 v.scroll("scroll", ui.Box { h: .Fill }) { mut v =>
-                    v.col("content", ui.Box { pad: ui.Insets.all(PAD) }) { mut v => content(d.monday(s), e, calendar, c, d.copied == e.link, mut v) }
+                    v.col("content", ui.Box { pad: ui.Insets.all(PAD) }) { mut v => if d.id == DRAFT { form(s, mut v) } else { content(d.monday(s), e, calendar, c, d.copied == e.link, mine, mut v) } }
                 }
-                close_button(mut v)
+                corner(d, mine, mut v)
             }
         }
-        arrow(side, x, y, h, d.anchor, s.light, mut v)
+        arrow(side, x, y, wide, h, d.anchor, s.light, mut v)
+        if d.id == DRAFT && s.view is .Week && !e.all_day { handles(d.anchor, c, mut v) }
     }
 }
 
-priv fn arrow(side: Side, x: f32, y: f32, h: f32, at: ui.Rect, light: bool, mut v: ui.View<Msg>) {
+priv fn arrow(side: Side, x: f32, y: f32, width: f32, h: f32, at: ui.Rect, light: bool, mut v: ui.View<Msg>) {
     let reach = RADIUS + ARROW / 2.0
     let middle = std.f32.clamp(at.y + at.h / 2.0, y + reach, y + h - reach)
     let (cx, cy) = match side {
         .Right => (x, middle)
-        .Left => (x + WIDTH, middle)
-        .Below => (std.f32.clamp(at.x + at.w / 2.0, x + reach, x + WIDTH - reach), y)
+        .Left => (x + width, middle)
+        .Below => (std.f32.clamp(at.x + at.w / 2.0, x + reach, x + width - reach), y)
     }
     if side is .Below && y < at.y + at.h { return }
     let fill = in_mode(rgb(POPOVER), light)
@@ -151,25 +165,50 @@ priv fn arrow(side: Side, x: f32, y: f32, h: f32, at: ui.Rect, light: bool, mut 
     }
 }
 
-priv fn close_button(mut v: ui.View<Msg>) {
-    let round = v.style(ui.Style { corners: .Circle, bg: .Some(rgb(CONTROL)), hover_bg: .Some(rgb(SELECTED)), pressed_bg: .Some(rgb(SELECTED)) })
-    v.row("corner", ui.Box { justify: .End, pad: ui.Insets { left: 0.0, top: PAD, right: PAD, bottom: 0.0 } }) { mut v =>
-        v.row("close", ui.Box { w: fixed(24.0), h: fixed(24.0), align: .Center, justify: .Center, style: round }) { mut v =>
-            v.on_click(.CloseDetails)
-            v.describe_label("Close")
-            symbol(mut v, "i", "xmark", 14.0, 11.0, TEXT_2)
+priv fn handles(at: ui.Rect, c: Ink, mut v: ui.View<Msg>) {
+    let dot = v.style(ui.Style { overlay: true, blocks_input: true, corners: .Circle, bg: .Some(rgb(GRID)), border_w: 1.5, border: .Some(rgb(c.strong)) })
+    for (key, top, left, y) in [("start", true, at.x + 13.0, at.y - 5.0), ("end", false, at.x + at.w - 23.0, at.y + at.h - 5.0)] {
+        v.col(key, ui.Box { pad: ui.Insets { left, top: y, right: 0.0, bottom: 0.0 } }) { mut v =>
+            v.row("handle", ui.Box { w: fixed(10.0), h: fixed(10.0), style: dot }) { mut v =>
+                v.describe_label(if top { "Change the start" } else { "Change the end" })
+                v.cursor(.ResizeNS)
+                v.on_drag({ e => .Some(Msg.Edit(.Stretch { top, kind: e.kind, by: (e.dy / HOUR_H * 60.0).to_i64() })) })
+            }
         }
     }
 }
 
-priv fn content(monday: i64, e: Event, calendar: Calendar, c: Ink, copied: bool, mut v: ui.View<Msg>) {
+priv fn corner(d: Details, own: bool, mut v: ui.View<Msg>) {
+    let round = ui.Style { corners: .Circle, bg: .Some(rgb(CONTROL)), hover_bg: .Some(rgb(SELECTED)), pressed_bg: .Some(rgb(SELECTED)) }
+    v.row("corner", ui.Box { justify: .End, gap: 10.0, pad: ui.Insets { left: 0.0, top: PAD, right: PAD, bottom: 0.0 } }) { mut v =>
+        if own {
+            v.row("dots", ui.Box { w: fixed(24.0), h: fixed(24.0), align: .Center, justify: .Center, style: v.style(ui.Style { bg: .None, ..round }) }) { mut v =>
+                v.on_click(.Edit(.Dots))
+                v.describe_label("More")
+                symbol(mut v, "i", "ellipsis", 18.0, 14.0, TEXT_2)
+            }
+        }
+        v.row("close", ui.Box { w: fixed(24.0), h: fixed(24.0), align: .Center, justify: .Center, style: v.style(round) }) { mut v =>
+            v.on_click(if d.id == DRAFT { .Edit(.Close) } else { .CloseDetails })
+            v.describe_label("Close")
+            symbol(mut v, "i", "xmark", 14.0, 11.0, TEXT_2)
+        }
+    }
+    if !d.menu || !own { return }
+    let back = v.style(ui.Style { overlay: true, blocks_input: true, radius: 10.0, bg: .Some(rgb(CONTROL)), border_w: 1.0, border: .Some(rgb(SELECTED)), pad: ui.Insets.all(4.0) })
+    v.row("menu", ui.Box { justify: .End, pad: ui.Insets { left: 0.0, top: PAD + 28.0, right: PAD, bottom: 0.0 } }) { mut v =>
+        v.col("list", ui.Box { w: fixed(130.0), h: .Hug, style: back }) { mut v => option_row(0, "Delete", .None, false, .Edit(.Delete), mut v) }
+    }
+}
+
+priv fn content(monday: i64, e: Event, calendar: Calendar, c: Ink, copied: bool, mine: bool, mut v: ui.View<Msg>) {
     let title = v.style(font(20.0, ui.FACE_BOLD, TEXT))
     let quiet = v.style(font(13.0, ui.FACE_MEDIUM, TEXT_2))
     let words = v.style(font(13.5, ui.FACE_REGULAR, TEXT))
     let paragraph = v.style(ui.Style { font: ui.Font { line_height: 18.0, ..ui.Font.sized(13.5, ui.FACE_REGULAR) }, color: .Some(rgb(TEXT)) })
     let time = v.style(font(13.5, ui.FACE_TABULAR_MONO, TEXT))
     let square = v.style(ui.Style { radius: 3.5, bg: .Some(rgb(ink(calendar.color, false).bar)) })
-    v.col("title", ui.Box { pad: ui.Insets { left: 0.0, top: 0.0, right: 34.0, bottom: 0.0 } }) { mut v => v.text("t", e.title, title) }
+    v.col("title", ui.Box { pad: ui.Insets { left: 0.0, top: 0.0, right: if mine { 68.0 } else { 34.0 }, bottom: 0.0 } }) { mut v => v.text("t", e.title, title) }
     v.row("calendar", ui.Box { h: fixed(28.0), align: .Center, gap: 7.0 }) { mut v =>
         v.rect("color", ui.Box { w: fixed(11.5), h: fixed(11.5), style: square })
         v.text("name", fitted(calendar.name, 13.0, ui.FACE_MEDIUM, 300.0, mut v), quiet)

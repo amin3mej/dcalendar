@@ -14,7 +14,7 @@ priv fn desk(move s: State, small: bool) -> Desk needs { ui.WindowHost } {
     d
 }
 
-priv fn Desk.settle(mut d: Desk) needs { ui.WindowHost } {
+pub fn Desk.settle(mut d: Desk) needs { ui.WindowHost } {
     for _ in 0..6 {
         d.r.invalidate(ui.app.MAIN)
         d.r.wake_now()
@@ -24,7 +24,7 @@ priv fn Desk.settle(mut d: Desk) needs { ui.WindowHost } {
     }
 }
 
-fn Desk.spots(mut d: Desk) -> Vec<Spot> {
+pub fn Desk.spots(mut d: Desk) -> Vec<Spot> {
     let out: Vec<Spot> = []
     let .Some(ix) = d.r.find_slot(ui.app.MAIN) else { return out }
     let slot = d.r.take_slot(ix)
@@ -45,13 +45,13 @@ fn Desk.spots(mut d: Desk) -> Vec<Spot> {
     out
 }
 
-priv fn Desk.all(mut d: Desk, name: str) -> Vec<Spot> { d.spots().filter({ p => p.name == name }) }
+pub fn Desk.all(mut d: Desk, name: str) -> Vec<Spot> { d.spots().filter({ p => p.name == name }) }
 
-priv fn Desk.shows(mut d: Desk, name: str) -> bool { d.all(name).len() > 0 }
+pub fn Desk.shows(mut d: Desk, name: str) -> bool { d.all(name).len() > 0 }
 
-priv fn Desk.says(mut d: Desk, part: str) -> bool { d.spots().any({ p => p.name.contains(part) }) }
+pub fn Desk.says(mut d: Desk, part: str) -> bool { d.spots().any({ p => p.name.contains(part) }) }
 
-priv fn Desk.click(mut d: Desk, name: str) needs { ui.WindowHost, std.test.Asserts } {
+pub fn Desk.click(mut d: Desk, name: str) needs { ui.WindowHost, std.test.Asserts } {
     let found = d.all(name)
     std.test.assert_eq("something to click: ${name}", found.len() > 0, true)
     let host = d.r.window_handle(ui.app.MAIN)
@@ -59,12 +59,12 @@ priv fn Desk.click(mut d: Desk, name: str) needs { ui.WindowHost, std.test.Asser
     d.settle()
 }
 
-priv fn Desk.type_key(mut d: Desk, key: i32) needs { ui.WindowHost } {
+pub fn Desk.type_key(mut d: Desk, key: i32) needs { ui.WindowHost } {
     let _ = ui.WindowHost.post_event(d.r.window_handle(ui.app.MAIN), 7, 0, key.to_i64(), 0)
     d.settle()
 }
 
-fn Desk.grid_top(mut d: Desk) -> f32 {
+pub fn Desk.grid_top(mut d: Desk) -> f32 {
     let .Some(ix) = d.r.find_slot(ui.app.MAIN) else { return 0.0 }
     let slot = d.r.take_slot(ix)
     let .Some(win) = move slot else { return 0.0 }
@@ -246,7 +246,7 @@ test "a full day says how many events are left out, and opens the week that has 
     }
 }
 
-priv fn Desk.boxes(mut d: Desk) -> Vec<ui.Rect> {
+pub fn Desk.boxes(mut d: Desk) -> Vec<ui.Rect> {
     let out: Vec<ui.Rect> = []
     let (first, weeks) = d.s.span()
     let .Some(ix) = d.r.find_slot(ui.app.MAIN) else { return out }
@@ -286,8 +286,8 @@ test "in every window size, each event is drawn apart or counted as left out" {
     }
 }
 
-priv fn Desk.width(d: Desk) -> f32 { if d.small { 1180.0 } else { 1384.0 } }
-priv fn Desk.height(d: Desk) -> f32 { if d.small { 480.0 } else { 852.0 } }
+pub fn Desk.width(d: Desk) -> f32 { if d.small { 1180.0 } else { 1384.0 } }
+pub fn Desk.height(d: Desk) -> f32 { if d.small { 480.0 } else { 852.0 } }
 
 test "no connection, an ended login and a half loaded month say so, and Try again asks for the whole month" {
     provide { std.sys.Host, ui.WindowHost } {
@@ -314,7 +314,7 @@ test "no connection, an ended login and a half loaded month say so, and Try agai
     }
 }
 
-priv fn Desk.rect(mut d: Desk, id: ui.Id) -> Option<ui.Rect> {
+pub fn Desk.rect(mut d: Desk, id: ui.Id) -> Option<ui.Rect> {
     let ix = d.r.find_slot(ui.app.MAIN) ?? return .None
     let slot = d.r.take_slot(ix)
     let .Some(win) = move slot else { return .None }
@@ -323,7 +323,7 @@ priv fn Desk.rect(mut d: Desk, id: ui.Id) -> Option<ui.Rect> {
     found
 }
 
-priv fn Desk.opens(mut d: Desk, card: Spot, words: Vec<str>) needs { ui.WindowHost, std.test.Asserts } {
+pub fn Desk.opens(mut d: Desk, card: Spot, words: Vec<str>) needs { ui.WindowHost, std.test.Asserts } {
     let host = d.r.window_handle(ui.app.MAIN)
     for kind in [3u64, 4u64, 5u64] { let _ = ui.WindowHost.post_event(host, kind, 0, ((card.x + 12.0) * 16.0).to_i64(), ((card.y + card.h / 2.0) * 16.0).to_i64()) }
     d.settle()
@@ -393,7 +393,7 @@ priv layer FirstOfFebruary: std.sys.Clock {
 
 priv fn last_of_january() -> State { State { today: std.time.Date { year: 2027, month: 1, day: 31 }, now_min: 1439, ..sample() } }
 
-priv fn Desk.midnight(mut d: Desk) needs { ui.WindowHost, std.sys.Fs, std.sys.Process } {
+pub fn Desk.midnight(mut d: Desk) needs { ui.WindowHost, std.sys.Fs, std.sys.Process } {
     let zone: Option<(str, i64)> = .None
     provide { FirstOfFebruary } { tell_time(mut d.s, mut zone) }
     d.settle()
