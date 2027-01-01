@@ -131,7 +131,7 @@ test "the first account is added in Settings, and its page shows its calendars" 
     provide { std.sys.Host } {
         let a = App.new("2027-01-06T09:20:00Z")?
         a.account("ana", WORK)
-        a.accept_sign_in("ana", "${SCOPE_EVENTS} ${SCOPE_CALENDARS}")
+        a.accept_sign_in("ana", ALL_SCOPES)
         a.start()
         a.sees("Your calendars are not connected yet.")
         a.tell("Settings")
