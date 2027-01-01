@@ -12,7 +12,10 @@ pub fn invite_of(s: State, d: Details) -> Option<Invite> {
     let c = answerable(s, d)?
     let home = s.accounts.find_index({ a => a.login.email == c.email })?
     let host = shown_guest(s, home, c.event.host?)
-    .Some(Invite { who: if host.sure { host.name } else { host.address }, answer: c.event.mine?, note: c.event.note.clone(), typing: d.note.clone() })
+    let note = c.event.note.clone()
+    let text = unsent_note(s, d.id)
+    let typing: Option<str> = if d.noting || (text is .Some(x) && x.trim() != note) { .Some(text ?? note.clone()) } else { .None }
+    .Some(Invite { who: if host.sure { host.name } else { host.address }, answer: c.event.mine?, note, typing })
 }
 
 pub fn Event.with_answer(e: Event, answer: Answer, note: str) -> Event {
@@ -25,26 +28,38 @@ pub fn reply_step(mut s: State, move step: ReplyStep, before: Option<Details>, m
     s.details = .Some(d.clone())
     let .Some(c) = answerable(s, d) else { return }
     match step {
-        .Noting => { s.details = .Some(Details { note: .Some(c.event.note.clone()), ..d.clone() }); cmds.focus(note_id()) }
-        .Note(text) => s.details = .Some(Details { note: .Some(text.clone()), ..d.clone() })
+        .Noting => { s.details = .Some(Details { noting: true, ..d.clone() }); cmds.focus(note_id()) }
+        .Note(text) => keep_note(mut s, d.id, text)
         .Say(answer) => {
-            let note = (d.note ?? c.event.note).trim()
+            let note = (unsent_note(s, d.id) ?? c.event.note).trim()
             if s.edit.now is .Some(_) { s.edit.refuse(); return }
-            s.details = .Some(Details { note: .None, ..d.clone() })
+            s.details = .Some(Details { noting: false, ..d.clone() })
+            drop_note(mut s, d.id)
             if c.event.mine == .Some(answer) && note == c.event.note { return }
             save_change(mut s, Change { event: c.event.with_answer(answer, note), old: .Some(c.event.clone()), ..c.clone() })
         }
     }
 }
 
-pub fn keep_note(mut s: State, c: Change) {
-    if !(c.act is .Answer) || c.undoes || c.event.note == "" { return }
-    if s.details.clone() is .Some(d) && d.id == "${c.email} ${c.calendar} ${c.event.id}" && d.note is .None { s.details = .Some(Details { note: .Some(c.event.note.clone()), ..d }) }
+priv fn unsent_note(s: State, key: str) -> Option<str> {
+    let i = s.edit.notes.find_index({ n => n.0 == key }) ?? return .None
+    .Some(s.edit.notes[i].1.clone())
 }
+
+priv fn drop_note(mut s: State, key: str) { s.edit.notes.retain({ n => n.0 != key }) }
+
+pub fn keep_note(mut s: State, key: str, text: str) {
+    drop_note(mut s, key)
+    s.edit.notes.push((key.clone(), text.clone()))
+}
+
+pub fn give_back_note(mut s: State, c: Change) { if c.act is .Answer && !c.undoes && c.event.note != (c.old ?? c.event).note && unsent_note(s, key_of(c)) is .None { keep_note(mut s, key_of(c), c.event.note) } }
+
+pub fn not_sent(c: Change) -> str { if c.undoes { "your answer was not taken back" } else { "your answer was not sent" } }
 
 pub fn answer_name(a: Answer) -> str { match a { .Yes => "Yes", .No => "No", .Maybe => "Maybe", .Waiting => "Not answered" } }
 
-pub fn answer_words(c: Change) -> str {
+pub fn answered_words(c: Change) -> str {
     let answer = c.event.mine ?? Answer.Waiting
     let only = if c.event.series == "" { "" } else { ", only on ${short_day(std.time.civil_from_days(c.event.day))}" }
     if answer is .Waiting { "Your answer to “${c.event.title}” is taken back${only}." } else { "You answered ${answer_name(answer)} to “${c.event.title}”${only}." }

@@ -4,7 +4,7 @@ pub struct Details {
     id: str, day: u64
     anchor: ui.Rect = ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
     content_h: f32 = 0.0
-    copied: str = "", menu: bool = false, note: Option<str> = .None
+    copied: str = "", menu: bool = false, noting: bool = false
     crowded: bool = false
 }
 

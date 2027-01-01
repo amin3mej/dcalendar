@@ -163,7 +163,8 @@ priv fn invited(mut s: State, name: str) {
     }
     s.accounts[0].weeks.insert(s.first(), events)
     s.accounts[0].calendars[0].id = s.accounts[0].login.email.clone()
-    s.details = .Some(Details { id: id_of(s, "Roadmap workshop"), day: 3, note: if name == "invitation-note" { .Some("I’ll be ten minutes late.") } else { .None } })
+    s.details = .Some(Details { id: id_of(s, "Roadmap workshop"), day: 3 })
+    if name == "invitation-note" { keep_note(mut s, id_of(s, "Roadmap workshop"), "I’ll be ten minutes late.") }
 }
 
 priv fn with_details(move events: Vec<Event>) -> Vec<Event> {

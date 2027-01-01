@@ -42,7 +42,7 @@ priv fn no(code: u16, reason: str) -> Verdict {
 priv fn request(method: http.Method, job: Job, token: str, etag: str, body: str) -> Heard needs { http.Client, std.sys.Clock } fails { Problem } {
     for wait in [1000i64, 3000i64] {
         let heard = request_once(method, job, token, etag, body)?
-        if !(heard is .Status { code, reason } && code == 403 && is_limit(reason)) { return heard }
+        if !(heard is .Status { code, reason } && (code == 429 || (code == 403 && is_limit(reason)))) { return heard }
         std.time.sleep(std.time.millis(wait))
     }
     request_once(method, job, token, etag, body)?
@@ -53,7 +53,7 @@ priv fn request_once(method: http.Method, job: Job, token: str, etag: str, body:
     let url = match method {
         .Get => "${events}/${part(job.id)}"
         .Post => "${events}?sendUpdates=none"
-        _ => "${events}/${part(job.id)}?sendUpdates=${if job.act is .Answer { "all" } else { "none" }}"
+        _ => "${events}/${part(job.id)}?sendUpdates=${if job.act is .Answer { "externalOnly" } else { "none" }}"
     }
     if job.calendar is "" | "." | ".." || job.id is "" | "." | ".." { return .Status { code: 404 } }
     if method is .Patch && etag == "" { return .Status { code: 412 } }
