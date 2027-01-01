@@ -35,11 +35,11 @@ pub fn Attempt.receive(a: Attempt, head: str) -> Callback {
 /// Runs one sign-in. `visit` gets the address for the browser, `stopped` says when the owner pressed Cancel.
 pub fn run_sign_in(client: Client, visit: (str) -> (), stopped: () -> bool) -> Login
     needs { http.Client, std.sys.Net, std.sys.Random, std.sys.Clock } fails { Problem } {
-    let (code, attempt) = allowed(client, "${SCOPE_CALENDARS} ${SCOPE_EVENTS}", visit, stopped)?
+    let (code, attempt, _) = allowed(client, "${SCOPE_CALENDARS} ${SCOPE_EVENTS}", visit, stopped, { _code, _attempt => "Done. You can close this page and go back to Dcalendar." })?
     sign_in(client, code, attempt.verifier, attempt.redirect())?
 }
 
-pub fn allowed(client: Client, scopes: str, visit: (str) -> (), stopped: () -> bool) -> (str, Attempt)
+pub fn allowed(client: Client, scopes: str, visit: (str) -> (), stopped: () -> bool, last_page: (str, Attempt) -> str) -> (str, Attempt, str)
     needs { std.sys.Net, std.sys.Random, std.sys.Clock } fails { Problem } {
     let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(0), std.sys.ListenOptions { backlog: 8 }) catch { _ => fail .Google { why: "Could not open a local address for the sign-in." } }
     defer std.sys.Net.close_quiet(move listener)
@@ -52,35 +52,36 @@ pub fn allowed(client: Client, scopes: str, visit: (str) -> (), stopped: () -> b
     let start = std.sys.Clock.now()
     while std.sys.Clock.now() - start < WAIT_NS {
         if stopped() { fail .None }
-        match next_request(listener, attempt) {
+        let (got, words) = next_request(listener, attempt, last_page)
+        match got {
             .Ignored => std.time.sleep(std.time.millis(50))
             .Denied => fail .Google { why: "Google did not give access." }
-            .Code { code } => return (code.clone(), attempt.clone())
+            .Code { code } => return (code.clone(), attempt.clone(), words)
         }
     }
     fail .Google { why: "The sign-in took too long." }
 }
 
 /// Takes one waiting connection, if there is one. A browser can open spare ones, so a silent one gets one second.
-priv fn next_request(listener: std.os.Fd, attempt: Attempt) -> Callback needs { std.sys.Net, std.sys.Clock } {
-    let peer = std.sys.Net.accept_nonblocking(listener) catch { std.sys.IoError { .. } => return .Ignored }
+priv fn next_request(listener: std.os.Fd, attempt: Attempt, last_page: (str, Attempt) -> str) -> (Callback, str) needs { std.sys.Net, std.sys.Clock } {
+    let peer = std.sys.Net.accept_nonblocking(listener) catch { std.sys.IoError { .. } => return (.Ignored, "") }
     defer std.sys.Net.close_quiet(move peer)
     let head = std.bytes.Bytes.new()
     let tries: u64 = 0
     while tries < 50 && head.len() < HEAD_MAX && !head.view_of().ends_with("\r\n\r\n") {
         let n = std.sys.Net.recv_upto(peer, mut head, HEAD_MAX - head.len()) catch {
             std.sys.IoError { kind: .WouldBlock, .. } => { std.time.sleep(std.time.millis(20)); tries += 1; continue }
-            std.sys.IoError { .. } => return .Ignored
+            std.sys.IoError { .. } => return (.Ignored, "")
         }
-        if n == 0 { return .Ignored }
+        if n == 0 { return (.Ignored, "") }
     }
     let got = attempt.receive(head.to_str() ?? "")
     let (status, words) = match got {
         .Ignored => ("404 Not Found", "This is not a sign-in answer.")
         .Denied => ("200 OK", "Google did not give access. You can close this page.")
-        .Code { .. } => ("200 OK", "Done. You can close this page and go back to Dcalendar.")
+        .Code { code } => ("200 OK", last_page(code, attempt))
     }
     // The answer counts even when the browser has already closed the page.
-    if (try std.sys.Net.send(peer, "HTTP/1.1 ${status}\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: ${words.len()}\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n${words}")) is .Err(_) { return got }
-    got
+    if (try std.sys.Net.send(peer, "HTTP/1.1 ${status}\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: ${words.len()}\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n${words}")) is .Err(_) { return (got, words) }
+    (got, words)
 }

@@ -13,6 +13,7 @@ export PATH="$HOME/.blood/bin:$PATH"
 scripts/check          # types, lint, tests, build, and a picture of the real app
 .build/dcalendar             # the sample week; `--sample busy|panel|settings|settings-empty|settings-many|settings-removed|start|waiting|offline|unloaded|unreadable|signed-out|mini|month|month-full|month-details|month-long|month-long-offline|month-panel|month-part|month-loading|month-offline|month-signed-out|create|create-more|create-month|create-calendars|create-days|create-failed|delete|deleted` shows other states
 scripts/check-lock     # proves that a build outside /Applications never asks for the real logins
+scripts/try-google     # tests the real Google with a test calendar. It opens the browser, so ask the owner first
 scripts/app            # build .build/Dcalendar.app, with the icon and the number in the Dock
 ```
 

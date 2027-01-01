@@ -4,13 +4,14 @@ namespace dcalendar
 
 priv struct Row { calendar: str, id: str, version: u64, doc: std.json.Value }
 
-priv struct World { calendars: str, rows: Vec<Row>, troubles: Vec<Trouble>, log: Vec<str>, versions: u64, scope: str }
+priv struct World { calendars: str, rows: Vec<Row>, troubles: Vec<Trouble>, log: Vec<str>, versions: u64, scope: str, keep: bool = false }
 
 priv shareable service Fake {
     fn add(calendar: str, doc: str)
     fn calendars(list: str)
     fn permission(scope: str)
     fn trouble(next: Vec<Trouble>)
+    fn keep_calendar(keep: bool)
     fn touch(id: str)
     fn shows(id: str) -> str
     fn sent() -> Vec<str>
@@ -26,7 +27,12 @@ priv fn merged(base: std.json.Value, over: std.json.Value, clean: bool) -> std.j
     if !clean && base is .Object { keys, values } {
         for i in 0..keys.len() { if over.get_view(keys[i]) is .None { built.push(keys[i], values[i]) } }
     }
-    if over is .Object { keys, values } { for i in 0..keys.len() { built.push(keys[i], values[i]) } }
+    if over is .Object { keys, values } {
+        for i in 0..keys.len() {
+            if values[i].is_null() { continue }
+            built.push(keys[i], if !clean && base.get_view(keys[i]) is .Some(o) && o.is_object() && values[i].is_object() { merged(o, values[i], false) } else { values[i].clone() })
+        }
+    }
     built.finish()
 }
 
@@ -42,7 +48,7 @@ priv fn World.answer(mut w: World, req: http.ClientRequest) -> (u16, str) {
     if path.ends_with("/calendarList") { return (200, "{\"items\":[${w.calendars}]}") }
     if path.ends_with("/v3/calendars") { return (200, r#"{"id":"test"}"#) }
     let parts = path.split("/")
-    if parts.len() == 5 { return (204, "") }
+    if parts.len() == 5 { return if w.keep { (500, "") } else { (204, "") } }
     let calendar = std.text.from_utf8_lossy(std.enc.percent_decode_bytes(std.bytes.of_str(parts[4])) ?? [])
     let id = if parts.len() > 6 { parts[6].clone() } else { "" }
     let body = match req.body { .Json { data } => data.clone(), _ => "{}" }
@@ -92,6 +98,7 @@ priv layer FakeWorld: Fake {
     fn calendars(list: str) { std.sync.Shared.with_mutex<World, ()>(world, |mut w: World| { w.calendars = list.clone() }) }
     fn permission(scope: str) { std.sync.Shared.with_mutex<World, ()>(world, |mut w: World| { w.scope = scope.clone() }) }
     fn trouble(next: Vec<Trouble>) { std.sync.Shared.with_mutex<World, ()>(world, |mut w: World| { w.troubles = next.clone() }) }
+    fn keep_calendar(keep: bool) { std.sync.Shared.with_mutex<World, ()>(world, |mut w: World| { w.keep = keep }) }
     fn touch(id: str) {
         std.sync.Shared.with_mutex<World, ()>(world, |mut w: World| {
             w.versions += 1

@@ -57,17 +57,48 @@ pub fn trial_steps(client: Client, calendar: str, seed: str, mut token: Option<T
     let days = Change { event: Event { all_day: true, start: 0, end: 1440, id: "${seed}2", ..c.event.clone() }, ..c.clone() }
     let all_day = write(client, Job { id: "${seed}2", body: event_json(days, place), ..job.clone() }, mut token)
     good = tell("create an event of a whole day", all_day is .Saved { .. }) && good
+
+    let held_one = Job { act: .Create, etag: "", ..job.clone() }
+    for (name, change, want) in [
+        ("move to another time, and keep the time zone", "{\"start\":{\"dateTime\":\"${utc_text(day, 12)}\"},\"end\":{\"dateTime\":\"${utc_text(day, 13)}\"}}", "Europe/Amsterdam")
+        ("change to a whole day", "{\"start\":{\"date\":\"${day_text(day)}\",\"dateTime\":null,\"timeZone\":null},\"end\":{\"date\":\"${day_text(day + 1)}\",\"dateTime\":null,\"timeZone\":null}}", "\"${day_text(day + 1)}\"")
+        ("change back to a time", "{\"start\":{\"date\":null,\"dateTime\":\"${utc_text(day, 12)}\",\"timeZone\":\"Europe/Amsterdam\"},\"end\":{\"date\":null,\"dateTime\":\"${utc_text(day, 13)}\",\"timeZone\":\"Europe/Amsterdam\"}}", "dateTime")
+        ("empty the place", "{\"location\":\"\"}", "Test two")
+    ] {
+        let before = request(.Get, held_one, value, "", "")?
+        let newest = if before is .Ok { version } { version.etag.clone() } else { "" }
+        let done = request(.Patch, held_one, value, newest, change)?
+        let after = page_text("${at}/${job.id}", value)?
+        good = tell(name, newest != "" && done is .Ok { .. } && after.contains(want)) && good
+    }
+    good = tell("the place is empty and the rest is still there", !page_text("${at}/${job.id}", value)?.contains("Room 4") && page_text("${at}/${job.id}", value)?.contains("&lt;")) && good
     good
 }
 
-pub fn trial_run(client: Client) -> bool needs { http.Client, std.sys.Net, std.sys.Random, std.sys.Clock, std.sys.Stdio, ui.desktop.Host } fails { Problem } {
-    let (code, attempt) = allowed(client, SCOPE_TEST, { url => if (try ui.desktop.open_url(url)) is .Err(_) { let _ = tell("open the browser", false) } }, { => false })?
-    let reply = trade(client, "grant_type=authorization_code&code=${part(code)}&code_verifier=${part(attempt.verifier)}&redirect_uri=${part(attempt.redirect())}")?
-    if reply.scope != SCOPE_TEST { fail .Google { why: "This login can do more than the test needs, so nothing was tried." } }
+priv fn day_text(day: i64) -> str { std.time.format_date(std.time.civil_from_days(day)) }
+
+priv fn utc_text(day: i64, hour: i64) -> str { std.time.format_rfc3339(std.time.Timestamp { ns: (day * 86400 + hour * 3600) * 1_000_000_000 }) }
+
+priv const LEFT: str = "The calendar “Dcalendar test” is still at Google. To remove it, open calendar.google.com, go to Settings, choose “Dcalendar test” at the left, and press Delete at the bottom. Your own calendars were not touched."
+
+pub fn trial_all(client: Client, code: str, attempt: Attempt, seed: str) -> str needs { http.Client, std.sys.Clock, std.sys.Stdio } {
+    let reply = trade(client, "grant_type=authorization_code&code=${part(code)}&code_verifier=${part(attempt.verifier)}&redirect_uri=${part(attempt.redirect())}") catch { p => return "The test did not start. ${why(p)} Nothing is left at Google." }
+    if reply.scope != SCOPE_TEST { return "The test did not start, because this login can do more than the test needs. Nothing is left at Google." }
+    let made: Result<str, Problem> = try { .Ok(read<CalendarItem>(plain_call(.Post, "/calendars", reply.access_token, r#"{"summary":"Dcalendar test"}"#)?.bytes())?.id) } catch { p => .Err(p) }
+    let calendar = match made { .Ok(id) => id.clone(), .Err(p) => return "The test did not start. ${why(p)} If you see a calendar “Dcalendar test” at Google: ${LEFT}" }
     let token = Option.Some(Token { value: reply.access_token.clone(), until_s: now_s() + reply.expires_in - 60 })
-    let made = read<CalendarItem>(plain_call(.Post, "/calendars", reply.access_token, r#"{"summary":"Dcalendar test"}"#)?.bytes())?
+    let steps = try trial_steps(client, calendar, seed, mut token)
+    let result = match steps { .Ok(true) => "Everything worked.", .Ok(false) => "Some steps failed. The details are with the agent.", .Err(p) => "The test stopped in the middle. ${why(p)}" }
+    for _ in 0..3 {
+        let gone = try plain_call(.Delete, "/calendars/${part(calendar)}", reply.access_token, "")
+        if gone is .Ok(_) { return "Finished. ${result} The test calendar is removed and nothing is left at Google. You can close this page." }
+        std.time.sleep(std.time.seconds(1))
+    }
+    "Finished. ${result} ${LEFT}"
+}
+
+pub fn trial_run(client: Client) -> bool needs { http.Client, std.sys.Net, std.sys.Random, std.sys.Clock, std.sys.Stdio, ui.desktop.Host } fails { Problem } {
     let seed = std.enc.hex_str(std.sys.Random.bytes(16) catch { _ => fail .Google { why: "No random number." } })
-    let good = try trial_steps(client, made.id, seed, mut token)
-    let cleaned = tell("remove the test calendar", (try plain_call(.Delete, "/calendars/${part(made.id)}", reply.access_token, "")) is .Ok(_))
-    good? && cleaned
+    let (_, _, words) = allowed(client, SCOPE_TEST, { url => if (try ui.desktop.open_url(url)) is .Err(_) { let _ = tell("open the browser", false) } }, { => false }, { code, attempt => trial_all(client, code, attempt, seed) })?
+    tell(words, words.starts_with("Finished. Everything worked. The test calendar is removed"))
 }
