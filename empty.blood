@@ -92,15 +92,12 @@ pub fn first_start(s: State, mut v: ui.View<Msg>) {
             v.col("title", line_box(0.0, 26.0)) { mut v => v.text("t", title, v.style(words(20.0, 26.0, ui.FACE_SEMIBOLD, TEXT))) }
             v.col("text", line_box(6.0, 20.0)) { mut v => v.text("t", text, v.style(words(14.0, 20.0, ui.FACE_REGULAR, TEXT_2))) }
             v.spacer("g", fixed(1.0), fixed(22.0))
-            v.row("buttons", ui.Box { h: fixed(32.0), align: .Center, gap: 18.0 }) { mut v =>
+            v.row("buttons", ui.Box { h: fixed(32.0), align: .Center, gap: 13.0 }) { mut v =>
                 v.row("main", ui.Box { w: .Hug, h: fixed(32.0), align: .Center, pad: ui.Insets.xy(16.0, 0.0), style: back }) { mut v =>
                     v.on_click(msg.clone())
                     v.text("t", button, v.style(font(13.5, if stop { ui.FACE_MEDIUM } else { ui.FACE_SEMIBOLD }, if stop { TEXT } else { GRID })))
                 }
-                if !(s.sign_in is .Finishing) {
-                    let link = if s.sign_in is .Waiting && s.way is .Copied { "Copied" } else { "Copy sign-in link" }
-                    text_link("copy", link, link, 13.5, .CopySignIn, mut v)
-                }
+                if !(s.sign_in is .Finishing) { copy_sign_in(s, "copy", mut v) }
             }
         }
     }
