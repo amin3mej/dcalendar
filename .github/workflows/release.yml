@@ -1,0 +1,161 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: patch for fixes, minor for a new feature
+        type: choice
+        options: [patch, minor]
+        default: patch
+      publish:
+        description: Publish it. Without this, it is only built, checked and signed
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-26
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: scripts/toolchain
+      - name: Build and check the newest commit of main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUMP: ${{ inputs.bump }}
+          PACK: ${{ runner.temp }}/pack
+        run: |
+          scripts/release "$BUMP"
+          [ "$(cat "$PACK/commit")" = "$GITHUB_SHA" ] || { echo "main has moved. Start the release again."; exit 1; }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: unsigned
+          path: ${{ runner.temp }}/pack
+          if-no-files-found: error
+          retention-days: 1
+
+  sign:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-26
+    timeout-minutes: 15
+    environment: production
+    permissions: {}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: unsigned
+          path: unsigned
+      - name: Unpack and check the package, without secrets
+        env:
+          APP_ID: dev.djawadi.dcalendar
+          APPLE_HASH: f16cd3c54c7f83cea4bf1a3e6a0819c8aaa8e4a1528fd144715f350643d2df3a
+        run: |
+          set -euo pipefail
+          fail() { echo "$*" >&2; exit 1; }
+          version=$(cat unsigned/version)
+          [[ $version =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || fail "This is not a version number."
+          mkdir app out
+          tar -xzf unsigned/Dcalendar.tar.gz -C app
+          [ "$(ls -A app)" = Dcalendar.app ] && [ ! -L app/Dcalendar.app ] || fail "The package must hold only the app."
+          app=app/Dcalendar.app
+          [ "$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")" = "$APP_ID" ] || fail "Wrong app id."
+          [ "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "$version" ] || fail "Wrong version in the app."
+          code=$(cd "$app" && find . -type f -exec sh -c 'file -b "$1" | grep -q Mach-O && echo "$1"' _ {} \; | sort | tr '\n' ' ')
+          [ "$code" = "./Contents/MacOS/Dcalendar ./Contents/PlugIns/Dock.docktileplugin/Contents/MacOS/Dock " ] || fail "Unexpected programs in the app: $code"
+          curl -q -fsS --proto =https --retry 3 -o apple.cer https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer
+          echo "$APPLE_HASH  apple.cer" | shasum -a 256 -c -
+      - name: Sign the app without starting it
+        env:
+          KEY: ${{ secrets.DEVELOPER_ID_KEY }}
+          CERTIFICATE: ${{ secrets.DEVELOPER_ID_CERTIFICATE }}
+          TEAM: 63L4VWD38K
+          APP_ID: dev.djawadi.dcalendar
+        run: |
+          set -euo pipefail
+          export -n KEY CERTIFICATE
+          umask 077
+          fail() { echo "$*" >&2; exit 1; }
+          [ -n "$KEY" ] && [ -n "$CERTIFICATE" ] || fail "The certificate is not in the environment production yet."
+          version=$(cat unsigned/version)
+          app=app/Dcalendar.app
+          plugin=$app/Contents/PlugIns/Dock.docktileplugin
+          room=$(mktemp -d "$RUNNER_TEMP/sign.XXXXXX")
+          keychain=$room/sign.keychain-db
+          password=$(uuidgen)
+          trap 'security delete-keychain "$keychain" 2>/dev/null || true; rm -rf "$room"' EXIT
+          printf '%s\n' "$KEY" > "$room/key.pem"
+          printf '%s\n' "$CERTIFICATE" > "$room/certificate.pem"
+          unset KEY
+          /usr/bin/openssl pkcs12 -export -inkey "$room/key.pem" -in "$room/certificate.pem" -passout "pass:$password" -out "$room/both.p12"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 900 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security import apple.cer -k "$keychain" > /dev/null
+          security import "$room/both.p12" -k "$keychain" -P "$password" -T /usr/bin/codesign > /dev/null
+          rm "$room/key.pem" "$room/both.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" login.keychain-db
+          identity=$(security find-identity -v -p codesigning "$keychain" | awk '/"Developer ID Application: / { print $2 }')
+          [[ $identity =~ ^[0-9A-F]{40}$ ]] || fail "There must be exactly one Developer ID Application certificate."
+
+          signer="identifier \"$APP_ID\" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] /* exists */ and certificate leaf[field.1.2.840.113635.100.6.1.13] /* exists */ and certificate leaf[subject.OU] = \"$TEAM\""
+          codesign --force --timestamp --keychain "$keychain" --sign "$identity" "$plugin"
+          codesign --force --timestamp --keychain "$keychain" --sign "$identity" -r="designated => $signer" "$app"
+          [ "$(codesign -d -r- "$app" 2>/dev/null)" = "designated => $signer" ] || fail "The app would not be accepted by the installed one."
+          codesign --verify --deep --strict -R "=$signer" "$app"
+          codesign -dvv "$app" 2>&1 | grep '^Timestamp=' || fail "The signature has no time stamp."
+          tar --no-mac-metadata -czf "out/Dcalendar-$version.tar.gz" -C app Dcalendar.app
+          cp unsigned/version unsigned/notes out/
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: signed
+          path: out
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: sign
+    if: inputs.publish && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: signed
+          path: signed
+      - name: Tag the commit and publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          version=$(cat signed/version)
+          [[ $version =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          if tagged=$(gh api "repos/$GH_REPO/commits/v$version" --jq .sha 2>/dev/null); then
+            [ "$tagged" = "$GITHUB_SHA" ] || { echo "v$version belongs to another commit."; exit 1; }
+          else
+            object=$(gh api "repos/$GH_REPO/git/tags" -f tag="v$version" -F message=@signed/notes -f object="$GITHUB_SHA" -f type=commit --jq .sha)
+            gh api "repos/$GH_REPO/git/refs" -f ref="refs/tags/v$version" -f sha="$object" > /dev/null
+          fi
+          gh release create "v$version" "signed/Dcalendar-$version.tar.gz" --verify-tag --latest --title "Dcalendar $version" --notes-file signed/notes
