@@ -136,7 +136,7 @@ priv fn trial_facts(item: EventItem) -> Vec<str> {
 priv fn trial_undo_steps(client: Client, job: Job, mut token: Option<Token>) -> bool needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Problem } {
     let value = (token ?? return false).value.clone()
     let good = true
-    for name in ["move to another day and time", "change the length", "edit the title, the place and the notes", "edit to two whole days"] {
+    for name in ["move to another day and time", "change the length", "change only the start", "edit the title, the place and the notes", "edit to two whole days"] {
         let .Ok { item, simple } = request(.Get, job, value, "", "")? else { return tell(name, false) }
         let old = absolute(item, simple) ?? return tell(name, false)
         let login = Login { email: item.creator.email.clone(), refresh: "" }
@@ -147,6 +147,7 @@ priv fn trial_undo_steps(client: Client, job: Job, mut token: Option<Token>) -> 
         let next = match name {
             "move to another day and time" => Option.Some(Change { event: Event { day: old.day + 1, start: old.start + 45, end: old.end + 45, began: "", ended: "", ..old.clone() }, old: .Some(old.clone()), ..held })
             "change the length" => Option.Some(Change { event: Event { end: old.end + 45, began: "", ended: "", ..old.clone() }, old: .Some(old.clone()), ..held })
+            "change only the start" => Option.Some(Change { event: Event { start: old.start + 15, began: "", ..old.clone() }, old: .Some(old.clone()), ..held })
             "edit the title, the place and the notes" => Draft { title: "Test four", place: "Room 5", notes: "c < d & e", ..form }.edits()
             _ => Draft { whole: true, days: 2, ..form }.edits()
         }
@@ -228,7 +229,7 @@ priv fn clean(a: TestAccount) -> bool needs { http.Client, std.sys.Fs, std.sys.S
     let own = own_calendars(a.folder, a.login)?
     for line in notes(a.folder, "events")? {
         let parts = line.split(" ")
-        if parts.len() != 2 || parts[1] == "" || !own.any({ c => part(c) == parts[0] }) { std.sys.Stdio.eprintln("A damaged line in the list for cleaning up was skipped."); continue }
+        if parts.len() != 2 || !is_test_id(parts[1]) || !own.any({ c => part(c) == parts[0] }) { std.sys.Stdio.eprintln("A damaged line in the list for cleaning up was skipped."); continue }
         let gone = try plain_call(.Delete, "/calendars/${parts[0]}/events/${parts[1]}?${SILENT}", a.token.value, "")
         if gone is .Err(p) && !(why(p) is "Google had a problem (404)." | "Google had a problem (410).") { left.push(line.clone()) }
     }

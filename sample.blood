@@ -43,6 +43,7 @@ pub fn sample() -> State {
     let s = State { sample: true, today: std.time.Date { year: 2027, month: 1, day: 6 }, now_min: 620, zone: "CET" }
     let a = Account { id: 1, login: Login { email: "sample@example.com", refresh: "" }, calendars: calendars.to_vec() }
     a.weeks.insert(s.first(), with_details(EVENTS.to_vec()))
+    a.loaded.insert(s.first(), s.minute() - 68)
     for (who, name) in [("maya", "Maya Patel"), ("daniel", "Daniel Kim"), ("nora", "Nora de Vries"), ("jo", "Jo Adams")] { a.names.insert("${who}@example.com", Known { name: name.clone(), source: .Own }) }
     a.names.insert("sam@example.com", Known { name: "Sam Example", source: .Other })
     s.accounts.push(move a)
@@ -51,6 +52,7 @@ pub fn sample() -> State {
 
 pub fn scene(name: str) -> State {
     if month_scene(name) is .Some(month) { return month.clone() }
+    if empty_scene(name) is .Some(empty) { return empty.clone() }
     if search_scene(name) is .Some(found) { return found.clone() }
     if news_scene(name) is .Some(news) { return news.clone() }
     let s = sample()

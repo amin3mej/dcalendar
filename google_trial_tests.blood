@@ -191,7 +191,7 @@ test "after a crash the next run deletes only what the tests made, and two runs 
         a.launch([])
         a.settle()
         a.must(a.asked.len() == asked, "the second run waits")
-        let _ = try std.sys.write_text("${a.folder}/test/events", "${first[0]}\ndamaged\nsam%40example.com mine")
+        let _ = try std.sys.write_text("${a.folder}/test/events", "${first[0]}\ndamaged\nsam%40example.com mine\nme%40example.com mine")
         if move crashes is .Some(child) { child.abort() }
         let (code, said) = a.ends()
         a.must(code.contains("0") && said.contains("Another run is busy. Waiting for it."), "the second run works after the crash: ${code} ${said}")
@@ -257,7 +257,9 @@ test "the guard stops every request that is not for an event of the tests, befor
             (.Patch, "${guest}/mine?sendUpdates=none", "{}")
             (.Delete, "${main}/mine_${RUN}1?sendUpdates=none", "")
             (.Post, ours.clone(), event.clone())
-            (.Post, "${ours}?sendUpdates=externalOnly", event.clone())
+            (.Post, "${ours}?sendUpdates=everybody", event.clone())
+            (.Post, "${ours}?sendUpdates=externalOnly", "{\"id\":\"${RUN}2\",\"attendees\":[{\"email\":\"sam@example.com\"}]}")
+            (.Patch, "${guest}/mine?sendUpdates=externalOnly", "{}")
             (.Post, "${ours}?sendUpdates=none&sendUpdates=all", event.clone())
             (.Patch, "${ours}/${RUN}1", "{}")
             (.Post, "${ours}?sendUpdates=none", r#"{"id":"mine"}"#)
@@ -296,6 +298,7 @@ test "the guard stops every request that is not for an event of the tests, befor
                 (.Post, "${ours}?sendUpdates=none", event.clone())
                 (.Post, "${main}?conferenceDataVersion=1&sendUpdates=all", "{\"id\":\"${RUN}3\",\"attendees\":[{\"email\":\"me@example.com\"},{\"email\":\"Guest@example.com\"}]}")
                 (.Patch, "${guest}/${RUN}3_20270106T100000Z?sendUpdates=all", r#"{"attendees":[{"email":"guest@example.com","responseStatus":"accepted"}]}"#)
+                (.Patch, "${guest}/${RUN}3?sendUpdates=externalOnly", r#"{"attendees":[{"email":"guest@example.com","responseStatus":"declined"}]}"#)
                 (.Delete, "${guest}/${RUN}3?sendUpdates=none", "")
             ]
             for (method, url, body) in good {
