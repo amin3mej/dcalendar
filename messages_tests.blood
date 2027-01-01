@@ -89,7 +89,7 @@ test "notes that are typed the second time are kept when Google already has the 
             d.write_text("Coffee with Sam")
             d.click("More options")
             d.replace("Notes", "Bring the contract")
-            d.type_key(ui.engine.HOST_KEY_ENTER)
+            d.click("Create")
             d.save()
             assert Fake.all() == ["me@example.com 5eed1 confirmed Coffee with Sam"]
             assert d.says("This event is in your calendar with other details. Create makes a second one.")

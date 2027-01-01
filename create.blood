@@ -21,7 +21,7 @@ pub struct Draft {
     Pull { day: i64, kind: ui.DragKind, from: i64, to: i64 }
     Hold { key: str, day: u64, edge: Edge }, Drag { kind: ui.DragKind, days: i64, minutes: i64 }
     Stretch { top: bool, kind: ui.DragKind, by: i64 }
-    Title(str), Place(str), Notes(str), From(str), To(str)
+    Title(str), Place(str), Notes(Written), From(str), To(str)
     Pick { email: str, calendar: str }, Drop(Drop)
 }
 
@@ -129,6 +129,7 @@ priv fn show_draft(mut s: State, before: Option<Details>) {
     let fresh = old.id != DRAFT
     s.details = .Some(Details { id: DRAFT, day: (d.day - s.span().0).to_u64(), anchor: if fresh { Details { id: "", day: 0 }.anchor } else { old.anchor }, content_h: if fresh { 0.0 } else { old.content_h } })
     if fresh || before is .None { s.edit.focus = true }
+    open_page(mut s)
 }
 
 pub fn new_draft_id(mut s: State) -> str {
@@ -242,6 +243,7 @@ pub fn edit_step(mut s: State, move step: EditStep, move before: Option<Details>
         .Retry => { s.details = before; try_again(mut s) }
         .Aside => { s.details = before; set_aside(mut s) }
         .Quit => { s.details = before; s.edit.leaving = true }
+        .Notes(w) => { s.details = before; write_notes(mut s, w) }
         .Dots => if before is .Some(d) { s.details = .Some(Details { menu: !d.menu, ..d.clone() }) }
         .Delete => if before is .Some(d) { { let held = s.edit.now is .Some(_); if held { s.details = .Some(d.clone()); s.edit.refuse() } else { delete_event(mut s, d.id, d.monday(s)) } } }
         _ => {
@@ -260,7 +262,6 @@ priv fn Draft.changed(move d: Draft, step: EditStep) -> Draft {
     match step {
         .Title(title) => Draft { title: title.clone(), why: "", ..d }
         .Place(place) => Draft { place: place.clone(), ..d }
-        .Notes(notes) => Draft { notes: notes.clone(), ..d }
         .More => Draft { more: !d.more, ..d }
         .Whole => Draft { whole: !d.whole, ..d }
         .Drop(drop) => Draft { drop: if d.drop == drop { .None } else { drop }, ..d }
@@ -292,13 +293,6 @@ priv fn input(key: str, label: str, value: str, w: ui.Sizing, mut v: ui.View<Msg
     v.field(key, label, value, ui.FieldSpec { w, h: fixed(26.0), font: .Some(ui.Font.sized(13.5, ui.FACE_REGULAR)), style }, { move t => send(move t) })
 }
 
-priv fn hinted(label: str, value: str, mut v: ui.View<Msg>, send: (move str) -> Msg) {
-    v.stack("hinted", ui.Box { h: fixed(26.0) }) { mut v =>
-        input("field", label, value, .Fill, mut v, { move t => send(move t) })
-        if value == "" { v.row("hint", ui.Box { h: .Fill, align: .Center, pad: ui.Insets.xy(8.0, 0.0) }) { mut v => v.text("t", label, v.style(font(13.5, ui.FACE_REGULAR, TEXT_2))); v.decorative() } }
-    }
-}
-
 priv fn Draft.bad_time(d: Draft) -> str {
     if d.whole { "" } else if minute_from(d.from) is .None || minute_from(d.to) is .None { "Write the time like 16:30." } else if d.end <= d.start { "The event has to end after it starts." } else { "" }
 }
@@ -327,6 +321,7 @@ pub fn form(s: State, mut v: ui.View<Msg>) {
     let color = PLAIN
     for (email, c) in all { if email == d.email && c.id == d.calendar { name = c.name.clone(); color = c.color } }
     v.key(.Enter, ui.Mods {}, step(.Save))
+    v.key(.Enter, ui.Mods { cmd: true }, step(.Save))
     v.row("calendar", ui.Box { h: fixed(24.0), align: .Center }) { mut v =>
         v.row("pick", ui.Box { w: .Hug, h: .Fill, align: .Center, gap: 7.0 }) { mut v =>
             if d.old is .None { v.on_click(step(.Drop(.Calendars))) }
@@ -406,12 +401,12 @@ pub fn form(s: State, mut v: ui.View<Msg>) {
             divider("thin", mut v)
             v.row("place", ui.Box { h: fixed(26.0), align: .Center, gap: 12.0 }) { mut v =>
                 symbol(mut v, "i", "mappin", 18.0, 14.0, TEXT_2)
-                hinted("Place", d.place, mut v, { move t => step(.Place(t)) })
+                input("field", "Place", d.place, .Fill, mut v, { move t => step(.Place(t)) })
             }
-            v.row("notes", ui.Box { h: fixed(26.0), align: .Center, gap: 12.0 }) { mut v =>
-                symbol(mut v, "i", "text.alignleft", 18.0, 14.0, TEXT_2)
-                if d.old is .Some(c) && (c.event.formatted || c.event.notes.contains("\n")) && d.notes == c.event.notes { v.text("same", "These notes can only be changed in Google Calendar.", quiet) }
-                else { hinted("Notes", d.notes, mut v, { move t => step(.Notes(t)) }) }
+            v.row("notes", ui.Box { h: .Hug, gap: 12.0 }) { mut v =>
+                v.row("icon", ui.Box { w: .Hug, h: fixed(27.0), align: .Center }) { mut v => symbol(mut v, "i", "text.alignleft", 18.0, 14.0, TEXT_2) }
+                if d.old is .Some(c) && c.event.formatted && d.notes == c.event.notes { v.text("same", "These notes can only be changed in Google Calendar.", quiet) }
+                else { notes_field(s, mut v) }
             }
         }
     }

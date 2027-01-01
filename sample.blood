@@ -56,7 +56,7 @@ pub fn scene(name: str) -> State {
     if news_scene(name) is .Some(news) { return news.clone() }
     let s = sample()
     match name {
-        "create" | "create-more" | "create-month" | "create-calendars" | "create-days" | "create-failed" | "create-clock" | "create-old-login" | "create-time" => { s.accounts[0].reads_only = name == "create-old-login"; draft_scene(mut s, name); return s }
+        "create" | "create-more" | "create-month" | "create-calendars" | "create-days" | "create-failed" | "create-clock" | "create-old-login" | "create-time" | "create-notes" | "create-notes-long" => { s.accounts[0].reads_only = name == "create-old-login"; draft_scene(mut s, name); return s }
         "edit-month" => if changeable(s, id_of(s, "Dinner with parents"), s.first()) is .Some(c) {
             s.look_at(.Month)
             s.edit.draft = .Some(draft_of(c))
@@ -198,7 +198,7 @@ priv fn draft_scene(mut s: State, name: str) {
     let day = s.first() + 3
     s.edit.draft = .Some(Draft {
         id: "sample", day, start: 960, end: 990, from: "16:00", to: if name == "create-time" { "25:00" } else { "16:30" }, email: "sample@example.com", calendar: "personal", title: "Coffee with Sam"
-        more: name == "create-more", place: if name == "create-more" { "Corner café" } else { "" }
+        more: name is "create-more" | "create-notes" | "create-notes-long", notes: if name == "create-notes" { "Show the new flow first.\nThen decide what goes into the demo on Friday." } else if name == "create-notes-long" { "One\nTwo\nThree\nFour\nFive\nSix\nSeven\nEight" } else { "" }, place: if name == "create-more" { "Corner café" } else { "" }
         real: if name == "create-clock" { (1020, 1050) } else { (960, 990) }, drop: match name { "create-calendars" => .Calendars, "create-days" => .Days, _ => .None }
         why: if name == "create-failed" { "Not saved. No connection to Google." } else { "" }
     })

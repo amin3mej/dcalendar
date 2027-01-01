@@ -19,7 +19,7 @@ The Mac week view works, light or dark as the Mac is or as the owner chooses, wi
 - The app saves one change at a time. While it is not clear if a change arrived, it writes nothing else until you try again or set it aside.
 - When an answer from Google gets lost, there is no Undo for that change.
 - Quitting with a half-typed event loses its text.
-- Notes are one line in the form. Notes with more lines or with formatting can only be changed in Google Calendar.
+- Notes with formatting can only be changed in Google Calendar. The field for notes shows six lines. Longer notes scroll with the cursor, not with the wheel, because Blood cannot do that yet.
 - An event cannot change to another calendar. Google documents no check of the version for that.
 - Dragging works in the week, not in the month. For another week, use Edit.
 - While you drag in the grid, it does not scroll by itself.

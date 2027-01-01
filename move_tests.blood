@@ -112,7 +112,7 @@ test "Edit changes only what you changed, and Undo puts exactly the old text bac
             d.replace("Title", "Swim")
             d.replace("Place", "Pool")
             d.replace("Notes", "towel < 1 m")
-            d.type_key(ui.engine.HOST_KEY_ENTER)
+            d.click("Save")
             d.save()
             sent("edit", ["PATCH ${AT} [\"v1\"] {\"summary\":\"Swim\",\"location\":\"Pool\",\"description\":\"towel &lt; 1 m\"}"])
             assert d.shows("Swim, 18:00–19:00") && d.shows("Changed “Swim”.")
