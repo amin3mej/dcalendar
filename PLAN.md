@@ -22,6 +22,7 @@ The Mac week view works, light or dark as the Mac is or as the owner chooses, wi
 - Notes are one line in the form. Notes with more lines or with formatting can only be changed in Google Calendar.
 - An event cannot change to another calendar. Google documents no check of the version for that.
 - Dragging works in the week, not in the month. For another week, use Edit.
+- For an event of a day or longer, the form does not show the last day, and a new end time stays on that last day. Drag the edge in the week to make it shorter.
 - While you drag in the grid, it does not scroll by itself.
 - Changing "this and all following" events of a repeated event is left out. Google needs two separate changes for it.
 - Tinted and clear Dock icons show as light or dark. Draw them when the owner uses that style.
@@ -62,6 +63,9 @@ The Mac week view works, light or dark as the Mac is or as the owner chooses, wi
 ## Google
 - The Google client file is never in the repository. Google forbids it for public code, and nobody needs it to build the app.
 - Google only allows "In production" with a public home page, a privacy page and their domain on the Branding page. Ours are https://calendar.djawadi.dev/ and https://calendar.djawadi.dev/privacy. The text of the privacy page is in `PRIVACY.md`. Keep it true when the app changes what it does with Google data. Google wants the privacy page on the same domain as the home page, so its link there stays on our domain, and that page only leads to `PRIVACY.md`. If the app is ever to be verified, the full text must come back to the domain first.
+- At sign-in the app asks for the whole calendar (`auth/calendar`, required) and for three read permissions for names (optional). The whole calendar covers every planned feature, so no new sign-in comes later. It also allows to share and delete calendars. The app never does that: every change goes through `request` in `write.blood`, which only knows the addresses of events, and the end-to-end tests fail on any other one.
+- Logins from 0.7.0 have `calendar.calendarlist.readonly` and `calendar.events`. Ask them for a new sign-in only when a feature needs more, like colors, free times or settings.
+- Google has no field for the order of calendars. The app has to keep an own order on the Mac.
 - Names of guests come from the People API, with `contacts.readonly` (own contacts), `contacts.other.readonly` (people the owner wrote with) and `directory.readonly` (the company of a work account). No single permission gives all three, and none of them can write.
 - A company's admin decides if other apps may read the directory. When it is off, names come from the contacts only.
 - Always set `sendUpdates` when an event changes. It decides whether guests get an email.

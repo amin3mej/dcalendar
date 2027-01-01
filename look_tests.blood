@@ -1,12 +1,12 @@
 namespace dcalendar
 
-priv const SCENES: [str; 63] = [
+priv const SCENES: [str; 66] = [
     "week", "busy", "panel", "settings", "settings-empty", "settings-many", "settings-copied", "settings-nameless", "settings-removed", "start", "waiting", "offline", "unloaded", "unreadable", "signed-out", "mini"
     "details", "details-long", "details-guests", "details-all-day", "month", "month-full", "month-details", "month-long", "month-long-offline", "month-panel", "month-part", "month-loading", "month-offline", "month-signed-out"
     "search", "search-month", "search-many", "search-open", "search-none", "search-part", "search-offline",
     "update", "update-failed", "update-newest",
     "keys", "keys-month", "keys-panel",
-    "whats-new", "whats-new-many", "whats-new-one", "whats-new-bar", "whats-new-create", "settings-version"
+    "whats-new", "whats-new-many", "whats-new-one", "whats-new-bar", "whats-new-create", "settings-version", "create-old-login", "unsure", "unsure-move"
     "declined", "answers", "month-answers", "search-answers", "month-declined", "numbers", "month-numbers", "months-none", "months-two", "months-three", "settings-general", "settings-account", "settings-again", "settings-calendars"
 ]
 
@@ -157,37 +157,44 @@ priv fn listed(pairs: [(str, str)], inks: Vec<str>, grounds: Vec<str>) -> bool {
     false
 }
 
-test "every text and icon on the sample screens stands on a color that the contrast check knows" {
-    provide { std.sys.Host, ui.WindowHost } {
-        let missing: Vec<str> = []
-        let compared: u64 = 0
-        for scene_name in SCENES {
-            let s = scene(scene_name)
-            let dark = desk(s, false)
-            let on_dark = dark.pairs()
-            dark.r.close()
-            let t = scene(scene_name)
-            t.light = true
-            let light = desk(t, false)
-            let on_light = light.pairs()
-            light.r.close()
-            std.test.assert_eq("${scene_name} has the same parts in both modes", on_light.len(), on_dark.len())
-            for i in 0..on_dark.len() {
-                let a = on_dark[i]
-                let b = on_light[i]
-                let inks = names(a.ink, b.ink)
-                let grounds = names(a.ground, b.ground)
-                if inks.len() == 0 || grounds.len() == 0 { continue }
-                compared += 1
-                if listed(contrast.WORDS_ON, inks, grounds) || (a.icon && listed(contrast.ICONS_ON, inks, grounds)) { continue }
-                let what = "${inks[0]} on ${grounds[0]}${if a.icon { ", icon" } else { "" }}${if a.state == "" { "" } else { ", ${a.state}" }}"
-                if !missing.contains(what) { missing.push(what) }
-            }
+priv fn colors_known(quarter: u64) needs { ui.WindowHost, std.test.Asserts } {
+    let missing: Vec<str> = []
+    let compared: u64 = 0
+    for at in SCENES.len() * quarter / 4..SCENES.len() * (quarter + 1) / 4 {
+        let scene_name = SCENES[at]
+        let s = scene(scene_name)
+        let dark = desk(s, false)
+        let on_dark = dark.pairs()
+        dark.r.close()
+        let t = scene(scene_name)
+        t.light = true
+        let light = desk(t, false)
+        let on_light = light.pairs()
+        light.r.close()
+        std.test.assert_eq("${scene_name} has the same parts in both modes", on_light.len(), on_dark.len())
+        for i in 0..on_dark.len() {
+            let a = on_dark[i]
+            let b = on_light[i]
+            let inks = names(a.ink, b.ink)
+            let grounds = names(a.ground, b.ground)
+            if inks.len() == 0 || grounds.len() == 0 { continue }
+            compared += 1
+            if listed(contrast.WORDS_ON, inks, grounds) || (a.icon && listed(contrast.ICONS_ON, inks, grounds)) { continue }
+            let what = "${inks[0]} on ${grounds[0]}${if a.icon { ", icon" } else { "" }}${if a.state == "" { "" } else { ", ${a.state}" }}"
+            if !missing.contains(what) { missing.push(what) }
         }
-        std.test.assert_eq("enough was compared", compared > 1000, true)
-        std.test.assert_eq("missing in scripts/contrast.blood: ${std.text.join(missing, "; ")}", missing.len(), 0)
     }
+    std.test.assert_eq("enough was compared", compared > 200, true)
+    std.test.assert_eq("missing in scripts/contrast.blood: ${std.text.join(missing, "; ")}", missing.len(), 0)
 }
+
+test "every text and icon on the sample screens stands on a color that the contrast check knows, first quarter" { provide { std.sys.Host, ui.WindowHost } { colors_known(0) } }
+
+test "every text and icon on the sample screens stands on a color that the contrast check knows, second quarter" { provide { std.sys.Host, ui.WindowHost } { colors_known(1) } }
+
+test "every text and icon on the sample screens stands on a color that the contrast check knows, third quarter" { provide { std.sys.Host, ui.WindowHost } { colors_known(2) } }
+
+test "every text and icon on the sample screens stands on a color that the contrast check knows, last quarter" { provide { std.sys.Host, ui.WindowHost } { colors_known(3) } }
 
 test "events are readable in every color an event can have" {
     provide { std.sys.Host, ui.WindowHost } {

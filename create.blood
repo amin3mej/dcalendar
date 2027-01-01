@@ -17,7 +17,7 @@ pub struct Draft {
 }
 
 @derive(Eq) pub enum EditStep {
-    Edit, Day(i64), Focus, Save, Close, Open, More, Whole, Undo, Retry, Aside, Quit, Dots, Delete
+    Edit, Day(i64), Focus, Save, Close, Unpull, Open, More, Whole, Undo, Retry, Aside, Quit, Dots, Delete
     Pull { day: i64, kind: ui.DragKind, from: i64, to: i64 }
     Hold { key: str, day: u64, edge: Edge }, Drag { kind: ui.DragKind, days: i64, minutes: i64 }
     Stretch { top: bool, kind: ui.DragKind, by: i64 }
@@ -209,7 +209,8 @@ pub fn edit_step(mut s: State, move step: EditStep, move before: Option<Details>
             if kind is .Start {
                 if s.edit.draft is .Some(d) && d.old is .Some(_) { leave_draft(mut s); return }
                 let (start, end) = pulled(from, from)
-                if !other && begin(mut s, day, start, end, false) && s.edit.draft is .Some(d) { s.edit.draft = .Some(Draft { pulling: true, ..d.clone() }) }
+                let unpulled = s.edit.draft.clone()
+                if !other && begin(mut s, day, start, end, false) && s.edit.draft is .Some(d) { s.edit.draft = .Some(Draft { pulling: true, ..d.clone() }); s.edit.unpulled = unpulled }
                 return
             }
             let .Some(d) = s.edit.draft.clone() else { return }
@@ -230,6 +231,7 @@ pub fn edit_step(mut s: State, move step: EditStep, move before: Option<Details>
             }
         }
         .Close => s.edit.draft = .None
+        .Unpull => { s.edit.draft = std.mem.replace(mut s.edit.unpulled, .None); show_draft(mut s, .None) }
         .Open => if s.edit.draft is .None { reopen(mut s) } else { s.details = before }
         .Undo => { s.details = before; undo_change(mut s) }
         .Retry => { s.details = before; try_again(mut s) }

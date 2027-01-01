@@ -77,11 +77,12 @@ priv fn at(left: f32, top: f32) -> ui.Box { ui.Box { pad: ui.Insets { left, top,
 
 priv fn bar(e: Event, day: u64, past: bool, w: f32, h: f32, mut v: ui.View<Msg>) {
     let c = ink_of(e, past, GRID)
-    let card = if e.id == GHOST { ui.StyleId.none() } else { whole_day_style(e, c, 9.5, mut v) }
+    let card = if e.id == GHOST || !(e.doubt is .None) { ui.StyleId.none() } else { whole_day_style(e, c, 9.5, mut v) }
     let birthday = e.kind is .Birthday
     v.row("event", ui.Box { w: fixed(w), h: fixed(h), align: .Center, gap: 6.0, style: card }) { mut v =>
         if e.id == GHOST { ghost(e, w, h, mut v); return }
         v.on_click(.Details { id: e.id.clone(), day })
+        if !(e.doubt is .None) { unclear(e, w, h, mut v); return }
         v.describe_label(told(e, e.title))
         declined_bar(e, c, mut v)
         if birthday { symbol(mut v, "i", "birthday.cake", 14.0, 12.0, c.title) }
@@ -93,9 +94,10 @@ priv fn month_line(e: Event, day: u64, from: i64, to: i64, goes_on: bool, past: 
     let c = ink_of(e, past, GRID)
     let time = v.style(font(11.5, ui.FACE_TABULAR_MONO, if e.declined { HOUR } else { SOFT }))
     let call = e.link != "" && !e.declined && w > 150.0
-    v.row("event", ui.Box { w: fixed(w - 7.0), h: fixed(h), align: .Center, pad: if e.id == GHOST { ui.Insets {} } else { ui.Insets { left: if e.answer is .Maybe | .Waiting { 7.0 } else { 7.5 }, top: 0.0, right: if call { 7.0 } else { 4.0 }, bottom: 0.0 } } }) { mut v =>
+    v.row("event", ui.Box { w: fixed(w - 7.0), h: fixed(h), align: .Center, pad: if e.id == GHOST || !(e.doubt is .None) { ui.Insets {} } else { ui.Insets { left: if e.answer is .Maybe | .Waiting { 7.0 } else { 7.5 }, top: 0.0, right: if call { 7.0 } else { 4.0 }, bottom: 0.0 } } }) { mut v =>
         if e.id == GHOST { ghost(e, w - 7.0, h, mut v); return }
         v.on_click(.Details { id: e.id.clone(), day })
+        if !(e.doubt is .None) { unclear(e, w - 7.0, h, mut v); return }
         v.describe_label(told(e, "${e.title}, ${clock(e.start)}–${clock(e.end)}"))
         answer_dot(e, c, mut v)
         v.row("time", ui.Box { w: fixed(if goes_on { 44.0 } else { 37.0 }) }) { mut v => v.text("t", if goes_on { "–${clock(to)}" } else { clock(from) }, time) }

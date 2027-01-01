@@ -136,6 +136,7 @@ Pictures in `design/mac/`: `events-questions`, `events-question-dark`, `events-q
 - **Repeated and with guests:** a choice of Only this one or All, with Only this one chosen, and then the same three buttons. That is one click for this one, two for all.
 - Return never sends and never means No email. Both need a click.
 - **At the event until the answer:** the old place is a dashed outline, and the new place has the tint, a dashed edge and "not saved". With guests the old event stays as it is, because it still counts, and the new place says "not sent". A new length shows the old end as a dashed line. An event to delete keeps its place as a dashed outline with the title struck through, and its time says "not deleted". The time is not struck through, because it still counts. Title, time and edge keep the color of the calendar and there is no bar, so it never looks like a declined event, which is gray, has a bar and no edge. When the words do not fit, they go and the time stays. An invitation has a blue edge around the chosen answer.
+- **Not clear** (`events-not-clear-move-dark`, `events-not-clear-delete-dark`, pictures of the app): the same look while the line says "It is not clear if…", after a lost answer from Google: a move, a new or changed event has the tint and a dashed edge, a deleted one is the dashed outline with the title struck through. After the time stands "not clear", because "not saved" or "not deleted" could be wrong. So the event looks neither saved nor gone. During a normal save it does not show.
 - **Until the answer** the line stays, without a time limit, and nothing is saved or sent. A click elsewhere is not an answer: the owner can look at events and other weeks. Other news waits. Another change cannot start: the line gets a 2 wide edge in `LINK` for one second.
 - Escape closes an open panel first, then it cancels the question. Cancel and Escape put everything back. After Save in the form, the form opens again with its text. Quitting the app cancels the question. Restart for an update hides while a question is open.
 - When the event changes in Google while the question is open, the question goes away and the line says so.
@@ -174,6 +175,12 @@ Pictures: `events-form-dark`, `events-form-light`, `events-form-small`, `events-
 - **Guests:** at most 5 suggestions by name and address. Up, Down, Return. More than 6 guests become one line with the count, the answers and "Show all".
 - **Google Meet:** needs `conferenceDataVersion=1`. The link can come later: ask again, then show "No call yet" with Try again. Removing shows a line through it, with Keep, until Save.
 - **Repeat:** seven choices, and "Until", with no end as the first choice. Other repeats from Google are shown in words and cannot be changed here.
+
+### Icons in the event details
+Picture of the app: `events-details-icons-dark`. Older pictures still show words next to these two icons.
+
+- Edit is only the pencil, 24 round, like the three dots and the X next to it. Copy link is only the copy icon, 26 round, the same button as Copy sign-in link. After a click it is a check mark for a moment.
+- Both keep a spoken name for VoiceOver: "Edit", "Copy link" and "Copied".
 
 ### Invitations and declined events
 Pictures: `events-answers`, `events-answers-week-dark`, `events-answers-week-light`, `events-answers-month-dark`, `events-answers-month-light`, `events-invitation-dark`, `events-invitation-light`.

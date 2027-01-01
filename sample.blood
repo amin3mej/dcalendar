@@ -56,7 +56,7 @@ pub fn scene(name: str) -> State {
     if news_scene(name) is .Some(news) { return news.clone() }
     let s = sample()
     match name {
-        "create" | "create-more" | "create-month" | "create-calendars" | "create-days" | "create-failed" | "create-clock" => { draft_scene(mut s, name); return s }
+        "create" | "create-more" | "create-month" | "create-calendars" | "create-days" | "create-failed" | "create-clock" | "create-old-login" => { s.accounts[0].reads_only = name == "create-old-login"; draft_scene(mut s, name); return s }
         "edit-month" => if changeable(s, id_of(s, "Dinner with parents"), s.first()) is .Some(c) {
             s.look_at(.Month)
             s.edit.draft = .Some(draft_of(c))
@@ -70,6 +70,12 @@ pub fn scene(name: str) -> State {
             return s
         }
         "delete" => { s.details = .Some(Details { id: id_of(s, "Dinner with parents"), day: 3, menu: true }); return s }
+        "unsure-move" => {
+            hold(mut s, id_of(s, "Focus time"), 2, .All, .None)
+            drag(mut s, .End, 2, -195)
+            if s.edit.now.clone() is .Some(c) { s.edit.now = .Some(Change { sent: true, lost: true, unsure: "No connection to Google.", ..c }) }
+            return s
+        }
         "unsure" => {
             delete_event(mut s, id_of(s, "Dinner with parents"), s.first())
             if s.edit.now.clone() is .Some(c) { s.edit.now = .Some(Change { sent: true, lost: true, unsure: "No connection to Google.", ..c }) }
