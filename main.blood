@@ -150,10 +150,15 @@ extern service Look {
     fn light() -> i32 = "dcalendar_look_light"
     fn watch(window: u64) = "dcalendar_look_watch"
     fn force(light: i32) = "dcalendar_look_force"
+    fn menu(window: u64) = "dcalendar_menu_watch"
+    fn fake_menu() = "dcalendar_menu_fake"
+    fn pick_settings() = "dcalendar_menu_pick"
+    fn press_comma() = "dcalendar_menu_press"
 }
 
 priv fn look(r: ui.app.Runner<ui.app.Main, Msg>, mut s: State) needs { Look } {
     Look.watch(r.window_handle(ui.app.MAIN))
+    Look.menu(r.window_handle(ui.app.MAIN))
     s.light = Look.light() == 1
 }
 

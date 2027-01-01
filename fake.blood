@@ -120,7 +120,8 @@ priv fn keys_of(order: str) -> Vec<i32> {
     keys
 }
 
-pub fn from_outside(mut r: ui.app.Runner<ui.app.Main, Msg>, mut o: Outside) needs { ui.WindowHost, std.sys.Fs, std.sys.Clock } {
+pub fn from_outside(mut r: ui.app.Runner<ui.app.Main, Msg>, mut o: Outside) needs { ui.WindowHost, std.sys.Fs, std.sys.Clock, Look } {
+    Look.fake_menu()
     std.time.sleep(std.time.millis(10))
     r.wake_now()
     let host = r.window_handle(ui.app.MAIN)
@@ -146,6 +147,8 @@ pub fn from_outside(mut r: ui.app.Runner<ui.app.Main, Msg>, mut o: Outside) need
         return
     }
     if order == "smallest window" { let _ = ui.WindowHost.post_event(host, 2, 0, 1180 * 16, 480 * 16) }
+    else if order == "Settings" { Look.pick_settings() }
+    else if order == "command-comma" { Look.press_comma() }
     else if keys.len() > 0 { for key in keys { let _ = ui.WindowHost.post_event(host, 7, 0, key.to_i64(), 0) } }
     else {
         let i = all.find_index({ n => n.name == order && n.w > 0.0 }) ?? return

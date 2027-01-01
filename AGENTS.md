@@ -36,6 +36,7 @@ scripts/check-release  # proves `scripts/release` with a local copy of the repos
 - `trial/`: the small program that `scripts/check-update` updates. It has no Keychain code
 - `theme.blood`: every color, dark and light, and how a Google color becomes one of ours
 - `look.m`: tells whether the Mac is light or dark, and wakes the window when that changes
+- `menu.m`: adds "Settings…" to the Dcalendar menu of macOS. `fake_menu.m` is the menu bar of the end-to-end tests
 - `sample.blood`: the sample week from the design, and harder cases
 - `sample_month.blood`: the sample month from the design, and harder cases
 - `sample_search.blood`: the search panel with sample events

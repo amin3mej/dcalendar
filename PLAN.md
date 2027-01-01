@@ -1,7 +1,7 @@
 # Plan
 
 ## Where we are
-The Mac week view works, light or dark as the Mac is, with real Google calendars, from more than one account. The month view and the mini month work too. Settings adds and removes accounts and remembers which calendars you show. Search finds events in every account. Day and create are drawn but do nothing yet.
+The Mac week view works, light or dark as the Mac is, with real Google calendars, from more than one account. The month view and the mini month work too. Settings adds and removes accounts and remembers which calendars you show. Search finds events in every account. Day is drawn but does nothing yet.
 
 ## Next
 1. Event details, create, edit, move, Undo. Edit also adds "Repeats" and the reminder to the details.
@@ -26,7 +26,7 @@ The Mac week view works, light or dark as the Mac is, with real Google calendars
 - Shapes drawn with `canvas` need `in_mode(rgb(NAME), s.light)`, because Blood stores their colors in another form.
 - Blood only wraps text, so the app shortens a long title itself.
 - Blood keeps its Keychain service off workers, so `keychain.blood` declares the same C functions itself.
-- Blood cannot add an item to the macOS app menu, so Settings has only the gear and Command-comma.
+- Blood cannot add an item to the macOS app menu, so `menu.m` adds "Settings…" to the menu that Blood makes. Look at [issue 4132](https://github.com/anomalyco/blood/issues/4132) with each new version of Blood.
 - Undo after removing an account ends at the next action. Give it more time if that is too short.
 - If the Mac turns off between the swap to a new version and its first window, and that version is broken too, an agent has to put the old one back. It is in `~/Library/Application Support/Dcalendar/Update/spare`.
 - The old version comes back only when the new one opens no window within 45 seconds. Other faults need a new release.

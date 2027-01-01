@@ -93,8 +93,9 @@ Red is only for now and today. Never use it as a button color.
 - **Details and create:** a popover that points to its event on Mac, a bottom sheet on iPhone.
 - **Shortcuts (Mac):** hold Command to see them. D, W, M for views, T for today, arrows for previous and next, C to create, / to search, G for the mini month, Command-J to join, Command-Z to undo, Command-comma for settings.
 - **Hover** never opens anything and never moves anything.
+- **Top bar (Mac):** only search stands at the right. The + in the images is gone: a new event starts in the calendar itself.
 - **Search (Mac):** a panel below the search button, 400 pt wide, in the style of the event details. The button or `/` opens it; Escape, the X or a click outside closes it. Coming events stand first, the nearest on top, then past ones, the newest on top. A repeated event shows only its nearest date in each part. Up and Down choose, Return or a click jumps to the event in the open week or month and opens its details.
-- **Settings (Mac):** a panel in the middle of the window over a dark layer, 480 pt wide, opened by the gear. Escape, the X or a click outside closes it. It has one card per Google account: email, status, Sign in when Google signed it out, Remove, and a checkbox per calendar. A long list scrolls inside the panel. Remove works at once and offers Undo in the line at the bottom. There are no other settings.
+- **Settings (Mac):** a panel in the middle of the window over a dark layer, 480 pt wide, opened by Command-comma or by "Settings…" in the Dcalendar menu at the top of the screen. Escape, the X or a click outside closes it. It has one card per Google account: email, status, Sign in when Google signed it out, Remove, and a checkbox per calendar. A long list scrolls inside the panel. Remove works at once and offers Undo in the line at the bottom. There are no other settings.
 
 ## 7. Different on purpose
 | | Mac | iPhone |
