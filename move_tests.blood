@@ -190,7 +190,7 @@ test "a lost answer to a move ends in a question, and trying again moves it once
             d.drop(at)
             Fake.trouble([.LateArrival])
             d.save()
-            assert d.says("It is not clear if “Gym” is changed.") && d.shows("Gym, 18:00–19:00")
+            assert d.says("It is not clear if “Gym” is changed.") && d.shows("Gym, 18:00–19:00, not clear") && d.shows("Gym, the old place")
             Fake.arrive()
             d.click("Try again")
             d.save()

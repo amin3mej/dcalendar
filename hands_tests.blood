@@ -360,6 +360,40 @@ test "Undo while Edit is open leaves the typed text on the version that Undo mad
     }
 }
 
+test "while Google's answer is missing, the event itself looks neither saved nor gone, in the week and in the month" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, GYM)
+            let d = start()
+            defer d.r.close()
+            d.delete("Gym, 18:00–19:00")
+            assert !d.says("not clear") && !d.says("Gym, 18:00–19:00")
+            Fake.trouble([.LateArrival])
+            d.save()
+            assert d.shows("Gym, 18:00–19:00, not clear") && d.shows("18:00–19:00 · not clear")
+            d.load()
+            assert d.all("Gym, 18:00–19:00, not clear").len() == 1
+            d.click("Gym, 18:00–19:00, not clear")
+            assert d.shows("Close") && !d.shows("More")
+            d.type_key(ui.engine.HOST_KEY_ESCAPE)
+            d.click("Month")
+            d.load()
+            assert d.shows("Gym, 18:00–19:00, not clear")
+            d.click("Week")
+            d.click("Set aside")
+            assert d.shows("Gym, 18:00–19:00") && !d.says("Gym, 18:00–19:00, not clear")
+            d.drop(d.carry("Gym, 18:00–19:00", 2, -120))
+            assert d.shows("Gym, 16:00–17:00") && !d.says(", not clear")
+            Fake.trouble([.LostAnswer, .NoConnection])
+            d.save()
+            assert d.shows("Gym, 16:00–17:00, not clear") && d.shows("Gym, the old place")
+            d.click("Try again")
+            d.save()
+            assert d.shows("Gym, 16:00–17:00") && !d.says(", not clear") && !d.shows("Gym, the old place")
+        } }
+    }
+}
+
 priv layer NewYork: std.sys.Clock {
     fn now() -> u64 { 0 }
     fn wall() -> std.time.Timestamp { std.time.Timestamp { ns: 0 } }
