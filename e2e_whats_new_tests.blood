@@ -106,6 +106,7 @@ test "the news waits for a login problem, a running save and messages about the 
         a.settle()
         a.must(!a.shows("What’s new"), "the running save goes first")
         a.write("offer", "0.10.0")
+        a.gives("judged", "0.10.0")
         a.write("keychain", "")
         a.sees("Dcalendar 0.10.0 is ready.")
         a.settle()
