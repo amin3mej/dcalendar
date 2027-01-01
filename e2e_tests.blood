@@ -181,7 +181,7 @@ test "another week and back to today, with the mouse and with the keys" {
         a.sees("Dec 2026 – Jan")
         a.loses("Loading this week")
         a.sees("Nothing this week.")
-        a.must(!a.shows("Standup, 11:00–12:00") && a.shows("Next: Standup, Wednesday 6 January"), "last week is empty and names the next event")
+        a.must(!a.shows("Standup, 11:00–12:00") && a.shows("Next: Standup, Wednesday, January 6"), "last week is empty and names the next event")
         a.tell("right")
         a.tell("right")
         a.sees("Offsite")
