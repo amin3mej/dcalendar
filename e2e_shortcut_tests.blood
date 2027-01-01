@@ -124,7 +124,7 @@ priv fn App.keeps_still(mut a: App, keys: Vec<str>, event: str, signs: Vec<str>)
     a.write("visited", "")
     for key in keys {
         for (open, sign) in [("type /", "Close search"), ("Settings", "Close settings"), (event.clone(), "Copy link")] {
-            if (key == "type /" && open == "type /") || (key == "command ," && open == "Settings") { continue }
+            if key == "type /" && open == "type /" { continue }
             a.tell(open)
             a.sees(sign)
             a.tell(key)
@@ -160,12 +160,29 @@ priv fn leaves_another_week_alone(keys: Vec<str>) needs { std.sys.Host } fails {
     a.done()
 }
 
-test "G, Command-comma and / leave another week alone behind search, Settings and the details" {
-    provide { std.sys.Host } { leaves_another_week_alone(["type g", "type G", "command ,", "type /"])? }
+test "G and / leave another week alone behind search, Settings and the details" {
+    provide { std.sys.Host } { leaves_another_week_alone(["type g", "type G", "type /"])? }
 }
 
 test "T and M leave another week alone behind search, Settings and the details" {
     provide { std.sys.Host } { leaves_another_week_alone(["type t", "type m"])? }
+}
+
+test "Command-comma opens Settings over search and the details, also while the owner types, and closes them" {
+    provide { std.sys.Host } {
+        let a = keyboard([meeting("Sync", "11:00", "12:00")])?
+        for (open, sign) in [("type /", "Close search"), ("Sync, 11:00–12:00", "Copy link")] {
+            a.tell(open)
+            a.sees(sign)
+            if open == "type /" { a.tell("type dent") }
+            a.tell("command ,")
+            a.sees("Close settings")
+            a.tell("command ,")
+            a.loses("Close settings")
+            a.must(!a.shows("Close search") && !a.shows("Wednesday, January 6"), "“${sign}” is closed too")
+        }
+        a.done()
+    }
 }
 
 test "the arrow keys leave another week alone behind search, Settings and the details" {
