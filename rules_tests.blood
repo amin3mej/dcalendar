@@ -18,6 +18,7 @@ test "the rules find every kind of comment and leave text alone" {
             ("a.blood", "x\n/// no", ":2: comment")
             ("a.blood", "let b = '\"' // no", ":1: comment")
             ("a.swift", "let a = 1 /* no */", ":1: comment")
+            ("a.m", "int a = 1; // no", ":1: comment")
             ("a", "#!/bin/sh\necho 'a\n# b'\n# no", ":4: comment")
             ("a.yml", "name: don't # no", ":1: comment")
             ("a.plist", "<plist>\n<!-- no -->", ":2: comment")
