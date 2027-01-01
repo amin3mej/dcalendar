@@ -1,11 +1,11 @@
 /// Dcalendar: a simple calendar for one person.
 Package {
     name: "dcalendar"
-    version: "0.1.0"
+    version: "0.2.0"
     entry: "dcalendar.main"
     caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio]
     // The Keychain runs in its own worker, and Blood wants this line for a C service outside `main`.
-    ffi: .Some { value: Ffi { symbols: ["blood_ui_desktop_cred_*"] } }
+    ffi: .Some { value: Ffi { symbols: ["blood_ui_desktop_cred_*", "proc_pidpath"] } }
     deps: [
         Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] },
         Dep { name: "ui.app", source: .Blood, allow_ffi: true },

@@ -36,3 +36,13 @@ pub fn read_logins() -> Result<Vec<Login>, Keys> needs { Safe } {
 }
 
 pub fn save_logins(logins: Vec<Login>) -> bool needs { Safe } { Safe.set(std.json.encode(logins)) == 0 }
+
+pub extern service Kernel {
+    fn program(pid: i32, mut out: [u8]) -> i32 = "proc_pidpath"
+}
+
+pub fn is_installed() -> bool needs { Kernel, std.sys.Process } {
+    let out: [u8; 4096] = [0; 4096]
+    let len = Kernel.program(std.sys.Process.pid().to_i32(), mut out)
+    len > 0 && (out[0..len.to_u64()].to_str() ?? "") == "/Applications/Dcalendar.app/Contents/MacOS/Dcalendar"
+}
