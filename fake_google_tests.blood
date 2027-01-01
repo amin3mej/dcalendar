@@ -88,7 +88,7 @@ priv fn World.answer(mut w: World, req: http.ClientRequest) -> (u16, str) {
 priv fn new_world() -> std.sync.Shared<std.sync.Mutex<World>> {
     std.sync.Shared.new_mutex<World>(World {
         calendars: r##"{"id":"me@example.com","summary":"My work","backgroundColor":"#9fe1e7","selected":true,"accessRole":"owner"}"##
-        rows: [], troubles: [], log: [], versions: 0, scope: "${SCOPE_CALENDARS} ${SCOPE_EVENTS}"
+        rows: [], troubles: [], log: [], versions: 0, scope: SCOPE_CALENDAR
     })
 }
 
