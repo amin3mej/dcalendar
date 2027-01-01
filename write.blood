@@ -16,7 +16,7 @@ pub enum Verdict {
 
 priv const WRITE_TIMEOUT: http.ClientTimeout = http.ClientTimeout { connect_ms: 10_000, headers_ms: 15_000, total_ms: 20_000, idle_ms: 15_000 }
 
-priv enum Heard { Ok { item: EventItem, simple: bool }, Status { code: u16 }, Lost { p: Problem } }
+priv enum Heard { Ok { item: EventItem, simple: bool }, Status { code: u16, reason: str = "" }, Lost { p: Problem } }
 
 pub const SIGNED_OUT: str = "Google signed you out."
 
@@ -29,7 +29,26 @@ pub fn why(p: Problem) -> str {
     }
 }
 
-priv fn request(method: http.Method, job: Job, token: str, etag: str, body: str) -> Heard needs { http.Client } fails { Problem } {
+@derive(std.Json) priv struct Trouble403 { error: Reasons = Reasons {} }
+@derive(std.Json) priv struct Reasons { errors: Vec<Reason> = [] }
+@derive(std.Json) priv struct Reason { reason: str = "" }
+
+priv fn is_limit(reason: str) -> bool { reason is "rateLimitExceeded" | "userRateLimitExceeded" | "quotaExceeded" }
+
+priv fn no(code: u16, reason: str) -> Verdict {
+    .Refused { why: if is_limit(reason) { why(refused(429)) } else if reason == "" { why(refused(code)) } else { "Google had a problem (${code}, ${reason})." } }
+}
+
+priv fn request(method: http.Method, job: Job, token: str, etag: str, body: str) -> Heard needs { http.Client, std.sys.Clock } fails { Problem } {
+    for wait in [1000i64, 3000i64] {
+        let heard = request_once(method, job, token, etag, body)?
+        if !(heard is .Status { code, reason } && code == 403 && is_limit(reason)) { return heard }
+        std.time.sleep(std.time.millis(wait))
+    }
+    request_once(method, job, token, etag, body)?
+}
+
+priv fn request_once(method: http.Method, job: Job, token: str, etag: str, body: str) -> Heard needs { http.Client } fails { Problem } {
     let events = "${API}/calendars/${part(job.calendar)}/events"
     let url = match method {
         .Get => "${events}/${part(job.id)}"
@@ -47,7 +66,10 @@ priv fn request(method: http.Method, job: Job, token: str, etag: str, body: str)
     }
     if reply.status == 401 { fail .SignedOut }
     if reply.status >= 500 || reply.status == 408 { return .Lost { p: refused(reply.status) } }
-    if !reply.is_ok() { return .Status { code: reply.status } }
+    if !reply.is_ok() {
+        let said = std.json.decode_bytes<Trouble403>(reply.bytes()) ?? Trouble403 {}
+        return .Status { code: reply.status, reason: if said.error.errors.len() > 0 { said.error.errors[0].reason.clone() } else { "" } }
+    }
     if reply.bytes().len() == 0 { return .Ok { item: EventItem {}, simple: false } }
     let raw = std.json.decode_bytes<std.json.Value>(reply.bytes()) catch { std.json.Bad { .. } => return .Lost { p: .Google { why: UNREADABLE } } }
     .Ok { item: std.json.decode_bytes<EventItem>(reply.bytes()) catch { std.json.Bad { .. } => return .Lost { p: .Google { why: UNREADABLE } } }, simple: is_simple(raw) }
@@ -87,7 +109,7 @@ priv fn send(job: Job, token: Token) -> Verdict needs { http.Client, std.sys.Clo
     let want = if job.act is .Delete { "cancelled" } else { "confirmed" }
     match heard {
         .Ok { item } => if item.etag != "" && item.status == want { .Saved { etag: item.etag.clone(), began: if item.start.date != "" { item.start.date.clone() } else { item.start.date_time.clone() }, ended: if item.end.date != "" { item.end.date.clone() } else { item.end.date_time.clone() } } } else { read_after(job, token.value, .Some(.Google { why: UNREADABLE })) }
-        .Status { code } => if code == 412 || code == 409 || (code == 410 && !(job.act is .Create)) { read_after(job, token.value, .None) } else { .Refused { why: why(refused(code)) } }
+        .Status { code, reason } => if code == 412 || code == 409 || (code == 410 && !(job.act is .Create)) { read_after(job, token.value, .None) } else { no(code, reason) }
         .Lost { p } => read_after(job, token.value, .Some(p.clone()))
     }
 }

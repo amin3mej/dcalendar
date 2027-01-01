@@ -42,6 +42,7 @@ scripts/check-release  # proves `scripts/release` with a local copy of the repos
 - `create.blood`: the form for a new event, also used to edit one
 - `move.blood`: dragging an event to another time or length
 - `google_trial.blood` and `google_trial/`: the test program for the real Google. Only its `sign-in` opens the browser, so ask the owner first. `google_guard.blood` stops every request that is not for the tests, and keeps the test logins in a file outside the repository
+- `google_trial_guests.blood`: the steps of that program with both test accounts: one invites, the other answers. `fake_guest_tests.blood` is the same for the fake Google
 - `signin.blood`: Google sign-in in the browser
 - `keychain.blood`: the saved logins
 - `update.blood`: takes a new version, and goes back to the old one when it does not start
