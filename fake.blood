@@ -21,14 +21,18 @@ pub layer FakeClock: std.sys.Clock needs { std.sys.Clock, std.sys.Fs } {
     ..
 }
 
-pub layer FakeKeychain: Logins needs { std.sys.Fs, std.sys.Clock } {
-    fn read() -> Option<Vec<Login>> {
-        if said("keychain", "locked") { return .None }
-        .Some(std.json.decode<Vec<Login>>(std.sys.Fs.read_text("logins") ?? "[]") ?? [])
+pub layer FileSafe: Safe needs { std.sys.Fs, std.sys.Clock } {
+    fn get(mut out: [u8], mut len: u64) -> i32 {
+        if said("keychain", "locked") { return -2 }
+        let text = std.sys.Fs.read_text("logins") ?? ""
+        if text == "" { return NOT_FOUND }
+        len = text.len()
+        for i in 0..len { out[i] = text.byte(i) }
+        0
     }
-    fn save(logins: Vec<Login>) -> bool {
+    fn set(secret: [u8]) -> i32 {
         if said("keychain", "slow") { std.time.sleep(std.time.millis(500)) }
-        !said("keychain", "locked") && (try std.sys.Fs.write("logins", std.bytes.of_str(std.json.encode(logins)))).is_ok()
+        if said("keychain", "locked") || (try std.sys.Fs.write("logins", secret.to_vec())).is_err() { -2 } else { 0 }
     }
 }
 

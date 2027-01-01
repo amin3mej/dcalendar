@@ -1,7 +1,7 @@
 namespace dcalendar
 
 @derive(Eq) pub enum Msg {
-    Today, Week(i64), Show { account: u64, cal: u64 }, Panel, SignIn, Cancel, Reload, Keys, Remove(u64), Join { link: str }
+    Today, Week(i64), Show { account: u64, cal: u64 }, Panel, Settings, SignIn, Cancel, Reload, Keys, Remove(u64), Undo, Join { link: str }
     Tick
 }
 
@@ -9,7 +9,7 @@ namespace dcalendar
 
 @derive(Eq) pub enum SignIn { Idle, Waiting, Failed { why: str } }
 
-@derive(Copy, Eq) pub enum Keys { Ready, Reading, Refused, Unsaved }
+@derive(Copy, Eq) pub enum Keys { Ready, Reading, Refused, Unreadable, Unsaved }
 
 pub struct Account {
     id: u64
@@ -29,6 +29,8 @@ pub struct State {
     week: i64 = 0
     accounts: Vec<Account> = []
     panel: bool = false
+    settings: bool = false
+    removed: Vec<(u64, Account)> = []
     sign_in: SignIn = .Idle
     unopened: str = ""
     keys: Keys = .Ready
@@ -132,10 +134,14 @@ priv fn new_id(mut s: State) -> u64 {
     s.ids
 }
 
-pub fn keys_read(mut s: State, logins: Option<Vec<Login>>) {
-    let .Some(all) = logins else { s.keys = .Refused; return }
-    s.keys = .Ready
-    for l in all { s.accounts.push(Account { id: new_id(mut s), login: l.clone() }) }
+pub fn keys_read(mut s: State, got: Result<Vec<Login>, Keys>) {
+    match got {
+        .Ok(all) => {
+            s.keys = .Ready
+            for l in all { s.accounts.push(Account { id: new_id(mut s), login: l.clone() }) }
+        }
+        .Err(why) => s.keys = why
+    }
 }
 
 pub fn signed_in(mut s: State, attempt: u64, move got: Result<Login, Problem>) {
@@ -144,8 +150,10 @@ pub fn signed_in(mut s: State, attempt: u64, move got: Result<Login, Problem>) {
         .Ok(login) => {
             s.sign_in = .Idle
             let id = new_id(mut s)
+            s.removed.retain({ r => r.1.login.email != login.email })
             if s.accounts.find_index({ a => a.login.email == login.email }) is .Some(i) {
                 s.accounts[i].id = id
+                login.picks = std.mem.take(mut s.accounts[i].login.picks)
                 s.accounts[i].login = move login
                 s.accounts[i].problem = .None
                 s.accounts[i].asked_s = 0
@@ -169,7 +177,7 @@ pub fn arrived(mut s: State, id: u64, first: i64, now_s: i64, move got: Result<L
             let same = calendars.len() == old.len()
             for j in 0..calendars.len() {
                 let k = old.find_index({ c => c.id == calendars[j].id })
-                if k is .Some(at) { calendars[j].shown = old[at].shown }
+                if s.accounts[i].login.picks.find_index({ p => p.id == calendars[j].id }) is .Some(at) { calendars[j].shown = s.accounts[i].login.picks[at].shown }
                 if k != .Some(j) { same = false }
             }
             if s.accounts[i].weeks.get_view(first) is .Some(before) {
@@ -194,11 +202,20 @@ pub fn in_place(mut s: State, place: str) {
     s.place = place.clone()
     if started { return }
     for i in 0..s.accounts.len() {
-        s.accounts[i].id = new_id(mut s)
-        s.accounts[i].weeks.clear()
-        s.accounts[i].partial.clear()
-        s.accounts[i].asked_s = 0
+        let id = new_id(mut s)
+        forget_weeks(mut s.accounts[i], id)
     }
+    for i in 0..s.removed.len() {
+        let id = new_id(mut s)
+        forget_weeks(mut s.removed[i].1, id)
+    }
+}
+
+priv fn forget_weeks(mut a: Account, id: u64) {
+    a.id = id
+    a.weeks.clear()
+    a.partial.clear()
+    a.asked_s = 0
 }
 
 pub fn notice(s: State) -> Option<(str, str, Msg)> {
@@ -207,10 +224,12 @@ pub fn notice(s: State) -> Option<(str, str, Msg)> {
     match s.keys {
         .Reading => return .Some(("Opening your saved logins…", "", .Tick))
         .Refused => return .Some(("macOS did not let Dcalendar read your saved logins.", "Try again", .Keys))
+        .Unreadable => return .Some(("Dcalendar cannot read your saved logins. If you start again, your next sign-in replaces them.", "Start again", .Keys))
         .Unsaved => return .Some(("macOS did not save your accounts. Try again before you quit.", "Try again", .Keys))
         .Ready => ()
     }
     if s.unopened != "" { return .Some(("Your browser did not open the call.", "Try again", .Join { link: s.unopened.clone() })) }
+    if s.removed.len() > 0 { return .Some(("Removed ${s.removed[s.removed.len() - 1].1.login.email}.", "Undo", .Undo)) }
     match s.sign_in {
         .Failed { why } => return .Some((why.clone(), "Try again", .SignIn))
         .Idle | .Waiting => ()
@@ -231,22 +250,44 @@ pub fn notice(s: State) -> Option<(str, str, Msg)> {
 }
 
 pub fn on(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {
+    if msg is .SignIn && (s.sign_in is .Waiting || !(s.keys is .Ready | .Unsaved)) { return }
     if msg != .Tick { s.unopened = "" }
+    if !(msg is .Tick | .Undo | .Settings | .Cancel | .Keys | .Remove(_)) { s.removed.clear() }
     match move msg {
         .Today => { s.week = 0; s.to_morning = true }
         .Week(n) => s.week += n
-        .Show { account, cal } => s.accounts[account].calendars[cal].shown = !s.accounts[account].calendars[cal].shown
+        .Show { account, cal } => {
+            let shown = !s.accounts[account].calendars[cal].shown
+            let id = s.accounts[account].calendars[cal].id.clone()
+            s.accounts[account].calendars[cal].shown = shown
+            s.accounts[account].login.picks.retain({ p => p.id != id })
+            s.accounts[account].login.picks.push(Pick { id, shown })
+            s.asks.push(.SaveKeys)
+        }
+        .Settings => s.settings = !s.settings
         .Panel => s.panel = !s.panel
-        .SignIn => if !(s.sign_in is .Waiting) && s.keys is .Ready | .Unsaved {
+        .SignIn => {
             s.sign_in = .Waiting
             s.attempt = new_id(mut s)
             s.asks.push(.SignIn { attempt: s.attempt })
         }
         .Cancel => { s.sign_in = .Idle; s.attempt = 0; s.asks.push(.Cancel) }
         .Reload => for a in mut s.accounts { a.asked_s = 0 }
-        .Keys => if s.keys is .Unsaved { s.keys = .Ready; s.asks.push(.SaveKeys) } else { s.keys = .Reading; s.asks.push(.ReadKeys) }
+        .Keys => match s.keys {
+            .Unsaved => { s.keys = .Ready; s.asks.push(.SaveKeys) }
+            .Refused => { s.keys = .Reading; s.asks.push(.ReadKeys) }
+            .Unreadable => s.keys = .Ready
+            .Ready | .Reading => ()
+        }
         .Remove(i) => {
-            s.accounts.remove(i) catch { std.NotFound {} => return }
+            let gone = s.accounts.remove(i) catch { std.NotFound {} => return }
+            s.removed.push((i, move gone))
+            s.asks.push(.SaveKeys)
+        }
+        .Undo => {
+            let (i, back) = s.removed.pop() catch { std.NotFound {} => return }
+            back.asked_s = 0
+            s.accounts.insert(i, move back) catch { std.NotFound {} => return }
             s.asks.push(.SaveKeys)
         }
         .Join { link } => s.asks.push(.Open { link })

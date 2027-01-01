@@ -21,14 +21,9 @@ pub fn panel(s: State, mut v: ui.View<Msg>) {
             for i in 0..s.accounts.len() {
                 v.col_ix(i, ui.Box { pad: ui.Insets { left: 0.0, top: 10.0, right: 0.0, bottom: 0.0 } }) { mut v =>
                     v.row("account", ui.Box { h: fixed(24.0), align: .Center, pad: ui.Insets { left: 10.0, top: 0.0, right: 4.0, bottom: 0.0 } }) { mut v =>
-                        v.row("email", ui.Box {}) { mut v => v.text("t", fitted(s.accounts[i].login.email, 12.0, ui.FACE_REGULAR, PANEL - 64.0, mut v), quiet) }
-                        v.row("remove", ui.Box { w: fixed(22.0), h: fixed(22.0), align: .Center, justify: .Center, style: tap }) { mut v =>
-                            v.on_click(.Remove(i))
-                            v.describe_label("Remove ${s.accounts[i].login.email}")
-                            symbol(mut v, "i", "xmark", 12.0, 10.0, HOUR)
-                        }
+                        v.row("email", ui.Box {}) { mut v => v.text("t", fitted(s.accounts[i].login.email, 12.0, ui.FACE_REGULAR, PANEL - 40.0, mut v), quiet) }
                     }
-                    calendars(s, i, mut v)
+                    calendars(s, i, PANEL - 66.0, mut v)
                 }
             }
         }
@@ -38,7 +33,7 @@ pub fn panel(s: State, mut v: ui.View<Msg>) {
 pub fn notice_bar(s: State, mut v: ui.View<Msg>) {
     let .Some((text, button, msg)) = notice(s) else { return }
     let words = v.style(font(13.5, ui.FACE_MEDIUM, TEXT))
-    let bar = v.style(pill(v, 6.0))
+    let bar = v.style(ui.Style { overlay: s.settings, ..pill(v, 6.0) })
     let tap = v.style(ui.Style { corners: .Capsule, bg: .Some(rgb(SELECTED)), hover_bg: .Some(rgb(TRACK)), pressed_bg: .Some(rgb(TRACK)) })
     v.col("notice", ui.Box { h: .Fill, align: .Center, justify: .End, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 22.0 } }) { mut v =>
         v.row("bar", ui.Box { w: .Hug, h: fixed(40.0), align: .Center, gap: 14.0, style: bar }) { mut v =>

@@ -10,6 +10,7 @@ pub const HOUR: u32 = 0xA4A8B2
 pub const CONTROL: u32 = 0x35363D
 pub const TRACK: u32 = 0x2A2B31
 pub const SELECTED: u32 = 0x505159
+pub const SHADE: u32 = 0x000000
 
 @derive(Copy)
 pub struct Ink { bar: u32, fill: u32, title: u32, time: u32, strong: u32 }

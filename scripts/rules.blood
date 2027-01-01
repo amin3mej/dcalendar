@@ -82,7 +82,7 @@ priv fn hash_comment(text: str, yaml: bool) -> Option<u64> {
 }
 
 priv fn has_color(line: str) -> bool {
-    if line.contains("ui.Color.") || line.contains("ui.Color {") { return true }
+    if line.contains("ui.Color.from_") || line.contains("ui.Color {") { return true }
     let parts = line.split("0x")
     for k in 1..parts.len() {
         let n: u64 = 0

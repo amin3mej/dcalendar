@@ -7,7 +7,9 @@ priv const TOKEN_URL: str = "https://oauth2.googleapis.com/token"
 
 pub struct Client { id: str, secret: str }
 
-@derive(std.Json) pub struct Login { email: str, refresh: str }
+@derive(std.Json) pub struct Login { email: str, refresh: str, picks: Vec<Pick> = [] }
+
+@derive(std.Json) pub struct Pick { id: str, shown: bool }
 
 @derive(Eq) pub enum Problem {
     None
