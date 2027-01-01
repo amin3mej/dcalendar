@@ -1,0 +1,60 @@
+namespace dcalendar
+
+priv fn page_arrow(key: str, icon: str, label: str, n: i64, mut v: ui.View<Msg>) {
+    let tap = v.style(ui.Style { corners: .Circle, hover_bg: .Some(rgb(SELECTED)), pressed_bg: .Some(rgb(SELECTED)) })
+    v.row(key, ui.Box { w: fixed(26.0), h: fixed(26.0), align: .Center, justify: .Center, style: tap }) { mut v =>
+        v.on_click(.Mini(n))
+        v.describe_label(label)
+        symbol(mut v, "i", icon, 14.0, 12.0, TEXT_2)
+    }
+}
+
+priv fn mini_day(s: State, day: i64, month: std.time.Month, mut v: ui.View<Msg>) {
+    let date = std.time.civil_from_days(day)
+    let number: u8 = date.day
+    let today = date == s.today
+    let back = v.style(if today { ui.Style { corners: .Circle, bg: .Some(rgb(NOW)) } } else { ui.Style { corners: .Circle, hover_bg: .Some(rgb(SELECTED)), pressed_bg: .Some(rgb(SELECTED)) } })
+    let words = v.style(font(13.0, if today { ui.FACE_SEMIBOLD } else { ui.FACE_REGULAR }, if today { GRID } else if date.month == month { TEXT } else { HOUR }))
+    v.row_ix(std.i64.rem_floor(day + 3, 7).to_u64(), ui.Box { h: fixed(30.0), align: .Center, justify: .Center }) { mut v =>
+        v.on_click(.Day(day))
+        v.describe_label("${std.time.month_long(date.month)} ${number}, ${date.year}")
+        v.row("circle", ui.Box { w: fixed(24.0), h: fixed(24.0), align: .Center, justify: .Center, style: back }) { mut v => v.text("n", "${number}", words) }
+    }
+}
+
+priv fn mini_month(s: State, n: i64, mut v: ui.View<Msg>) {
+    let start = month_start(s, s.mini + n)
+    let (first, weeks) = month_grid(start)
+    let title = v.style(font(14.0, ui.FACE_SEMIBOLD, TEXT))
+    let letter = v.style(font(11.5, ui.FACE_MEDIUM, HOUR))
+    let chosen = v.style(ui.Style { radius: 8.0, bg: .Some(rgb(CONTROL)) })
+    v.col_ix(n.to_u64(), ui.Box { h: .Hug }) { mut v =>
+        v.row("title", ui.Box { h: fixed(30.0), align: .Center, pad: ui.Insets { left: 9.0, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+            v.text("t", if start.year == s.today.year { std.time.month_long(start.month) } else { "${std.time.month_long(start.month)} ${start.year}" }, title)
+            v.space()
+            if n == 0 {
+                page_arrow("prev", "chevron.left", "Earlier months", -1, mut v)
+                page_arrow("next", "chevron.right", "Later months", 1, mut v)
+            }
+        }
+        v.row("letters", ui.Box { h: fixed(32.0), align: .Center }) { mut v =>
+            for d in 0..7u64 { v.row_ix(d, ui.Box { justify: .Center }) { mut v => v.text("t", ["M", "T", "W", "T", "F", "S", "S"][d], letter) } }
+        }
+        for w in 0..weeks {
+            let monday = first + w * 7
+            v.row_ix(w.to_u64(), ui.Box { h: fixed(30.0), style: if monday == s.first() { chosen } else { ui.StyleId.none() } }) { mut v =>
+                for d in 0..7i64 { mini_day(s, monday + d, start.month, mut v) }
+            }
+        }
+    }
+}
+
+pub fn mini(s: State, mut v: ui.View<Msg>) {
+    v.col("mini", ui.Box { h: .Hug, gap: 18.0 }) { mut v =>
+        mini_month(s, 0, mut v)
+        mini_month(s, 1, mut v)
+    }
+    v.spacer("g1", fixed(1.0), fixed(22.0))
+    v.row("divider", ui.Box { pad: ui.Insets.xy(8.0, 0.0) }) { mut v => v.rect("line", ui.Box { h: fixed(1.0), style: v.style(ui.Style { bg: .Some(rgb(LINE)) }) }) }
+    v.spacer("g2", fixed(1.0), fixed(14.0))
+}
