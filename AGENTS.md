@@ -11,7 +11,7 @@ A simple calendar for one person, written in [Blood](https://github.com/anomalyc
 ```sh
 export PATH="$HOME/.blood/bin:$PATH"
 scripts/check          # types, lint, tests, build, and a picture of the real app
-.build/dcalendar             # open the app (only when the owner wants to see it)
+.build/dcalendar             # the live app, for the owner only
 .build/dcalendar --sample    # the sample week; `--sample busy|panel|start|waiting|offline|unloaded|signed-out` shows other states
 scripts/app            # build .build/Dcalendar.app, with the icon and the number in the Dock
 ```
@@ -28,13 +28,26 @@ scripts/app            # build .build/Dcalendar.app, with the icon and the numbe
 - `sample.blood`: the sample week from the design, and harder cases
 - `icon/`: the icon in Swift. `draw.swift` draws it, `dock.swift` is the plug-in that shows today's number in the Dock
 
+## How we work
+- The main thread is the owner's chief of staff. It does no implementation: it hands work to agents, checks their results and protects the owner's time. It sends follow-up work to the thread that already knows it.
+- The main thread always tells the owner the one next thing that needs their attention or decision, with a recommendation.
+- Before risky work, propose a short plan and wait for the owner's OK. Risky means: sign-in, saved logins, or anything that writes to a real calendar. For other work, say the plan in one or two sentences and continue.
+- For a new feature or an unclear request, first say in two sentences what the owner wants and which problem it solves. Then say what will show that the result is right.
+- Do only what was asked. List other problems you find at the end and leave them alone.
+- Ask when a decision is the owner's to make. Do not guess.
+- An edge case is a real problem that the owner would almost never hit. Do not fix it by default. Tell the owner what happens, how likely it is and what a fix costs. No answer means: leave it, and it does not block a merge. Lost or wrongly changed events, unwanted messages to guests and leaked logins are never edge cases. Always fix them.
+- Write to the owner in simple English, about 80% of the way to ASD-STE100.
+
 ## Rules
 - Use the `ponytail` skill for every change and `ponytail-review` for every review.
-- Work on a branch. One task, one branch, then merge into `main`.
-- Check the look with `--headless-render`. Do not take over the owner's screen, mouse or keyboard.
-- Pictures, tests and commits use sample data only. Never real events, names or accounts.
+- Every task is its own branch and pull request. Never push to `main`. Use the skills `file-pr`, `babysit-pr`, `leaving-pr-comments` and `takeover`.
+- Never start the live app, because macOS then asks the owner for a password. Use `--sample` and `--headless-render`. Do not take over the owner's screen, mouse or keyboard.
+- Run `scripts/check` once before you push. Do not repeat checks that passed.
+- Never switch off a check or a rule to make it pass. Ask the owner.
+- Pictures and commits use sample data only. Never real events, names or accounts, and never a login, a token or the Google client file.
+- No comments of any kind in code: no `//`, `///`, `#`, `<!-- -->` or `shortcut:`. Only a shebang is allowed. This wins over the `ponytail` skill. Known limits go in the list in [PLAN.md](PLAN.md).
 - No color outside `theme.blood`. No file over 800 lines.
 - A visible change and its new comparison with the design belong in the same branch.
 - Blood is pinned in `workspace.blood`. It is pre-alpha and breaks between versions, so upgrade it only as its own task.
-- When Blood lacks something, write a one-line comment that says so. Report a clear bug to the owner, do not post it.
-- `grep -rn shortcut: *.blood` lists what is unfinished on purpose.
+- Report a clear bug in Blood to the owner, do not post it.
+- Keep worktrees and build output on `/Volumes/External`. Never delete another thread's worktree or branch.
