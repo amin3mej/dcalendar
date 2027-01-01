@@ -35,6 +35,10 @@ jobs:
           persist-credentials: false
       - run: scripts/toolchain
       - run: scripts/check app
+      - name: Prove the login lock with the app installed
+        run: |
+          ditto .build/Dcalendar.app /Applications/Dcalendar.app
+          scripts/check-lock
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: week-dark
