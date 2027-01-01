@@ -12,13 +12,18 @@ A simple calendar for one person, written in [Blood](https://github.com/anomalyc
 export PATH="$HOME/.blood/bin:$PATH"
 scripts/check          # types, lint, tests, build, and a picture of the real app
 .build/dcalendar             # open the app (only when the owner wants to see it)
+.build/dcalendar --sample    # the sample week; `--sample busy|panel|start|waiting|offline|unloaded|signed-out` shows other states
 ```
 
 ## Map
-- `main.blood`: window and main loop
-- `week.blood`: state, messages and the week view
-- `theme.blood`: every color
-- `sample.blood`: the sample week from the design
+- `main.blood`: window, main loop, and everything outside the window: clock, browser, Keychain, the two workers
+- `state.blood`: what the app knows, and what each message changes
+- `week.blood`: the week view
+- `panel.blood`: accounts and calendars at the left, and the line for problems
+- `google.blood`: reads calendars and events
+- `signin.blood`: Google sign-in in the browser
+- `theme.blood`: every color, and how a Google color becomes one of ours
+- `sample.blood`: the sample week from the design, and harder cases
 
 ## Rules
 - Use the `ponytail` skill for every change and `ponytail-review` for every review.

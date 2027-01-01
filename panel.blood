@@ -1,0 +1,56 @@
+/// The list of accounts and calendars at the left, and the one line for everything that is not normal.
+namespace dcalendar
+
+pub const PANEL: f32 = 224.0
+
+pub fn panel(s: State, mut v: ui.View<Msg>) {
+    let back = v.style(ui.Style { radius: 14.0, bg: .Some(rgb(TRACK)) })
+    let head = v.style(font(13.0, ui.FACE_SEMIBOLD, TEXT_2))
+    let quiet = v.style(font(12.0, ui.FACE_REGULAR, HOUR))
+    let tap = v.style(ui.Style { corners: .Circle, hover_bg: .Some(rgb(SELECTED)), pressed_bg: .Some(rgb(SELECTED)) })
+    v.col("panel", ui.Box { w: fixed(PANEL), h: .Fill, pad: ui.Insets { left: 8.0, top: 0.0, right: 0.0, bottom: 8.0 } }) { mut v =>
+        v.scroll("list", ui.Box { h: .Fill, style: back, pad: ui.Insets { left: 8.0, top: 12.0, right: 8.0, bottom: 12.0 } }) { mut v =>
+            v.row("head", ui.Box { h: fixed(28.0), align: .Center, pad: ui.Insets { left: 10.0, top: 0.0, right: 4.0, bottom: 0.0 } }) { mut v =>
+                v.text("t", "Calendars", head)
+                v.space()
+                v.row("add", ui.Box { w: fixed(26.0), h: fixed(26.0), align: .Center, justify: .Center, style: tap }) { mut v =>
+                    v.on_click(.SignIn)
+                    v.describe_label("Add a Google account")
+                    symbol(mut v, "i", "plus", 16.0, 14.0, TEXT_2)
+                }
+            }
+            for i in 0..s.accounts.len() {
+                v.col_ix(i, ui.Box { pad: ui.Insets { left: 0.0, top: 10.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+                    v.row("account", ui.Box { h: fixed(24.0), align: .Center, pad: ui.Insets { left: 10.0, top: 0.0, right: 4.0, bottom: 0.0 } }) { mut v =>
+                        v.row("email", ui.Box {}) { mut v => v.text("t", fitted(s.accounts[i].email, 12.0, ui.FACE_REGULAR, PANEL - 64.0, mut v), quiet) }
+                        v.row("remove", ui.Box { w: fixed(22.0), h: fixed(22.0), align: .Center, justify: .Center, style: tap }) { mut v =>
+                            v.on_click(.Remove(i))
+                            v.describe_label("Remove ${s.accounts[i].email}")
+                            symbol(mut v, "i", "xmark", 12.0, 10.0, HOUR)
+                        }
+                    }
+                    calendars(s, i, mut v)
+                }
+            }
+        }
+    }
+}
+
+pub fn notice_bar(s: State, mut v: ui.View<Msg>) {
+    let .Some((text, button, msg)) = notice(s) else { return }
+    let words = v.style(font(13.5, ui.FACE_MEDIUM, TEXT))
+    let bar = v.style(pill(v, 6.0))
+    let tap = v.style(ui.Style { corners: .Capsule, bg: .Some(rgb(SELECTED)), hover_bg: .Some(rgb(TRACK)), pressed_bg: .Some(rgb(TRACK)) })
+    v.col("notice", ui.Box { h: .Fill, align: .Center, justify: .End, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 22.0 } }) { mut v =>
+        v.row("bar", ui.Box { w: .Hug, h: fixed(40.0), align: .Center, gap: 14.0, style: bar }) { mut v =>
+            v.describe_live_polite()
+            v.row("words", ui.Box { w: .Hug, pad: ui.Insets { left: 12.0, top: 0.0, right: if button == "" { 12.0 } else { 0.0 }, bottom: 0.0 } }) { mut v => v.text("t", text, words) }
+            if button != "" {
+                v.row("button", ui.Box { w: .Hug, h: fixed(28.0), align: .Center, pad: ui.Insets.xy(14.0, 0.0), style: tap }) { mut v =>
+                    v.on_click(msg.clone())
+                    v.text("t", button, words)
+                }
+            }
+        }
+    }
+}

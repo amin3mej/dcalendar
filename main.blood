@@ -1,32 +1,204 @@
-/// Opens the window.
+/// Opens the window and does everything outside it: clock, Google, browser and Keychain.
 namespace dcalendar
 
+priv const KEYCHAIN: str = "Dcalendar"
+priv const LOGINS: str = "google-logins"
+
+priv enum News {
+    Visit { url: str }
+    SignedIn { got: Result<Login, Problem> }
+    Loaded { email: str, first: i64, got: Result<Loaded, Problem> }
+}
+
+priv struct Load { login: Login, first: i64 }
+
 pub fn main() -> u8 {
-    provide { ui.WindowHost } {
-        let r = ui.app.Runner.open<ui.app.Main, Msg>()
-        defer r.close()
-        let s = State {}
-        while r.next(mut s, shell, |_, s, mut v| { draw(s, mut v) }, on) {
-            if s.to_morning { s.to_morning = false; scroll_to_morning(mut r) }
-        }
-        if r.has_open_error(ui.app.MAIN) { 2 } else { 0 }
+    provide {
+        std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, ui.WindowHost
+        ui.desktop.DesktopSys, ui.desktop.Host.Live, ui.desktop.KeychainSys, ui.desktop.CredentialHost.Live
+        crypto.awslc.Sys, crypto.awslc.Live, tls.awslc.Sys, tls.awslc.Live, http.DnsLookup, http.Client.Live
+    } {
+        let args = std.os.args()
+        // Pictures always use the sample week, so real events can never end up in one.
+        let flag = args.find_index({ a => a == "--sample" })
+        if flag is .Some(i) { return show(scene(args.get_cloned(i + 1) ?? "")) }
+        if args.contains("--headless-render") { return show(sample()) }
+        live()
     }
 }
 
-fn shell(_s: State, mut sh: ui.app.Shell<ui.app.Main, Msg>) {
+/// The sample week: no clock, no network, no Keychain.
+priv fn show(move s: State) -> u8 needs { ui.WindowHost } {
+    let r = ui.app.Runner.open<ui.app.Main, Msg>()
+    defer r.close()
+    while r.next(mut s, shell, |_, s, mut v| { draw(s, mut v) }, on) {
+        s.asks.clear()
+        scroll(mut r, mut s)
+    }
+    if r.has_open_error(ui.app.MAIN) { 2 } else { 0 }
+}
+
+priv fn live() -> u8 needs { ui.WindowHost, ui.desktop.Host, ui.desktop.CredentialHost, http.Client, std.tasks.Tasks, std.sys.Net, std.sys.Random, std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } {
+    let client = read_client()
+    let s = State {}
+    let logins: Vec<Login> = []
+    match read_logins() {
+        .Ok(saved) => logins = move saved
+        .Err(why) => s.sign_in = .Failed { why }
+    }
+    for l in logins { s.accounts.push(Account { email: l.email.clone() }) }
+
+    let loads = std.sync.Channel.new<Load>(0)
+    // True starts a sign-in, false stops it.
+    let signs = std.sync.Channel.new<bool>(0)
+    let news = std.sync.Channel.new<News>(0)
+    let code: u8 = scope {
+        let loader = fork { if client is .Some(c) { load_worker(c, loads, news) } }
+        let signer = fork { if client is .Some(c) { sign_worker(c, signs, news) } }
+        let r = ui.app.Runner.open<ui.app.Main, Msg>()
+        defer r.close()
+        let offset: Option<i64> = .None
+        while r.next(mut s, shell, |_, s, mut v| { draw(s, mut v) }, on) {
+            for ask in std.mem.take(mut s.asks) {
+                match ask {
+                    .SignIn => if client is .None { s.sign_in = .Failed { why: "The Google client file is missing." } } else { let _ = signs.send(true) }
+                    .Cancel => { let _ = signs.send(false) }
+                    .Open { link } => if (try ui.desktop.open_url(link)) is .Err(e) { std.sys.Stdio.eprintln("Could not open the call link: ${e}") }
+                    .Forget { email } => {
+                        logins.retain({ l => l.email != email })
+                        if !save_logins(logins) { s.sign_in = .Failed { why: "macOS did not remove the login from your Keychain." } }
+                    }
+                }
+            }
+            while news.try_recv() is .Ok(item) {
+                match move item {
+                    .Visit { url } => if (try ui.desktop.open_url(url)) is .Err(_) { let _ = signs.send(false); s.sign_in = .Failed { why: "Could not open your browser." } }
+                    .Loaded { email, first, got } => { s.loading = false; arrived(mut s, email, first, move got) }
+                    .SignedIn { got } => match move got {
+                        .Ok(login) => {
+                            s.sign_in = .Idle
+                            logins.retain({ l => l.email != login.email })
+                            logins.push(login.clone())
+                            if !save_logins(logins) { s.sign_in = .Failed { why: "macOS did not save the login, so it ends when you quit." } }
+                            let known = s.accounts.find_index({ a => a.email == login.email })
+                            if known is .Some(i) { s.accounts[i].problem = .None; s.accounts[i].asked_s = 0 } else { s.accounts.push(Account { email: login.email.clone() }) }
+                        }
+                        .Err(.None) => ()
+                        .Err(.Google { why }) => s.sign_in = .Failed { why }
+                        .Err(_) => s.sign_in = .Failed { why: "No connection to Google." }
+                    }
+                }
+            }
+            tell_time(mut s, mut offset)
+            if !s.loading && client is .Some(_) {
+                let first = s.first()
+                let now = now_s()
+                for a in mut s.accounts {
+                    if s.loading || !due(a, first, now) { continue }
+                    let .Some(i) = logins.find_index({ l => l.email == a.email }) else { continue }
+                    a.asked = first
+                    a.asked_s = now
+                    s.loading = true
+                    let _ = loads.send(Load { login: logins[i].clone(), first })
+                }
+            }
+            r.invalidate(ui.app.MAIN)
+            scroll(mut r, mut s)
+        }
+        let failed = r.has_open_error(ui.app.MAIN)
+        loads.close()
+        signs.close()
+        loader.cancel()
+        signer.cancel()
+        if failed { 2 } else { 0 }
+    }
+    loads.release()
+    signs.release()
+    news.release()
+    code
+}
+
+priv fn load_worker(client: Client, loads: std.sync.Channel<Load>, news: std.sync.Channel<News>) needs { http.Client, std.sys.Clock } {
+    let tokens: Map<str, Token> = Map.new()
+    while true {
+        let job = loads.recv() catch { std.sync.ChannelClosed {} => return }
+        let got: Result<Loaded, Problem> = try {
+            let held = tokens.lookup(job.login.refresh)
+            let token = if held is .Some(t) && t.until_s > now_s() { t.value.clone() } else {
+                let t = fresh_token(client, job.login)?
+                tokens.insert(job.login.refresh.clone(), t.clone())
+                t.value
+            }
+            .Ok(load_week(token, job.first)?)
+        } catch { p => .Err(p) }
+        let _ = news.send(.Loaded { email: job.login.email.clone(), first: job.first, got })
+    }
+}
+
+priv fn sign_worker(client: Client, signs: std.sync.Channel<bool>, news: std.sync.Channel<News>) needs { http.Client, std.sys.Net, std.sys.Random, std.sys.Clock } {
+    while true {
+        let start = signs.recv() catch { std.sync.ChannelClosed {} => return }
+        if !start { continue }
+        let got: Result<Login, Problem> = try run_sign_in(client, { url => let _ = news.send(.Visit { url: url.clone() }) }, { => match signs.try_recv() { .Ok(go) => !go, .Err(.Closed) => true, .Err(.Empty) => false } })
+        let _ = news.send(.SignedIn { got })
+    }
+}
+
+/// The client file that Google gives for a desktop app. It stays outside the repo.
+@derive(std.Json) priv struct ClientFile { installed: ClientKeys }
+@derive(std.Json) priv struct ClientKeys { client_id: str, client_secret: str }
+
+priv fn read_client() -> Option<Client> needs { std.sys.Fs, std.sys.Env } {
+    let home = std.sys.Env.var("HOME")?
+    let text = std.sys.Fs.read_text("${home}/Library/Application Support/Dcalendar/google-client.json") ?? return .None
+    let keys = std.json.decode<ClientFile>(text) ?? return .None
+    .Some(Client { id: keys.installed.client_id.clone(), secret: keys.installed.client_secret.clone() })
+}
+
+priv fn read_logins() -> Result<Vec<Login>, str> needs { ui.desktop.CredentialHost } {
+    let raw = ui.desktop.CredentialHost.get(KEYCHAIN, LOGINS) catch {
+        ui.desktop.CredentialError.NotFound => return .Ok([])
+        _ => return .Err("macOS did not let Dcalendar read your login.")
+    }
+    match try std.json.decode_bytes<Vec<Login>>(raw) { .Ok(l) => .Ok(l), .Err(_) => .Err("Your saved login is damaged.") }
+}
+
+priv fn save_logins(logins: Vec<Login>) -> bool needs { ui.desktop.CredentialHost } {
+    (try ui.desktop.CredentialHost.set(KEYCHAIN, LOGINS, std.json.encode(logins))) is .Ok(_)
+}
+
+priv fn tell_time(mut s: State, mut offset: Option<i64>) needs { std.sys.Clock, std.sys.Process } {
+    let t = std.sys.Clock.wall()
+    let at = std.time.local(t) ?? std.time.utc(t)
+    s.today = at.date
+    s.now_min = at.time.hour.to_i64() * 60 + at.time.minute.to_i64()
+    // The name of the time zone at noon on the shown Monday. Blood has no function for the name, so `date` tells it.
+    let noon = std.time.Timestamp { ns: (s.first() * 86400 + 43200) * 1_000_000_000 }
+    let now = std.sys.Clock.zone_offset(noon) ?? 0
+    if offset == .Some(now) { return }
+    offset = .Some(now)
+    let asked = std.sys.Command { args: ["-r", "${noon.ns / 1_000_000_000}", "+%Z"], ..std.sys.command("/bin/date") }
+    s.zone = (std.sys.Process.run(asked) ?? return).stdout.trim()
+}
+
+priv fn shell(s: State, mut sh: ui.app.Shell<ui.app.Main, Msg>) {
     sh.window_with(ui.app.MAIN, "Dcalendar", ui.app.WindowSpec {
         kind: .Standard { initial_size: ui.Size { w: 1384.0, h: 852.0 }, min: .Some(ui.Size { w: 1180.0, h: 480.0 }), toolbar: .Unified {} }
     })
     sh.traffic_light_inset(ui.TrafficLightInset { start: 21.0, top: 24.0 })
+    // Answers from the workers wait for the next tick.
+    if !s.sample { sh.every("tick", std.time.millis(if s.loading || s.sign_in is .Waiting { 100 } else { 2000 }), .Tick) }
 }
 
 /// Blood has no command for this yet, so it sets the offset on the open window.
-fn scroll_to_morning(mut r: ui.app.Runner<ui.app.Main, Msg>) {
+priv fn scroll(mut r: ui.app.Runner<ui.app.Main, Msg>, mut s: State) {
+    if !s.to_morning { return }
+    s.to_morning = false
     let now = r.now_ns()
     let .Some(ix) = r.find_slot(ui.app.MAIN) else { return }
     let slot = r.take_slot(ix)
     if move slot is .Some(win) {
-        let _ = win.session.scene.set_host_scroll(ui.key("root").child("grid"), MORNING, .Settled, now)
+        let _ = win.session.scene.set_host_scroll(grid_id(), MORNING, .Settled, now)
         r.restore_slot(ix, move win)
     }
 }

@@ -1,0 +1,69 @@
+namespace dcalendar
+
+test "overlapping events share the width, others keep it" {
+    assert lanes([(600, 660), (630, 690), (690, 720)]) == [(0, 2), (1, 2), (0, 1)]
+    assert lanes([(600, 720), (600, 630), (640, 700)]) == [(0, 2), (1, 2), (1, 2)]
+    assert lanes([]).len() == 0
+}
+
+test "an event without length stays visible, also at midnight" {
+    let e = Event { day: 0, start: 600, end: 600, title: "", cal: 0 }
+    assert part_of(e, 0) == .Some((600, 615)) && part_of(e, 1) is .None
+    assert part_of(Event { day: 0, start: 1435, end: 1440, title: "", cal: 0 }, 0) == .Some((1425, 1440))
+}
+
+priv fn live_state() -> State {
+    let s = sample()
+    s.sample = false
+    s
+}
+
+test "an error is never shown as an empty week" {
+    let s = live_state()
+    assert notice(s) is .None
+    s.week = 1
+    assert notice(s) is .Some(n) && n.0 == "Loading this week…"
+    for p in [Problem.Offline, Problem.SignedOut, Problem.Google { why: "Oh." }] {
+        arrived(mut s, "sample@example.com", s.first(), .Err(p.clone()))
+        assert notice(s) is .Some(n) && n.0.contains("This week is not loaded.") && n.1 != ""
+    }
+    s.accounts.clear()
+    assert notice(s) is .Some(n) && n.2 == .SignIn
+}
+
+test "events stay after a problem, and hidden calendars stay hidden after an answer" {
+    let s = live_state()
+    arrived(mut s, "sample@example.com", s.first(), .Err(.Offline))
+    assert visible(s).len() == 13
+    let mine = s.accounts[0].calendars.clone()
+    s.accounts[0].calendars[1].shown = false
+    arrived(mut s, "sample@example.com", s.first() + 7, .Ok(Loaded { calendars: mine.clone(), events: [], problem: .None }))
+    assert !s.accounts[0].calendars[1].shown && s.accounts[0].weeks.len() == 2
+    // Without the first calendar, the positions in the older weeks are wrong.
+    let _ = try mine.remove(0)
+    arrived(mut s, "sample@example.com", s.first() + 7, .Ok(Loaded { calendars: mine, events: [], problem: .None }))
+    assert s.accounts[0].weeks.len() == 1 && s.accounts[0].problem is .None
+}
+
+test "Google is asked again for another week, after 15 minutes, and sooner after a problem" {
+    let a = Account { email: "", asked: 7, asked_s: 1000 }
+    assert !due(a, 7, 1899) && due(a, 7, 1900) && due(a, 14, 1001)
+    a.problem = .Offline
+    assert !due(a, 7, 1059) && due(a, 7, 1060)
+    a.problem = .SignedOut
+    assert !due(a, 14, 9999)
+}
+
+test "the clock decides the week, also on a Sunday" {
+    let s = State { today: std.time.Date { year: 2027, month: 1, day: 10 }, now_min: 30 }
+    assert s.weekday() == 6 && s.first() == sample().first() && s.now() == 6 * 1440 + 30
+}
+
+test "removing an account forgets its login, and Join opens its link" {
+    let s = live_state()
+    let cmds = ui.Cmds.new<Msg>()
+    on(mut s, .Join { link: "https://example.com" }, mut cmds)
+    on(mut s, .Remove(0), mut cmds)
+    assert s.accounts.len() == 0
+    assert s.asks == [Ask.Open { link: "https://example.com" }, Ask.Forget { email: "sample@example.com" }]
+}
