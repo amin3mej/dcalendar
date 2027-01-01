@@ -50,6 +50,7 @@ pub fn sample() -> State {
 pub fn scene(name: str) -> State {
     if month_scene(name) is .Some(month) { return month.clone() }
     if search_scene(name) is .Some(found) { return found.clone() }
+    if news_scene(name) is .Some(news) { return news.clone() }
     let s = sample()
     match name {
         "details" => { s.details = .Some(Details { id: id_of(s, "Product sync"), day: 2 }); return s }

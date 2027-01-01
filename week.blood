@@ -401,7 +401,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
                 }
             }
         }
-        if s.settings { settings(s, mut v) } else {
+        if s.whats_new is .Some(from) { whats_new(s, from, mut v) } else if s.settings { settings(s, mut v) } else {
             notice_bar(s, mut v)
             details(s, mut v)
             search(s, mut v)

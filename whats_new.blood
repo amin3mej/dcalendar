@@ -1,0 +1,66 @@
+namespace dcalendar
+
+priv const SHIPPED: str = "/Applications/Dcalendar.app/Contents/Resources/whats-new.txt"
+pub const ALL_NEWS: str = "0.0.0"
+
+pub struct Note { version: str, text: str }
+
+pub fn news_in(text: str) -> Vec<Note> {
+    let out: Vec<Note> = []
+    for line in text.lines() {
+        let p = std.text.split_once(line, " ") ?? continue
+        if parts(p.before) is .Some(_) { out.push(Note { version: p.before.clone(), text: p.after.clone() }) }
+    }
+    out
+}
+
+pub fn read_news(mut s: State, seen: str) needs { std.sys.Fs } {
+    s.news = news_in(std.sys.Fs.read_text(SHIPPED) ?? "")
+    let had = (std.sys.Fs.read_text(seen) ?? "").trim()
+    if parts(had) is .None {
+        had = if s.update is .Starting { ALL_NEWS } else { s.version.clone() }
+        if !remember(seen, had) { return }
+    }
+    if newer(s.version, had) { s.updated_from = had }
+}
+
+pub fn offer_news(mut s: State, seen: str) needs { std.sys.Fs } {
+    let busy = s.settings || s.details is .Some(_) || s.search is .Some(_) || s.saving > 0 || s.asks.len() > 0
+    if s.updated_from == "" || busy || notice(s) is .Some(_) { return }
+    let from = std.mem.take(mut s.updated_from)
+    if remember(seen, s.version) && news_since(s, from).len() > 0 { s.whats_new = .Some(from) }
+}
+
+priv fn remember(seen: str, version: str) -> bool needs { std.sys.Fs } { (try std.sys.Fs.write(seen, std.bytes.of_str(version))).is_ok() }
+
+priv fn news_since(s: State, from: str) -> Vec<Note> { s.news.filter({ n => newer(n.version, from) && !newer(n.version, s.version) }) }
+
+pub fn whats_new(s: State, from: str, mut v: ui.View<Msg>) {
+    let title = v.style(font(17.0, ui.FACE_SEMIBOLD, TEXT))
+    let head = v.style(font(13.0, ui.FACE_SEMIBOLD, TEXT_2))
+    let card = v.style(ui.Style { radius: 10.0, bg: .Some(rgb(GRID)), pad: ui.Insets.xy(14.0, 11.0) })
+    let words = v.style(ui.Style { font: ui.Font { line_height: 18.0, ..ui.Font.sized(13.5, ui.FACE_REGULAR) }, color: .Some(rgb(TEXT)) })
+    let news = news_since(s, from)
+    in_the_middle(s, "whats-new", "What’s new", .WhatsNew, mut v) { mut v =>
+        v.text("t", "Dcalendar ${s.version}", title)
+        v.scroll("list", ui.Box { h: .Hug, max_h: std.num.min(v.height() - 262.0, 420.0) }) { mut v =>
+            v.col("all", ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
+                for i in 0..news.len() {
+                    if i > 0 && news[i].version == news[i - 1].version { continue }
+                    let version = news[i].version.clone()
+                    v.col_at("head", i, ui.Box { pad: ui.Insets { left: 0.0, top: if i == 0 { 0.0 } else { 8.0 }, right: 0.0, bottom: 0.0 } }) { mut v => v.text("t", if version == s.version { "What’s new" } else { "New in ${version}" }, head) }
+                    v.col_at("card", i, ui.Box { h: .Hug, gap: 8.0, style: card }) { mut v =>
+                        for j in i..news.len() {
+                            if news[j].version != version { break }
+                            v.row_ix(j, ui.Box { h: .Hug }) { mut v =>
+                                v.text_box("dot", "•", fixed(14.0), .Hug, words)
+                                v.col("words", ui.Box { h: .Hug }) { mut v => v.text("t", news[j].text, words) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        v.row("end", ui.Box { h: fixed(28.0), justify: .End }) { mut v => button("ok", "OK", "OK", .WhatsNew, mut v) }
+    }
+}

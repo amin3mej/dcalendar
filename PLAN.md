@@ -32,6 +32,8 @@ The Mac week view works, light or dark as the Mac is, with real Google calendars
 - The old version comes back only when the new one opens no window within 45 seconds. Other faults need a new release.
 - Updates are refused when Apple gives the developer certificate another name. An agent then installs once by hand.
 - A message that Google signed an account out comes before a new version, so the new version waits until the owner signs in again.
+- What is new waits for a quiet moment, so without a connection it opens only when Google answers again.
+- A later version cannot correct a line about an older one, because the lines are in the git tags.
 
 ## The process
 Add the next stage only when the current one rarely needs correction.
