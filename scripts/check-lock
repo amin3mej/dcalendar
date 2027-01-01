@@ -1,0 +1,70 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+work=$(cd "$(mktemp -d)" && pwd -P)
+program=Contents/MacOS/Dcalendar
+running() { pgrep -f "^$work/$1.*/$program" || true; }
+trap 'for pid in $(running ""); do kill -9 "$pid"; done; rm -rf "$work"' EXIT
+
+cat > "$work/fake.c" <<'C'
+#include <Security/Security.h>
+#include <mach-o/dyld.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+static OSStatus note(CFDictionaryRef q, OSStatus answer) {
+    char name[256] = "?";
+    CFTypeRef account = CFDictionaryGetValue(q, kSecAttrAccount);
+    if (account && CFGetTypeID(account) == CFStringGetTypeID()) CFStringGetCString(account, name, sizeof name, kCFStringEncodingUTF8);
+    FILE *f = fopen(getenv("FAKE_KEYCHAIN"), "a");
+    if (f) { fprintf(f, "%s\n", name); fclose(f); }
+    return answer;
+}
+static OSStatus copy(CFDictionaryRef q, CFTypeRef *r) { return note(q, errSecItemNotFound); }
+static OSStatus add(CFDictionaryRef q, CFTypeRef *r) { return note(q, errSecSuccess); }
+static OSStatus update(CFDictionaryRef q, CFDictionaryRef c) { return note(q, errSecSuccess); }
+static OSStatus delete(CFDictionaryRef q) { return note(q, errSecSuccess); }
+static int self(char *out, uint32_t *size) {
+    char *fake = getenv("FAKE_PATH");
+    if (!fake) return _NSGetExecutablePath(out, size);
+    if (*size <= strlen(fake)) { *size = strlen(fake) + 1; return -1; }
+    strcpy(out, fake);
+    return 0;
+}
+__attribute__((used, section("__DATA,__interpose"))) static const void *swaps[][2] = {
+    { copy, SecItemCopyMatching }, { add, SecItemAdd }, { update, SecItemUpdate }, { delete, SecItemDelete },
+    { self, _NSGetExecutablePath },
+};
+C
+clang -w -dynamiclib "$work/fake.c" -framework Security -framework CoreFoundation -o "$work/fake.dylib"
+
+signer=$(git config dcalendar.identity || security find-identity -v -p codesigning | awk '/"Apple Development: / { print $2 }')
+ditto .build/Dcalendar.app "$work/source"
+plutil -remove NSDockTilePlugIn "$work/source/Contents/Info.plist"
+LC_ALL=C perl -pi -e 's/google-logins/sample-logins/g' "$work/source/$program"
+if LC_ALL=C grep -aq google-logins "$work/source/$program"; then echo "The test could reach the real logins." >&2; exit 1; fi
+codesign --force --sign "${signer:--}" "$work/source" 2>/dev/null
+
+asks() {
+    name=$1; want=$2; path=$3; start=$4; shift 4
+    mkdir "$work/$name"
+    ditto "$work/source" "$work/$name/Dcalendar.app"
+    ditto "$work/source" "$work/$name/AppTranslocation/7F3A/d/Applications/Dcalendar.app"
+    ln -s "$work/$name/Dcalendar.app" "$work/$name/link.app"
+    : > "$work/$name/asked"
+    open -gn --env DYLD_INSERT_LIBRARIES="$work/fake.dylib" --env FAKE_KEYCHAIN="$work/$name/asked" ${path:+--env FAKE_PATH="$path"} "$work/$name/$start" "$@"
+    sleep 8
+    [ -n "$(running "$name")" ] || { echo "$name: did not start" >&2; exit 1; }
+    got=$(sort -u "$work/$name/asked")
+    [ "$got" = "$want" ] || { echo "$name: FAILED, asked for '$got'" >&2; exit 1; }
+    echo "$name: asked for '$got'"
+}
+jobs=
+asks installed sample-logins "/Applications/Dcalendar.app/$program" Dcalendar.app & jobs="$jobs $!"
+asks elsewhere "" "" Dcalendar.app & jobs="$jobs $!"
+asks through-a-link "" "" link.app & jobs="$jobs $!"
+asks random-path "" "" AppTranslocation/7F3A/d/Applications/Dcalendar.app & jobs="$jobs $!"
+asks with-options "" "" Dcalendar.app --args --live --update-check /Applications/Dcalendar.app & jobs="$jobs $!"
+failed=0
+for job in $jobs; do wait "$job" || failed=1; done
+exit $failed

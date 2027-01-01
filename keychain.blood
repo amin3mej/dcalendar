@@ -36,3 +36,7 @@ pub fn read_logins() -> Result<Vec<Login>, Keys> needs { Safe } {
 }
 
 pub fn save_logins(logins: Vec<Login>) -> bool needs { Safe } { Safe.set(std.json.encode(logins)) == 0 }
+
+pub fn is_installed() -> bool needs { std.sys.Process, std.sys.Fs } {
+    (std.sys.Fs.resolve(std.sys.Process.self_path() ?? "") ?? "") == "/Applications/Dcalendar.app/Contents/MacOS/Dcalendar"
+}

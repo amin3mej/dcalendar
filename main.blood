@@ -23,7 +23,7 @@ pub fn main() -> u8 {
         // Pictures always use the sample week, so real events can never end up in one.
         let flag = args.find_index({ a => a == "--sample" })
         if flag is .Some(i) { return show(scene(args.get_cloned(i + 1) ?? "")) }
-        if args.contains("--headless-render") { return show(sample()) }
+        if args.contains("--headless-render") || !is_installed() { return show(sample()) }
         live()
     }
 }
