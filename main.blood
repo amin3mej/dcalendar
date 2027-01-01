@@ -231,6 +231,7 @@ priv fn visit(mut s: State, attempt: u64, url: str, signs: std.sync.Channel<(u64
     }
     let _ = signs.send((0, false))
     s.attempt = 0
+    s.stopped = true
     s.sign_in = .Failed { why: if browser { "Could not open your browser." } else { "macOS did not copy the sign-in link." } }
 }
 

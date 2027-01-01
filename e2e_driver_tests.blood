@@ -5,7 +5,8 @@ pub const QUIET_NS: u64 = 400_000_000
 
 pub const WORK: str = r##"{"items":[{"id":"work","summary":"Work","backgroundColor":"#9fe1e7","selected":true},{"id":"home","summary":"Home","selected":true},{"id":"old","summary":"Old","hidden":true}]}"##
 
-pub const ALL_SCOPES: str = "${SCOPE_CALENDARS} ${SCOPE_EVENTS} ${SCOPE_CONTACTS} ${SCOPE_OTHERS} ${SCOPE_DIRECTORY}"
+pub const SCOPE_CALENDARS: str = "https://www.googleapis.com/auth/calendar.calendarlist.readonly"
+pub const ALL_SCOPES: str = "${SCOPE_CALENDAR} ${SCOPE_CONTACTS} ${SCOPE_OTHERS} ${SCOPE_DIRECTORY}"
 
 pub struct Route { ask: str, status: u16, body: str }
 
@@ -133,6 +134,8 @@ pub fn App.serve(mut a: App) needs { std.sys.Host } {
     let body = text[(text.find("\r\n\r\n") ?? 0)..text.len()].trim()
     let asked = "${header(text, "authorization")} ${text.lines()[0]} if-match:${header(text, "if-match")} ${body}"
     a.asked.push(asked.clone())
+    let ask = text.lines()[0]
+    a.must(!ask.contains("/acl") && (ask.starts_with("GET ") || ask.contains("/oauth2.googleapis.com/token ") || (ask.contains("/calendar/v3/calendars/") && ask.contains("/events"))), "the app changes only events, never a calendar: ${ask}")
     if a.hold == "" || !matches(asked, a.hold) { a.reply(move fd, asked); return }
     a.hold = ""
     if std.mem.replace(mut a.held, .Some((move fd, asked))) is .Some((old, _)) { std.sys.Net.close_quiet(move old) }
