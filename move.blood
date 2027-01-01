@@ -11,17 +11,17 @@ priv fn rounded(minute: i64) -> i64 { std.i64.div_floor(minute + 7, 15) * 15 }
 
 priv fn Hold.to(h: Hold, first: i64, days: i64, minutes: i64) -> Event {
     let e = h.from.event
+    let still = minutes < 8 && minutes > -8
     let (day, start, end) = match h.edge {
-        .Start => (e.day, std.num.clamp(rounded(e.start + minutes), 0, e.end - 15), e.end)
-        .End => (e.day, e.start, std.num.clamp(rounded(e.end + minutes), e.start + 15, std.num.max(e.start + 1425, e.end)))
+        .Start => (e.day, if still { e.start } else { std.num.clamp(rounded(e.start + minutes), 0, e.end - 15) }, e.end)
+        .End => (e.day, e.start, if still { e.end } else { std.num.clamp(rounded(e.end + minutes), e.start + 15, std.num.max(e.start + 1425, e.end)) })
         .All => {
             let day = std.num.clamp(e.day + days, std.num.min(first, e.day), std.num.max(first + 6, e.day))
-            let start = if e.all_day || minutes == 0 { e.start } else { std.num.clamp(rounded(e.start + minutes), 0, 1425) }
+            let start = if e.all_day || still { e.start } else { std.num.clamp(rounded(e.start + minutes), 0, 1425) }
             (day, start, start + e.end - e.start)
         }
     }
-    let next = Event { day, start, end, ..e.clone() }
-    if same_times(next, e) { next } else { Event { began: "", ended: "", ..next } }
+    keep_known(Event { day, start, end, ..e.clone() }, e)
 }
 
 pub fn hold(mut s: State, key: str, day: u64, edge: Edge, before: Option<Details>) {
@@ -34,18 +34,19 @@ pub fn drag(mut s: State, kind: ui.DragKind, days: i64, minutes: i64) {
     let h = s.edit.hold.clone() ?? return
     if kind is .Cancel { s.edit.hold = .None; return }
     let moved = h.moved || days != 0 || minutes > 5 || minutes < -5
+    if moved && s.edit.now is .Some(_) { s.edit.hold = .None; s.edit.refuse(); return }
     let event = if moved { h.to(s.first(), days, minutes) } else { h.event.clone() }
     if kind is .Move { s.edit.hold = .Some(Hold { event, moved, ..h }); return }
     s.edit.hold = .None
     if !moved {
-        if h.edge is .All { s.details = open_details(h.before, key_of(h.from), h.day) }
+        s.details = open_details(h.before, key_of(h.from), h.day)
         return
     }
     if same_times(event, h.from.event) { return }
     save_change(mut s, Change { act: .Update, event, old: .Some(h.from.event.clone()), ..h.from.clone() })
 }
 
-priv fn key_of(c: Change) -> str { "${c.email} ${c.calendar} ${c.event.id}" }
+pub fn key_of(c: Change) -> str { "${c.email} ${c.calendar} ${c.event.id}" }
 
 pub fn open_details(before: Option<Details>, id: str, day: u64) -> Option<Details> {
     if before is .Some(d) && d.id == id { .None } else { .Some(Details { id: id.clone(), day }) }

@@ -13,7 +13,7 @@ pub struct Draft {
     from: str = "", to: str = ""
     more: bool = false, drop: Drop = .None, pulling: bool = false, base: i64 = 0
     why: str = "", real: (i64, i64)
-    old: Option<Change> = .None, days: i64 = 1
+    old: Option<Change> = .None, days: i64 = 1, nights: i64 = 0
 }
 
 @derive(Eq) pub enum EditStep {
@@ -36,8 +36,8 @@ pub fn Draft.event(d: Draft) -> Event {
     let .Some(c) = d.old else { return fresh }
     let e = c.event
     let untitled = e.untitled && d.title.trim() == ""
-    let next = Event { day: d.day, start, end, whole: d.whole, all_day: fresh.all_day, title: if untitled { e.title.clone() } else { d.name() }, untitled, place: d.place.trim(), ..e.clone() }
-    if !same_times(next, e) { next = Event { began: "", ended: "", ..next } }
+    let next = Event { day: d.day, start, end, whole: d.whole, all_day: fresh.all_day, title: if untitled || d.title == e.title { e.title.clone() } else { d.name() }, untitled, place: d.place.trim(), ..e.clone() }
+    next = keep_known(next, e)
     if d.notes != e.notes { next = Event { notes: d.notes.trim(), raw: "", ..next } }
     next
 }
@@ -58,17 +58,21 @@ pub fn Draft.onto(d: Draft, now: Event) -> Draft {
     next.more = d.more || next.more
     if d.title != was.title { next.title = d.title.clone() }
     if d.place != was.place { next.place = d.place.clone() }
-    if d.notes != was.notes && !now.formatted && !now.notes.contains("\n") { next.notes = d.notes.clone() }
+    if d.notes != was.notes { next.notes = d.notes.clone() }
     if same_times(d.event(), old.event) { return next }
-    Draft { day: d.day, start: d.start, end: d.end, whole: d.whole, days: d.days, from: d.from.clone(), to: d.to.clone(), real: d.real, ..next }
+    Draft { day: d.day, start: d.start, end: d.end, whole: d.whole, days: d.days, nights: d.nights, from: d.from.clone(), to: d.to.clone(), real: d.real, ..next }
 }
+
+pub fn Draft.renewed(d: Draft, e: Event) -> Draft { Draft { why: d.why.clone(), drop: d.drop, more: d.more, ..d.onto(e) } }
+
+priv fn nights(start: i64, end: i64) -> i64 { if end - start < 1440 { 0 } else { (end - 1) / 1440 } }
 
 pub fn draft_of(c: Change) -> Draft {
     let e = c.event
     let (start, end): (i64, i64) = if e.whole { (540, 570) } else { (e.start, e.end) }
     Draft {
         id: e.id.clone(), day: e.day, start, end, email: c.email.clone(), calendar: c.calendar.clone(), title: if e.untitled { "" } else { e.title.clone() }
-        place: e.place.clone(), notes: e.notes.clone(), whole: e.whole, days: if e.whole { std.num.max(e.end / 1440, 1) } else { 1 }, from: clock(start), to: clock(end)
+        place: e.place.clone(), notes: e.notes.clone(), whole: e.whole, days: if e.whole { std.num.max(e.end / 1440, 1) } else { 1 }, nights: nights(start, end), from: clock(start), to: clock(end)
         more: e.whole || e.place != "" || e.notes != "", real: (start, end), old: .Some(c.clone())
     }
 }
@@ -200,9 +204,10 @@ priv fn pulled(from: i64, to: i64) -> (i64, i64) {
 pub fn edit_step(mut s: State, move step: EditStep, move before: Option<Details>, mut cmds: ui.Cmds<Msg>) {
     let other = before is .Some(d) && d.id != DRAFT
     match step {
-        .Day(day) => if s.edit.draft is .Some(_) { move_draft(mut s, day, before) } else if !other && begin(mut s, day, 540, 570, false) { show_draft(mut s, before) }
+        .Day(day) => if s.edit.draft is .Some(d) && d.old is .Some(_) { leave_draft(mut s) } else if s.edit.draft is .Some(_) { move_draft(mut s, day, before) } else if !other && begin(mut s, day, 540, 570, false) { show_draft(mut s, before) }
         .Pull { day, kind, from, to } => {
             if kind is .Start {
+                if s.edit.draft is .Some(d) && d.old is .Some(_) { leave_draft(mut s); return }
                 let (start, end) = pulled(from, from)
                 if !other && begin(mut s, day, start, end, false) && s.edit.draft is .Some(d) { s.edit.draft = .Some(Draft { pulling: true, ..d.clone() }) }
                 return
@@ -213,7 +218,7 @@ pub fn edit_step(mut s: State, move step: EditStep, move before: Option<Details>
             s.edit.draft = .Some(Draft { pulling: kind is .Move, ..d }.at(day, start, end))
             if !(kind is .Move) { show_draft(mut s, .None) }
         }
-        .Edit => if before is .Some(d) && changeable(s, d.id, d.monday(s)) is .Some(c) { s.edit.draft = .Some(draft_of(c)); show_draft(mut s, .None) }
+        .Edit => if s.edit.now is .Some(_) { s.details = before; s.edit.refuse() } else if before is .Some(d) && changeable(s, d.id, d.monday(s)) is .Some(c) { s.edit.draft = .Some(draft_of(c)); show_draft(mut s, .None) }
         .Hold { key, day, edge } => hold(mut s, key, day, edge, before)
         .Drag { kind, days, minutes } => drag(mut s, kind, days, minutes)
         .Focus => { s.details = before; s.edit.focus = false; cmds.focus(title_id()) }
@@ -231,7 +236,7 @@ pub fn edit_step(mut s: State, move step: EditStep, move before: Option<Details>
         .Aside => { s.details = before; set_aside(mut s) }
         .Quit => { s.details = before; s.edit.leaving = true }
         .Dots => if before is .Some(d) { s.details = .Some(Details { menu: !d.menu, ..d.clone() }) }
-        .Delete => if before is .Some(d) { { let held = s.edit.now is .Some(_); if held { s.details = .Some(d.clone()) } else { delete_event(mut s, d.id, d.monday(s)) } } }
+        .Delete => if before is .Some(d) { { let held = s.edit.now is .Some(_); if held { s.details = .Some(d.clone()); s.edit.refuse() } else { delete_event(mut s, d.id, d.monday(s)) } } }
         _ => {
             s.details = before
             if step is .Drop(_) && s.edit.draft is .Some(d) { s.mini = month_of(s, d.day) }
@@ -254,18 +259,18 @@ priv fn Draft.changed(move d: Draft, step: EditStep) -> Draft {
         .Drop(drop) => Draft { drop: if d.drop == drop { .None } else { drop }, ..d }
         .Pick { email, calendar } => Draft { email: email.clone(), calendar: calendar.clone(), drop: .None, ..d }
         .From(text) => match minute_from(text) {
-            .Some(m) => Draft { from: text.clone(), start: m, end: m + d.end - d.start, to: clock(m + d.end - d.start), why: "", ..d }
+            .Some(m) => Draft { from: text.clone(), start: m, end: m + d.end - d.start, nights: nights(m, m + d.end - d.start), to: clock(m + d.end - d.start), why: "", ..d }
             .None => Draft { from: text.clone(), ..d }
         }
         .To(text) => match minute_from(text) {
-            .Some(m) => Draft { to: text.clone(), end: if d.end - d.start >= 1440 { std.num.max(d.end / 1440 * 1440 + m, d.start + 15) } else if m < d.start { m + 1440 } else { m }, why: "", ..d }
+            .Some(at) => { let m = if at == 0 { 1440 } else { at }; Draft { to: text.clone(), end: if d.nights > 0 { d.nights * 1440 + m } else if m < d.start { m + 1440 } else { m }, why: "", ..d } }
             .None => Draft { to: text.clone(), ..d }
         }
         .Stretch { top, kind, by } => {
             let base = if kind is .Start { if top { d.start } else { d.end } } else { d.base }
             let m = std.i64.div_floor(base + by + 7, 15) * 15
-            if top { let start = std.num.clamp(m, 0, d.end - 15); Draft { base, start, from: clock(start), ..d } }
-            else { let end = std.num.clamp(m, d.start + 15, d.start + 1425); Draft { base, end, to: clock(end), ..d } }
+            if top { let start = std.num.clamp(m, 0, d.end - 15); Draft { base, start, nights: nights(start, d.end), from: clock(start), ..d } }
+            else { let end = std.num.clamp(m, d.start + 15, std.num.max(d.start + 1425, d.end)); Draft { base, end, nights: nights(d.start, end), to: clock(end), ..d } }
         }
         _ => d
     }
@@ -370,7 +375,7 @@ pub fn form(s: State, mut v: ui.View<Msg>) {
             }
             v.row("notes", ui.Box { h: fixed(26.0), align: .Center, gap: 12.0 }) { mut v =>
                 symbol(mut v, "i", "text.alignleft", 18.0, 14.0, TEXT_2)
-                if d.old is .Some(c) && (c.event.formatted || c.event.notes.contains("\n")) { v.text("same", "These notes can only be changed in Google Calendar.", quiet) }
+                if d.old is .Some(c) && (c.event.formatted || c.event.notes.contains("\n")) && d.notes == c.event.notes { v.text("same", "These notes can only be changed in Google Calendar.", quiet) }
                 else { input("field", "Notes", d.notes, .Fill, mut v, { move t => step(.Notes(t)) }) }
             }
         }

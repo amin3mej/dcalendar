@@ -80,23 +80,53 @@ pub fn Player.delete(mut p: Player) needs { ui.WindowHost, std.test.Asserts } {
     } else { p.d.type_key(ui.engine.HOST_KEY_ESCAPE) }
 }
 
-pub fn Player.change(mut p: Player) needs { ui.WindowHost, std.test.Asserts } {
-    let all = visible(p.d.s).filter({ e => e.simple && e.id != DRAFT })
-    if all.len() == 0 || p.d.s.edit.now is .Some(_) { return }
+pub fn Player.change(mut p: Player) needs { ui.WindowHost, http.Client, std.sys.Clock, std.sys.Fs, Fake, std.test.Asserts } {
+    let all = visible(p.d.s).filter({ e => e.simple && e.id != DRAFT && e.start >= 510 && e.end <= 1200 })
+    if all.len() == 0 || p.d.s.details is .Some(_) { return }
     let e = all[p.roll(all.len())]
     let name = "${e.title}, ${clock(e.start)}–${clock(e.end)}"
+    let open = p.d.s.edit.now is .Some(_)
+    let before = p.d.titles()
     if p.roll(3) == 0 {
-        p.told("edit-${e.title}")
+        p.told("${if open { "late-" } else { "" }}edit-${e.title}")
         p.click(name)
         p.click("Edit")
+        if open {
+            std.test.assert_eq("${p.story}: no form while a change is open", p.d.s.edit.draft is .None, true)
+            p.d.type_key(ui.engine.HOST_KEY_ESCAPE)
+            return
+        }
         if p.d.shows("More options") { p.click("More options") }
         p.d.replace("Place", "Hall ${p.roll(9)}")
         p.d.type_key(ui.engine.HOST_KEY_ENTER)
     } else {
-        p.told("drag-${e.title}")
-        let days = p.roll(3).to_i64() - 1
-        let at = p.d.carry(name, days, p.roll(5).to_i64() * 30 - 60)
+        let edge = match p.roll(4) { 0 => "Start of ${e.title}", 1 => "End of ${e.title}", _ => name.clone() }
+        let what = if p.d.shows(edge) { edge } else { name }
+        p.told("${if open { "late-" } else { "" }}drag-${what.replace(" ", "-")}")
+        let (days, minutes) = (p.roll(3).to_i64() - 1, p.roll(9).to_i64() * 30 - 120)
+        let moved = days != 0 || minutes != 0
+        let at = p.d.carry(what, days, minutes)
+        if p.roll(6) == 0 { p.told("escape"); p.d.type_key(ui.engine.HOST_KEY_ESCAPE) }
+        if open && p.roll(3) == 0 { p.answer() }
         p.d.drop(at)
+        if open && moved { std.test.assert_eq("${p.story}: the line says why", p.d.s.edit.nudged() || p.d.s.edit.now is .None, true) }
+        if open && p.d.s.edit.now is .Some(_) { std.test.assert_eq("${p.story}: nothing moves while a change is open", p.d.titles(), before) }
+    }
+    std.test.assert_eq("${p.story}: no drag is left", p.d.s.edit.hold is .None, true)
+}
+
+pub fn Player.times_are_true(mut p: Player) needs { Fake, std.sys.Clock, std.test.Asserts } {
+    if p.d.s.edit.now is .Some(_) { return }
+    for e in visible(p.d.s) {
+        if e.id == DRAFT || e.id == GHOST || p.free.contains(e.title) || p.twice.contains(e.title) { continue }
+        let id = e.id.split(" ")[2].clone()
+        let doc = std.json.Value.parse(Fake.shows(id)) ?? continue
+        for (key, minute) in [("start", e.start), ("end", e.end)] {
+            let when = doc.get_view(key) ?? std.json.Value.Null
+            let there = minute_of(field_of(when, "dateTime"), p.d.s.first() + e.day) ?? continue
+            std.test.assert_eq("${p.story}: the ${key} of ${e.title} on the screen is the one at Google", clock(minute), clock(there))
+            std.test.assert_eq("${p.story}: the ${key} of ${e.title} is on the right day", minute, there)
+        }
     }
 }
 
@@ -191,11 +221,12 @@ pub fn Player.question(mut p: Player) needs { ui.WindowHost } {
     p.d.settle()
 }
 
-pub fn Player.check(mut p: Player) needs { Fake, std.test.Asserts } {
+pub fn Player.check(mut p: Player) needs { Fake, std.sys.Clock, std.test.Asserts } {
     for line in Fake.sent() {
         let safe = line.contains("sendUpdates=none") && (line.starts_with("POST ") || (line.starts_with("PATCH ") && !line.contains("[no version]") && (line.contains("{\"status\":") || line.contains("{\"start\":") || line.contains("{\"location\":"))))
         std.test.assert_eq("${p.story}: ${line}", safe, true)
     }
+    p.times_are_true()
     let rows = Fake.all()
     for title in Fake.can_still_change() {
         let asked = p.d.s.edit.now is .Some(c) && c.event.title == title
@@ -235,9 +266,9 @@ pub fn Player.finish(mut p: Player) needs { ui.WindowHost, http.Client, std.sys.
     for i in 1..=p.made {
         let title = "E${i}."
         let live = rows.any({ r => r.contains(" confirmed ") && r.ends_with(" ${title}") })
-        let edited = p.d.s.edit.draft is .Some(u) && u.old is .Some(_)
-        let seen = visible(p.d.s).filter({ e => e.title == title && (e.id != DRAFT || edited) }).len()
-        std.test.assert_eq("${p.story}: the screen shows ${title} as Google has it", seen, rows.filter({ r => r.contains(" confirmed ") && r.ends_with(" ${title}") }).len())
+        let edited = p.d.s.edit.draft is .Some(u) && u.old is .Some(_) && u.title == title
+        let seen = visible(p.d.s).filter({ e => e.title == title && e.id != DRAFT }).len()
+        if !edited { std.test.assert_eq("${p.story}: the screen shows ${title} as Google has it", seen, rows.filter({ r => r.contains(" confirmed ") && r.ends_with(" ${title}") }).len()) }
         std.test.assert_eq("${p.story}: ${title} is not lost. Google has ${std.text.join(rows, ", ")}. The app says ${(edit_line(p.d.s) ?? ("nothing", "", Msg.Tick)).0} and keeps ${std.text.join(kept, ", ")}", live || p.gone.contains(title) || p.theirs.contains(title) || p.free.contains(title) || kept.contains(title), true)
     }
 }
@@ -254,9 +285,11 @@ priv fn round(game: u64) needs { ui.WindowHost, std.sys.Fs, std.sys.Clock, std.t
         let p = Player { d: start(), dice: game * 7919 }
         defer p.d.r.close()
         p.d.s.edit.seed = "g${game}x"
+        let hands = game % 2 == 0
+        if hands { for _ in 0..2 { p.create(); p.d.save() } }
         for _ in 0..14 {
             p.form()
-            match p.roll(14) {
+            match if hands && p.roll(3) > 0 { 4 } else { p.roll(14) } {
                 0 | 1 | 2 => if p.d.s.accounts.len() == 1 && p.d.s.edit.draft is .None { p.create() }
                 3 => if p.d.s.accounts.len() == 1 && p.d.s.edit.draft is .None { p.delete() }
                 4 | 12 | 13 => if p.d.s.accounts.len() == 1 && p.d.s.edit.draft is .None { p.change() }

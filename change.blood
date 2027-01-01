@@ -20,7 +20,7 @@ pub struct Edits {
     stale: bool = false
     last_email: str = "", last_calendar: str = ""
     seed: str = "", drafts: u64 = 0, now_s: i64 = 0
-    leaving: bool = false, focus: bool = false
+    nudged_s: i64 = 0, leaving: bool = false, focus: bool = false
 }
 
 pub fn Edits.busy(e: Edits) -> bool { e.now is .Some(c) && c.unsure == "" }
@@ -31,6 +31,10 @@ pub fn Edits.blocked(e: Edits) -> str {
     let .Some(c) = e.now else { return "" }
     if c.unsure == "" { "“${c.event.title}” is still being saved. Try again in a moment." } else { "First answer the question about “${c.event.title}” at the bottom." }
 }
+
+pub fn Edits.refuse(mut e: Edits) { e.nudged_s = e.now_s + 2 }
+
+pub fn Edits.nudged(e: Edits) -> bool { e.now is .Some(_) && e.now_s < e.nudged_s }
 
 pub fn may_change(a: Account, c: Calendar, e: Event) -> bool { e.simple && c.writable && e.creator != "" && e.creator == a.login.email }
 
@@ -111,6 +115,7 @@ pub fn set_aside(mut s: State) {
     let .Some(c) = s.edit.now.clone() else { return }
     if c.unsure == "" { return }
     s.edit.now = .None
+    if c.act is .Update && c.draft is .Some(d) { s.edit.unsaved.push(Draft { why: "It is not clear if Google has this change. Save tries it again.", ..d.clone() }) }
     if c.act is .Create | .Restore { s.edit.aside.push((c.clone(), s.edit.now_s + 3600)) }
     put_back(mut s, c)
     ask_again(mut s, c.email)
@@ -155,9 +160,7 @@ priv fn zone_s(at: i64) -> i64 needs { std.sys.Clock } { std.sys.Clock.zone_offs
 priv fn html_text(text: str) -> str { text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;") }
 
 priv fn times(mut w: std.json.Writer, e: Event, was_whole: Option<bool>, place: str) needs { std.sys.Clock } {
-    let from = seconds(e.day, e.start)
-    let to = seconds(e.day, e.end)
-    if to <= from { to = from + (e.end - e.start) * 60 }
+    let (from, to) = instants(e)
     let parts = place.split("zoneinfo/")
     let here = if parts.len() == 2 { parts[1].clone() } else { "" }
     for (key, minute, at, known, zone) in [("start", e.start, from, e.began.clone(), e.began_zone.clone()), ("end", e.end, to, e.ended.clone(), e.ended_zone.clone())] {
@@ -173,6 +176,35 @@ priv fn times(mut w: std.json.Writer, e: Event, was_whole: Option<bool>, place: 
         }
         w.end_object()
     }
+}
+
+priv fn instant(text: str) -> Option<i64> { if text == "" { .None } else { .Some((std.time.parse_rfc3339(text) ?? return .None).ns / 1_000_000_000) } }
+
+priv fn beside(day: i64, minute: i64, near: Option<i64>) -> i64 needs { std.sys.Clock } {
+    if near is .Some(at) && at + zone_s(at) == day * 86400 + minute * 60 { at } else { seconds(day, minute) }
+}
+
+priv fn instants(e: Event) -> (i64, i64) needs { std.sys.Clock } {
+    let (began, ended): (Option<i64>, Option<i64>) = if e.whole { (.None, .None) } else { (instant(e.began), instant(e.ended)) }
+    let long = (e.end - e.start) * 60
+    let from = began ?? beside(e.day, e.start, if ended is .Some(t) { .Some(t - long) } else { .None })
+    let to = ended ?? beside(e.day, e.end, if began is .Some(t) { .Some(t + long) } else { .None })
+    if to > from { (from, to) } else if ended is .Some(t) && began is .None { (t - long, t) } else { (from, from + long) }
+}
+
+priv fn wall(day: i64, at: i64) -> i64 needs { std.sys.Clock } { std.i64.div_floor(at + zone_s(at), 60) - day * 1440 }
+
+pub fn in_zone(e: Event) -> Event needs { std.sys.Clock } {
+    if e.whole || e.began == "" || e.ended == "" { return e.clone() }
+    let (from, to) = instants(e)
+    let day = std.i64.div_floor(wall(0, from), 1440)
+    let (start, end) = (wall(day, from), wall(day, to))
+    Event { day, start, end, all_day: end - start >= 1440, ..e.clone() }
+}
+
+pub fn keep_known(next: Event, e: Event) -> Event {
+    let same = next.day == e.day && next.whole == e.whole
+    Event { began: if same && next.start == e.start { e.began.clone() } else { "" }, ended: if same && next.end == e.end { e.ended.clone() } else { "" }, ..next.clone() }
 }
 
 pub fn same_times(a: Event, b: Event) -> bool { a.day == b.day && a.start == b.start && a.end == b.end && a.whole == b.whole }
@@ -201,10 +233,8 @@ pub fn event_json(e: Event, before: Option<Event>, place: str) -> str needs { st
 }
 
 priv fn real(day: i64, start: i64, end: i64) -> (i64, i64) needs { std.sys.Clock } {
-    let from = seconds(day, start)
-    let to = seconds(day, end)
-    if to <= from { to = from + (end - start) * 60 }
-    ((from + zone_s(from)) / 60 - day * 1440, (to + zone_s(to)) / 60 - day * 1440)
+    let (from, to) = instants(Event { day, start, end, title: "", cal: 0 })
+    (wall(day, from), wall(day, to))
 }
 
 pub fn mind_the_clock(mut s: State) needs { std.sys.Clock } {
@@ -218,9 +248,9 @@ pub fn next_job(mut s: State) -> Option<Job> needs { std.sys.Clock } {
     let c = s.edit.now.clone()?
     if c.sent || c.unsure != "" { return .None }
     if c.act is .Create | .Update && c.body == "" {
-        if !c.event.whole && c.event.began == "" {
-            let (start, end) = real(c.event.day, c.event.start, c.event.end)
-            c.event = Event { start, end, ..c.event.clone() }
+        if !c.event.whole && (c.event.began == "" || c.event.ended == "") {
+            let (from, to) = instants(c.event)
+            c.event = Event { start: wall(c.event.day, from), end: wall(c.event.day, to), ..c.event.clone() }
         }
         c.body = event_json(c.event, c.old, s.place)
     }
@@ -261,6 +291,7 @@ pub fn google_answered(mut s: State, move got: Verdict) {
         return
     }
     s.edit.now = .None
+    s.edit.hold = .None
     if s.loading { s.edit.stale = true }
     if !(got is .Refused { .. } | .NotAllowed) { s.edit.aside.retain({ a => a.0.event.id != c.event.id }) }
     let name = "“${c.event.title}”"
@@ -279,6 +310,7 @@ pub fn google_answered(mut s: State, move got: Verdict) {
         }
         s.edit.say(words, if next is .Some(_) { .Undo } else { .Nothing })
         s.edit.last = next
+        if !(c.act is .Delete) { renew_drafts(mut s, { old => if old.event.id == c.event.id && old.email == c.email && old.calendar == c.calendar { .Some(done.event.clone()) } else { .None } }) }
         keep_text(mut s, c, c.event)
         return
     }
@@ -294,7 +326,11 @@ pub fn google_answered(mut s: State, move got: Verdict) {
                 .Update => if landed(c, event) { "${name} is changed." } else { "${name} changed in Google, so your change was not saved. You see the version from Google." }
             })
             keep_text(mut s, c, event)
-            if c.act is .Update && c.draft is .Some(d) && !landed(c, event) { keep(mut s, d.onto(event), "This event changed in Google. Save puts your changes into the new version.") }
+            if c.act is .Update && c.draft is .Some(d) && !landed(c, event) { 
+                let old = (c.old ?? c.event).notes.clone()
+                let both = event.notes != old && c.event.notes != old
+                keep(mut s, d.onto(event), if both { "This event changed in Google, also its notes. Save replaces the new notes with yours." } else { "This event changed in Google. Save puts your changes into the new version." })
+            }
         }
         .Gone => {
             settle(mut s, c, .None)
@@ -323,6 +359,16 @@ pub fn google_answered(mut s: State, move got: Verdict) {
             }
         }
         .Saved { .. } | .Unsure { .. } => ()
+    }
+}
+
+pub fn renew_drafts(mut s: State, newer: (Change) -> Option<Event>) {
+    for i in 0..s.edit.unsaved.len() {
+        if s.edit.unsaved[i].old.clone() is .Some(old) && newer(old) is .Some(e) { s.edit.unsaved[i] = s.edit.unsaved[i].renewed(e) }
+    }
+    if s.edit.draft.clone() is .Some(d) && d.old is .Some(old) && newer(old) is .Some(e) {
+        s.edit.draft = .Some(d.renewed(e))
+        if s.details.clone() is .Some(open) && open.id == DRAFT { show_draft(mut s, .Some(open)) }
     }
 }
 
@@ -364,7 +410,7 @@ pub fn edit_line(s: State) -> Option<(str, str, Msg)> {
     if s.edit.leaving { return .Some(("Saving your last change before closing…", "", .Tick)) }
     if s.edit.now is .Some(c) {
         let name = "“${c.event.title}”"
-        if c.unsure == "" { return .Some((match c.act { .Create => "Saving ${name}…", .Delete => "Deleting ${name}…", .Restore => "Bringing back ${name}…", .Update => "Saving ${name}…" }, "", .Tick)) }
+        if c.unsure == "" { return .Some((if s.edit.nudged() { s.edit.blocked() } else { match c.act { .Create => "Saving ${name}…", .Delete => "Deleting ${name}…", .Restore => "Bringing back ${name}…", .Update => "Saving ${name}…" } }, "", .Tick)) }
         let text = "It is not clear if ${name} is ${match c.act { .Create => "saved", .Delete => "deleted", .Restore => "back", .Update => "changed" }}."
         let .Some(i) = s.accounts.find_index({ a => a.login.email == c.email }) else { return .Some(("${text} Its account was removed.", "", .Tick)) }
         if s.accounts[i].problem is .SignedOut { return .Some(("${text} ${c.unsure}", "Sign in", .SignIn)) }
