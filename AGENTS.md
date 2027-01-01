@@ -11,7 +11,7 @@ A simple calendar for one person, written in [Blood](https://github.com/anomalyc
 ```sh
 export PATH="$HOME/.blood/bin:$PATH"
 scripts/check          # types, lint, tests, build, and a picture of the real app
-.build/dcalendar             # the sample week; `--sample busy|panel|settings|settings-empty|settings-many|settings-removed|start|waiting|offline|unloaded|unreadable|signed-out|mini|month|month-full|month-details|month-long|month-long-offline|month-panel|month-part|month-loading|month-offline|month-signed-out` shows other states
+.build/dcalendar             # the sample week; `--sample busy|panel|settings|settings-empty|settings-many|settings-removed|start|waiting|offline|unloaded|unreadable|signed-out|mini|month|month-full|month-details|month-long|month-long-offline|month-panel|month-part|month-loading|month-offline|month-signed-out|search|search-month|search-many|search-open|search-none|search-part|search-offline` shows other states
 scripts/check-lock     # proves that a build outside /Applications never asks for the real logins
 scripts/app            # build .build/Dcalendar.app, with the icon and the number in the Dock
 ```
@@ -23,6 +23,8 @@ scripts/app            # build .build/Dcalendar.app, with the icon and the numbe
 - `month.blood`: the month view, and how the app moves between weeks, months and dates
 - `mini.blood`: the two small months at the top of the panel
 - `panel.blood`: accounts and calendars at the left, and the line for problems
+- `search.blood`: the search panel, its results and the jump to an event
+- `search_google.blood`: asks Google for matching events
 - `settings.blood`: the Settings panel: add and remove Google accounts, show and hide calendars
 - `google.blood`: reads calendars and events
 - `signin.blood`: Google sign-in in the browser
@@ -30,6 +32,7 @@ scripts/app            # build .build/Dcalendar.app, with the icon and the numbe
 - `theme.blood`: every color, and how a Google color becomes one of ours
 - `sample.blood`: the sample week from the design, and harder cases
 - `sample_month.blood`: the sample month from the design, and harder cases
+- `sample_search.blood`: the search panel with sample events
 - `icon/`: the icon in Swift. `draw.swift` draws it, `dock.swift` is the plug-in that shows today's number in the Dock
 
 ## How we work

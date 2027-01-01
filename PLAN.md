@@ -1,11 +1,11 @@
 # Plan
 
 ## Where we are
-The Mac week view works in dark mode with real Google calendars, from more than one account. The month view and the mini month work too. Settings adds and removes accounts and remembers which calendars you show. Day, search and create are drawn but do nothing yet.
+The Mac week view works in dark mode with real Google calendars, from more than one account. The month view and the mini month work too. Settings adds and removes accounts and remembers which calendars you show. Search finds events in every account. Day and create are drawn but do nothing yet.
 
 ## Next
 1. Event details, create, edit, move, Undo. Edit also adds "Repeats" and the reminder to the details.
-2. Search, all shortcuts, light mode.
+2. All shortcuts, light mode.
 3. iPhone.
 
 ## Known limits
@@ -15,6 +15,9 @@ The Mac week view works in dark mode with real Google calendars, from more than 
 - Loaded weeks stay in memory until the app quits, with their notes and guests. Keep only the newest ones if the app gets too large after long browsing.
 - Google is asked once for a whole month, with one request for each calendar. Ask for the months before and after in advance if moving feels slow.
 - Tinted and clear Dock icons show as light or dark. Draw them when the owner uses that style.
+- Search looks two years back and one year ahead. It asks Google once for each shown calendar after a pause of 0.3 seconds in typing.
+- Google does not document how it matches parts of words. Parts of words are only sure to match in weeks that are already loaded. Try it with a real calendar before changing this.
+- Search shows at most 50 coming and 50 past events.
 - Blood has no function for the name of a time zone, so `date` gives it.
 - Blood has no command to scroll the grid, so the app sets the offset on the open window.
 - Web addresses in the notes of an event are text: they cannot be clicked or copied.
