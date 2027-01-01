@@ -63,7 +63,7 @@ priv fn live(fakes: bool) -> u8 needs { ui.WindowHost, ui.desktop.Host, Safe, ht
         let r = ui.app.Runner.open<ui.app.Main, Msg>()
         defer r.close()
         let zone: Option<(str, i64)> = .None
-        let told = ""
+        let outside = Outside {}
         tell_time(mut s, mut zone)
         while r.next(mut s, shell, |_, s, mut v| { draw(s, mut v) }, on) {
             while news.try_recv() is .Ok(item) {
@@ -106,7 +106,7 @@ priv fn live(fakes: bool) -> u8 needs { ui.WindowHost, ui.desktop.Host, Safe, ht
             r.invalidate(ui.app.MAIN)
             follow(mut r, mut s)
             scroll(mut r, mut s)
-            if fakes { from_outside(mut r, mut told) }
+            if fakes { from_outside(mut r, mut outside) }
         }
         let failed = r.has_open_error(ui.app.MAIN)
         loads.close()

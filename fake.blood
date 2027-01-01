@@ -21,9 +21,14 @@ pub layer FakeClock: std.sys.Clock needs { std.sys.Clock, std.sys.Fs } {
     ..
 }
 
+priv fn is_locked() -> bool needs { std.sys.Fs, std.sys.Clock } {
+    while said("keychain", "held") { std.time.sleep(std.time.millis(5)) }
+    said("keychain", "locked")
+}
+
 pub layer FileSafe: Safe needs { std.sys.Fs, std.sys.Clock } {
     fn get(mut out: [u8], mut len: u64) -> i32 {
-        if said("keychain", "locked") { return -2 }
+        if is_locked() { return -2 }
         let text = std.sys.Fs.read_text("logins") ?? ""
         if text == "" { return NOT_FOUND }
         len = text.len()
@@ -31,8 +36,7 @@ pub layer FileSafe: Safe needs { std.sys.Fs, std.sys.Clock } {
         0
     }
     fn set(secret: [u8]) -> i32 {
-        if said("keychain", "slow") { std.time.sleep(std.time.millis(500)) }
-        if said("keychain", "locked") || (try std.sys.Fs.write("logins", secret.to_vec())).is_err() { -2 } else { 0 }
+        if is_locked() || (try std.sys.Fs.write("logins", secret.to_vec())).is_err() { -2 } else { 0 }
     }
 }
 
@@ -54,8 +58,9 @@ pub layer FakeGoogle(port: str): http.Client needs { http.Client } {
 
 pub layer FakeBrowser: ui.desktop.Host needs { ui.desktop.Host, std.sys.Fs } {
     fn open_url(url: str) fails { ui.desktop.Error } {
-        if said("browser", "broken") { fail .Unsupported }
-        std.sys.Fs.write("visited", std.bytes.of_str(url)) catch { std.sys.IoError { .. } => fail .Unsupported }
+        let broken = said("browser", "broken")
+        std.sys.Fs.write(if broken { "refused" } else { "visited" }, std.bytes.of_str(url)) catch { std.sys.IoError { .. } => fail .Unsupported }
+        if broken { fail .Unsupported }
     }
     ..
 }
@@ -83,7 +88,11 @@ priv fn seen(scene: ui.Scene<Msg>) -> Vec<Seen> {
     out
 }
 
-pub fn from_outside(mut r: ui.app.Runner<ui.app.Main, Msg>, mut told: str) needs { ui.WindowHost, std.sys.Fs, std.sys.Clock } {
+priv const TURNS_TO_HANDLE_AND_DRAW: u64 = 3
+
+pub struct Outside { told: str = "", turns: u64 = 0 }
+
+pub fn from_outside(mut r: ui.app.Runner<ui.app.Main, Msg>, mut o: Outside) needs { ui.WindowHost, std.sys.Fs, std.sys.Clock } {
     std.time.sleep(std.time.millis(10))
     r.wake_now()
     let host = r.window_handle(ui.app.MAIN)
@@ -94,17 +103,26 @@ pub fn from_outside(mut r: ui.app.Runner<ui.app.Main, Msg>, mut told: str) needs
     r.restore_slot(ix, move win)
 
     let text = std.text.join(all.filter({ n => n.name != "" }).map({ n => "${n.name}|${n.state}|${n.x}|${n.y}|${n.w}|${n.h}" }), "\n")
-    if text != told && (try std.sys.Fs.write("screen", std.bytes.of_str(text))).is_ok() { told = text }
+    if text != o.told && (try std.sys.Fs.write("screen", std.bytes.of_str(text))).is_ok() { o.told = text }
+    if o.turns > 0 {
+        o.turns -= 1
+        if o.turns == 0 { std.sys.Fs.remove("order") catch { std.sys.IoError { .. } => r.request_quit() } }
+        return
+    }
 
     let order = std.sys.Fs.read_text("order") ?? return
     let key = match order { "left" => ui.engine.HOST_KEY_LEFT, "right" => ui.engine.HOST_KEY_RIGHT, "t" => 116, _ => 0 }
-    if order == "quit" { r.request_quit() }
-    else if key != 0 { let _ = ui.WindowHost.post_event(host, 7, 0, key.to_i64(), 0) }
+    if order == "quit" {
+        r.request_quit()
+        std.sys.Fs.remove("order") catch { std.sys.IoError { .. } => return }
+        return
+    }
+    if key != 0 { let _ = ui.WindowHost.post_event(host, 7, 0, key.to_i64(), 0) }
     else {
         let i = all.find_index({ n => n.name == order && n.w > 0.0 }) ?? return
         let x = ((all[i].x + all[i].w / 2.0) * 16.0).to_i64()
         let y = ((all[i].y + all[i].h / 2.0) * 16.0).to_i64()
         for kind in [3u64, 4u64, 5u64] { let _ = ui.WindowHost.post_event(host, kind, 0, x, y) }
     }
-    std.sys.Fs.remove("order") catch { std.sys.IoError { .. } => r.request_quit() }
+    o.turns = TURNS_TO_HANDLE_AND_DRAW
 }
