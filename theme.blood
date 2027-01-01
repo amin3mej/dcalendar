@@ -1,5 +1,5 @@
 /// Every color in the app. Values come from DESIGN.md.
-namespace ruz
+namespace dcalendar
 
 pub const GRID: u32 = 0x1D1E22
 pub const WEEKEND: u32 = 0x1A1B1E

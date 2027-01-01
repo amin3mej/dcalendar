@@ -1,4 +1,4 @@
-# Ruz
+# Dcalendar
 
 A simple calendar for one person, written in [Blood](https://github.com/anomalyco/blood). Read these before you change anything:
 
@@ -10,7 +10,7 @@ A simple calendar for one person, written in [Blood](https://github.com/anomalyc
 ```sh
 export PATH="$HOME/.blood/bin:$PATH"
 scripts/check          # types, lint, tests, build, and a picture of the real app
-.build/ruz             # open the app (only when the owner wants to see it)
+.build/dcalendar             # open the app (only when the owner wants to see it)
 ```
 
 ## Map

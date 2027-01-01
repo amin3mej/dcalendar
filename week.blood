@@ -1,5 +1,5 @@
 /// The week view: toolbar, day names, all-day row and the time grid.
-namespace ruz
+namespace dcalendar
 
 pub const HOUR_H: f32 = 52.0
 pub const GUTTER: f32 = 75.5

@@ -1,4 +1,4 @@
-namespace ruz
+namespace dcalendar
 
 priv fn opened(s: State) -> ui.Scene<Msg> {
     let scene = ui.Scene.open<Msg>(256, 1384.0, 852.0)

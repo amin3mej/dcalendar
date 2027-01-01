@@ -7,6 +7,6 @@ blood check
 blood lint
 blood test
 mkdir -p .build
-blood build -o .build/ruz
-.build/ruz --headless-render .build/week-dark.png --frames 60
+blood build -o .build/dcalendar
+.build/dcalendar --headless-render .build/week-dark.png --frames 60
 echo "Compare .build/week-dark.png with design/mac/05-week-dark.png"

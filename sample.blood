@@ -1,5 +1,5 @@
 /// The sample week from the design: January 4 to 10, 2027, seen on Wednesday at 10:20.
-namespace ruz
+namespace dcalendar
 
 pub const CALENDARS: [str; 3] = ["Work", "Personal", "Family"]
 
