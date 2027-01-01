@@ -13,10 +13,12 @@ The Mac week view works, light or dark as the Mac is, with real Google calendars
 - A month day with more events than fit shows how many are left out. A click opens that week. Add a list of the day if that is too slow.
 - Loaded weeks stay in memory until the app quits, with their notes and guests. Closing the window no longer ends the app, so this can now be many days. Keep only the newest ones if the app gets too large.
 - Google does not tell apps the usual reminders of all-day events. Such an event only reminds when it has a reminder of its own.
-- A reminder counts minutes on the clock. When the clocks change between the reminder and the event, it comes an hour early or late.
 - An event that is new or changed in Google reminds after the next load, at most about 16 minutes later.
 - While another week or month is open, today is loaded too, every 15 minutes. That is one more request for each calendar.
-- When a reminder comes due while the Mac sleeps, it comes after waking, until 10 minutes after the start of the event.
+- When a reminder comes due while the Mac sleeps, it comes after waking: with a call until the event ends, without one until 10 minutes after the start. Several for the same event become one.
+- Events are not saved on the Mac. After a start without internet no reminder can come before Google answers. The menu says that today is not loaded.
+- macOS does not tell the app when a Focus hides its messages.
+- A calendar with a problem is asked again after 1, 2, 4, 8 and then every 15 minutes. Without internet the app tries every minute.
 - Google is asked once for a whole month, with one request for each calendar. Ask for the months before and after in advance if moving feels slow.
 - Undo is for the last change only, for 10 seconds.
 - Only simple events can be changed for now: one time, confirmed, without guests and without a call, made by you, and with no detail that the app does not know. Everything else is read-only.

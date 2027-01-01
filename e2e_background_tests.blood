@@ -223,7 +223,7 @@ test "the menu bar says what is next, shows the rest of today as plain text, and
         a.sees("Sync, 11:00–12:00")
         a.gives("bar", "Join Sync")
         let bar = a.read("bar").lines()
-        a.must(bar.len() == 11 && bar[0] == "6.calendar" && bar[1] == "Join Sync (11:00)" && bar[3] == "[Today]" && bar[4] == "11:00 Sync" && bar[7] == "Open Dcalendar" && bar[8] == "Settings…" && bar[10] == "Quit Dcalendar", "only the icon, and the rest of today: ${a.read("bar")}")
+        a.must(bar.len() == 11 && bar[0].trim() == "6.calendar" && bar[1] == "Join Sync (11:00)" && bar[3] == "[Today]" && bar[4] == "11:00 Sync" && bar[7] == "Open Dcalendar" && bar[8] == "Settings…" && bar[10] == "Quit Dcalendar", "only the icon, and the rest of today: ${a.read("bar")}")
         a.must(bar[5].starts_with("14:00 <b>Budget</b> - 0 Join evil") && bar[5].ends_with("…") && !bar[5].contains("\u{202E}"), "a strange title stays one line of plain text: ${bar[5]}")
         a.close_window()
         a.at("10:48")
@@ -587,7 +587,7 @@ test "after a flight a reminder is not repeated and the next one comes at the ri
     }
 }
 
-test "an event made in Dcalendar reminds at once and only once, and one deleted there does not remind" {
+test "an event made in Dcalendar reminds without another load, and only once" {
     provide { std.sys.Host } {
         let a = App.new("2027-01-06T10:10:00+01:00")?
         let owned = r#"{"items":[{"id":"work","summary":"Work","selected":true,"accessRole":"owner","defaultReminders":[{"method":"popup","minutes":10}]}]}"#
@@ -623,6 +623,36 @@ test "an event made in Dcalendar reminds at once and only once, and one deleted 
         a.at("10:28")
         a.settle()
         a.posts(["Coffee"], "after Google sent it back")
+        a.done()
+    }
+}
+
+test "an event deleted in Dcalendar does not remind, and its message goes away" {
+    provide { std.sys.Host } {
+        let a = App.new("2027-01-06T10:10:00+01:00")?
+        a.account("ana", r#"{"items":[{"id":"work","summary":"Work","selected":true,"accessRole":"owner","defaultReminders":[{"method":"popup","minutes":20}]}]}"#)
+        a.on("refresh_token=ana", 200, "{\"access_token\":\"ana\",\"expires_in\":3600,\"scope\":\"${SCOPE_CALENDARS} ${SCOPE_EVENTS}\"}")
+        let old = stored("x", "Coffee", "one", "confirmed").replace("\"etag\"", "\"reminders\":{\"useDefault\":true},\"etag\"")
+        a.events("ana /work/", [old, old.replace("\"x\"", "\"y\"").replace("Coffee", "Tea").replace("T10:30", "T10:40")])
+        a.on("PATCH cancelled if-match:one", 200, stored("x", "Coffee", "two", "cancelled"))
+        a.write("allowed", "yes")
+        a.write("background.json", "{\"reminders\":true}")
+        a.signed_in_as(["ana"])
+        a.start()
+        a.posts(["Coffee"], "20 minutes before")
+        for (title, time) in [("Coffee", "10:30"), ("Tea", "10:40")] {
+            a.tell("${title}, ${time}–11:00")
+            a.sees("Wednesday, January 6")
+            a.tell("More")
+            a.tell("Delete")
+            a.loses("${title}, ${time}–11:00")
+            a.at("10:19")
+            a.loses("Deleting")
+        }
+        a.drops("notifications", "Coffee")
+        a.at("10:20")
+        a.posts(["Coffee"], "the other one is deleted too")
+        a.must(!a.read("bar").contains("Tea"), "the menu no longer has it")
         a.done()
     }
 }

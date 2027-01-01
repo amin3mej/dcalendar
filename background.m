@@ -46,7 +46,7 @@ static NSWindow *main_window(void) {
 }
 - (void)askAgain:(NSNotification *)note {
     [UNUserNotificationCenter.currentNotificationCenter getNotificationSettingsWithCompletionHandler:^(UNNotificationSettings *now) {
-        int32_t allowed = now.authorizationStatus == UNAuthorizationStatusNotDetermined ? 0 : now.authorizationStatus == UNAuthorizationStatusDenied ? 1 : 2;
+        int32_t allowed = now.authorizationStatus == UNAuthorizationStatusNotDetermined ? 0 : now.authorizationStatus == UNAuthorizationStatusDenied || now.alertStyle == UNAlertStyleNone ? 1 : 2;
         if (allowed == self.allowed) return;
         self.allowed = allowed;
         [self wake];
@@ -145,6 +145,7 @@ static NSMenuItem *menu_row(NSArray<NSString *> *part, CGFloat column) {
         item.attributedTitle = timed_title(part[4], part[5], column);
         item.image = dot(part[2].integerValue, part[3].integerValue);
     }
+    if ([item respondsToSelector:NSSelectorFromString(@"setPreferredImageVisibility:")]) [item setValue:@1 forKey:@"preferredImageVisibility"];
     if (badge.length) item.badge = [[NSMenuItemBadge alloc] initWithString:badge];
     return item;
 }
