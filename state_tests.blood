@@ -102,6 +102,13 @@ test "nothing is saved before the saved logins were read" {
     assert s.accounts.len() == 1 && s.asks.len() == 2
 }
 
+test "logins that were not saved can be saved again" {
+    let s = State { keys: .Unsaved }
+    assert notice(s) is .Some(n) && n.2 == .Keys
+    act(mut s, .Keys)
+    assert s.asks == [Ask.SaveKeys] && s.keys is .Ready
+}
+
 test "a cancelled or older sign-in adds nothing" {
     let s = State {}
     act(mut s, .SignIn)

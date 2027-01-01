@@ -67,7 +67,7 @@ priv fn live() -> u8 needs { ui.WindowHost, ui.desktop.Host, Keychain, http.Clie
                     .SignedIn { attempt, got } => signed_in(mut s, attempt, move got)
                     .Loaded { id, first, got } => arrived(mut s, id, first, now_s(), move got)
                     .Keys { logins } => keys_read(mut s, logins)
-                    .Saved { ok } => if !ok { s.keys = .Unsaved }
+                    .Saved { ok } => s.keys = if ok { .Ready } else { .Unsaved }
                 }
             }
             for ask in std.mem.take(mut s.asks) {
