@@ -77,6 +77,7 @@ priv fn live() -> u8 needs { ui.WindowHost, ui.desktop.Host, Safe, http.Client, 
                     .Cancel => signs.send(0).is_ok()
                     .ReadKeys => keys.send(.Read).is_ok()
                     .SaveKeys => keys.send(.Save { logins: s.accounts.map({ a => a.login.clone() }) }).is_ok()
+                    .Copy { link } => provide { MacClipboard(r.window_handle(ui.app.MAIN)) } { copy_link(mut s, link) }
                     .Open { link } => {
                         let ok = (try ui.desktop.open_url(link)).is_ok()
                         if !ok { s.unopened = link.clone() }

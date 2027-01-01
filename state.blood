@@ -3,13 +3,13 @@ namespace dcalendar
 
 @derive(Eq) pub enum Msg {
     Today, Week(i64), Show { account: u64, cal: u64 }, Panel, Settings, SignIn, Cancel, Reload, Keys, Remove(u64), Undo, Join { link: str }
-    Details { id: str, day: u64 }, CloseDetails
+    Details { id: str, day: u64 }, CloseDetails, Copy { link: str }
     /// Only wakes the main loop.
     Tick
 }
 
 /// Something `main.blood` has to do outside the window.
-@derive(Eq) pub enum Ask { SignIn { attempt: u64 }, Cancel, ReadKeys, SaveKeys, Open { link: str } }
+@derive(Eq) pub enum Ask { SignIn { attempt: u64 }, Cancel, ReadKeys, SaveKeys, Open { link: str }, Copy { link: str } }
 
 @derive(Eq) pub enum SignIn { Idle, Waiting, Failed { why: str } }
 
@@ -333,6 +333,7 @@ pub fn on(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {
         .Join { link } => s.asks.push(.Open { link })
         .Details { id, day } => if !(before is .Some(d) && d.id == id) { s.details = .Some(Details { id, day }) }
         .CloseDetails => ()
+        .Copy { link } => { s.details = before; s.asks.push(.Copy { link }) }
         .Tick => ()
     }
 }

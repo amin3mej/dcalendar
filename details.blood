@@ -4,6 +4,19 @@ pub struct Details {
     id: str, day: u64
     anchor: ui.Rect = ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
     content_h: f32 = 0.0
+    copied: bool = false
+}
+
+pub service Clipboard { fn write(text: str) -> bool }
+
+pub layer MacClipboard(window: u64): Clipboard needs { ui.WindowHost } {
+    fn write(text: str) -> bool { ui.WindowHost.clipboard_write(window, std.bytes.of_str(text)) == 1 }
+}
+
+pub fn copy_link(mut s: State, link: str) -> bool needs { Clipboard } {
+    let ok = Clipboard.write(link)
+    if ok && s.details is .Some(d) { s.details = .Some(Details { copied: true, ..d.clone() }) }
+    ok
 }
 
 priv const WIDTH: f32 = 368.0
@@ -88,7 +101,7 @@ pub fn details(s: State, mut v: ui.View<Msg>) {
                 v.describe_dialog()
                 v.describe_label(e.title)
                 v.scroll("scroll", ui.Box { h: .Fill }) { mut v =>
-                    v.col("content", ui.Box { pad: ui.Insets.all(PAD) }) { mut v => content(s, e, calendar, c, mut v) }
+                    v.col("content", ui.Box { pad: ui.Insets.all(PAD) }) { mut v => content(s, e, calendar, c, d.copied, mut v) }
                 }
                 close_button(mut v)
             }
@@ -133,7 +146,7 @@ priv fn close_button(mut v: ui.View<Msg>) {
     }
 }
 
-priv fn content(s: State, e: Event, calendar: Calendar, c: Ink, mut v: ui.View<Msg>) {
+priv fn content(s: State, e: Event, calendar: Calendar, c: Ink, copied: bool, mut v: ui.View<Msg>) {
     let title = v.style(font(20.0, ui.FACE_BOLD, TEXT))
     let quiet = v.style(font(13.0, ui.FACE_MEDIUM, TEXT_2))
     let words = v.style(font(13.5, ui.FACE_REGULAR, TEXT))
@@ -155,7 +168,7 @@ priv fn content(s: State, e: Event, calendar: Calendar, c: Ink, mut v: ui.View<M
     if e.place != "" && e.place != e.link {
         line("where", "mappin", mut v) { mut v => v.col("t", ui.Box {}) { mut v => v.text("place", e.place, paragraph) } }
     }
-    if e.link != "" { call(e, c, mut v) }
+    if e.link != "" { call(e, c, copied, mut v) }
     if e.guests.len() > 0 {
         divider("line-2", mut v)
         guests(e.guests, mut v)
@@ -191,8 +204,9 @@ priv fn when(first: i64, e: Event) -> (str, str) {
     (days, if whole_days { "All day" } else { "${clock(e.start)}–${clock(e.end)}" })
 }
 
-priv fn call(e: Event, c: Ink, mut v: ui.View<Msg>) {
+priv fn call(e: Event, c: Ink, copied: bool, mut v: ui.View<Msg>) {
     let words = v.style(font(13.5, ui.FACE_REGULAR, TEXT))
+    let blue = v.style(font(13.5, ui.FACE_MEDIUM, LINK))
     let dark = v.style(font(13.0, ui.FACE_SEMIBOLD, GRID))
     let back = v.style(ui.Style { corners: .Capsule, bg: .Some(rgb(c.strong)) })
     let host = (std.url.parse(e.link) ?? return).host
@@ -200,8 +214,14 @@ priv fn call(e: Event, c: Ink, mut v: ui.View<Msg>) {
     v.row("call", ui.Box { h: fixed(36.0), align: .Center }) { mut v =>
         symbol(mut v, "i", "video.fill", 18.0, 13.0, TEXT_2)
         v.spacer("g", fixed(TEXT_LEFT - 18.0), fixed(1.0))
-        v.text("name", fitted(name, 13.5, ui.FACE_REGULAR, 220.0, mut v), words)
+        v.text("name", fitted(name, 13.5, ui.FACE_REGULAR, 125.0, mut v), words)
         v.space()
+        v.row("copy", ui.Box { w: .Hug, h: fixed(27.0), align: .Center, gap: 5.0 }) { mut v =>
+            v.on_click(.Copy { link: e.link.clone() })
+            symbol(mut v, "i", if copied { "checkmark" } else { "square.on.square" }, 15.0, 12.0, LINK)
+            v.text("t", if copied { "Copied" } else { "Copy link" }, blue)
+        }
+        v.spacer("g2", fixed(14.0), fixed(1.0))
         v.row("join", ui.Box { w: fixed(60.0), h: fixed(27.0), align: .Center, justify: .Center, style: back }) { mut v =>
             v.on_click(.Join { link: e.link.clone() })
             v.describe_label("Join ${e.title}")

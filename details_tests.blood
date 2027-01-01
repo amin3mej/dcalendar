@@ -273,3 +273,51 @@ test "the details and Settings are never open together" {
     it.escape()
     assert it.popover() is .None && it.scene.rect_of(settings_id) is .None
 }
+
+priv service Pasteboard {
+    fn text() -> str
+    fn put(text: str)
+}
+
+priv layer MemoryPasteboard: Pasteboard {
+    let kept: std.sync.Shared<std.sync.Mutex<str>> = std.sync.Shared.new_mutex<str>("before")
+    fn text() -> str { std.sync.Shared.with_mutex<str, str>(kept, |mut t: str| -> str { t.clone() }) }
+    fn put(text: str) { std.sync.Shared.with_mutex<str, ()>(kept, |mut t: str| { t = text.clone() }) }
+}
+
+priv layer FakeClipboard(works: bool): Clipboard needs { Pasteboard } {
+    fn write(text: str) -> bool {
+        if works { Pasteboard.put(text) }
+        works
+    }
+}
+
+priv fn Screen.do_copies(mut it: Screen) needs { Clipboard } {
+    for ask in std.mem.take(mut it.s.asks) { if ask is .Copy { link } { let _ = copy_link(mut it.s, link) } }
+    it.show()
+}
+
+test "Copy link puts the link that Join opens on the clipboard, says so, and keeps the details open" {
+    let link = "https://meet.google.com/sample?authuser=me%40example.com&x=1#now"
+    let it = with_google(1384.0, 852.0, "${google_event("call", "2027-01-06T11:00", "2027-01-06T12:00", ",\"hangoutLink\":\"${link}\"")},${google_event("other", "2027-01-04T11:00", "2027-01-04T12:00", ",\"hangoutLink\":\"https://meet.google.com/other\"")}")
+    let copy = inside("call").child("copy")
+    provide { MemoryPasteboard } {
+        it.click_on(timed_card(2, 0))
+        provide { FakeClipboard(false) } {
+            it.click_on(copy)
+            it.do_copies()
+        }
+        assert Pasteboard.text() == "before" && it.says("Copy link") && !it.says("Copied")
+        provide { FakeClipboard(true) } {
+            it.click_on(copy)
+            it.do_copies()
+        }
+        assert Pasteboard.text() == link && it.says("Copied") && it.popover() is .Some(_)
+        it.click_on(timed_card(0, 1))
+        assert it.says("Copy link") && !it.says("Copied")
+        it.escape()
+        it.click_on(timed_card(2, 0))
+        it.click_on(inside("call").child("join"))
+        assert it.s.asks == [Ask.Open { link: Pasteboard.text() }]
+    }
+}
