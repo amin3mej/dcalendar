@@ -15,7 +15,7 @@ pub fn main() -> u8 {
 
 fn shell(_s: State, mut sh: ui.app.Shell<ui.app.Main, Msg>) {
     sh.window_with(ui.app.MAIN, "Ruz", ui.app.WindowSpec {
-        kind: .Standard { initial_size: ui.Size { w: 1384.0, h: 852.0 }, min: .Some(ui.Size { w: 1060.0, h: 480.0 }), toolbar: .Unified {} }
+        kind: .Standard { initial_size: ui.Size { w: 1384.0, h: 852.0 }, min: .Some(ui.Size { w: 1180.0, h: 480.0 }), toolbar: .Unified {} }
     })
     sh.traffic_light_inset(ui.TrafficLightInset { start: 21.0, top: 24.0 })
 }

@@ -169,7 +169,8 @@ priv fn all_day(s: State, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn event(e: Event, mut v: ui.View<Msg>) {
+/// `narrow` columns drop the end time of short events and the Join icon, as in `design/mac/08-mini-month.png`.
+priv fn event(e: Event, narrow: bool, mut v: ui.View<Msg>) {
     let past = e.day < TODAY || (e.day == TODAY && e.end <= NOW_MIN)
     let c = ink(e.cal, past)
     let len = e.end - e.start
@@ -187,7 +188,7 @@ priv fn event(e: Event, mut v: ui.View<Msg>) {
         if short {
             v.text("title", e.title, title)
             v.space()
-            v.text("time", range, time)
+            v.text("time", if narrow { clock(e.start) } else { range.clone() }, time)
         } else {
             v.col("text", ui.Box { h: .Fill, gap: 3.0, pad: ui.Insets { left: 0.0, top: if e.call { 9.0 } else { 7.0 }, right: 0.0, bottom: 0.0 } }) { mut v =>
                 v.text("title", e.title, title)
@@ -202,8 +203,8 @@ priv fn event(e: Event, mut v: ui.View<Msg>) {
                 // shortcut: sample events have no call link, open it here once events come from Google
                 let join = v.style(ui.Style { corners: .Capsule, bg: .Some(rgb(c.strong)) })
                 let word = v.style(font(13.0, ui.FACE_SEMIBOLD, GRID))
-                v.row("join", ui.Box { w: fixed(62.0), h: fixed(26.0), align: .Center, justify: .Center, gap: 4.0, style: join }) { mut v =>
-                    symbol(mut v, "i", "video.fill", 15.0, 10.0, GRID)
+                v.row("join", ui.Box { w: fixed(if narrow { 42.0 } else { 62.0 }), h: fixed(26.0), align: .Center, justify: .Center, gap: 4.0, style: join }) { mut v =>
+                    if !narrow { symbol(mut v, "i", "video.fill", 15.0, 10.0, GRID) }
                     v.text("t", "Join", word)
                 }
             }
@@ -236,6 +237,7 @@ priv fn now_line(s: State, mut v: ui.View<Msg>) {
 }
 
 priv fn grid(s: State, mut v: ui.View<Msg>) {
+    let narrow = v.width() < 1380.0
     let line = v.style(ui.Style { bg: .Some(rgb(LINE)) })
     let weekend = v.style(ui.Style { bg: .Some(rgb(WEEKEND)) })
     let hour = v.style(font(12.0, ui.FACE_TABULAR_MONO, HOUR))
@@ -266,7 +268,7 @@ priv fn grid(s: State, mut v: ui.View<Msg>) {
                             for i in 0..EVENTS.len() {
                                 let e = EVENTS[i]
                                 if e.day == d && s.shown[e.cal] {
-                                    v.col_ix(i, ui.Box { pad: ui.Insets { left: 4.0, top: y_of(e.start) + 1.0, right: 5.0, bottom: 0.0 } }) { mut v => event(e, mut v) }
+                                    v.col_ix(i, ui.Box { pad: ui.Insets { left: 4.0, top: y_of(e.start) + 1.0, right: 5.0, bottom: 0.0 } }) { mut v => event(EVENTS[i], narrow, mut v) }
                                 }
                             }
                             if d == TODAY { now_line(s, mut v) }

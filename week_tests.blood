@@ -30,6 +30,14 @@ test "free time counts only calendars that are shown" {
     assert free_min(State { shown: [false, true, true] }) == .None
 }
 
+test "pressing a calendar hides its events" {
+    let s = State {}
+    let scene = opened(s)
+    scene.input_with(mut s, .Activate { id: ui.key("root").child("toolbar").index(0) }, draw) { mut s, move msg, move cmds => on(mut s, move msg, mut cmds); move cmds }
+    assert s.shown == [false, true, true]
+    assert opened(s).rect_of(card(2, 4)) is .None
+}
+
 test "another week has no sample events, and Today returns" {
     let s = State {}
     let cmds = ui.Cmds.new<Msg>()
