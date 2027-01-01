@@ -1,5 +1,8 @@
 namespace dcalendar
 
+priv const NUMBER_W: f32 = 22.0
+priv const SIX_WEEKS: f32 = 242.0
+
 priv fn page_arrow(key: str, icon: str, label: str, n: i64, mut v: ui.View<Msg>) {
     let tap = v.style(ui.Style { corners: .Circle, hover_bg: .Some(rgb(SELECTED)), pressed_bg: .Some(rgb(SELECTED)) })
     v.row(key, ui.Box { w: fixed(26.0), h: fixed(26.0), align: .Center, justify: .Center, style: tap }) { mut v =>
@@ -38,11 +41,13 @@ priv fn mini_month(s: State, n: i64, mut v: ui.View<Msg>) {
             }
         }
         v.row("letters", ui.Box { h: fixed(32.0), align: .Center }) { mut v =>
+            if s.choices.week_numbers { v.spacer("number", fixed(NUMBER_W), fixed(1.0)) }
             for d in 0..7u64 { v.row_ix(d, ui.Box { justify: .Center }) { mut v => v.text("t", ["M", "T", "W", "T", "F", "S", "S"][d], letter) } }
         }
         for w in 0..weeks {
             let monday = first + w * 7
             v.row_ix(w.to_u64(), ui.Box { h: fixed(30.0), style: if monday == s.first() { chosen } else { ui.StyleId.none() } }) { mut v =>
+                if s.choices.week_numbers { v.row("number", ui.Box { w: fixed(NUMBER_W), h: .Fill, align: .Center, justify: .Center }) { mut v => v.text("t", "${week_number(monday)}", v.style(font(10.5, ui.FACE_REGULAR, SOFT))) } }
                 for d in 0..7i64 { mini_day(s, monday + d, start.month, mut v) }
             }
         }
@@ -50,11 +55,11 @@ priv fn mini_month(s: State, n: i64, mut v: ui.View<Msg>) {
 }
 
 pub fn mini(s: State, mut v: ui.View<Msg>) {
-    v.col("mini", ui.Box { h: .Hug, gap: 18.0 }) { mut v =>
-        mini_month(s, 0, mut v)
-        mini_month(s, 1, mut v)
+    if s.choices.months == 0 { return }
+    v.col("mini", ui.Box { h: .Hug, gap: 4.0 }) { mut v =>
+        for n in 0..s.choices.months { v.col_at("place", n.to_u64(), ui.Box { h: fixed(SIX_WEEKS) }) { mut v => mini_month(s, n, mut v) } }
     }
-    v.spacer("g1", fixed(1.0), fixed(22.0))
+    v.spacer("g1", fixed(1.0), fixed(8.0))
     v.row("divider", ui.Box { pad: ui.Insets.xy(8.0, 0.0) }) { mut v => v.rect("line", ui.Box { h: fixed(1.0), style: v.style(ui.Style { bg: .Some(rgb(SIDE_LINE)) }) }) }
     v.spacer("g2", fixed(1.0), fixed(14.0))
 }
