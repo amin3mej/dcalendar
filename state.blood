@@ -211,8 +211,7 @@ pub fn signed_in(mut s: State, attempt: u64, move got: Result<Login, Problem>) {
             s.asks.push(.SaveKeys)
             search_again(mut s)
         }
-        .Err(.Google { why }) => s.sign_in = .Failed { why }
-        .Err(_) => s.sign_in = .Failed { why: "No connection to Google." }
+        .Err(p) => { s.stopped = true; s.sign_in = .Failed { why: if p is .Google { why } { why.clone() } else { "No connection to Google." } } }
     }
 }
 
@@ -281,6 +280,11 @@ priv fn forget_weeks(mut a: Account, id: u64) {
     a.asked_s = 0
 }
 
+pub fn sign_in_line(s: State) -> Option<(str, str, Msg)> {
+    if s.sign_in is .Failed { why } { return .Some((why.clone(), "Try again", if s.way is .Browser { .SignIn } else { .CopySignIn })) }
+    if s.stopped && s.accounts.len() > 0 { .Some(("Sign-in stopped. If Google blocked it, try without the names of guests.", "Sign in without names", .SignInPlain)) } else { .None }
+}
+
 pub fn notice(s: State) -> Option<(str, str, Msg)> {
     if s.sample { return if edit_line(s) is .Some(line) { .Some(line) } else { update_notice(s) } }
     if s.sign_in is .Waiting {
@@ -302,13 +306,10 @@ pub fn notice(s: State) -> Option<(str, str, Msg)> {
     if s.removed.len() > 0 { return .Some(("Removed ${s.removed[s.removed.len() - 1].1.login.email}.", "Undo", .Undo)) }
     if edit_line(s) is .Some(line) { return .Some(line) }
     if s.unopened != "" { return .Some(("Your browser did not open the call.", "Try again", .Join { link: s.unopened.clone() })) }
-    match s.sign_in {
-        .Failed { why } => return .Some((why.clone(), "Try again", if s.way is .Browser { .SignIn } else { .CopySignIn }))
-        .Idle | .Waiting | .Finishing => ()
-    }
+    if s.sign_in is .Failed { return sign_in_line(s) }
     if !s.accounts.any({ a => a.problem is .SignedOut }) && update_notice(s) is .Some(n) { return .Some(n) }
     if s.accounts.len() == 0 { return .Some(("Your calendars are not connected yet.", "Sign in with Google", .SignIn)) }
-    if s.stopped { return .Some(("Sign-in stopped. If Google blocked it, try without the names of guests.", "Sign in without names", .SignInPlain)) }
+    if s.stopped { return sign_in_line(s) }
     let loading = false
     let (first, weeks) = s.span()
     let word = if s.view is .Month { "month" } else { "week" }

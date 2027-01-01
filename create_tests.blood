@@ -508,6 +508,8 @@ test "with an old login everything stays readable, nothing is sent, and the app 
             d.click("Sign in")
             on(mut d.s, .Cancel, mut ui.Cmds<Msg>.new())
             d.settle()
+            assert d.shows("Sign in without names") && !d.shows("Open")
+            d.click("Today")
             d.click("Open")
             assert d.s.edit.draft is .Some(x) && x.title == "Coffee with Sam" && d.shows("Sign in once more to create events.")
             d.type_key(ui.engine.HOST_KEY_ENTER)
