@@ -1,5 +1,3 @@
-/// Google sign-in for a desktop app: the normal browser, PKCE, and a short-lived address on this Mac (RFC 7636, RFC 8252).
-/// The approach follows Crypt by Anomaly. No code was copied.
 namespace dcalendar
 
 priv const WAIT_NS: u64 = 300_000_000_000
@@ -15,13 +13,11 @@ priv fn secret() -> str needs { std.sys.Random } fails { std.os.Errno } {
 
 pub fn Attempt.redirect(a: Attempt) -> str { "http://127.0.0.1:${a.port}" }
 
-/// Asks for offline access, so the login lasts, and for the account chooser, so a second account is possible.
 pub fn Attempt.url(a: Attempt, client: Client) -> str {
     let challenge = std.enc.base64_str(std.crypto.sha256(a.verifier), .UrlNoPad)
     "https://accounts.google.com/o/oauth2/v2/auth?response_type=code&client_id=${part(client.id)}&redirect_uri=${part(a.redirect())}&scope=${part("${SCOPE_CALENDARS} ${SCOPE_EVENTS}")}&state=${a.state}&code_challenge=${challenge}&code_challenge_method=S256&access_type=offline&prompt=${part("consent select_account")}"
 }
 
-/// Reads one browser request. Anything without this attempt's own state is ignored.
 pub fn Attempt.receive(a: Attempt, head: str) -> Callback {
     let lines = head.split("\r\n")
     let words = lines[0].split(" ")
@@ -32,13 +28,11 @@ pub fn Attempt.receive(a: Attempt, head: str) -> Callback {
     if code == "" { .Denied } else { .Code { code } }
 }
 
-/// Runs one sign-in. `visit` gets the address for the browser, `stopped` says when the owner pressed Cancel.
-pub fn run_sign_in(client: Client, visit: (str) -> (), stopped: () -> bool) -> Login
+pub fn run_sign_in(client: Client, visit: (str) -> (), answered: () -> (), stopped: () -> bool) -> Login
     needs { http.Client, std.sys.Net, std.sys.Random, std.sys.Clock } fails { Problem } {
     let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(0), std.sys.ListenOptions { backlog: 8 }) catch { _ => fail .Google { why: "Could not open a local address for the sign-in." } }
     defer std.sys.Net.close_quiet(move listener)
     let attempt = try {
-        // Without this, waiting for a browser that never comes would also block Cancel.
         std.sys.Net.set_nonblocking(listener, true)?
         Attempt { port: std.sys.Net.local_port(listener)?, state: secret()?, verifier: secret()? }
     } catch { _ => fail .Google { why: "Could not start the sign-in." } }
@@ -49,13 +43,15 @@ pub fn run_sign_in(client: Client, visit: (str) -> (), stopped: () -> bool) -> L
         match next_request(listener, attempt) {
             .Ignored => std.time.sleep(std.time.millis(50))
             .Denied => fail .Google { why: "Google did not give access." }
-            .Code { code } => return sign_in(client, code, attempt.verifier, attempt.redirect())?
+            .Code { code } => {
+                answered()
+                return sign_in(client, code, attempt.verifier, attempt.redirect())?
+            }
         }
     }
     fail .Google { why: "The sign-in took too long." }
 }
 
-/// Takes one waiting connection, if there is one. A browser can open spare ones, so a silent one gets one second.
 priv fn next_request(listener: std.os.Fd, attempt: Attempt) -> Callback needs { std.sys.Net, std.sys.Clock } {
     let peer = std.sys.Net.accept_nonblocking(listener) catch { std.sys.IoError { .. } => return .Ignored }
     defer std.sys.Net.close_quiet(move peer)
@@ -74,7 +70,6 @@ priv fn next_request(listener: std.os.Fd, attempt: Attempt) -> Callback needs { 
         .Denied => ("200 OK", "Google did not give access. You can close this page.")
         .Code { .. } => ("200 OK", "Done. You can close this page and go back to Dcalendar.")
     }
-    // The answer counts even when the browser has already closed the page.
     if (try std.sys.Net.send(peer, "HTTP/1.1 ${status}\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: ${words.len()}\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n${words}")) is .Err(_) { return got }
     got
 }

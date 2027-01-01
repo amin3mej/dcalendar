@@ -1,12 +1,29 @@
 #!/bin/sh
-# The one check before a merge: types, lint, tests, build, and a picture of the real app.
 set -eu
 cd "$(dirname "$0")/.."
 PATH="$HOME/.blood/bin:$PATH"
-blood check
-blood lint
-blood test
 mkdir -p .build
-blood build -o .build/dcalendar
-.build/dcalendar --headless-render .build/week-dark.png --frames 60
-echo "Compare .build/week-dark.png with design/mac/05-week-dark.png"
+
+code() {
+    blood build scripts/rules.blood -o .build/rules
+    git ls-files -co --exclude-standard -z | xargs -0 .build/rules
+    blood check
+    blood lint
+}
+
+app() {
+    [ -x .build/rules ] || blood build scripts/rules.blood -o .build/rules
+    scripts/app
+    BLOOD_NO_VERDICT_CACHE=1 blood test
+    rm -f .build/week-dark.png
+    .build/dcalendar --sample --headless-render .build/week-dark.png --frames 60
+    test -s .build/week-dark.png
+    echo "Compare .build/week-dark.png with design/mac/05-week-dark.png"
+}
+
+case "${1:-all}" in
+    code) code ;;
+    app) app ;;
+    all) code; app ;;
+    *) echo "scripts/check [code|app]" >&2; exit 2 ;;
+esac

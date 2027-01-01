@@ -1,69 +1,58 @@
-/// What the app knows, and what each message changes. No network, clock or Keychain here: `main.blood` does that.
 namespace dcalendar
 
 @derive(Eq) pub enum Msg {
-    Today, Week(i64), Show { account: u64, cal: u64 }, Panel, Settings, SignIn, Cancel, Reload, Keys, Remove(u64), Undo, Join { link: str }
+    Today, Week(i64), Show { account: u64, cal: u64 }, Panel, Settings, SignIn, CopySignIn, Cancel, Reload, Keys, Remove(u64), Undo, Join { link: str }
     View(View), Day(i64), WeekOf(i64), Mini(i64)
     Details { id: str, day: u64 }, CloseDetails, Copy { link: str }
     Search, Type(str), Look(u64), Step(i64), Pick(u64)
-    /// Only wakes the main loop.
     Tick
 }
 
 @derive(Copy, Eq) pub enum View { Week, Month }
 
-/// Something `main.blood` has to do outside the window.
 @derive(Eq) pub enum Ask { SignIn { attempt: u64 }, Cancel, ReadKeys, SaveKeys, Open { link: str }, Copy { link: str }, Find }
 
-@derive(Eq) pub enum SignIn { Idle, Waiting, Failed { why: str } }
+@derive(Eq) pub enum SignIn { Idle, Waiting, Finishing, Failed { why: str } }
 
-/// The saved logins. Nothing is saved before they were read, or a refused read would end in losing them.
+@derive(Copy, Eq) pub enum Way { Browser, Copying, Copied, Link }
+
+priv const COPIED_NS: u64 = 2_000_000_000
+
 @derive(Copy, Eq) pub enum Keys { Ready, Reading, Refused, Unreadable, Unsaved }
 
 pub struct Account {
-    /// New for every sign-in, so a late answer to an older login is not mistaken for this one.
     id: u64
     login: Login
     calendars: Vec<Calendar> = []
-    /// Loaded weeks, by their first day.
     weeks: Map<i64, Vec<Event>> = Map.new()
-    /// Loaded weeks in which a calendar failed, so events can be missing or old.
     partial: Vec<i64> = []
     problem: Problem = .None
-    /// The last week asked for, and when that ended.
     asked: i64 = 0, asked_s: i64 = 0, asked_weeks: i64 = 1
 }
 
 pub struct State {
-    /// The sample week instead of Google.
     sample: bool = false
     today: std.time.Date = std.time.Date { year: 1970, month: 1, day: 1 }
     now_min: i64 = 0
-    /// The short name to show, like "CET", and the place macOS is set to, like "Europe/Amsterdam".
     zone: str = "", place: str = ""
-    /// Weeks from the current one.
     week: i64 = 0
     view: View = .Week
     month: i64 = 0, mini: i64 = 0
     accounts: Vec<Account> = []
-    /// The list of accounts and calendars at the left.
     panel: bool = false
     details: Option<Details> = .None
     search: Option<Search> = .None
     settings: bool = false
     removed: Vec<(u64, Account)> = []
     sign_in: SignIn = .Idle
-    /// A call link the browser did not open.
+    way: Way = .Browser
+    copied_ns: u64 = 0
     unopened: str = ""
     keys: Keys = .Ready
-    /// The last number given to a sign-in or an account.
     ids: u64 = 0
-    /// The sign-in that is running. Answers to others are ignored.
     attempt: u64 = 0
-    /// One question to Google is on its way.
     loading: bool = false
     asks: Vec<Ask> = []
-    /// Asks the window to scroll the grid to the morning.
     to_morning: bool = true
     from_minute: Option<i64> = .None
 }
@@ -75,18 +64,14 @@ pub fn clock(minute: i64) -> str {
     if m < 10 { "${hh}:0${m}" } else { "${hh}:${m}" }
 }
 
-/// Days from Monday to today.
 pub fn State.weekday(s: State) -> i64 { std.i64.rem_floor(std.time.days_from_civil(s.today) + 3, 7) }
 
-/// The shown week's Monday, in days since 1970.
 pub fn State.first(s: State) -> i64 { std.time.days_from_civil(s.today) - s.weekday() + s.week * 7 }
 
-/// Minutes from the shown Monday until now.
 pub fn State.now(s: State) -> i64 { (s.weekday() - s.week * 7) * 1440 + s.now_min }
 
 pub fn Event.past(e: Event, now: i64) -> bool { e.day * 1440 + e.end <= now }
 
-/// The shown events of the shown week, each with the color to draw.
 pub fn visible(s: State) -> Vec<Event> { visible_in(s, s.first()) }
 
 pub fn visible_in(s: State, first: i64) -> Vec<Event> {
@@ -103,7 +88,6 @@ pub fn visible_in(s: State, first: i64) -> Vec<Event> {
 
 pub fn event_key(a: Account, c: Calendar, e: Event) -> str { "${a.login.email} ${c.id} ${e.id}" }
 
-/// Month and year of a week. A week across two months names both: "Dec 2026 – Jan" and "2027".
 pub fn heading(first: std.time.Date) -> (str, str) {
     let last = std.time.add_days(first, 6)
     let end = std.time.month_short(last.month)
@@ -114,7 +98,6 @@ pub fn heading(first: std.time.Date) -> (str, str) {
     (move months, "${last.year}")
 }
 
-/// Minutes until the next shown event today. None when one is running, nothing is left, or an account could still have one.
 pub fn free_min(s: State, events: Vec<Event>) -> Option<i64> {
     for a in s.accounts { if !(a.problem is .None) || !a.weeks.contains(s.first()) || a.partial.contains(s.first()) { return .None } }
     let now = s.now()
@@ -129,7 +112,6 @@ pub fn free_min(s: State, events: Vec<Event>) -> Option<i64> {
     next
 }
 
-/// Places things that overlap side by side. Takes (start, end) pairs, gives (lane, lanes) for each in the same order.
 pub fn lanes(spans: Vec<(i64, i64)>) -> Vec<(u64, u64)> {
     let order: Vec<u64> = []
     for i in 0..spans.len() { order.push(i) }
@@ -155,14 +137,11 @@ pub fn lanes(spans: Vec<(i64, i64)>) -> Vec<(u64, u64)> {
     out
 }
 
-/// Whether to ask Google again: another week, every 15 minutes, or every minute after a problem.
 pub fn due(a: Account, first: i64, now_s: i64, weeks: i64 = 1) -> bool {
     if a.problem is .SignedOut { return false }
     !asked_for(a, first, weeks) || now_s - a.asked_s >= (if a.problem is .None { 900 } else { 60 })
 }
 
-/// The account to load next. One that was not asked for this week yet goes first, so an account that keeps failing cannot hold back the others.
-/// shortcut: one account loads at a time, give each its own worker if several accounts make a week feel slow
 pub fn next_load(s: State, now_s: i64) -> Option<u64> {
     if s.loading { return .None }
     let (first, weeks) = s.span()
@@ -177,6 +156,10 @@ priv fn new_id(mut s: State) -> u64 {
     s.ids
 }
 
+pub fn forget_copied(mut s: State, now_ns: u64) { if s.way is .Copied && now_ns - s.copied_ns >= COPIED_NS { s.way = .Link } }
+
+pub fn answered(mut s: State, attempt: u64) { if attempt == s.attempt && s.sign_in is .Waiting { s.sign_in = .Finishing } }
+
 pub fn keys_read(mut s: State, got: Result<Vec<Login>, Keys>) {
     match got {
         .Ok(all) => {
@@ -188,9 +171,8 @@ pub fn keys_read(mut s: State, got: Result<Vec<Login>, Keys>) {
     }
 }
 
-/// The end of a sign-in. A second sign-in to a known account replaces its login.
 pub fn signed_in(mut s: State, attempt: u64, move got: Result<Login, Problem>) {
-    if attempt != s.attempt || !(s.sign_in is .Waiting) { return }
+    if attempt != s.attempt || !(s.sign_in is .Waiting | .Finishing) { return }
     match move got {
         .Ok(login) => {
             s.sign_in = .Idle
@@ -211,7 +193,6 @@ pub fn signed_in(mut s: State, attempt: u64, move got: Result<Login, Problem>) {
     }
 }
 
-/// Takes in a week. After a problem, the events that were already there stay.
 pub fn arrived(mut s: State, id: u64, first: i64, now_s: i64, move got: Result<Loaded, Problem>) {
     s.loading = false
     let .Some(i) = s.accounts.find_index({ a => a.id == id }) else { return }
@@ -236,7 +217,6 @@ pub fn arrived(mut s: State, id: u64, first: i64, now_s: i64, move got: Result<L
                     if j is .Some(cal) && failed.contains(cal) { later[w].push(Event { cal, ..e.clone() }) }
                 }
             }
-            // Events point at their calendar by position, so a changed list makes the other weeks useless.
             if !same { s.accounts[i].weeks.clear(); s.accounts[i].partial.clear() }
             s.accounts[i].partial.retain({ w => w < first || w >= first + later.len().to_i64() * 7 })
             if failed.len() > 0 { for w in 0..later.len() { s.accounts[i].partial.push(first + w.to_i64() * 7) } }
@@ -249,8 +229,6 @@ pub fn arrived(mut s: State, id: u64, first: i64, now_s: i64, move got: Result<L
     if unloaded && s.search is .Some(q) && q.waiting.contains(id) { search_again(mut s) }
 }
 
-/// Takes in the place macOS is set to. In another place every loaded event has the wrong local time.
-/// Summer time is not another place: events already have the time of their own day.
 pub fn in_place(mut s: State, place: str) {
     if place == "" || s.place == place { return }
     let started = s.place == ""
@@ -274,11 +252,17 @@ priv fn forget_weeks(mut a: Account, id: u64) {
     a.asked_s = 0
 }
 
-/// The one line at the bottom for everything that is not normal: text, button and what the button does.
 pub fn notice(s: State) -> Option<(str, str, Msg)> {
     if s.sample { return .None }
-    // First, because it is the only way to stop a sign-in.
-    if s.sign_in is .Waiting { return .Some(("Finish the sign-in in your browser.", "Cancel", .Cancel)) }
+    if s.sign_in is .Waiting {
+        let text = match s.way {
+            .Browser => "Finish the sign-in in your browser."
+            .Copying => "Copying the sign-in link…"
+            .Copied | .Link => "Waiting for your sign-in with the link, in a browser on this Mac. The link works for ${WAIT_NS / 60_000_000_000} minutes."
+        }
+        return .Some((text, "Cancel", .Cancel))
+    }
+    if s.sign_in is .Finishing { return .Some(("Finishing the sign-in…", "Cancel", .Cancel)) }
     match s.keys {
         .Reading => return .Some(("Opening your saved logins…", "", .Tick))
         .Refused => return .Some(("macOS did not let Dcalendar read your saved logins.", "Try again", .Keys))
@@ -289,8 +273,8 @@ pub fn notice(s: State) -> Option<(str, str, Msg)> {
     if s.unopened != "" { return .Some(("Your browser did not open the call.", "Try again", .Join { link: s.unopened.clone() })) }
     if s.removed.len() > 0 { return .Some(("Removed ${s.removed[s.removed.len() - 1].1.login.email}.", "Undo", .Undo)) }
     match s.sign_in {
-        .Failed { why } => return .Some((why.clone(), "Try again", .SignIn))
-        .Idle | .Waiting => ()
+        .Failed { why } => return .Some((why.clone(), "Try again", if s.way is .Browser { .SignIn } else { .CopySignIn }))
+        .Idle | .Waiting | .Finishing => ()
     }
     if s.accounts.len() == 0 { return .Some(("Your calendars are not connected yet.", "Sign in with Google", .SignIn)) }
     let loading = false
@@ -313,13 +297,16 @@ pub fn notice(s: State) -> Option<(str, str, Msg)> {
 
 pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     if search_input(mut s, msg, mut cmds) { return }
-    if msg is .SignIn && (s.sign_in is .Waiting || !(s.keys is .Ready | .Unsaved)) { return }
+    if msg is .SignIn && s.sign_in is .Waiting { return }
+    if (msg is .SignIn | .CopySignIn) && (s.sign_in is .Finishing || !(s.keys is .Ready | .Unsaved)) { return }
+    let again = msg is .CopySignIn && s.sign_in is .Waiting
     if msg != .Tick { s.unopened = "" }
     let before = s.details.clone()
     if msg != .Tick { s.details = .None }
     let search = if msg == .Tick { Option<Search>.None } else { s.search.take() }
     if search is .Some(q) && q.waiting.len() > 0 { s.asks.push(.Find) }
-    if !(msg is .Tick | .Undo | .Settings | .Cancel | .Keys | .Remove(_)) { s.removed.clear() }
+    if !again && !(msg is .Tick | .Undo | .Settings | .Cancel | .Keys | .Remove(_)) { s.removed.clear() }
+    let way: Way = if msg is .CopySignIn { .Copying } else { .Browser }
     match move msg {
         .Today => { s.week = 0; s.month = 0; s.to_morning = true; s.keep_mini() }
         .Week(n) => s.step(n)
@@ -337,7 +324,9 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         }
         .Settings => s.settings = !s.settings
         .Panel => { s.panel = !s.panel; if s.panel { s.mini = s.shown_month() } }
-        .SignIn => {
+        .SignIn | .CopySignIn => {
+            if again { s.asks.push(.Cancel) }
+            s.way = way
             s.sign_in = .Waiting
             s.attempt = new_id(mut s)
             s.asks.push(.SignIn { attempt: s.attempt })

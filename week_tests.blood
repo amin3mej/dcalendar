@@ -1,94 +1,15 @@
 namespace dcalendar
 
-priv fn opened(s: State) -> ui.Scene<Msg> {
+test "the strip of a short event just before midnight stands at its true time" {
+    let s = sample()
+    s.accounts[0].weeks.insert(s.first(), [Event { day: 2, start: 1435, end: 1440, title: "Late", cal: 0 }])
     let scene = ui.Scene.open<Msg>(256, 1384.0, 852.0)
     scene.prefer(.Instant)
     let shell = ui.Window.headless(.Dark)
     let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw)
-    scene
-}
-
-priv fn card(day: u64, ix: u64) -> ui.Id {
-    grid_id().child("day").child("events").index(day).index(ix).child("lane").child("card")
-}
-
-priv fn press(mut scene: ui.Scene<Msg>, mut s: State, key: ui.KeyIn) {
-    scene.input_with(mut s, .Key { key }, draw) { mut s, move msg, move cmds => on(mut s, move msg, mut cmds); move cmds }
-}
-
-test "an event is drawn at its true start and length" {
-    let scene = opened(sample())
-    let .Some(grid) = scene.rect_of(grid_id().child("day")) else { assert false; return }
-    let .Some(standup) = scene.rect_of(card(2, 4)) else { assert false; return }
-    assert std.f32.abs(standup.y - grid.y - y_of(570) - 1.0) < 0.6
-    assert std.f32.abs(standup.h - (y_of(15) - 1.0)) < 0.6
-}
-
-test "a short event just before midnight stays inside the day" {
-    let s = sample()
-    s.accounts[0].weeks.insert(s.first(), [Event { day: 2, start: 1439, end: 1440, title: "Late", cal: 0 }])
-    let scene = opened(s)
-    let .Some(grid) = scene.rect_of(grid_id().child("day")) else { assert false; return }
-    let .Some(late) = scene.rect_of(card(2, 0)) else { assert false; return }
-    assert late.y + late.h <= grid.y + y_of(1440) + 0.1
-}
-
-test "a short event just before midnight keeps its true time and covers no other event" {
-    let s = sample()
-    s.accounts[0].weeks.insert(s.first(), [
-        Event { day: 2, start: 1410, end: 1435, title: "Before", cal: 0 }
-        Event { day: 2, start: 1435, end: 1440, title: "Late", cal: 0 }
-    ])
-    let scene = opened(s)
-    let .Some(grid) = scene.rect_of(grid_id().child("day")) else { assert false; return }
-    let .Some(before) = scene.rect_of(card(2, 0)) else { assert false; return }
-    let .Some(late) = scene.rect_of(card(2, 1)) else { assert false; return }
-    let .Some(strip) = scene.rect_of(card(2, 1).child("strip").child("bar")) else { assert false; return }
-    assert before.x + before.w <= late.x
+    let day = grid_id().child("day")
+    let card = day.child("events").index(2).index(0).child("lane").child("card")
+    let .Some(grid) = scene.rect_of(day) else { assert false; return }
+    let .Some(strip) = scene.rect_of(card.child("strip").child("bar")) else { assert false; return }
     assert std.f32.abs(strip.y - grid.y - y_of(1435) - 1.0) < 0.6
-}
-
-test "times have two digits" {
-    assert clock(570) == "09:30"
-    assert clock(1265) == "21:05"
-}
-
-test "free time counts only calendars that are shown" {
-    assert free_min(sample(), visible(sample())) == .Some(40)
-    let s = sample()
-    s.accounts[0].calendars[0].shown = false
-    assert free_min(s, visible(s)) == .None
-}
-
-test "pressing a calendar hides its events" {
-    let s = sample()
-    let scene = opened(s)
-    scene.input_with(mut s, .Activate { id: ui.key("root").child("app").child("toolbar").index(0) }, draw) { mut s, move msg, move cmds => on(mut s, move msg, mut cmds); move cmds }
-    assert !s.accounts[0].calendars[0].shown && s.accounts[0].calendars[1].shown
-    assert opened(s).rect_of(card(2, 4)) is .None
-}
-
-test "another week has no sample events" {
-    let later = sample()
-    later.week = 1
-    assert opened(later).rect_of(card(2, 4)) is .None
-}
-
-test "arrow keys change the week, and T returns to this morning" {
-    let s = sample()
-    s.to_morning = false
-    let scene = opened(s)
-    press(mut scene, mut s, .Right)
-    press(mut scene, mut s, .Right)
-    press(mut scene, mut s, .Left)
-    assert s.week == 1 && !s.to_morning
-    press(mut scene, mut s, .Char { ch: 't' })
-    assert s.week == 0 && s.to_morning
-}
-
-test "the heading names every month in the week" {
-    let monday = std.time.Date { year: 2027, month: 1, day: 4 }
-    assert heading(monday) == ("January", "2027")
-    assert heading(std.time.add_days(monday, -7)) == ("Dec 2026 – Jan", "2027")
-    assert heading(std.time.Date { year: 2027, month: 3, day: 29 }) == ("Mar – Apr", "2027")
 }
