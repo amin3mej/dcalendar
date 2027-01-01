@@ -1,0 +1,8 @@
+{
+  "name": "dcalendar-site",
+  "compatibility_date": "2026-12-24",
+  "assets": { "directory": "./public" },
+  "routes": [{ "pattern": "calendar.djawadi.dev/*", "zone_name": "djawadi.dev" }],
+  "workers_dev": false,
+  "preview_urls": false
+}
