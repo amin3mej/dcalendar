@@ -28,9 +28,9 @@ pub fn Attempt.receive(a: Attempt, head: str) -> Callback {
     if code == "" { .Denied } else { .Code { code } }
 }
 
-pub fn run_sign_in(client: Client, visit: (str) -> (), answered: () -> (), stopped: () -> bool) -> Login
+pub fn run_sign_in(client: Client, names: bool, visit: (str) -> (), answered: () -> (), stopped: () -> bool) -> Login
     needs { http.Client, std.sys.Net, std.sys.Random, std.sys.Clock } fails { Problem } {
-    let (code, attempt, _) = allowed(client, "${std.text.join(ASKED.to_vec(), " ")} ${std.text.join(ASKED_FOR_NAMES.to_vec(), " ")}", visit, stopped, { _code, _attempt => "Done. You can close this page and go back to Dcalendar." })?
+    let (code, attempt, _) = allowed(client, "${std.text.join(ASKED.to_vec(), " ")}${if names { " ${std.text.join(ASKED_FOR_NAMES.to_vec(), " ")}" } else { "" }}", visit, stopped, { _code, _attempt => "Done. You can close this page and go back to Dcalendar." })?
     answered()
     sign_in(client, code, attempt.verifier, attempt.redirect())?
 }

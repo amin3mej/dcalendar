@@ -1,7 +1,7 @@
 namespace dcalendar
 
 @derive(Eq) pub enum Msg {
-    Today, Week(i64), Show { account: u64, cal: u64 }, Panel, Settings, SignIn, CopySignIn, Cancel, Reload, Keys, Remove(u64), Undo, Join { link: str }, JoinOnce { link: str }, Restart, KeepOld
+    Today, Week(i64), Show { account: u64, cal: u64 }, Panel, Settings, SignIn, CopySignIn, SignInPlain, Cancel, Reload, Keys, Remove(u64), Undo, Join { link: str }, JoinOnce { link: str }, Restart, KeepOld
     View(View), Day(i64), WeekOf(i64), Mini(i64)
     Details { id: str, day: u64 }, CloseDetails, Copy { link: str }, Edit(EditStep)
     Search, Type(str), Look(u64), Step(i64), Pick(u64)
@@ -10,7 +10,7 @@ namespace dcalendar
 
 @derive(Copy, Eq) pub enum View { Week, Month }
 
-@derive(Eq) pub enum Ask { SignIn { attempt: u64 }, Cancel, ReadKeys, SaveKeys, Open { link: str }, Copy { link: str }, Find }
+@derive(Eq) pub enum Ask { SignIn { attempt: u64, names: bool }, Cancel, ReadKeys, SaveKeys, Open { link: str }, Copy { link: str }, Find }
 
 @derive(Eq) pub enum SignIn { Idle, Waiting, Finishing, Failed { why: str } }
 
@@ -50,6 +50,7 @@ pub struct State {
     settings: bool = false
     removed: Vec<(u64, Account)> = []
     sign_in: SignIn = .Idle
+    plain: bool = false, stopped: bool = false
     way: Way = .Browser
     copied_ns: u64 = 0
     unopened: str = ""
@@ -302,6 +303,7 @@ pub fn notice(s: State) -> Option<(str, str, Msg)> {
     }
     if !s.accounts.any({ a => a.problem is .SignedOut }) && update_notice(s) is .Some(n) { return .Some(n) }
     if s.accounts.len() == 0 { return .Some(("Your calendars are not connected yet.", "Sign in with Google", .SignIn)) }
+    if s.stopped { return .Some(("Sign-in stopped. If Google blocked it, try without the names of guests.", "Sign in without names", .SignInPlain)) }
     let loading = false
     let (first, weeks) = s.span()
     let word = if s.view is .Month { "month" } else { "week" }
@@ -333,10 +335,11 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     if msg is .Restart && !(notice(s) is .Some(n) && n.2 == .Restart) { return }
     if search_input(mut s, msg, mut cmds) { return }
     if msg is .JoinOnce { link } { s.pressed = link.clone(); return }
-    if msg is .SignIn && s.sign_in is .Waiting { return }
-    if (msg is .SignIn | .CopySignIn) && (s.sign_in is .Finishing || !(s.keys is .Ready | .Unsaved)) { return }
+    if (msg is .SignIn | .SignInPlain) && s.sign_in is .Waiting { return }
+    if (msg is .SignIn | .CopySignIn | .SignInPlain) && (s.sign_in is .Finishing || !(s.keys is .Ready | .Unsaved)) { return }
     let again = msg is .CopySignIn && s.sign_in is .Waiting
-    if msg != .Tick { s.unopened = "" }
+    if msg != .Tick { s.unopened = ""; s.stopped = false }
+    if (msg is .SignIn | .CopySignIn | .SignInPlain) { s.plain = msg is .SignInPlain }
     if msg is .Details { id, .. } && id == DRAFT { return }
     let before = s.details.clone()
     if msg != .Tick { s.details = .None }
@@ -344,7 +347,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     if search is .Some(q) && q.waiting.len() > 0 { s.asks.push(.Find) }
     if !again && !(msg is .Tick | .Undo | .Settings | .Cancel | .Keys | .Remove(_)) { s.removed.clear() }
     if !(msg is .Tick | .Edit(_) | .Day(_) | .Mini(_)) { leave_draft(mut s) }
-    let way: Way = if msg is .CopySignIn { .Copying } else { .Browser }
+    let way: Way = if msg is .CopySignIn || (msg is .SignInPlain && !(s.way is .Browser)) { .Copying } else { .Browser }
     match move msg {
         .Today => { s.week = 0; s.month = 0; s.to_morning = true; s.keep_mini() }
         .Week(n) => s.step(n)
@@ -363,14 +366,14 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         }
         .Settings => s.settings = !s.settings
         .Panel => { s.panel = !s.panel; if s.panel { s.mini = s.shown_month() } }
-        .SignIn | .CopySignIn => {
+        .SignIn | .CopySignIn | .SignInPlain => {
             if again { s.asks.push(.Cancel) }
             s.way = way
             s.sign_in = .Waiting
             s.attempt = new_id(mut s)
-            s.asks.push(.SignIn { attempt: s.attempt })
+            s.asks.push(.SignIn { attempt: s.attempt, names: !s.plain })
         }
-        .Cancel => { s.sign_in = .Idle; s.attempt = 0; s.asks.push(.Cancel) }
+        .Cancel => { s.stopped = s.sign_in is .Waiting && !s.plain; s.sign_in = .Idle; s.attempt = 0; s.asks.push(.Cancel) }
         .Reload => for a in mut s.accounts { a.asked_s = 0 }
         .Keys => match s.keys {
             .Unsaved => { s.keys = .Ready; s.asks.push(.SaveKeys) }
@@ -387,6 +390,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Undo => {
             let (i, back) = s.removed.pop() catch { std.NotFound {} => return }
             back.asked_s = 0
+            back.names_due_s = 0
             s.accounts.insert(i, move back) catch { std.NotFound {} => return }
             s.asks.push(.SaveKeys)
         }

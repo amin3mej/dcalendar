@@ -27,6 +27,8 @@ The Mac week view works, light or dark as the Mac is, with real Google calendars
 - The app reads at most 10,000 people from each list: your contacts, other contacts and the directory. In a larger company some names are missing. Ask Google for single addresses then.
 - An account that refused the contacts keeps a quiet "Sign in again to see names of guests" in Settings.
 - Search asks Google for the addresses of people whose name matches, if they are five or fewer. With more, it finds them by name only in loaded weeks.
+- Search asks every account for people from the contacts of all accounts, because the owner wants that. So the address of a private contact also goes to Google with the login of the work account.
+- When an admin blocks the contacts, Google refuses the whole sign-in on its own page and tells the app nothing. After Cancel, the line offers a sign-in without names.
 - Search looks two years back and one year ahead. It asks Google once for each shown calendar after a pause of 0.3 seconds in typing.
 - Google does not document how it matches parts of words. Parts of words are only sure to match in weeks that are already loaded. Try it with a real calendar before changing this.
 - Search shows at most 50 coming and 50 past events.

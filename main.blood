@@ -65,7 +65,7 @@ priv fn live(args: Vec<str>, fakes: bool) -> u8 needs { ui.WindowHost, ui.deskto
     let s = State { keys: .Reading, asks: [.ReadKeys], update: update_state(args), version: Updates.version() }
     s.edit.seed = std.enc.hex_str(std.sys.Random.bytes(16) ?? return 2)
     let loads = std.sync.Channel.new<Load>(0)
-    let signs = std.sync.Channel.new<u64>(0)
+    let signs = std.sync.Channel.new<(u64, bool)>(0)
     let keys = std.sync.Channel.new<KeyJob>(0)
     let saves = std.sync.Channel.new<Job>(0)
     let queries = std.sync.Channel.new<Query>(0)
@@ -106,8 +106,8 @@ priv fn live(args: Vec<str>, fakes: bool) -> u8 needs { ui.WindowHost, ui.deskto
             join_once(mut s, std.sys.Clock.now())
             for ask in std.mem.take(mut s.asks) {
                 let _ = match ask {
-                    .SignIn { attempt } => signs.send(attempt).is_ok()
-                    .Cancel => signs.send(0).is_ok()
+                    .SignIn { attempt, names } => signs.send((attempt, names)).is_ok()
+                    .Cancel => signs.send((0, false)).is_ok()
                     .ReadKeys => keys.send(.Read).is_ok()
                     .SaveKeys => { s.saving += 1; keys.send(.Save { logins: s.accounts.map({ a => a.login.clone() }) }).is_ok() }
                     .Find => queries.send(question(s)).is_ok()
@@ -198,7 +198,7 @@ priv fn look(r: ui.app.Runner<ui.app.Main, Msg>, mut s: State) needs { Look } {
     s.light = Look.light() == 1
 }
 
-priv fn visit(mut s: State, attempt: u64, url: str, signs: std.sync.Channel<u64>) needs { ui.desktop.Host, Clipboard, std.sys.Clock } {
+priv fn visit(mut s: State, attempt: u64, url: str, signs: std.sync.Channel<(u64, bool)>) needs { ui.desktop.Host, Clipboard, std.sys.Clock } {
     if attempt != s.attempt { return }
     let browser = s.way is .Browser
     let ok = if browser { (try ui.desktop.open_url(url)).is_ok() } else { Clipboard.write(url) }
@@ -206,7 +206,7 @@ priv fn visit(mut s: State, attempt: u64, url: str, signs: std.sync.Channel<u64>
         if !browser { s.way = .Copied; s.copied_ns = std.sys.Clock.now() }
         return
     }
-    let _ = signs.send(0)
+    let _ = signs.send((0, false))
     s.attempt = 0
     s.sign_in = .Failed { why: if browser { "Could not open your browser." } else { "macOS did not copy the sign-in link." } }
 }
@@ -245,12 +245,12 @@ priv fn save_worker(file: str, saves: std.sync.Channel<Job>, news: std.sync.Chan
     }
 }
 
-priv fn sign_worker(file: str, signs: std.sync.Channel<u64>, news: std.sync.Channel<News>) needs { http.Client, std.sys.Net, std.sys.Random, std.sys.Clock, std.sys.Fs } {
+priv fn sign_worker(file: str, signs: std.sync.Channel<(u64, bool)>, news: std.sync.Channel<News>) needs { http.Client, std.sys.Net, std.sys.Random, std.sys.Clock, std.sys.Fs } {
     while true {
-        let attempt = signs.recv() catch { std.sync.ChannelClosed {} => return }
+        let (attempt, names) = signs.recv() catch { std.sync.ChannelClosed {} => return }
         if attempt == 0 { continue }
         let got: Result<Login, Problem> = try {
-            .Ok(run_sign_in(read_client(file)?, { url => let _ = news.send(.Visit { attempt, url: url.clone() }) }, { => let _ = news.send(.Answered { attempt }) }, { => !(signs.try_recv() is .Err(.Empty)) })?)
+            .Ok(run_sign_in(read_client(file)?, names, { url => let _ = news.send(.Visit { attempt, url: url.clone() }) }, { => let _ = news.send(.Answered { attempt }) }, { => !(signs.try_recv() is .Err(.Empty)) })?)
         } catch { p => .Err(p) }
         let _ = news.send(.SignedIn { attempt, got })
     }

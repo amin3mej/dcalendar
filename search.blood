@@ -75,9 +75,7 @@ pub fn question(s: State) -> Query {
     let .Some(q) = s.search else { return Query { number: 0, words: [], today, accounts: [] } }
     let accounts: Vec<Asked> = []
     for a in s.accounts { if q.waiting.contains(a.id) && a.calendars.len() > 0 { accounts.push(Asked { id: a.id, login: a.login.clone(), calendars: a.calendars.filter({ c => c.shown }) }) } }
-    let words: Vec<str> = [q.text.trim()]
-    if q.text.trim() != "" { for address in addresses_of(s, q.text) { words.push(address.clone()) } }
-    Query { number: q.number, words, today, accounts }
+    Query { number: q.number, words: if accounts.len() == 0 { [] } else { words_to_ask(s, q.text.trim()) }, today, accounts }
 }
 
 priv fn trouble(mut q: Search, email: str, problem: Problem) {

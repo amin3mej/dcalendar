@@ -148,7 +148,7 @@ priv fn with_details(move events: Vec<Event>) -> Vec<Event> {
             "Citron" => {
                 events[i].place = "Central Station, platform 7"
                 events[i].link = "https://meet.google.com.department.example.org/room"
-                events[i].guests = [Guest { name: "You", answer: .Yes }, Guest { name: "a.very.long.address.of.somebody@example.com", answer: .Maybe }, Guest { name: "Sam", answer: .No }]
+                events[i].guests = [Guest { name: "You", answer: .Yes }, met("a.very.long.address.of.somebody", .Maybe), Guest { name: "Sam", answer: .No }]
                 let notes = "<p>Bring <b>snacks</b> &amp; water.</p><ul><li>Tickets: <a href=\"https://example.com/tickets\">here</a></li><li>Coach 12</li></ul><p>https://example.com/a/very/long/address/without/any/space/that/has/to/wrap/0123456789012345678901234567890123456789</p>"
                 for day in 1..=12 { notes.push("<p>Day ${day}: a walk through the old town, lunch near the market, and a museum when it rains.</p>") }
                 events[i].notes = plain(notes)

@@ -10,11 +10,11 @@ priv const NAMES_AGE_S: i64 = 3600
 priv const NAMES_AGAIN_S: i64 = 300
 priv const MOST_ASKED: u64 = 5
 
-@derive(Copy, Eq) pub enum Source { Own, Company, Other }
+@derive(Copy, Eq, Ord) pub enum Source { Own, Company, Other }
 
 pub struct Known { name: str, source: Source }
 
-pub struct Names { known: Map<str, Known>, allowed: bool }
+pub struct Names { known: Map<str, Known>, allowed: bool, failed: Vec<Source> = [] }
 
 pub struct Shown { name: str, address: str, sure: bool, answer: Answer }
 
@@ -37,7 +37,9 @@ pub fn one_line(text: str) -> str {
     while at < text.len() {
         let letter = std.text.decode_char(text, at)
         let code = letter.c.to_i32()
-        if code < 32 || (code >= 127 && code < 160) || (code >= 0x2028 && code <= 0x202E) { out.push(" ") } else { std.text.push_char(mut out, letter.c) }
+        let blank = code < 32 || (code >= 127 && code < 160) || code is 0x115F | 0x1160 | 0x2028 | 0x2029 | 0x2800 | 0x3164 | 0xFFA0
+        let unseen = code is 0xAD | 0x200B | 0x200E | 0x200F | 0xFEFF || (code >= 0x202A && code <= 0x202E) || (code >= 0x2060 && code <= 0x2069)
+        if blank { out.push(" ") } else if !unseen { std.text.push_char(mut out, letter.c) }
         at += letter.len
     }
     std.text.join(std.text.split_whitespace(out), " ")
@@ -56,7 +58,7 @@ priv fn add_people(path: str, source: Source, token: str, mut known: Map<str, Kn
                 let name = one_line(p.names[p.names.find_index({ n => n.metadata.primary }) ?? 0].display_name)
                 if name == "" { continue }
                 for e in p.email_addresses {
-                    let address = std.text.lower(e.value.trim())
+                    let address = std.text.ascii_lower_str(e.value.trim())
                     if address != "" && !known.contains(address) { known.insert(address, Known { name: name.clone(), source }) }
                 }
             }
@@ -69,10 +71,11 @@ priv fn add_people(path: str, source: Source, token: str, mut known: Map<str, Kn
 pub fn load_names(client: Client, login: Login) -> Names needs { http.Client, std.sys.Clock } fails { Problem } {
     let token = fresh_token(client, login)?
     let known: Map<str, Known> = Map.new()
-    if token.given.contains(SCOPE_CONTACTS) { add_people("people/me/connections?personFields=names,emailAddresses&sources=READ_SOURCE_TYPE_CONTACT", .Own, token.value, mut known)? }
-    if token.given.contains(SCOPE_DIRECTORY) { add_people("people:listDirectoryPeople?readMask=names,emailAddresses&sources=DIRECTORY_SOURCE_TYPE_DOMAIN_PROFILE&sources=DIRECTORY_SOURCE_TYPE_DOMAIN_CONTACT", .Company, token.value, mut known)? }
-    if token.given.contains(SCOPE_OTHERS) { add_people("otherContacts?readMask=names,emailAddresses", .Other, token.value, mut known)? }
-    Names { known, allowed: token.given.contains(SCOPE_CONTACTS) }
+    let failed: Vec<Source> = []
+    if token.given.contains(SCOPE_CONTACTS) && (try add_people("people/me/connections?personFields=names,emailAddresses&sources=READ_SOURCE_TYPE_CONTACT", .Own, token.value, mut known)).is_err() { failed.push(.Own) }
+    if token.given.contains(SCOPE_DIRECTORY) && (try add_people("people:listDirectoryPeople?readMask=names,emailAddresses&sources=DIRECTORY_SOURCE_TYPE_DOMAIN_PROFILE&sources=DIRECTORY_SOURCE_TYPE_DOMAIN_CONTACT", .Company, token.value, mut known)).is_err() { failed.push(.Company) }
+    if token.given.contains(SCOPE_OTHERS) && (try add_people("otherContacts?readMask=names,emailAddresses", .Other, token.value, mut known)).is_err() { failed.push(.Other) }
+    Names { known, allowed: token.given.contains(SCOPE_CONTACTS), failed }
 }
 
 pub fn next_names(s: State, now_s: i64) -> Option<u64> {
@@ -83,17 +86,21 @@ pub fn next_names(s: State, now_s: i64) -> Option<u64> {
 pub fn names_arrived(mut s: State, email: str, now_s: i64, move got: Result<Names, Problem>) {
     s.naming = false
     let .Some(i) = s.accounts.find_index({ a => a.login.email == email }) else { return }
-    match move got {
-        .Ok(names) => {
-            s.accounts[i].names = names.known.clone()
-            s.accounts[i].nameless = !names.allowed
+    let whole = got is .Ok(n) && n.failed.len() == 0
+    if move got is .Ok(names) {
+        let known = names.known.clone()
+        for address in s.accounts[i].names.keys() {
+            let .Some(old) = s.accounts[i].names.lookup(address) else { continue }
+            if names.failed.contains(old.source) && !(known.lookup(address) is .Some(k) && k.source <= old.source) { known.insert(address.clone(), old.clone()) }
         }
-        .Err(_) => if s.accounts[i].names_due_s > 0 { s.accounts[i].names_due_s = now_s + NAMES_AGAIN_S }
+        s.accounts[i].names = known
+        s.accounts[i].nameless = !names.allowed
     }
+    if !whole && s.accounts[i].names_due_s > 0 { s.accounts[i].names_due_s = now_s + NAMES_AGAIN_S }
 }
 
 priv fn known_as(s: State, home: u64, address: str) -> Option<Known> {
-    let key = std.text.lower(address)
+    let key = std.text.ascii_lower_str(address)
     if key == "" { return .None }
     let found: Vec<Known> = []
     if home < s.accounts.len() && s.accounts[home].names.lookup(key) is .Some(k) { found.push(k) }
@@ -115,15 +122,15 @@ pub fn guest_words(s: State, home: u64, guests: Vec<Guest>) -> str {
     std.text.join(guests.map({ g => "${g.name}\n${g.address}\n${if known_as(s, home, g.address) is .Some(k) { k.name.clone() } else { "" }}" }), "\n")
 }
 
-pub fn addresses_of(s: State, text: str) -> Vec<str> {
+pub fn words_to_ask(s: State, text: str) -> Vec<str> {
     let words = std.text.split_whitespace(std.text.lower(text))
-    let out: Vec<str> = []
+    let out: Vec<str> = [text.clone()]
     for a in s.accounts {
         for address in a.names.keys() {
             let .Some(k) = a.names.lookup(address) else { continue }
             let name = std.text.lower(k.name)
             if out.contains(address) || words.any({ w => !name.contains(w) }) { continue }
-            if out.len() == MOST_ASKED { return [] }
+            if out.len() > MOST_ASKED { return [text.clone()] }
             out.push(address.clone())
         }
     }
