@@ -52,6 +52,7 @@ pub fn sample() -> State {
 /// Pictures of the parts that are not in the design. `--sample` takes one of these names.
 pub fn scene(name: str) -> State {
     if month_scene(name) is .Some(month) { return month.clone() }
+    if search_scene(name) is .Some(found) { return found.clone() }
     let s = sample()
     match name {
         "details" => { s.details = .Some(Details { id: id_of(s, "Product sync"), day: 2 }); return s }
@@ -105,6 +106,7 @@ priv fn id_of(s: State, title: str) -> str {
 priv fn with_details(move events: Vec<Event>) -> Vec<Event> {
     for i in 0..events.len() {
         events[i].id = "${i}"
+        if events[i].title is "Weekly planning" | "Standup" | "Product sync" { events[i].series = events[i].title.clone() }
         match events[i].title {
             "Product sync" => {
                 events[i].guests = [Guest { name: "Maya Patel", answer: .Yes }, Guest { name: "Daniel Kim", answer: .Yes }, Guest { name: "Nora de Vries", answer: .Yes }, Guest { name: "Jo Adams", answer: .Waiting }]

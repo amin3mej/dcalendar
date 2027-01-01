@@ -96,7 +96,11 @@ priv fn toolbar(s: State, mut v: ui.View<Msg>) {
         v.spacer("g4", fixed(13.0), fixed(1.0))
         let tools = v.style(pill(v, 12.0))
         v.row("tools", ui.Box { w: .Hug, h: fixed(34.0), align: .Center, gap: 18.0, style: tools }) { mut v =>
-            symbol(mut v, "search", "magnifyingglass", 20.0, 16.0, TEXT)
+            v.row("search", ui.Box { w: fixed(26.0), h: fixed(26.0), align: .Center, justify: .Center, style: if s.search is .Some(_) { v.style(ui.Style { corners: .Capsule, bg: .Some(rgb(SELECTED)) }) } else { tap } }) { mut v =>
+                v.on_click(.Search)
+                v.describe_label("Search")
+                symbol(mut v, "i", "magnifyingglass", 20.0, 16.0, TEXT)
+            }
             symbol(mut v, "add", "plus", 20.0, 17.0, TEXT)
             v.row("settings", ui.Box { w: fixed(26.0), h: fixed(26.0), align: .Center, justify: .Center, style: tap }) { mut v =>
                 v.on_click(.Settings)
@@ -112,7 +116,7 @@ priv fn fits(s: State, mut v: ui.View<Msg>) -> bool {
     if s.panel || s.accounts.len() != 1 { return false }
     let wide: f32 = 0.0
     for c in s.accounts[0].calendars { wide += v.measure_text(c.name, ui.Font.sized(13.5, ui.FACE_MEDIUM)) + 42.0 }
-    wide < v.width() - 898.0
+    wide < v.width() - 904.0
 }
 
 /// One checkbox with a name for each calendar of an account.
@@ -393,10 +397,14 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
     let back = v.style(ui.Style { bg: .Some(rgb(GRID)) })
     let events = visible(s)
     v.stack("root", ui.Box { h: .Fill, style: back }) { mut v =>
-        v.key(ui.KeyIn.Char { ch: 't' }, ui.Mods {}, .Today)
-        v.key(ui.KeyIn.Left, ui.Mods {}, .Week(-1))
-        v.key(ui.KeyIn.Right, ui.Mods {}, .Week(1))
-        if s.details is .Some(_) {
+        if s.search is .None {
+            v.key(ui.KeyIn.Char { ch: 't' }, ui.Mods {}, .Today)
+            v.key(ui.KeyIn.Left, ui.Mods {}, .Week(-1))
+            v.key(ui.KeyIn.Right, ui.Mods {}, .Week(1))
+            v.key(ui.KeyIn.Char { ch: '/' }, ui.Mods {}, .Search)
+            v.key(ui.KeyIn.Char { ch: '/' }, ui.Mods { shift: true }, .Search)
+        }
+        if s.details is .Some(_) || s.search is .Some(_) {
             v.rect("outside", ui.Box { h: .Fill })
             v.on_click(.CloseDetails)
             v.decorative()
@@ -418,6 +426,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         if s.settings { settings(s, mut v) } else {
             notice_bar(s, mut v)
             details(s, mut v)
+            search(s, mut v)
         }
     }
 }

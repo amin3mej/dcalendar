@@ -1,0 +1,288 @@
+namespace dcalendar
+
+priv const SEARCH_W: f32 = 400.0
+priv const SEARCH_TOP: f32 = 58.0
+priv const SEARCH_ROW: f32 = 46.0
+priv const SEARCH_HEAD: f32 = 28.0
+priv const PAUSE_MS: i64 = 300
+priv const MOST: u64 = 50
+
+pub struct Search {
+    text: str = "", number: u64 = 0
+    waiting: Vec<u64> = []
+    all: Vec<Hit> = [], hits: Vec<Hit> = [], ahead: u64 = 0, more: bool = false
+    troubles: Vec<(str, str, Msg)> = []
+    at: u64 = 0, moved: bool = false
+}
+
+priv fn search_id() -> ui.Id { ui.key("root").child("search").child("place").child("panel") }
+
+pub fn search_list_id() -> ui.Id { search_id().child("list") }
+
+priv fn search_field_id() -> ui.Id { search_id().child("top").child("field") }
+
+pub fn open_search(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    s.search = .Some(Search {})
+    cmds.focus(search_field_id())
+}
+
+pub fn search_input(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) -> bool {
+    if !(msg is .Type(_) | .Look(_) | .Step(_)) { return false }
+    let .Some(q) = s.search.clone() else { return true }
+    match msg {
+        .Type(text) => {
+            let number = new_id(mut s)
+            q = Search { text: text.clone(), number }
+            if text.trim() != "" {
+                for a in s.accounts { q.waiting.push(a.id) }
+                take_in(s, mut q, loaded_hits(s, text))
+                cmds.after(std.time.millis(PAUSE_MS), .Look(number))
+            }
+        }
+        .Look(number) => {
+            if number != q.number || q.text.trim() == "" { return true }
+            q = Search { text: q.text.clone(), number: new_id(mut s), all: q.all.clone(), hits: q.hits.clone(), ahead: q.ahead, at: q.at }
+            for a in s.accounts {
+                if a.calendars.len() == 0 { trouble(mut q, a.login.email, if a.problem is .None { Problem.Google { why: "Your calendars are not loaded yet." } } else { a.problem.clone() }) }
+                else if a.calendars.any({ c => c.shown }) { q.waiting.push(a.id) }
+            }
+            if q.waiting.len() > 0 { s.asks.push(.Find) }
+            cmds.focus(search_field_id())
+        }
+        .Step(n) => if q.hits.len() > 0 {
+            q.at = std.num.clamp(q.at.to_i64() + n, 0, q.hits.len().to_i64() - 1).to_u64()
+            q.moved = true
+        }
+        _ => ()
+    }
+    s.search = .Some(q)
+    true
+}
+
+pub fn question(s: State) -> Option<Query> {
+    let .Some(q) = s.search else { return .None }
+    let accounts: Vec<Asked> = []
+    for a in s.accounts { if q.waiting.contains(a.id) { accounts.push(Asked { id: a.id, login: a.login.clone(), calendars: a.calendars.filter({ c => c.shown }) }) } }
+    .Some(Query { number: q.number, text: q.text.trim(), today: std.time.days_from_civil(s.today), accounts })
+}
+
+priv fn trouble(mut q: Search, email: str, problem: Problem) {
+    let again = Msg.Look(q.number)
+    let line = match problem {
+        .SignedOut => ("Signed out: ${email}", "Sign in", Msg.SignIn)
+        .Offline => ("No connection. Shows loaded weeks only.", "Try again", again)
+        .Google { why } => ("${why} (${email})", "Try again", again)
+        .None => return
+    }
+    if !q.troubles.any({ t => t.0 == line.0 }) { q.troubles.push(line) }
+}
+
+priv fn begins(h: Hit) -> i64 { h.day * 1440 + h.event.start }
+
+priv fn over(h: Hit, now: i64) -> bool { h.day * 1440 + h.event.end <= now }
+
+priv fn nearest(hits: Vec<Hit>, mut more: bool) -> Vec<Hit> {
+    let out: Vec<Hit> = []
+    for h in hits {
+        if h.event.series != "" && out.any({ o => o.event.series == h.event.series && o.event.title == h.event.title && o.calendar == h.calendar }) { continue }
+        if out.len() == MOST { more = true; break }
+        out.push(h.clone())
+    }
+    out
+}
+
+priv fn loaded_hits(s: State, text: str) -> Vec<Hit> {
+    let out: Vec<Hit> = []
+    let seen: Map<str, bool> = Map.new()
+    let words = std.text.split_whitespace(std.text.lower(text))
+    for a in s.accounts {
+        for monday in a.weeks.keys() {
+            let .Some(events) = a.weeks.get_view(monday) else { continue }
+            for e in events {
+                let c = a.calendars[e.cal]
+                if !c.shown { continue }
+                let all = std.text.lower("${e.title}\n${e.place}\n${e.notes}\n${std.text.join(e.guests.map({ g => g.name.clone() }), "\n")}")
+                let key = event_key(a, c, e)
+                if words.any({ w => !all.contains(w) }) || seen.contains(key) { continue }
+                seen.insert(key.clone(), true)
+                out.push(Hit { key, day: monday + e.day, event: Event { color: .Some(e.color ?? c.color), ..e.clone() }, calendar: c.name.clone() })
+            }
+        }
+    }
+    out
+}
+
+priv fn take_in(s: State, mut q: Search, more: Vec<Hit>) {
+    let now = std.time.days_from_civil(s.today) * 1440 + s.now_min
+    let chosen = if q.at > 0 { q.hits[q.at].key.clone() } else { "" }
+    let fresh: Map<str, bool> = Map.new()
+    for h in more { fresh.insert(h.key.clone(), true) }
+    q.all.retain({ h => !fresh.contains(h.key) })
+    for h in more { q.all.push(h.clone()) }
+    let next = q.all.filter({ h => !over(h, now) })
+    let past = q.all.filter({ h => over(h, now) })
+    next.sort_by { (a: Hit, b: Hit) -> std.Ordering => begins(a).cmp(begins(b)) }
+    past.sort_by { (a: Hit, b: Hit) -> std.Ordering => begins(b).cmp(begins(a)) }
+    q.hits = nearest(next, mut q.more)
+    q.ahead = q.hits.len()
+    for h in nearest(past, mut q.more) { q.hits.push(h.clone()) }
+    q.at = q.hits.find_index({ h => h.key == chosen }) ?? 0
+}
+
+pub fn found(mut s: State, number: u64, id: u64, move got: Result<Hits, Problem>) {
+    let .Some(q) = s.search.clone() else { return }
+    if q.number != number || !q.waiting.contains(id) { return }
+    q.waiting.retain({ w => w != id })
+    match move got {
+        .Err(p) => {
+            let email = if s.accounts.find_index({ a => a.id == id }) is .Some(i) { s.accounts[i].login.email.clone() } else { "" }
+            trouble(mut q, email, p)
+        }
+        .Ok(hits) => {
+            for name in hits.failed { q.troubles.push(("Could not search “${name}”.", "Try again", .Look(number))) }
+            q.more = q.more || hits.more
+            take_in(s, mut q, hits.found)
+        }
+    }
+    s.search = .Some(q)
+}
+
+pub fn pick(mut s: State, search: Option<Search>, i: u64) {
+    let .Some(q) = search else { return }
+    if i >= q.hits.len() { s.search = .Some(q.clone()); return }
+    let hit = q.hits[i]
+    let monday = hit.day - std.i64.rem_floor(hit.day + 3, 7)
+    for k in 0..s.accounts.len() {
+        if !hit.key.starts_with("${s.accounts[k].login.email} ") || !s.accounts[k].weeks.contains(monday) || visible_in(s, monday).any({ e => e.id == hit.key }) { continue }
+        s.accounts[k].weeks.remove(monday)
+        s.accounts[k].asked_s = 0
+    }
+    s.jump(hit.day)
+    s.details = .Some(Details { id: hit.key.clone(), day: (hit.day - s.span().0).to_u64() })
+    if s.view is .Week && !hit.event.all_day {
+        s.to_morning = true
+        s.from_minute = .Some(hit.event.start)
+    }
+}
+
+priv fn row_top(q: Search, i: u64) -> f32 {
+    let heads = if i >= q.ahead && q.ahead > 0 { 2.0f32 } else { 1.0f32 }
+    i.to_f32() * SEARCH_ROW + heads * SEARCH_HEAD
+}
+
+pub fn chosen_top(q: Search, h: f32) -> f32 { std.num.max(row_top(q, q.at) - (h - SEARCH_ROW) / 2.0, 0.0) }
+
+priv fn reach(today: std.time.Date) -> str {
+    let day = std.time.days_from_civil(today)
+    let from = std.time.civil_from_days(day - DAYS_BACK)
+    let to = std.time.civil_from_days(day + DAYS_AHEAD)
+    "from ${std.time.month_long(from.month)} ${from.year} to ${std.time.month_long(to.month)} ${to.year}"
+}
+
+priv fn hit_row(s: State, q: Search, i: u64, mut v: ui.View<Msg>) {
+    let h = q.hits[i]
+    let past = i >= q.ahead
+    let back = v.style(ui.Style { radius: 8.0, bg: if i == q.at { .Some(rgb(SELECTED)) } else { .None }, hover_bg: .Some(rgb(if i == q.at { SELECTED } else { CONTROL })), pressed_bg: .Some(rgb(SELECTED)) })
+    let bar = v.style(ui.Style { radius: 1.5, bg: .Some(rgb(ink(h.event.color ?? PLAIN, past).bar)) })
+    let title = v.style(font(13.5, ui.FACE_SEMIBOLD, if past { TEXT_2 } else { TEXT }))
+    let quiet = v.style(font(12.0, ui.FACE_REGULAR, if i == q.at { TEXT_2 } else { HOUR }))
+    let date = std.time.civil_from_days(h.day)
+    let year = if date.year == s.today.year { "" } else { ", ${date.year}" }
+    let (_, hours) = when(h.day - h.event.day, h.event)
+    let line = "${short_day(date)}${year} · ${hours} · ${h.calendar}"
+    let room = SEARCH_W - 62.0 - if h.event.series != "" { 22.0 } else { 0.0 }
+    v.row_ix(i, ui.Box { h: fixed(SEARCH_ROW), align: .Center, gap: 10.0, pad: ui.Insets.xy(10.0, 0.0), style: back }) { mut v =>
+        v.on_click(.Pick(i))
+        v.describe_label("${h.event.title}, ${line}")
+        v.rect("bar", ui.Box { w: fixed(3.0), h: fixed(28.0), style: bar })
+        v.col("words", ui.Box { h: .Hug, gap: 2.0 }) { mut v =>
+            v.text("title", fitted(h.event.title, 13.5, ui.FACE_SEMIBOLD, room, mut v), title)
+            v.text("line", fitted(line, 12.0, ui.FACE_REGULAR, room, mut v), quiet)
+        }
+        if h.event.series != "" { symbol(mut v, "repeats", "repeat", 16.0, 11.0, HOUR) }
+    }
+}
+
+priv fn hit_rows(s: State, q: Search, h: f32, mut v: ui.View<Msg>) {
+    let head = v.style(font(12.0, ui.FACE_SEMIBOLD, TEXT_2))
+    v.scroll("list", ui.Box { h: fixed(h) }) { mut v =>
+        v.col("all", ui.Box { h: .Hug }) { mut v =>
+            for i in 0..q.hits.len() {
+                if i == 0 || i == q.ahead {
+                    v.row_at("head", i, ui.Box { h: fixed(SEARCH_HEAD), align: .Center, pad: ui.Insets.xy(10.0, 0.0) }) { mut v => v.text("t", if i < q.ahead { "Coming up" } else { "Past" }, head) }
+                }
+                hit_row(s, q, i, mut v)
+            }
+        }
+    }
+}
+
+priv fn search_says(key: str, text: str, mut v: ui.View<Msg>) {
+    let words = v.style(ui.Style { font: ui.Font { line_height: 18.0, ..ui.Font.sized(13.0, ui.FACE_REGULAR) }, color: .Some(rgb(TEXT_2)) })
+    v.col(key, ui.Box { h: .Hug, pad: ui.Insets.xy(10.0, 8.0) }) { mut v =>
+        v.describe_live_polite()
+        v.text("t", text, words)
+    }
+}
+
+pub fn search(s: State, mut v: ui.View<Msg>) {
+    let .Some(q) = s.search else { return }
+    let layer = v.style(ui.Style { overlay: true, blocks_input: false })
+    let back = v.style(ui.Style { overlay: true, blocks_input: true, radius: 18.0, bg: .Some(rgb(POPOVER)), glass: .Surface, border_w: 1.0, border: .Some(rgb(SELECTED)), shadow_blur: 28.0, shadow_dy: 10.0, shadow_alpha: 0.45, clip_children: true, pad: ui.Insets.all(12.0) })
+    let box_style = v.style(ui.Style { radius: 9.0, bg: .Some(rgb(GRID)), border_w: 1.0, border: .Some(rgb(SELECTED)) })
+    let input = v.style(ui.Style { bg: .Some(rgb(GRID)), ..font(15.0, ui.FACE_REGULAR, if q.text == "" { HOUR } else { TEXT }) })
+    let tap = v.style(ui.Style { corners: .Circle, hover_bg: .Some(rgb(SELECTED)), pressed_bg: .Some(rgb(SELECTED)) })
+    let words = v.style(font(13.0, ui.FACE_MEDIUM, TEXT))
+    let low = if notice(s) is .Some(_) { 74.0f32 } else { 16.0f32 }
+    let taken = 70.0 + q.troubles.len().to_f32() * 40.0 + if q.more { 34.0 } else { 0.0 } + if q.waiting.len() > 0 { 34.0 } else { 0.0 }
+    let room = std.num.max(std.num.min(v.height() - SEARCH_TOP - low, 560.0) - taken, SEARCH_ROW + SEARCH_HEAD)
+    v.key(.Escape, ui.Mods {}, .Search)
+    v.stack("search", ui.Box { h: .Fill, style: layer }) { mut v =>
+        v.col("place", ui.Box { pad: ui.Insets { left: v.width() - SEARCH_W - 18.0, top: SEARCH_TOP, right: 0.0, bottom: 0.0 } }) { mut v =>
+            v.col("panel", ui.Box { w: fixed(SEARCH_W), h: .Hug, gap: 6.0, style: back }) { mut v =>
+                v.describe_dialog()
+                v.describe_label("Search")
+                v.row("top", ui.Box { h: fixed(38.0), align: .Center, gap: 8.0, pad: ui.Insets { left: 10.0, top: 0.0, right: 6.0, bottom: 0.0 }, style: box_style }) { mut v =>
+                    symbol(mut v, "i", "magnifyingglass", 18.0, 14.0, TEXT_2)
+                    v.field("field", "Search events", q.text, ui.FieldSpec { h: fixed(30.0), style: input }, { move text => Msg.Type(text) })
+                    v.on_key(.Enter, ui.Mods {}, .Pick(q.at))
+                    v.on_key(.Down, ui.Mods {}, .Step(1))
+                    v.on_key(.Up, ui.Mods {}, .Step(-1))
+                    v.row("close", ui.Box { w: fixed(24.0), h: fixed(24.0), align: .Center, justify: .Center, style: tap }) { mut v =>
+                        v.on_click(.Search)
+                        v.describe_label("Close search")
+                        symbol(mut v, "i", "xmark", 14.0, 11.0, TEXT_2)
+                    }
+                }
+                for i in 0..q.troubles.len() {
+                    let (text, button, msg) = q.troubles[i].clone()
+                    v.row_at("trouble", i, ui.Box { h: fixed(34.0), align: .Center, gap: 8.0, pad: ui.Insets { left: 10.0, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+                        v.describe_live_polite()
+                        v.text("t", fitted(text, 13.0, ui.FACE_MEDIUM, SEARCH_W - 128.0, mut v), words)
+                        v.space()
+                        search_button(button, msg, mut v)
+                    }
+                }
+                if q.text.trim() == "" { search_says("hint", "Finds titles, places, notes and guests ${reach(s.today)}.", mut v) }
+                else {
+                    if q.hits.len() > 0 {
+                        let all = q.hits.len().to_f32() * SEARCH_ROW + if q.ahead > 0 && q.ahead < q.hits.len() { 2.0 * SEARCH_HEAD } else { SEARCH_HEAD }
+                        hit_rows(s, q, std.num.min(all, room), mut v)
+                    }
+                    if q.waiting.len() > 0 { search_says("wait", "Searching…", mut v) }
+                    else if q.hits.len() == 0 && q.troubles.len() == 0 { search_says("none", "No events found ${reach(s.today)}. Try a whole word.", mut v) }
+                    if q.more { search_says("more", "More events match. Add a word to see fewer.", mut v) }
+                }
+            }
+        }
+    }
+}
+
+priv fn search_button(text: str, msg: Msg, mut v: ui.View<Msg>) {
+    let words = v.style(font(12.5, ui.FACE_MEDIUM, TEXT))
+    let back = v.style(ui.Style { corners: .Capsule, bg: .Some(rgb(CONTROL)), hover_bg: .Some(rgb(SELECTED)), pressed_bg: .Some(rgb(SELECTED)) })
+    v.row("button", ui.Box { w: .Hug, h: fixed(28.0), align: .Center, pad: ui.Insets.xy(13.0, 0.0), style: back }) { mut v =>
+        v.on_click(msg.clone())
+        v.text("t", text, words)
+    }
+}

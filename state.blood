@@ -5,6 +5,7 @@ namespace dcalendar
     Today, Week(i64), Show { account: u64, cal: u64 }, Panel, Settings, SignIn, Cancel, Reload, Keys, Remove(u64), Undo, Join { link: str }
     View(View), Day(i64), WeekOf(i64), Mini(i64)
     Details { id: str, day: u64 }, CloseDetails, Copy { link: str }
+    Search, Type(str), Look(u64), Step(i64), Pick(u64)
     /// Only wakes the main loop.
     Tick
 }
@@ -12,7 +13,7 @@ namespace dcalendar
 @derive(Copy, Eq) pub enum View { Week, Month }
 
 /// Something `main.blood` has to do outside the window.
-@derive(Eq) pub enum Ask { SignIn { attempt: u64 }, Cancel, ReadKeys, SaveKeys, Open { link: str }, Copy { link: str } }
+@derive(Eq) pub enum Ask { SignIn { attempt: u64 }, Cancel, ReadKeys, SaveKeys, Open { link: str }, Copy { link: str }, Find }
 
 @derive(Eq) pub enum SignIn { Idle, Waiting, Failed { why: str } }
 
@@ -48,6 +49,7 @@ pub struct State {
     /// The list of accounts and calendars at the left.
     panel: bool = false
     details: Option<Details> = .None
+    search: Option<Search> = .None
     settings: bool = false
     removed: Vec<(u64, Account)> = []
     sign_in: SignIn = .Idle
@@ -63,6 +65,7 @@ pub struct State {
     asks: Vec<Ask> = []
     /// Asks the window to scroll the grid to the morning.
     to_morning: bool = true
+    from_minute: Option<i64> = .None
 }
 
 pub fn clock(minute: i64) -> str {
@@ -303,11 +306,13 @@ pub fn notice(s: State) -> Option<(str, str, Msg)> {
     if loading { .Some(("Loading this ${word}…", "", .Tick)) } else { .None }
 }
 
-pub fn on(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    if search_input(mut s, msg, mut cmds) { return }
     if msg is .SignIn && (s.sign_in is .Waiting || !(s.keys is .Ready | .Unsaved)) { return }
     if msg != .Tick { s.unopened = "" }
     let before = s.details.clone()
     if msg != .Tick { s.details = .None }
+    let search = if msg == .Tick { Option<Search>.None } else { s.search.take() }
     if !(msg is .Tick | .Undo | .Settings | .Cancel | .Keys | .Remove(_)) { s.removed.clear() }
     match move msg {
         .Today => { s.week = 0; s.month = 0; s.to_morning = true; s.keep_mini() }
@@ -353,6 +358,9 @@ pub fn on(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {
         .Join { link } => s.asks.push(.Open { link })
         .Details { id, day } => if !(before is .Some(d) && d.id == id) { s.details = .Some(Details { id, day }) }
         .CloseDetails => ()
+        .Search => if search is .None { open_search(mut s, mut cmds) }
+        .Pick(i) => pick(mut s, search, i)
+        .Type(_) | .Look(_) | .Step(_) => ()
         .Copy { link } => { s.details = before; s.asks.push(.Copy { link }) }
         .Tick => ()
     }

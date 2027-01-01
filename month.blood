@@ -69,6 +69,8 @@ pub fn month_event_id(e: Event, ix: u64, day: u64) -> ui.Id {
     (if e.all_day { row.child("bars") } else { row.child("days").index(day % 7) }).index(ix).child("event")
 }
 
+pub fn month_day_id(day: u64) -> ui.Id { ui.key("root").child("app").child("body").child("month").index(day / 7).child("days").index(day % 7).child("top").child("head") }
+
 priv fn at(left: f32, top: f32) -> ui.Box { ui.Box { pad: ui.Insets { left, top, right: 0.0, bottom: 0.0 } } }
 
 priv fn bar(e: Event, day: u64, past: bool, w: f32, h: f32, mut v: ui.View<Msg>) {
