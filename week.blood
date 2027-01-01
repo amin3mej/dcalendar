@@ -36,20 +36,23 @@ pub fn pill(v: ui.View<Msg>, pad: f32) -> ui.Style {
 }
 
 priv fn toolbar(s: State, mut v: ui.View<Msg>) {
-    let (months, year) = heading(std.time.civil_from_days(s.first()))
+    let start = month_start(s, s.month)
+    let (months, year) = if s.view is .Month { (std.time.month_long(start.month), "${start.year}") } else { heading(std.time.civil_from_days(s.first())) }
+    let word = if s.view is .Month { "month" } else { "week" }
     let bold = v.style(font(22.0, ui.FACE_BOLD, TEXT))
     let light = v.style(font(22.0, ui.FACE_REGULAR, TEXT_2))
     let medium = v.style(font(13.5, ui.FACE_MEDIUM, TEXT))
     let plain = v.style(font(13.5, ui.FACE_MEDIUM, TEXT_2))
     let nav = v.style(pill(v, 6.0))
     let tap = v.style(ui.Style { corners: .Capsule, hover_bg: .Some(rgb(SELECTED)), pressed_bg: .Some(rgb(SELECTED)) })
-    v.row("toolbar", ui.Box { h: fixed(62.0), align: .Center, pad: ui.Insets { left: 98.0, top: 0.0, right: 18.0, bottom: 0.0 } }) { mut v =>
-        v.row("mini", ui.Box { w: .Hug, style: tap }) { mut v =>
+    v.row("toolbar", ui.Box { h: fixed(62.0), align: .Center, pad: ui.Insets { left: 92.0, top: 0.0, right: 18.0, bottom: 0.0 } }) { mut v =>
+        let open = v.style(ui.Style { corners: .Circle, bg: .Some(rgb(CONTROL)), hover_bg: .Some(rgb(SELECTED)), pressed_bg: .Some(rgb(SELECTED)) })
+        v.row("mini", ui.Box { w: fixed(34.0), h: fixed(34.0), align: .Center, justify: .Center, style: if s.panel { open } else { tap } }) { mut v =>
             v.on_click(.Panel)
-            v.describe_label("Calendars")
+            v.describe_label("Mini month and calendars")
             symbol(mut v, "i", "calendar", 22.0, 20.0, if s.panel { TEXT } else { TEXT_2 })
         }
-        v.spacer("g1", fixed(16.0), fixed(1.0))
+        v.spacer("g1", fixed(10.0), fixed(1.0))
         v.text("month", months, bold)
         v.spacer("g2", fixed(6.0), fixed(1.0))
         v.text("year", year, light)
@@ -57,7 +60,7 @@ priv fn toolbar(s: State, mut v: ui.View<Msg>) {
         v.row("nav", ui.Box { w: .Hug, h: fixed(34.0), align: .Center, style: nav }) { mut v =>
             v.row("prev", ui.Box { w: fixed(24.0), h: fixed(26.0), align: .Center, justify: .Center, style: tap }) { mut v =>
                 v.on_click(.Week(-1))
-                v.describe_label("Previous week")
+                v.describe_label("Previous ${word}")
                 symbol(mut v, "i", "chevron.left", 14.0, 12.0, TEXT)
             }
             v.row("today", ui.Box { w: fixed(50.0), h: fixed(26.0), align: .Center, justify: .Center, style: tap }) { mut v =>
@@ -66,7 +69,7 @@ priv fn toolbar(s: State, mut v: ui.View<Msg>) {
             }
             v.row("next", ui.Box { w: fixed(24.0), h: fixed(26.0), align: .Center, justify: .Center, style: tap }) { mut v =>
                 v.on_click(.Week(1))
-                v.describe_label("Next week")
+                v.describe_label("Next ${word}")
                 symbol(mut v, "i", "chevron.right", 14.0, 12.0, TEXT)
             }
         }
@@ -77,8 +80,13 @@ priv fn toolbar(s: State, mut v: ui.View<Msg>) {
         let chosen = v.style(ui.Style { corners: .Capsule, bg: .Some(rgb(SELECTED)) })
         v.row("views", ui.Box { w: .Hug, h: fixed(34.0), align: .Center, style: track }) { mut v =>
             v.row("day", ui.Box { w: fixed(60.0), h: .Fill, align: .Center, justify: .Center }) { mut v => v.text("t", "Day", plain) }
-            v.row("week", ui.Box { w: fixed(64.0), h: .Fill, align: .Center, justify: .Center, style: chosen }) { mut v => v.text("t", "Week", medium) }
-            v.row("month", ui.Box { w: fixed(69.0), h: .Fill, align: .Center, justify: .Center }) { mut v => v.text("t", "Month", plain) }
+            for (key, name, view, w) in [("week", "Week", View.Week, 64.0f32), ("month", "Month", View.Month, 69.0f32)] {
+                v.row(key, ui.Box { w: fixed(w), h: .Fill, align: .Center, justify: .Center, style: if s.view == view { chosen } else { ui.StyleId.none() } }) { mut v =>
+                    v.on_click(.View(view))
+                    v.describe_radio(s.view == view)
+                    v.text("t", name, if s.view == view { medium } else { plain })
+                }
+            }
         }
         v.spacer("g4", fixed(13.0), fixed(1.0))
         let tools = v.style(pill(v, 12.0))
@@ -376,10 +384,12 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
             toolbar(s, mut v)
             v.row("body", ui.Box { h: .Fill }) { mut v =>
                 if s.panel { panel(s, mut v) }
-                v.col("week", ui.Box { h: .Fill }) { mut v =>
-                    day_names(s, mut v)
-                    all_day(s, events, mut v)
-                    grid(s, events, mut v)
+                if s.view is .Month { month(s, mut v) } else {
+                    v.col("week", ui.Box { h: .Fill }) { mut v =>
+                        day_names(s, mut v)
+                        all_day(s, events, mut v)
+                        grid(s, events, mut v)
+                    }
                 }
             }
         }

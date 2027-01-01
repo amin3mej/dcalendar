@@ -12,7 +12,7 @@ A simple calendar for one person, written in [Blood](https://github.com/anomalyc
 export PATH="$HOME/.blood/bin:$PATH"
 scripts/check          # types, lint, tests, build, and a picture of the real app
 .build/dcalendar             # the live app, for the owner only
-.build/dcalendar --sample    # the sample week; `--sample busy|panel|settings|settings-empty|settings-many|settings-removed|start|waiting|offline|unloaded|unreadable|signed-out` shows other states
+.build/dcalendar --sample    # the sample week; `--sample busy|panel|settings|settings-empty|settings-many|settings-removed|start|waiting|offline|unloaded|unreadable|signed-out|mini|month|month-full|month-details|month-long|month-long-offline|month-panel|month-part|month-loading|month-offline|month-signed-out` shows other states
 scripts/app            # build .build/Dcalendar.app, with the icon and the number in the Dock
 ```
 
@@ -20,6 +20,8 @@ scripts/app            # build .build/Dcalendar.app, with the icon and the numbe
 - `main.blood`: window, main loop, and everything outside the window: clock, browser, and the three workers
 - `state.blood`: what the app knows, and what each message changes
 - `week.blood`: the week view
+- `month.blood`: the month view, and how the app moves between weeks, months and dates
+- `mini.blood`: the two small months at the top of the panel
 - `panel.blood`: accounts and calendars at the left, and the line for problems
 - `settings.blood`: the Settings panel: add and remove Google accounts, show and hide calendars
 - `google.blood`: reads calendars and events
@@ -27,6 +29,7 @@ scripts/app            # build .build/Dcalendar.app, with the icon and the numbe
 - `keychain.blood`: the saved logins
 - `theme.blood`: every color, and how a Google color becomes one of ours
 - `sample.blood`: the sample week from the design, and harder cases
+- `sample_month.blood`: the sample month from the design, and harder cases
 - `fake.blood`: the fake Google, logins, files, clock and browser behind `.build/dcalendar --headless-daemon --sample fake-google <folder> <port>`. It opens no window and cannot reach real data. Always keep `--sample` in it: an older build without the fakes then shows the sample week, not the real one
 - `e2e_tests.blood`: starts the built app with those fakes, and clicks and reads it from outside
 - `scripts/rules.blood`: fails on comments, long files and colors outside `theme.blood`
