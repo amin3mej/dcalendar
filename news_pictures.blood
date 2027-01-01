@@ -2,11 +2,12 @@ namespace dcalendar
 
 pub const PICTURE_H: f32 = 172.0
 
-pub fn has_picture(news: str) -> bool { news is "Hold Command to see every shortcut." }
+pub fn has_picture(news: str) -> bool { news is "Hold Command to see every shortcut." | "The top bar is simpler: only search is left." }
 
 pub fn news_picture(news: str, mut v: ui.View<Msg>) {
     match news {
         "Hold Command to see every shortcut." => keys_picture(mut v)
+        "The top bar is simpler: only search is left." => top_bar_picture(mut v)
         _ => ()
     }
 }
@@ -17,9 +18,6 @@ priv fn spot(key: str, x: f32, y: f32, w: f32, h: f32, paint: Paint, mut v: ui.V
 
 priv fn keys_picture(mut v: ui.View<Msg>) {
     let medium = v.style(font(13.5, ui.FACE_MEDIUM, TEXT))
-    let plain = v.style(font(13.5, ui.FACE_MEDIUM, TEXT_2))
-    let track = v.style(ui.Style { corners: .Capsule, bg: .Some(rgb(TRACK)), pad: ui.Insets.all(3.0) })
-    let chosen = v.style(ui.Style { corners: .Capsule, bg: .Some(rgb(CHOSEN)) })
     spot("line", 0.0, 143.0, SHEET, 1.0, LINE, mut v)
     for (key, x) in [("left", 21.0f32), ("middle", 241.0f32), ("right", 461.0f32)] { spot(key, x, 144.0, 1.0, PICTURE_H - 144.0, LINE, mut v) }
     v.row("days", ui.Box { h: fixed(136.0), align: .End, pad: ui.Insets { left: 21.0, top: 104.0, right: 18.0, bottom: 0.0 } }) { mut v =>
@@ -35,18 +33,47 @@ priv fn keys_picture(mut v: ui.View<Msg>) {
             }
         }
         v.space()
-        v.row("views", ui.Box { w: .Hug, h: fixed(34.0), align: .Center, style: track }) { mut v =>
-            for (name, w, letter) in [("Day", 60.0f32, ""), ("Week", 64.0f32, "W"), ("Month", 69.0f32, "M")] {
-                v.row(name, ui.Box { w: fixed(w), h: .Fill, align: .Center, justify: .Center, style: if name == "Week" { chosen } else { ui.StyleId.none() } }) { mut v =>
-                    v.text("t", name, if name == "Week" { medium } else { plain })
-                    if letter != "" { key_under(letter, word_width(name, mut v) / -2.0, mut v) }
-                }
+        views(true, mut v)
+        v.space()
+        find(true, mut v)
+    }
+}
+
+priv fn views(keys: bool, mut v: ui.View<Msg>) {
+    let medium = v.style(font(13.5, ui.FACE_MEDIUM, TEXT))
+    let plain = v.style(font(13.5, ui.FACE_MEDIUM, TEXT_2))
+    let track = v.style(ui.Style { corners: .Capsule, bg: .Some(rgb(TRACK)), pad: ui.Insets.all(3.0) })
+    let chosen = v.style(ui.Style { corners: .Capsule, bg: .Some(rgb(CHOSEN)) })
+    v.row("views", ui.Box { w: .Hug, h: fixed(34.0), align: .Center, style: track }) { mut v =>
+        for (name, w, letter) in [("Day", 60.0f32, ""), ("Week", 64.0f32, "W"), ("Month", 69.0f32, "M")] {
+            v.row(name, ui.Box { w: fixed(w), h: .Fill, align: .Center, justify: .Center, style: if name == "Week" { chosen } else { ui.StyleId.none() } }) { mut v =>
+                v.text("t", name, if name == "Week" { medium } else { plain })
+                if keys && letter != "" { key_under(letter, word_width(name, mut v) / -2.0, mut v) }
             }
         }
+    }
+}
+
+priv fn find(keys: bool, mut v: ui.View<Msg>) {
+    v.row("find", ui.Box { w: fixed(52.0), h: fixed(34.0), align: .Center, justify: .Center, style: v.style(pill(v, 0.0)) }) { mut v =>
+        symbol(mut v, "i", "magnifyingglass", 20.0, 16.0, TEXT)
+        if keys { key_under("/", -10.0, mut v) }
+    }
+}
+
+priv fn top_bar_picture(mut v: ui.View<Msg>) {
+    v.row("bar", ui.Box { h: fixed(72.0), align: .Center, pad: ui.Insets { left: 29.0, top: 10.0, right: 29.0, bottom: 0.0 } }) { mut v =>
+        v.text("month", "January", v.style(font(22.0, ui.FACE_BOLD, TEXT)))
+        v.spacer("g", fixed(6.0), fixed(1.0))
+        v.text("year", "2027", v.style(font(22.0, ui.FACE_REGULAR, TEXT_2)))
         v.space()
-        v.row("find", ui.Box { w: fixed(52.0), h: fixed(34.0), align: .Center, justify: .Center, style: v.style(pill(v, 0.0)) }) { mut v =>
-            symbol(mut v, "i", "magnifyingglass", 20.0, 16.0, TEXT)
-            key_under("/", -10.0, mut v)
-        }
+        views(false, mut v)
+        v.spacer("g2", fixed(13.0), fixed(1.0))
+        find(false, mut v)
+    }
+    spot("line", 0.0, 83.0, SHEET, 1.0, LINE, mut v)
+    v.row("settings", ui.Box { h: fixed(PICTURE_H - 1.0), align: .Center, justify: .Center, gap: 10.0, pad: ui.Insets { left: 0.0, top: 84.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+        v.text("t", "Settings", v.style(font(14.0, ui.FACE_MEDIUM, TEXT)))
+        key_label("⌘,", mut v)
     }
 }
