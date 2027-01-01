@@ -36,7 +36,7 @@ test "events stay after a problem, and hidden calendars stay hidden after an ans
     arrived(mut s, 1, s.first(), 0, .Err(.Offline))
     assert visible(s).len() == 13
     let mine = s.accounts[0].calendars.clone()
-    s.accounts[0].calendars[1].shown = false
+    act(mut s, .Show { account: 0, cal: 1 })
     arrived(mut s, 1, s.first() + 7, 0, .Ok(Loaded { calendars: mine.clone(), events: [] }))
     assert !s.accounts[0].calendars[1].shown && s.accounts[0].weeks.len() == 2
     // Without the first calendar, the positions in the older weeks are wrong.

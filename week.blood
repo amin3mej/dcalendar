@@ -109,7 +109,7 @@ priv fn fits(s: State, mut v: ui.View<Msg>) -> bool {
     wide < v.width() - 898.0
 }
 
-/// One checkbox with a name of at most `w` for each calendar of an account.
+/// One checkbox with a name for each calendar of an account.
 pub fn calendars(s: State, account: u64, w: f32, mut v: ui.View<Msg>) {
     let plain = v.style(font(13.5, ui.FACE_MEDIUM, TEXT_2))
     let a = s.accounts[account]
@@ -379,7 +379,6 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         v.key(ui.KeyIn.Char { ch: 't' }, ui.Mods {}, .Today)
         v.key(ui.KeyIn.Left, ui.Mods {}, .Week(-1))
         v.key(ui.KeyIn.Right, ui.Mods {}, .Week(1))
-        // Blood cannot add an item to the app menu yet, so there is only the shortcut and the gear.
         v.key(ui.KeyIn.Char { ch: ',' }, ui.Mods { cmd: true }, .Settings)
         v.col("app", ui.Box { h: .Fill }) { mut v =>
             toolbar(s, mut v)
@@ -392,7 +391,6 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
                 }
             }
         }
-        if s.settings { settings(s, mut v) }
-        notice_bar(s, mut v)
+        if s.settings { settings(s, mut v) } else { notice_bar(s, mut v) }
     }
 }

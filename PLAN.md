@@ -1,7 +1,7 @@
 # Plan
 
 ## Where we are
-The Mac week view works in dark mode with real Google calendars, from more than one account. Day, Month, search and create are drawn but do nothing yet.
+The Mac week view works in dark mode with real Google calendars, from more than one account. Settings adds and removes accounts and remembers which calendars you show. Day, Month, search and create are drawn but do nothing yet.
 
 ## Next
 1. Event details, create, edit, move, Undo.

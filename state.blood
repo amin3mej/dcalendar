@@ -42,8 +42,7 @@ pub struct State {
     /// The list of accounts and calendars at the left.
     panel: bool = false
     settings: bool = false
-    /// The account that was just removed and its place in the list, for Undo.
-    removed: Option<(u64, Account)> = .None
+    removed: Vec<(u64, Account)> = []
     sign_in: SignIn = .Idle
     /// A call link the browser did not open.
     unopened: str = ""
@@ -176,6 +175,7 @@ pub fn signed_in(mut s: State, attempt: u64, move got: Result<Login, Problem>) {
         .Ok(login) => {
             s.sign_in = .Idle
             let id = new_id(mut s)
+            s.removed.retain({ r => r.1.login.email != login.email })
             if s.accounts.find_index({ a => a.login.email == login.email }) is .Some(i) {
                 s.accounts[i].id = id
                 login.picks = std.mem.take(mut s.accounts[i].login.picks)
@@ -231,11 +231,20 @@ pub fn in_place(mut s: State, place: str) {
     s.place = place.clone()
     if started { return }
     for i in 0..s.accounts.len() {
-        s.accounts[i].id = new_id(mut s)
-        s.accounts[i].weeks.clear()
-        s.accounts[i].partial.clear()
-        s.accounts[i].asked_s = 0
+        let id = new_id(mut s)
+        forget_weeks(mut s.accounts[i], id)
     }
+    for i in 0..s.removed.len() {
+        let id = new_id(mut s)
+        forget_weeks(mut s.removed[i].1, id)
+    }
+}
+
+priv fn forget_weeks(mut a: Account, id: u64) {
+    a.id = id
+    a.weeks.clear()
+    a.partial.clear()
+    a.asked_s = 0
 }
 
 /// The one line at the bottom for everything that is not normal: text, button and what the button does.
@@ -244,7 +253,7 @@ pub fn notice(s: State) -> Option<(str, str, Msg)> {
     // First, because it is the only way to stop a sign-in.
     if s.sign_in is .Waiting { return .Some(("Finish the sign-in in your browser.", "Cancel", .Cancel)) }
     if s.unopened != "" { return .Some(("Your browser did not open the call.", "Try again", .Join { link: s.unopened.clone() })) }
-    if s.removed is .Some(r) { return .Some(("Removed ${r.1.login.email}.", "Undo", .Undo)) }
+    if s.removed.len() > 0 { return .Some(("Removed ${s.removed[s.removed.len() - 1].1.login.email}.", "Undo", .Undo)) }
     match s.keys {
         .Reading => return .Some(("Opening your saved logins…", "", .Tick))
         .Refused => return .Some(("macOS did not let Dcalendar read your saved logins.", "Try again", .Keys))
@@ -272,7 +281,7 @@ pub fn notice(s: State) -> Option<(str, str, Msg)> {
 
 pub fn on(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {
     if msg != .Tick { s.unopened = "" }
-    if msg != .Tick && msg != .Undo && msg != .Settings { s.removed = .None }
+    if !(msg is .Tick | .Undo | .Settings | .Cancel | .Remove(_)) { s.removed.clear() }
     match move msg {
         .Today => { s.week = 0; s.to_morning = true }
         .Week(n) => s.week += n
@@ -293,16 +302,20 @@ pub fn on(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {
         }
         .Cancel => { s.sign_in = .Idle; s.attempt = 0; s.asks.push(.Cancel) }
         .Reload => for a in mut s.accounts { a.asked_s = 0 }
-        .Keys => if s.keys is .Unsaved { s.keys = .Ready; s.asks.push(.SaveKeys) } else { s.keys = .Reading; s.asks.push(.ReadKeys) }
+        .Keys => match s.keys {
+            .Unsaved => { s.keys = .Ready; s.asks.push(.SaveKeys) }
+            .Refused => { s.keys = .Reading; s.asks.push(.ReadKeys) }
+            .Ready | .Reading => ()
+        }
         .Remove(i) => {
             let gone = s.accounts.remove(i) catch { std.NotFound {} => return }
-            s.removed = .Some((i, move gone))
+            s.removed.push((i, move gone))
             s.asks.push(.SaveKeys)
         }
-        .Undo => if std.mem.take(mut s.removed) is .Some((i, back)) {
-            // An answer that came while it was gone is lost, so ask again.
+        .Undo => {
+            let (i, back) = s.removed.pop() catch { std.NotFound {} => return }
             back.asked_s = 0
-            s.accounts.insert(i, move back)
+            s.accounts.insert(i, move back) catch { std.NotFound {} => return }
             s.asks.push(.SaveKeys)
         }
         .Join { link } => s.asks.push(.Open { link })
