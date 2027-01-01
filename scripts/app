@@ -41,6 +41,10 @@ if [ -n "${VERSION:-}" ]; then
     plutil -replace CFBundleVersion -string "$VERSION" "$app/Contents/Info.plist"
 fi
 cat "${NEWS:-/dev/null}" whats-new.txt > "$app/Contents/Resources/whats-new.txt"
+cp LICENSE.txt "$app/Contents/Resources/LICENSE.txt"
+blood=$(dirname "$(realpath "$(command -v blood)")")
+mkdir "$app/Contents/Resources/Blood"
+cp "$blood/LICENSE" "$blood/THIRD-PARTY-NOTICES.md" "$blood/UNICODE-LICENSE.txt" "$app/Contents/Resources/Blood/"
 cp "$tmp"/Dock "$plugin/Contents/MacOS/Dock"
 cp icon/dock.plist "$plugin/Contents/Info.plist"
 cp "$tmp"/pictures/*.png "$plugin/Contents/Resources/"
