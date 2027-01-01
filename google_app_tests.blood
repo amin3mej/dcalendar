@@ -141,6 +141,7 @@ test "the guard also stops the app itself: an event for another calendar never l
 }
 
 @tag("google")
+@timeout(ms: 1800000)
 test "the whole app does the same with the real Google" {
     provide { std.sys.Host } {
         if std.sys.Env.var("DCALENDAR_REAL_GOOGLE") is .None { std.sys.Stdio.eprintln("Not run. Use scripts/try-google."); return }
