@@ -21,6 +21,9 @@ test "the rules find every kind of comment and leave text alone" {
             ("a", "#!/bin/sh\necho 'a\n# b'\n# no", ":4: comment")
             ("a.yml", "name: don't # no", ":1: comment")
             ("a.plist", "<plist>\n<!-- no -->", ":2: comment")
+            ("a.html", "<p>\n<!-- no -->", ":2: comment")
+            ("a.html", "<style>\np { } /* no */", ":2: comment")
+            ("a.jsonc", "{\n\"a\": 1 // no", ":2: comment")
             ("a.py", "x", ":1: scripts/rules.blood does not know this kind of file yet")
         ]
         for (name, text, want) in bad { assert found_in(name, text)? == want }
@@ -29,6 +32,8 @@ test "the rules find every kind of comment and leave text alone" {
             ("a.swift", "let u = \"https://a \\(b(\"//\"))\"\nlet t = \"\"\"\n// \"in\" text\n\"\"\"")
             ("a", "#!/bin/sh\necho \"a # b\" $${x#y} $$# '# c'")
             ("a", "#!/bin/sh\ncc -x c - <<'C'\n#include <stdio.h>\nC")
+            ("a.html", "<!doctype html><a href=\"https://x\">")
+            ("a.jsonc", "{ \"a\": \"https://x\" }")
             ("a.yml", "name: don't a#b\nx: '# y'")
         ]
         for (name, text) in good { assert found_in(name, text)? == "" }

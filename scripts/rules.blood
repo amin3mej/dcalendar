@@ -100,8 +100,10 @@ priv fn problems(path: str, text: str) -> Vec<str> {
     if lines.len() > MAX_LINES + 1 { out.push("${path}:${MAX_LINES + 1}: more than ${MAX_LINES} lines") }
     if path.ends_with(".blood") || path.ends_with(".swift") {
         if code_comment(text, path.ends_with(".swift")) is .Some(i) { out.push("${path}:${line_of(text, i)}: comment") }
-    } else if path.ends_with(".plist") {
-        if (try text.find("<!--")) is .Ok(i) { out.push("${path}:${line_of(text, i)}: comment") }
+    } else if path.ends_with(".jsonc") {
+        if code_comment(text, true) is .Some(i) { out.push("${path}:${line_of(text, i)}: comment") }
+    } else if path.ends_with(".plist") || path.ends_with(".html") {
+        for mark in ["<!--", STAR] { if (try text.find(mark)) is .Ok(i) { out.push("${path}:${line_of(text, i)}: comment") } }
     } else if path.ends_with(".yml") || path.ends_with(".gitignore") || text.starts_with("#!") {
         if hash_comment(text, path.ends_with(".yml")) is .Some(i) { out.push("${path}:${line_of(text, i)}: comment") }
     } else { out.push("${path}:1: scripts/rules.blood does not know this kind of file yet") }
