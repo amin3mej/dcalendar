@@ -1,0 +1,76 @@
+namespace dcalendar
+
+pub const KEY_H: f32 = 19.5
+priv const KEY_DROP: f32 = 21.25
+priv const NUMBERS: u64 = 9
+
+pub const JOIN_KEY: str = "⌘J"
+
+pub fn State.free(s: State) -> bool { s.details is .None && s.search is .None && !s.settings }
+
+pub fn State.shows_keys(s: State) -> bool { s.command && s.free() }
+
+pub fn shortcuts(s: State, mut v: ui.View<Msg>) {
+    if !s.free() { return }
+    let command = ui.Mods { cmd: true }
+    v.key(ui.KeyIn.Char { ch: 'g' }, ui.Mods {}, .Panel)
+    v.key(ui.KeyIn.Char { ch: 't' }, ui.Mods {}, .Today)
+    v.key(ui.KeyIn.Left, ui.Mods {}, .Week(-1))
+    v.key(ui.KeyIn.Right, ui.Mods {}, .Week(1))
+    v.key(ui.KeyIn.Char { ch: 'w' }, ui.Mods {}, .View(.Week))
+    v.key(ui.KeyIn.Char { ch: 'm' }, ui.Mods {}, .View(.Month))
+    v.key(ui.KeyIn.Char { ch: '/' }, ui.Mods {}, .Search)
+    v.key(ui.KeyIn.Char { ch: '/' }, ui.Mods { shift: true }, .Search)
+    v.key(ui.KeyIn.Char { ch: ',' }, command, .Settings)
+    if next_call(s) is .Some(e) { v.key(ui.KeyIn.Char { ch: 'j' }, command, .Join { link: e.link.clone() }) }
+    for account in 0..s.accounts.len() {
+        for cal in 0..s.accounts[account].calendars.len() {
+            let n = calendar_number(s, account, cal)
+            if n <= NUMBERS { v.key(ui.KeyIn.Char { ch: '0' + n.to_u32() }, ui.Mods { cmd: true, opt: true }, .Show { account, cal }) }
+        }
+    }
+}
+
+priv fn calendar_number(s: State, account: u64, cal: u64) -> u64 {
+    let n = cal + 1
+    for i in 0..account { n += s.accounts[i].calendars.len() }
+    n
+}
+
+pub fn calendar_key(s: State, account: u64, cal: u64) -> str {
+    let n = calendar_number(s, account, cal)
+    if s.shows_keys() && n <= NUMBERS { "⌥⌘${n}" } else { "" }
+}
+
+pub fn next_call(s: State) -> Option<Event> {
+    let now = s.weekday() * 1440 + s.now_min
+    let best: Option<Event> = .None
+    let least = std.i64.MAX
+    for e in visible_in(s, s.first() - s.week * 7) {
+        let away = std.num.max(e.day * 1440 + e.start - now, now - e.day * 1440 - e.start)
+        if e.link == "" || e.past(now) || part_of(e, s.weekday()) is .None || away >= least { continue }
+        least = away
+        best = .Some(e.clone())
+    }
+    best
+}
+
+pub fn key_width(text: str, mut v: ui.View<Msg>) -> f32 { std.num.max(v.measure_text(text, ui.Font.sized(12.0, ui.FACE_SEMIBOLD)) + 12.0, 27.5) }
+
+pub fn key_label(text: str, mut v: ui.View<Msg>) {
+    let back = v.style(ui.Style { radius: 5.0, bg: .Some(rgb(KEY)) })
+    v.row("key", ui.Box { w: fixed(key_width(text, mut v)), h: fixed(KEY_H), align: .Center, justify: .Center, style: back }) { mut v =>
+        v.text("t", text, v.style(font(12.0, ui.FACE_SEMIBOLD, GRID)))
+    }
+}
+
+pub fn key_below(s: State, text: str, middle: f32, mut v: ui.View<Msg>) {
+    if !s.shows_keys() || text == "" { return }
+    let half = key_width(text, mut v) / 2.0
+    v.col("below", ui.Box { w: fixed(half * 2.0), h: fixed(KEY_DROP * 2.0 + KEY_H), pad: ui.Insets { left: 0.0, top: KEY_DROP * 2.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+        v.margin_x(middle - half, 0.0 - middle - half)
+        key_label(text, mut v)
+    }
+}
+
+pub fn word_width(text: str, mut v: ui.View<Msg>) -> f32 { v.measure_text(text, ui.Font.sized(13.5, ui.FACE_MEDIUM)) }

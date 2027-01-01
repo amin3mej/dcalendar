@@ -264,10 +264,7 @@ test "the details and Settings are never open together" {
     assert it.popover() is .Some(_)
     it.send(.Key { key: .Char { ch: ',' }, mods: ui.Mods { cmd: true } })
     it.show()
-    assert it.popover() is .None && it.scene.rect_of(settings_id) is .Some(_)
-    it.click_on(timed_card(0, 0))
-    assert it.popover() is .None && it.scene.rect_of(settings_id) is .None
-    it.click_on(timed_card(0, 0))
+    assert it.popover() is .Some(_) && it.scene.rect_of(settings_id) is .None
     it.click_on(ui.key("root").child("app").child("toolbar").child("tools").child("settings"))
     assert it.popover() is .None && it.scene.rect_of(settings_id) is .Some(_)
     it.escape()
@@ -293,7 +290,7 @@ priv layer FakeClipboard(works: bool): Clipboard needs { Pasteboard } {
 }
 
 priv fn Screen.do_copies(mut it: Screen) needs { Clipboard } {
-    for ask in std.mem.take(mut it.s.asks) { if ask is .Copy { link } { let _ = copy_link(mut it.s, link) } }
+    for ask in std.mem.take(mut it.s.asks) { if ask is .Copy { link } { let _ = copy_link(mut it.s, link, 0) } }
     it.show()
 }
 

@@ -4,7 +4,7 @@ priv const WORDS: f64 = 4.5
 priv const ICONS: f64 = 3.0
 priv const GOOGLE: u64 = 60
 
-pub const COLORS: [(str, dcalendar.Paint); 27] = [
+pub const COLORS: [(str, dcalendar.Paint); 28] = [
     ("GRID", dcalendar.GRID)
     ("WEEKEND", dcalendar.WEEKEND)
     ("PAST_WEEKEND", dcalendar.PAST_WEEKEND)
@@ -31,14 +31,16 @@ pub const COLORS: [(str, dcalendar.Paint); 27] = [
     ("POPOVER", dcalendar.POPOVER)
     ("LINK", dcalendar.LINK)
     ("ACCEPTED", dcalendar.ACCEPTED)
+    ("KEY", dcalendar.KEY)
     ("SHADE", dcalendar.SHADE)
 ]
 
-pub const WORDS_ON: [(str, str); 14] = [
+pub const WORDS_ON: [(str, str); 15] = [
     ("GRID", "TEXT TEXT_2 HOUR SOFT NOW_TEXT")
     ("WEEKEND", "TEXT TEXT_2 HOUR SOFT NOW_TEXT")
     ("PAST_WEEKEND", "TEXT HOUR SOFT")
     ("NOW", "GRID")
+    ("KEY", "GRID")
     ("CONTROL", "TEXT TEXT_2")
     ("PILL", "TEXT TEXT_2")
     ("OPEN", "OPEN_ICON")
