@@ -1,22 +1,37 @@
 namespace dcalendar
 
-pub const GRID: u32 = 0x1D1E22
-pub const WEEKEND: u32 = 0x1A1B1E
-pub const LINE: u32 = 0x34353B
-pub const NOW: u32 = 0xFF6A62
-pub const TEXT: u32 = 0xF3F3F6
-pub const TEXT_2: u32 = 0xC0C2C9
-pub const HOUR: u32 = 0xA4A8B2
-pub const CONTROL: u32 = 0x35363D
-pub const TRACK: u32 = 0x2A2B31
-pub const SELECTED: u32 = 0x505159
-pub const POPOVER: u32 = 0x2A2B31
-pub const LINK: u32 = 0x7FB2FF
-pub const ACCEPTED: u32 = 0x6FCFA0
-pub const SHADE: u32 = 0x000000
+@derive(Copy) pub struct Paint { dark: u32, light: u32 }
+
+pub const GRID: Paint = Paint { dark: 0x1D1E22, light: 0xFFFFFF }
+pub const WEEKEND: Paint = Paint { dark: 0x1A1B1E, light: 0xFAFAFA }
+pub const PAST_WEEKEND: Paint = Paint { dark: 0x1A1B1E, light: 0xF7F7F8 }
+pub const LINE: Paint = Paint { dark: 0x34353B, light: 0xE9EAEC }
+pub const NOW: Paint = Paint { dark: 0xFF6A62, light: 0xDC352E }
+pub const NOW_TEXT: Paint = Paint { dark: 0xFF6A62, light: 0xD8312A }
+pub const TEXT: Paint = Paint { dark: 0xF3F3F6, light: 0x1F2026 }
+pub const TEXT_2: Paint = Paint { dark: 0xC0C2C9, light: 0x595C66 }
+pub const HOUR: Paint = Paint { dark: 0xA4A8B2, light: 0x696C75 }
+pub const SOFT: Paint = Paint { dark: 0xA4A8B2, light: 0x595C66 }
+pub const CONTROL: Paint = Paint { dark: 0x35363D, light: 0xE6E8ED }
+pub const UNCHECKED: Paint = Paint { dark: 0x35363D, light: 0xC9CCD4 }
+pub const PILL: Paint = Paint { dark: 0x35363D, light: 0xFCFCFE }
+pub const OPEN: Paint = Paint { dark: 0x35363D, light: 0xE5EDFE }
+pub const OPEN_ICON: Paint = Paint { dark: 0xF3F3F6, light: 0x155ED7 }
+pub const TRACK: Paint = Paint { dark: 0x2A2B31, light: 0xF0F0F3 }
+pub const SELECTED: Paint = Paint { dark: 0x505159, light: 0xE2E4E9 }
+pub const HOVER: Paint = Paint { dark: 0x3C3D44, light: 0xE2E4E9 }
+pub const CHOSEN: Paint = Paint { dark: 0x505159, light: 0xFFFFFF }
+pub const EDGE: Paint = Paint { dark: 0x505159, light: 0xDEDFE3 }
+pub const SIDE: Paint = Paint { dark: 0x2A2B31, light: 0xF0F3F7 }
+pub const SIDE_LINE: Paint = Paint { dark: 0x34353B, light: 0xDBDFE4 }
+pub const SIDE_WEEK: Paint = Paint { dark: 0x35363D, light: 0xDFE3EB }
+pub const POPOVER: Paint = Paint { dark: 0x2A2B31, light: 0xFBFBFC }
+pub const LINK: Paint = Paint { dark: 0x7FB2FF, light: 0x225FDB }
+pub const ACCEPTED: Paint = Paint { dark: 0x6FCFA0, light: 0x26755C }
+pub const SHADE: Paint = Paint { dark: 0x000000, light: 0x000000 }
 
 @derive(Copy)
-pub struct Ink { bar: u32, fill: u32, title: u32, time: u32, strong: u32 }
+pub struct Ink { bar: Paint, fill: Paint, title: Paint, time: Paint, strong: Paint, check: Paint }
 
 pub fn ink(hex: u32, past: bool) -> Ink {
     let (l0, c0, h) = to_oklch(hex)
@@ -24,13 +39,20 @@ pub fn ink(hex: u32, past: bool) -> Ink {
     let c = std.num.min(c0, 0.14)
     let tint = std.num.min(c0 / 0.1, 1.0)
     let fill = std.num.min(c * 0.42, if h > 0.5 && h < 1.95 { 0.04 } else { 0.055 })
-    let strong = from_oklch(std.num.max(l, 0.79), c, h)
+    let at = (l - 0.72) / 0.09
+    let vivid = std.num.min(c0 * 1.35, 0.17)
+    let pale = std.num.min(c0 * 0.3, 0.033)
+    let bar = 0.57 + at * 0.15
+    let strong = paint(h, (std.num.max(l, 0.79), c), (0.49, vivid))
     if past {
-        Ink { bar: from_oklch(l * 0.8, c * 0.73, h), fill: from_oklch(0.3, fill * 0.58, h), title: from_oklch(0.84, 0.037 * tint, h), time: from_oklch(0.745, 0.05 * tint, h), strong }
+        let faded = paint(h, (l * 0.8, c * 0.73), (0.71 + at * 0.05, vivid * 0.7))
+        Ink { bar: faded, fill: paint(h, (0.3, fill * 0.58), (0.957, pale * 0.45)), title: paint(h, (0.84, 0.037 * tint), (0.465, 0.06 * tint)), time: paint(h, (0.745, 0.05 * tint), (0.488, 0.055 * tint)), strong, check: Paint { light: from_oklch(0.62, vivid * 0.7, h), ..faded } }
     } else {
-        Ink { bar: from_oklch(l, c, h), fill: from_oklch(0.34, fill, h), title: from_oklch(0.937, 0.045 * tint, h), time: from_oklch(0.85, 0.07 * tint, h), strong }
+        Ink { bar: paint(h, (l, c), (bar, vivid)), fill: paint(h, (0.34, fill), (0.937 + at * 0.016, pale)), title: paint(h, (0.937, 0.045 * tint), (0.375 + at * 0.08, vivid * 0.8)), time: paint(h, (0.85, 0.07 * tint), (0.43 + at * 0.055, vivid * 0.7)), strong, check: paint(h, (l, c), (std.num.min(bar, 0.6), vivid)) }
     }
 }
+
+priv fn paint(h: f64, dark: (f64, f64), light: (f64, f64)) -> Paint { Paint { dark: from_oklch(dark.0, dark.1, h), light: from_oklch(light.0, light.1, h) } }
 
 priv fn to_oklch(hex: u32) -> (f64, f64, f64) {
     let r = linear(hex >> 16)
@@ -98,4 +120,29 @@ pub fn event_color(id: str) -> Option<u32> {
 
 pub const PLAIN: u32 = 0x616161
 
-pub fn rgb(hex: u32) -> ui.Color { ui.Color.from_rgb(hex, 1.0) }
+priv const BOTH: f32 = -1.0
+
+pub fn rgb(p: Paint) -> ui.Color { ui.Color { r: p.dark.to_f32(), g: p.light.to_f32(), b: BOTH, a: 1.0 } }
+
+pub fn in_mode(c: ui.Color, light: bool) -> ui.Color {
+    if c.b == BOTH { ui.Color.from_rgb((if light { c.g } else { c.r }).to_u32(), c.a) } else { c }
+}
+
+priv fn pick(c: Option<ui.Color>, light: bool) -> Option<ui.Color> { if c is .Some(x) { .Some(in_mode(x, light)) } else { .None } }
+
+pub fn choose_colors(light: bool, mut v: ui.View<Msg>) {
+    for i in 0..v.decl.styles.len() {
+        let s = v.decl.styles[i]
+        let lifted = light && (s.glass is .Pill || (s.bg is .Some(b) && b.b == BOTH && b.r == CHOSEN.dark.to_f32() && b.g == CHOSEN.light.to_f32()))
+        v.decl.styles[i] = ui.Style {
+            shadow_blur: if lifted { 6.0 } else { s.shadow_blur }, shadow_dy: if lifted { 1.5 } else { s.shadow_dy }, shadow_alpha: if lifted { 0.16 } else { s.shadow_alpha }
+            bg: pick(s.bg, light), hover_bg: pick(s.hover_bg, light), pressed_bg: pick(s.pressed_bg, light)
+            border: pick(s.border, light), hover_border: pick(s.hover_border, light), pressed_border: pick(s.pressed_border, light)
+            color: pick(s.color, light), hover_color: pick(s.hover_color, light), pressed_color: pick(s.pressed_color, light), caret_ink: pick(s.caret_ink, light)
+            ..s
+        }
+    }
+    for i in 0..v.decl.icons.len() {
+        if v.decl.icons[i].spec.tint is .Color { color } { v.decl.icons[i].spec.tint = .Color { color: in_mode(color, light) } }
+    }
+}

@@ -13,8 +13,8 @@ priv fn mini_day(s: State, day: i64, month: std.time.Month, mut v: ui.View<Msg>)
     let date = std.time.civil_from_days(day)
     let number: u8 = date.day
     let today = date == s.today
-    let back = v.style(if today { ui.Style { corners: .Circle, bg: .Some(rgb(NOW)) } } else { ui.Style { corners: .Circle, hover_bg: .Some(rgb(SELECTED)), pressed_bg: .Some(rgb(SELECTED)) } })
-    let words = v.style(font(13.0, if today { ui.FACE_SEMIBOLD } else { ui.FACE_REGULAR }, if today { GRID } else if date.month == month { TEXT } else { HOUR }))
+    let back = v.style(if today { ui.Style { corners: .Circle, bg: .Some(rgb(NOW)) } } else { ui.Style { corners: .Circle, hover_bg: .Some(rgb(HOVER)), pressed_bg: .Some(rgb(HOVER)) } })
+    let words = v.style(font(13.0, if today { ui.FACE_SEMIBOLD } else { ui.FACE_REGULAR }, if today { GRID } else if date.month == month { TEXT } else { SOFT }))
     v.row_ix(std.i64.rem_floor(day + 3, 7).to_u64(), ui.Box { h: fixed(30.0), align: .Center, justify: .Center }) { mut v =>
         v.on_click(.Day(day))
         v.describe_label("${std.time.month_long(date.month)} ${number}, ${date.year}")
@@ -26,8 +26,8 @@ priv fn mini_month(s: State, n: i64, mut v: ui.View<Msg>) {
     let start = month_start(s, s.mini + n)
     let (first, weeks) = month_grid(start)
     let title = v.style(font(14.0, ui.FACE_SEMIBOLD, TEXT))
-    let letter = v.style(font(11.5, ui.FACE_MEDIUM, HOUR))
-    let chosen = v.style(ui.Style { radius: 8.0, bg: .Some(rgb(CONTROL)) })
+    let letter = v.style(font(11.5, ui.FACE_MEDIUM, SOFT))
+    let chosen = v.style(ui.Style { radius: 8.0, bg: .Some(rgb(SIDE_WEEK)) })
     v.col_ix(n.to_u64(), ui.Box { h: .Hug }) { mut v =>
         v.row("title", ui.Box { h: fixed(30.0), align: .Center, pad: ui.Insets { left: 9.0, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
             v.text("t", if start.year == s.today.year { std.time.month_long(start.month) } else { "${std.time.month_long(start.month)} ${start.year}" }, title)
@@ -55,6 +55,6 @@ pub fn mini(s: State, mut v: ui.View<Msg>) {
         mini_month(s, 1, mut v)
     }
     v.spacer("g1", fixed(1.0), fixed(22.0))
-    v.row("divider", ui.Box { pad: ui.Insets.xy(8.0, 0.0) }) { mut v => v.rect("line", ui.Box { h: fixed(1.0), style: v.style(ui.Style { bg: .Some(rgb(LINE)) }) }) }
+    v.row("divider", ui.Box { pad: ui.Insets.xy(8.0, 0.0) }) { mut v => v.rect("line", ui.Box { h: fixed(1.0), style: v.style(ui.Style { bg: .Some(rgb(SIDE_LINE)) }) }) }
     v.spacer("g2", fixed(1.0), fixed(14.0))
 }

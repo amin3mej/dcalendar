@@ -6,13 +6,13 @@ pub const MORNING: f32 = HOUR_H * 8.0 - 16.0
 
 pub fn y_of(minute: i64) -> f32 { minute.to_f32() * HOUR_H / 60.0 }
 
-pub fn font(pt: f32, face: u8, hex: u32) -> ui.Style {
+pub fn font(pt: f32, face: u8, hex: Paint) -> ui.Style {
     ui.Style { font: ui.Font.sized(pt, face), color: .Some(rgb(hex)) }
 }
 
 pub fn fixed(pt: f32) -> ui.Sizing { .Fixed { pt } }
 
-pub fn symbol(mut v: ui.View<Msg>, key: str, name: str, box_pt: f32, pt: f32, hex: u32) {
+pub fn symbol(mut v: ui.View<Msg>, key: str, name: str, box_pt: f32, pt: f32, hex: Paint) {
     v.system_symbol(key, name, box_pt, pt, 1, ui.IconTint.Color { color: rgb(hex) })
 }
 
@@ -30,8 +30,8 @@ pub fn fitted(text: str, pt: f32, face: u8, w: f32, mut v: ui.View<Msg>) -> str 
 
 pub fn pill(v: ui.View<Msg>, pad: f32) -> ui.Style {
     ui.Style {
-        corners: .Capsule, bg: .Some(rgb(CONTROL)), glass: .Pill, pad: ui.Insets.xy(pad, 0.0)
-        border_w: 1.0, border: .Some(rgb(SELECTED))
+        corners: .Capsule, bg: .Some(rgb(PILL)), glass: .Pill, pad: ui.Insets.xy(pad, 0.0)
+        border_w: 1.0, border: .Some(rgb(EDGE))
     }
 }
 
@@ -46,11 +46,11 @@ priv fn toolbar(s: State, mut v: ui.View<Msg>) {
     let nav = v.style(pill(v, 6.0))
     let tap = v.style(ui.Style { corners: .Capsule, hover_bg: .Some(rgb(SELECTED)), pressed_bg: .Some(rgb(SELECTED)) })
     v.row("toolbar", ui.Box { h: fixed(62.0), align: .Center, pad: ui.Insets { left: 92.0, top: 0.0, right: 18.0, bottom: 0.0 } }) { mut v =>
-        let open = v.style(ui.Style { corners: .Circle, bg: .Some(rgb(CONTROL)), hover_bg: .Some(rgb(SELECTED)), pressed_bg: .Some(rgb(SELECTED)) })
+        let open = v.style(ui.Style { corners: .Circle, bg: .Some(rgb(OPEN)), hover_bg: .Some(rgb(SELECTED)), pressed_bg: .Some(rgb(SELECTED)) })
         v.row("mini", ui.Box { w: fixed(34.0), h: fixed(34.0), align: .Center, justify: .Center, style: if s.panel { open } else { tap } }) { mut v =>
             v.on_click(.Panel)
             v.describe_label("Mini month and calendars")
-            symbol(mut v, "i", "calendar", 22.0, 20.0, if s.panel { TEXT } else { TEXT_2 })
+            symbol(mut v, "i", "calendar", 22.0, 20.0, if s.panel { OPEN_ICON } else { TEXT_2 })
         }
         v.spacer("g1", fixed(10.0), fixed(1.0))
         v.text("month", months, bold)
@@ -77,7 +77,7 @@ priv fn toolbar(s: State, mut v: ui.View<Msg>) {
         if fits(s, mut v) { calendars(s, 0, 400.0, mut v) }
         v.space()
         let track = v.style(ui.Style { corners: .Capsule, bg: .Some(rgb(TRACK)), pad: ui.Insets.all(3.0) })
-        let chosen = v.style(ui.Style { corners: .Capsule, bg: .Some(rgb(SELECTED)) })
+        let chosen = v.style(ui.Style { corners: .Capsule, bg: .Some(rgb(CHOSEN)) })
         v.row("views", ui.Box { w: .Hug, h: fixed(34.0), align: .Center, style: track }) { mut v =>
             v.row("day", ui.Box { w: fixed(60.0), h: .Fill, align: .Center, justify: .Center }) { mut v => v.text("t", "Day", plain) }
             for (key, name, view, w) in [("week", "Week", View.Week, 64.0f32), ("month", "Month", View.Month, 69.0f32)] {
@@ -118,7 +118,7 @@ pub fn calendars(s: State, account: u64, w: f32, mut v: ui.View<Msg>) {
             v.on_click(.Show { account, cal: i })
             v.describe_switch(c.shown)
             v.describe_label(c.name)
-            let on = v.style(ui.Style { radius: 4.0, bg: .Some(rgb(if c.shown { ink(c.color, false).bar } else { CONTROL })) })
+            let on = v.style(ui.Style { radius: 4.0, bg: .Some(rgb(if c.shown { ink(c.color, false).check } else { UNCHECKED })) })
             v.row("box", ui.Box { w: fixed(14.0), h: fixed(14.0), align: .Center, justify: .Center, style: on }) { mut v =>
                 if c.shown { v.system_symbol("i", "checkmark", 14.0, 11.0, 3, ui.IconTint.Color { color: rgb(GRID) }) }
             }
@@ -139,8 +139,8 @@ priv fn day_names(s: State, mut v: ui.View<Msg>) {
             let n: u8 = date.day
             let today = s.week == 0 && d == s.weekday()
             let weekend = d > 4
-            let number = v.style(font(if today { 20.0 } else { 24.0 }, ui.FACE_SEMIBOLD, if today { GRID } else if weekend { HOUR } else { TEXT }))
-            let name = v.style(font(14.0, ui.FACE_MEDIUM, if today { NOW } else if weekend { HOUR } else { TEXT }))
+            let number = v.style(font(if today { 20.0 } else { 24.0 }, ui.FACE_SEMIBOLD, if today { GRID } else if weekend { SOFT } else { TEXT }))
+            let name = v.style(font(14.0, ui.FACE_MEDIUM, if today { NOW_TEXT } else if weekend { SOFT } else { TEXT }))
             v.row_ix(d.to_u64(), ui.Box { align: .Center, gap: if today { 7.0 } else { 9.0 }, pad: ui.Insets { left: if today { 8.0 } else { 16.0 }, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
                 if today {
                     let circle = v.style(ui.Style { corners: .Circle, bg: .Some(rgb(NOW)) })
@@ -277,7 +277,7 @@ priv fn join_button(e: Event, c: Ink, w: f32, h: f32, mut v: ui.View<Msg>) {
 priv fn now_line(s: State, events: Vec<Event>, mut v: ui.View<Msg>) {
     let red = v.style(ui.Style { bg: .Some(rgb(NOW)) })
     let dot = v.style(ui.Style { corners: .Circle, bg: .Some(rgb(NOW)) })
-    let time = v.style(font(13.0, ui.FACE_SEMIBOLD, NOW))
+    let time = v.style(font(13.0, ui.FACE_SEMIBOLD, NOW_TEXT))
     let free = v.style(font(12.0, ui.FACE_REGULAR, TEXT_2))
     let left = free_min(s, events)
     v.col("now", ui.Box { pad: ui.Insets { left: 0.0, top: y_of(s.now_min) - 9.0, right: 0.0, bottom: 0.0 } }) { mut v =>
@@ -398,4 +398,5 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
             details(s, mut v)
         }
     }
+    choose_colors(s.light, mut v)
 }
