@@ -51,6 +51,7 @@ The Mac week view works, light or dark as the Mac is, with real Google calendars
 - A message that Google signed an account out comes before a new version, so the new version waits until the owner signs in again.
 - What is new waits for a quiet moment, so without a connection it opens only when Google answers again.
 - A later version cannot correct a line about an older one, because the lines are in the git tags.
+- On GitHub, a pull request that changes only documents skips the `app` check, and such a push to `main` starts no check.
 
 ## The process
 Add the next stage only when the current one rarely needs correction.
