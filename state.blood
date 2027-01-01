@@ -220,7 +220,7 @@ pub fn arrived(mut s: State, id: u64, first: i64, now_s: i64, move got: Result<L
     s.loading = false
     let stale = std.mem.replace(mut s.edit.stale, false)
     let .Some(i) = s.accounts.find_index({ a => a.id == id }) else { return }
-    if stale { s.accounts[i].asked_s = 0; return }
+    if stale || s.edit.hold is .Some(_) { s.accounts[i].asked_s = 0; return }
     s.accounts[i].asked_s = now_s
     let unloaded = s.accounts[i].calendars.len() == 0 && s.accounts[i].weeks.len() == 0
     match move got {
@@ -251,17 +251,18 @@ pub fn arrived(mut s: State, id: u64, first: i64, now_s: i64, move got: Result<L
             for events in move later { s.accounts[i].weeks.insert(monday, events); monday += 7 }
         }
     }
-    s.edit.hold = .None
     reapply(mut s)
     if unloaded && s.search is .Some(q) && q.waiting.contains(id) { search_again(mut s) }
 }
 
-pub fn in_place(mut s: State, place: str) {
+pub fn in_place(mut s: State, place: str) needs { std.sys.Clock } {
     if place == "" || s.place == place { return }
     let started = s.place == ""
     s.place = place.clone()
     if started { return }
     s.edit.last = .None
+    s.edit.hold = .None
+    renew_drafts(mut s, { old => .Some(in_zone(old.event)) })
     if s.edit.now.clone() is .Some(c) { s.edit.now = .Some(Change { hidden: true, ..c }) }
     for i in 0..s.accounts.len() {
         let id = new_id(mut s)
@@ -349,6 +350,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     if msg is .Details { id, .. } && id == DRAFT { return }
     let before = s.details.clone()
     if msg != .Tick { s.details = .None }
+    if !(msg is .Tick | .Edit(.Hold { .. } | .Drag { .. })) { s.edit.hold = .None }
     let search = if msg == .Tick { Option<Search>.None } else { s.search.take() }
     if search is .Some(q) && q.waiting.len() > 0 { s.asks.push(.Find) }
     if !again && !(msg is .Tick | .Undo | .Settings | .Cancel | .Keys | .Remove(_) | .WhatsNew) { s.removed.clear() }
@@ -358,7 +360,11 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Today => { s.week = 0; s.month = 0; s.to_morning = true; s.keep_mini() }
         .Week(n) => s.step(n)
         .View(view) => s.look_at(view)
-        .Day(day) => { s.jump(day); move_draft(mut s, day, before) }
+        .Day(day) => {
+            if s.edit.draft is .Some(d) && d.old is .Some(_) && d.drop is .None { leave_draft(mut s) }
+            s.jump(day)
+            move_draft(mut s, day, before)
+        }
         .WeekOf(day) => { s.look_at(.Week); s.jump(day) }
         .Mini(n) => { s.mini += n; if s.edit.draft is .Some(_) { s.details = before } }
         .Edit(step) => edit_step(mut s, step, before, mut cmds)
