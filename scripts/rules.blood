@@ -98,8 +98,8 @@ priv fn problems(path: str, text: str) -> Vec<str> {
     let out: Vec<str> = []
     let lines = text.split("\n")
     if lines.len() > MAX_LINES + (if text.ends_with("\n") { 1 } else { 0 }) { out.push("${path}:${MAX_LINES + 1}: more than ${MAX_LINES} lines") }
-    if path.ends_with(".blood") || path.ends_with(".swift") {
-        if code_comment(text, path.ends_with(".swift")) is .Some(i) { out.push("${path}:${line_of(text, i)}: comment") }
+    if path.ends_with(".blood") || path.ends_with(".swift") || path.ends_with(".m") {
+        if code_comment(text, !path.ends_with(".blood")) is .Some(i) { out.push("${path}:${line_of(text, i)}: comment") }
     } else if path.ends_with(".jsonc") {
         if code_comment(text, true) is .Some(i) { out.push("${path}:${line_of(text, i)}: comment") }
     } else if path.ends_with(".plist") || path.ends_with(".html") {

@@ -104,8 +104,8 @@ pub fn details(s: State, mut v: ui.View<Msg>) {
     let (side, x, y) = place(d.anchor, h, win_w, win_h)
     let c = ink(e.color ?? PLAIN, false)
     let layer = v.style(ui.Style { overlay: true, blocks_input: false, opacity: if ready { 1.0 } else { 0.0 } })
-    let back = v.style(ui.Style { overlay: true, blocks_input: true, radius: RADIUS, bg: .Some(rgb(POPOVER)), glass: .Surface, border_w: 1.0, border: .Some(rgb(SELECTED)), shadow_blur: 28.0, shadow_dy: 10.0, shadow_alpha: 0.45, clip_children: true })
-    let ring = v.style(ui.Style { radius: 7.0, border_w: 1.5, border: .Some(rgb(c.strong)) })
+    let back = v.style(ui.Style { overlay: true, blocks_input: true, radius: RADIUS, bg: .Some(rgb(POPOVER)), glass: .Surface, border_w: 1.0, border: .Some(rgb(EDGE)), shadow_blur: 28.0, shadow_dy: 10.0, shadow_alpha: 0.45, clip_children: true })
+    let ring = v.style(ui.Style { radius: 7.0, border_w: 1.5, border: .Some(rgb(Paint { light: c.bar.light, ..c.strong })) })
     v.key(ui.KeyIn.Escape, ui.Mods {}, .CloseDetails)
     v.stack("details", ui.Box { h: .Fill, style: layer }) { mut v =>
         v.col("ring", ui.Box { pad: ui.Insets { left: d.anchor.x - 1.0, top: d.anchor.y - 1.0, right: 0.0, bottom: 0.0 } }) { mut v =>
@@ -121,11 +121,11 @@ pub fn details(s: State, mut v: ui.View<Msg>) {
                 close_button(mut v)
             }
         }
-        arrow(side, x, y, h, d.anchor, mut v)
+        arrow(side, x, y, h, d.anchor, s.light, mut v)
     }
 }
 
-priv fn arrow(side: Side, x: f32, y: f32, h: f32, at: ui.Rect, mut v: ui.View<Msg>) {
+priv fn arrow(side: Side, x: f32, y: f32, h: f32, at: ui.Rect, light: bool, mut v: ui.View<Msg>) {
     let reach = RADIUS + ARROW / 2.0
     let middle = std.f32.clamp(at.y + at.h / 2.0, y + reach, y + h - reach)
     let (cx, cy) = match side {
@@ -134,8 +134,8 @@ priv fn arrow(side: Side, x: f32, y: f32, h: f32, at: ui.Rect, mut v: ui.View<Ms
         .Below => (std.f32.clamp(at.x + at.w / 2.0, x + reach, x + WIDTH - reach), y)
     }
     if side is .Below && y < at.y + at.h { return }
-    let fill = rgb(POPOVER)
-    let edge = rgb(SELECTED)
+    let fill = in_mode(rgb(POPOVER), light)
+    let edge = in_mode(rgb(EDGE), light)
     v.col("arrow", ui.Box { pad: ui.Insets { left: cx - ARROW, top: cy - ARROW, right: 0.0, bottom: 0.0 } }) { mut v =>
         v.canvas_static("shape", ui.Size { w: 2.0 * ARROW, h: 2.0 * ARROW }) { mut c =>
             let (tip, a, b) = match side {
@@ -195,7 +195,7 @@ priv fn content(monday: i64, e: Event, calendar: Calendar, c: Ink, copied: bool,
 }
 
 priv fn divider(key: str, mut v: ui.View<Msg>) {
-    let thin = v.style(ui.Style { bg: .Some(rgb(SELECTED)) })
+    let thin = v.style(ui.Style { bg: .Some(rgb(EDGE)) })
     v.col(key, ui.Box { pad: ui.Insets.xy(0.0, 8.0) }) { mut v => v.rect("line", ui.Box { h: fixed(1.0), style: thin }) }
 }
 

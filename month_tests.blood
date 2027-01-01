@@ -24,7 +24,7 @@ priv fn Desk.settle(mut d: Desk) needs { ui.WindowHost } {
     }
 }
 
-priv fn Desk.spots(mut d: Desk) -> Vec<Spot> {
+fn Desk.spots(mut d: Desk) -> Vec<Spot> {
     let out: Vec<Spot> = []
     let .Some(ix) = d.r.find_slot(ui.app.MAIN) else { return out }
     let slot = d.r.take_slot(ix)
@@ -64,7 +64,7 @@ priv fn Desk.type_key(mut d: Desk, key: i32) needs { ui.WindowHost } {
     d.settle()
 }
 
-priv fn Desk.grid_top(mut d: Desk) -> f32 {
+fn Desk.grid_top(mut d: Desk) -> f32 {
     let .Some(ix) = d.r.find_slot(ui.app.MAIN) else { return 0.0 }
     let slot = d.r.take_slot(ix)
     let .Some(win) = move slot else { return 0.0 }

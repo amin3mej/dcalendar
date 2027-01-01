@@ -160,7 +160,7 @@ pub fn found(mut s: State, number: u64, id: u64, move got: Result<Hits, Problem>
     s.search = .Some(q)
 }
 
-pub fn pick(mut s: State, search: Option<Search>, i: u64) {
+pub fn open_hit(mut s: State, search: Option<Search>, i: u64) {
     let .Some(q) = search else { return }
     let hit = q.hits[i]
     let monday = hit.day - std.i64.rem_floor(hit.day + 3, 7)
@@ -194,10 +194,10 @@ priv fn reach(today: std.time.Date) -> str {
 priv fn hit_row(s: State, q: Search, i: u64, mut v: ui.View<Msg>) {
     let h = q.hits[i]
     let past = i >= q.ahead
-    let back = v.style(ui.Style { radius: 8.0, bg: if i == q.at { .Some(rgb(SELECTED)) } else { .None }, hover_bg: .Some(rgb(if i == q.at { SELECTED } else { CONTROL })), pressed_bg: .Some(rgb(SELECTED)) })
+    let back = v.style(ui.Style { radius: 8.0, bg: if i == q.at { .Some(rgb(HOVER)) } else { .None }, hover_bg: .Some(rgb(HOVER)), pressed_bg: .Some(rgb(HOVER)) })
     let bar = v.style(ui.Style { radius: 1.5, bg: .Some(rgb(ink(h.event.color ?? PLAIN, past).bar)) })
     let title = v.style(font(13.5, ui.FACE_SEMIBOLD, if past { TEXT_2 } else { TEXT }))
-    let quiet = v.style(font(12.0, ui.FACE_REGULAR, if i == q.at { TEXT_2 } else { HOUR }))
+    let quiet = v.style(font(12.0, ui.FACE_REGULAR, SOFT))
     let date = std.time.civil_from_days(h.day)
     let year = if date.year == s.today.year { "" } else { ", ${date.year}" }
     let (_, hours) = when(h.day - h.event.day, h.event)
@@ -211,7 +211,7 @@ priv fn hit_row(s: State, q: Search, i: u64, mut v: ui.View<Msg>) {
             v.text("title", fitted(h.event.title, 13.5, ui.FACE_SEMIBOLD, room, mut v), title)
             v.text("line", fitted(line, 12.0, ui.FACE_REGULAR, room, mut v), quiet)
         }
-        if h.event.series != "" { symbol(mut v, "repeats", "repeat", 16.0, 11.0, HOUR) }
+        if h.event.series != "" { symbol(mut v, "repeats", "repeat", 16.0, 11.0, SOFT) }
     }
 }
 
@@ -240,8 +240,8 @@ priv fn search_says(key: str, text: str, mut v: ui.View<Msg>) {
 pub fn search(s: State, mut v: ui.View<Msg>) {
     let .Some(q) = s.search else { return }
     let layer = v.style(ui.Style { overlay: true, blocks_input: false })
-    let back = v.style(ui.Style { overlay: true, blocks_input: true, radius: 18.0, bg: .Some(rgb(POPOVER)), glass: .Surface, border_w: 1.0, border: .Some(rgb(SELECTED)), shadow_blur: 28.0, shadow_dy: 10.0, shadow_alpha: 0.45, clip_children: true, pad: ui.Insets.all(12.0) })
-    let box_style = v.style(ui.Style { radius: 9.0, bg: .Some(rgb(GRID)), border_w: 1.0, border: .Some(rgb(SELECTED)) })
+    let back = v.style(ui.Style { overlay: true, blocks_input: true, radius: 18.0, bg: .Some(rgb(POPOVER)), glass: .Surface, border_w: 1.0, border: .Some(rgb(EDGE)), shadow_blur: 28.0, shadow_dy: 10.0, shadow_alpha: 0.45, clip_children: true, pad: ui.Insets.all(12.0) })
+    let box_style = v.style(ui.Style { radius: 9.0, bg: .Some(rgb(GRID)), border_w: 1.0, border: .Some(rgb(EDGE)) })
     let input = v.style(ui.Style { bg: .Some(rgb(GRID)), ..font(15.0, ui.FACE_REGULAR, if q.text == "" { HOUR } else { TEXT }) })
     let tap = v.style(ui.Style { corners: .Circle, hover_bg: .Some(rgb(SELECTED)), pressed_bg: .Some(rgb(SELECTED)) })
     let words = v.style(font(13.0, ui.FACE_MEDIUM, TEXT))

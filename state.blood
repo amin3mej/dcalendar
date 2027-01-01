@@ -32,6 +32,7 @@ pub struct Account {
 
 pub struct State {
     sample: bool = false
+    light: bool = false
     today: std.time.Date = std.time.Date { year: 1970, month: 1, day: 1 }
     now_min: i64 = 0
     zone: str = "", place: str = ""
@@ -354,7 +355,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Details { id, day } => if !(before is .Some(d) && d.id == id) { s.details = .Some(Details { id, day }) }
         .CloseDetails => ()
         .Search => if search is .None { open_search(mut s, mut cmds) }
-        .Pick(i) => pick(mut s, search, i)
+        .Pick(i) => open_hit(mut s, search, i)
         .Type(_) | .Look(_) | .Step(_) => ()
         .Copy { link } => { s.details = before; s.asks.push(.Copy { link }) }
         .Tick => ()
