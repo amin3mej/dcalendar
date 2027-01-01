@@ -2,7 +2,6 @@ name: CI
 
 on:
   pull_request:
-    paths-ignore: ["**.md", "design/**"]
   push:
     branches: [main]
     paths-ignore: ["**.md", "design/**"]
@@ -18,15 +17,26 @@ jobs:
   code:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    outputs:
+      docs: ${{ steps.changes.outputs.docs }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+          fetch-depth: 2
+      - name: See if only documents changed
+        id: changes
+        if: github.event_name == 'pull_request'
+        run: |
+          if git diff --quiet --no-renames HEAD^1 HEAD -- . ':!*.md' ':!design'; then
+            echo docs=true >> "$GITHUB_OUTPUT"
+          fi
       - run: scripts/toolchain
       - run: scripts/check code
 
   app:
     needs: code
+    if: needs.code.outputs.docs != 'true'
     runs-on: macos-26
     timeout-minutes: 20
     steps:
