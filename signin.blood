@@ -16,9 +16,9 @@ priv fn secret() -> str needs { std.sys.Random } fails { std.os.Errno } {
 pub fn Attempt.redirect(a: Attempt) -> str { "http://127.0.0.1:${a.port}" }
 
 /// Asks for offline access, so the login lasts, and for the account chooser, so a second account is possible.
-pub fn Attempt.url(a: Attempt, client: Client) -> str {
+pub fn Attempt.url(a: Attempt, client: Client, scopes: str) -> str {
     let challenge = std.enc.base64_str(std.crypto.sha256(a.verifier), .UrlNoPad)
-    "https://accounts.google.com/o/oauth2/v2/auth?response_type=code&client_id=${part(client.id)}&redirect_uri=${part(a.redirect())}&scope=${part("${SCOPE_CALENDARS} ${SCOPE_EVENTS}")}&state=${a.state}&code_challenge=${challenge}&code_challenge_method=S256&access_type=offline&prompt=${part("consent select_account")}"
+    "https://accounts.google.com/o/oauth2/v2/auth?response_type=code&client_id=${part(client.id)}&redirect_uri=${part(a.redirect())}&scope=${part(scopes)}&state=${a.state}&code_challenge=${challenge}&code_challenge_method=S256&access_type=offline&prompt=${part("consent select_account")}"
 }
 
 /// Reads one browser request. Anything without this attempt's own state is ignored.
@@ -35,6 +35,12 @@ pub fn Attempt.receive(a: Attempt, head: str) -> Callback {
 /// Runs one sign-in. `visit` gets the address for the browser, `stopped` says when the owner pressed Cancel.
 pub fn run_sign_in(client: Client, visit: (str) -> (), stopped: () -> bool) -> Login
     needs { http.Client, std.sys.Net, std.sys.Random, std.sys.Clock } fails { Problem } {
+    let (code, attempt) = allowed(client, "${SCOPE_CALENDARS} ${SCOPE_EVENTS}", visit, stopped)?
+    sign_in(client, code, attempt.verifier, attempt.redirect())?
+}
+
+pub fn allowed(client: Client, scopes: str, visit: (str) -> (), stopped: () -> bool) -> (str, Attempt)
+    needs { std.sys.Net, std.sys.Random, std.sys.Clock } fails { Problem } {
     let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(0), std.sys.ListenOptions { backlog: 8 }) catch { _ => fail .Google { why: "Could not open a local address for the sign-in." } }
     defer std.sys.Net.close_quiet(move listener)
     let attempt = try {
@@ -42,14 +48,14 @@ pub fn run_sign_in(client: Client, visit: (str) -> (), stopped: () -> bool) -> L
         std.sys.Net.set_nonblocking(listener, true)?
         Attempt { port: std.sys.Net.local_port(listener)?, state: secret()?, verifier: secret()? }
     } catch { _ => fail .Google { why: "Could not start the sign-in." } }
-    visit(attempt.url(client))
+    visit(attempt.url(client, scopes))
     let start = std.sys.Clock.now()
     while std.sys.Clock.now() - start < WAIT_NS {
         if stopped() { fail .None }
         match next_request(listener, attempt) {
             .Ignored => std.time.sleep(std.time.millis(50))
             .Denied => fail .Google { why: "Google did not give access." }
-            .Code { code } => return sign_in(client, code, attempt.verifier, attempt.redirect())?
+            .Code { code } => return (code.clone(), attempt.clone())
         }
     }
     fail .Google { why: "The sign-in took too long." }

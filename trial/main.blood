@@ -1,0 +1,16 @@
+namespace dcalendar.trial
+
+pub fn main() -> u8 {
+    provide {
+        std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live
+        crypto.awslc.Sys, crypto.awslc.Live, tls.awslc.Sys, tls.awslc.Live, http.DnsLookup, http.Client.Live
+    } {
+        if !std.os.args().contains("--the-owner-said-yes") {
+            std.sys.Stdio.eprintln("This opens the browser. Ask the owner first, then add --the-owner-said-yes.")
+            return 2
+        }
+        let file = "${std.sys.Env.var("HOME") ?? ""}/Library/Application Support/Dcalendar/google-client.json"
+        let good = try { dcalendar.trial_run(dcalendar.read_client(file)?)? } catch { p => dcalendar.tell(dcalendar.why(p), false) }
+        if good { 0 } else { 1 }
+    }
+}

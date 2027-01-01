@@ -38,9 +38,9 @@ priv const BUSY: [Event; 13] = [
 
 pub fn sample() -> State {
     let calendars = [
-        Calendar { id: "work", name: "Work", color: 0x9B97EF },
-        Calendar { id: "personal", name: "Personal", color: 0x5AC1A6 },
-        Calendar { id: "family", name: "Family", color: 0xFFAD5C },
+        Calendar { id: "work", name: "Work", color: 0x9B97EF, writable: true },
+        Calendar { id: "personal", name: "Personal", color: 0x5AC1A6, writable: true },
+        Calendar { id: "family", name: "Family", color: 0xFFAD5C, writable: true },
     ]
     let s = State { sample: true, today: std.time.Date { year: 2027, month: 1, day: 6 }, now_min: 620, zone: "CET" }
     let a = Account { id: 1, login: Login { email: "sample@example.com", refresh: "" }, calendars: calendars.to_vec() }
@@ -54,6 +54,9 @@ pub fn scene(name: str) -> State {
     if month_scene(name) is .Some(month) { return month.clone() }
     let s = sample()
     match name {
+        "create" | "create-more" | "create-month" | "create-calendars" | "create-days" | "create-failed" => { draft_scene(mut s, name); return s }
+        "delete" => { s.details = .Some(Details { id: id_of(s, "Dinner with parents"), day: 3, menu: true }); return s }
+        "deleted" => { delete_event(mut s, id_of(s, "Dinner with parents"), s.first()); return s }
         "details" => { s.details = .Some(Details { id: id_of(s, "Product sync"), day: 2 }); return s }
         "busy" | "details-long" | "details-all-day" | "panel" | "start" | "waiting" | "offline" | "unloaded" | "signed-out" | "settings" | "settings-removed" | "settings-empty" | "settings-many" | "unreadable" => ()
         _ => return s
@@ -105,6 +108,7 @@ priv fn id_of(s: State, title: str) -> str {
 priv fn with_details(move events: Vec<Event>) -> Vec<Event> {
     for i in 0..events.len() {
         events[i].id = "${i}"
+        events[i].own = !(events[i].title is "Product sync" | "Citron" | "Weekly planning" | "Standup")
         match events[i].title {
             "Product sync" => {
                 events[i].guests = [Guest { name: "Maya Patel", answer: .Yes }, Guest { name: "Daniel Kim", answer: .Yes }, Guest { name: "Nora de Vries", answer: .Yes }, Guest { name: "Jo Adams", answer: .Waiting }]
@@ -123,4 +127,16 @@ priv fn with_details(move events: Vec<Event>) -> Vec<Event> {
         }
     }
     events
+}
+
+priv fn draft_scene(mut s: State, name: str) {
+    if name == "create-month" { s.look_at(.Month) }
+    let day = s.first() + 3
+    s.edit.draft = .Some(Draft {
+        id: "sample", day, start: 960, end: 990, from: "16:00", to: "16:30", email: "sample@example.com", calendar: "personal", title: "Coffee with Sam"
+        more: name == "create-more", place: if name == "create-more" { "Corner café" } else { "" }
+        drop: match name { "create-calendars" => .Calendars, "create-days" => .Days, _ => .None }
+        why: if name == "create-failed" { "Not saved. No connection to Google." } else { "" }
+    })
+    show_draft(mut s, .None)
 }

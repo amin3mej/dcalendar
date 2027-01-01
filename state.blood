@@ -4,7 +4,7 @@ namespace dcalendar
 @derive(Eq) pub enum Msg {
     Today, Week(i64), Show { account: u64, cal: u64 }, Panel, Settings, SignIn, Cancel, Reload, Keys, Remove(u64), Undo, Join { link: str }
     View(View), Day(i64), WeekOf(i64), Mini(i64)
-    Details { id: str, day: u64 }, CloseDetails, Copy { link: str }
+    Details { id: str, day: u64 }, CloseDetails, Copy { link: str }, Edit(Step)
     /// Only wakes the main loop.
     Tick
 }
@@ -61,6 +61,7 @@ pub struct State {
     /// One question to Google is on its way.
     loading: bool = false
     asks: Vec<Ask> = []
+    edit: Edits = Edits {}
     /// Asks the window to scroll the grid to the morning.
     to_morning: bool = true
 }
@@ -95,6 +96,7 @@ pub fn visible_in(s: State, first: i64) -> Vec<Event> {
             if c.shown { out.push(Event { color: .Some(e.color ?? c.color), id: event_key(a, c, e), ..e.clone() }) }
         }
     }
+    if draft_in(s, first) is .Some(e) { out.push(e.clone()) }
     out
 }
 
@@ -118,7 +120,7 @@ pub fn free_min(s: State, events: Vec<Event>) -> Option<i64> {
     let next: Option<i64> = .None
     for e in events {
         let left = e.day * 1440 + e.start - now
-        if e.all_day || e.past(now) || left + s.now_min >= 1440 { continue }
+        if e.id == DRAFT || e.all_day || e.past(now) || left + s.now_min >= 1440 { continue }
         if left <= 0 { return .None }
         if next is .Some(n) && n <= left { continue }
         next = .Some(left)
@@ -240,6 +242,7 @@ pub fn arrived(mut s: State, id: u64, first: i64, now_s: i64, move got: Result<L
             for events in move later { s.accounts[i].weeks.insert(monday, events); monday += 7 }
         }
     }
+    after_load(mut s)
 }
 
 /// Takes in the place macOS is set to. In another place every loaded event has the wrong local time.
@@ -268,7 +271,7 @@ priv fn forget_weeks(mut a: Account, id: u64) {
 
 /// The one line at the bottom for everything that is not normal: text, button and what the button does.
 pub fn notice(s: State) -> Option<(str, str, Msg)> {
-    if s.sample { return .None }
+    if s.sample { return edit_line(s) }
     // First, because it is the only way to stop a sign-in.
     if s.sign_in is .Waiting { return .Some(("Finish the sign-in in your browser.", "Cancel", .Cancel)) }
     match s.keys {
@@ -278,6 +281,7 @@ pub fn notice(s: State) -> Option<(str, str, Msg)> {
         .Unsaved => return .Some(("macOS did not save your accounts. Try again before you quit.", "Try again", .Keys))
         .Ready => ()
     }
+    if edit_line(s) is .Some(line) { return .Some(line) }
     if s.unopened != "" { return .Some(("Your browser did not open the call.", "Try again", .Join { link: s.unopened.clone() })) }
     if s.removed.len() > 0 { return .Some(("Removed ${s.removed[s.removed.len() - 1].1.login.email}.", "Undo", .Undo)) }
     match s.sign_in {
@@ -303,19 +307,22 @@ pub fn notice(s: State) -> Option<(str, str, Msg)> {
     if loading { .Some(("Loading this ${word}…", "", .Tick)) } else { .None }
 }
 
-pub fn on(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     if msg is .SignIn && (s.sign_in is .Waiting || !(s.keys is .Ready | .Unsaved)) { return }
     if msg != .Tick { s.unopened = "" }
+    if msg is .Details { id, .. } && id == DRAFT { return }
     let before = s.details.clone()
     if msg != .Tick { s.details = .None }
     if !(msg is .Tick | .Undo | .Settings | .Cancel | .Keys | .Remove(_)) { s.removed.clear() }
+    if !(msg is .Tick | .Edit(_) | .Day(_) | .Mini(_)) { leave_draft(mut s) }
     match move msg {
         .Today => { s.week = 0; s.month = 0; s.to_morning = true; s.keep_mini() }
         .Week(n) => s.step(n)
         .View(view) => s.look_at(view)
-        .Day(day) => s.jump(day)
+        .Day(day) => { s.jump(day); move_draft(mut s, day, before) }
         .WeekOf(day) => { s.look_at(.Week); s.jump(day) }
-        .Mini(n) => s.mini += n
+        .Mini(n) => { s.mini += n; if s.edit.draft is .Some(_) { s.details = before } }
+        .Edit(step) => edit_step(mut s, step, before, mut cmds)
         .Show { account, cal } => {
             let shown = !s.accounts[account].calendars[cal].shown
             let id = s.accounts[account].calendars[cal].id.clone()

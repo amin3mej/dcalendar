@@ -218,9 +218,9 @@ test "only this attempt's own answer counts" {
     assert a.receive("") == .Ignored
 }
 
-test "the browser address asks for reading only, with PKCE" {
+test "the browser address asks for the list of calendars and for changing events, with PKCE" {
     // The pair of verifier and challenge from RFC 7636, appendix B.
-    let url = Attempt { port: 5000, state: "s", verifier: "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk" }.url(Client { id: "c", secret: "hidden" })
+    let url = Attempt { port: 5000, state: "s", verifier: "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk" }.url(Client { id: "c", secret: "hidden" }, "${SCOPE_CALENDARS} ${SCOPE_EVENTS}")
     assert url.contains("code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256")
-    assert url.contains("calendar.calendarlist.readonly%20") && url.contains("calendar.events.readonly&") && !url.contains("hidden")
+    assert url.contains("calendar.calendarlist.readonly%20") && url.contains("calendar.events&") && !url.contains("hidden")
 }

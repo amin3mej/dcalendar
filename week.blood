@@ -97,7 +97,11 @@ priv fn toolbar(s: State, mut v: ui.View<Msg>) {
         let tools = v.style(pill(v, 12.0))
         v.row("tools", ui.Box { w: .Hug, h: fixed(34.0), align: .Center, gap: 18.0, style: tools }) { mut v =>
             symbol(mut v, "search", "magnifyingglass", 20.0, 16.0, TEXT)
-            symbol(mut v, "add", "plus", 20.0, 17.0, TEXT)
+            v.row("add", ui.Box { w: fixed(26.0), h: fixed(26.0), align: .Center, justify: .Center, style: tap }) { mut v =>
+                v.on_click(.Edit(.New))
+                v.describe_label("New event")
+                symbol(mut v, "i", "plus", 20.0, 17.0, TEXT)
+            }
             v.row("settings", ui.Box { w: fixed(26.0), h: fixed(26.0), align: .Center, justify: .Center, style: tap }) { mut v =>
                 v.on_click(.Settings)
                 v.describe_label("Settings")
@@ -222,10 +226,10 @@ priv fn event(e: Event, w: f32, drop: f32, len: i64, now: i64, today: bool, tigh
     let h = y_of(len) - 1.0
     let short = len <= 30
     let card = v.style(ui.Style { radius: if len < 30 { 4.0 } else { 6.0 }, bg: .Some(rgb(c.fill)), clip_children: true })
-    let bar = v.style(ui.Style { radius: 1.5, bg: .Some(rgb(c.bar)) })
+    let bar = v.style(ui.Style { radius: 1.5, bg: .Some(rgb(if e.id == DRAFT { c.fill } else { c.bar })) })
     let title = v.style(font(if short { 12.0 } else { 13.2 }, ui.FACE_SEMIBOLD, c.title))
     let time = v.style(font(if short { 11.0 } else { 12.5 }, ui.FACE_TABULAR_MONO, c.time))
-    let range = "${clock(e.start)}–${clock(e.end)}"
+    let range = if e.id == DRAFT { length(e.end - e.start) } else { "${clock(e.start)}–${clock(e.end)}" }
     // 20 is only the camera, 42 only the word, as in `design/mac/08-mini-month.png`.
     let join: f32 = if e.link == "" || !today || past || len < 25 { 0.0 } else if tight { 20.0 } else if short || w < 170.0 { 42.0 } else { 62.0 }
     // Beside other events there is no room next to the title, so the button takes the place of the time.
@@ -349,6 +353,11 @@ priv fn grid(s: State, events: Vec<Event>, mut v: ui.View<Msg>) {
                 for d in 0..7i64 {
                     v.stack_ix(d.to_u64(), ui.Box { h: .Fill }) { mut v =>
                         let today = s.week == 0 && d == s.weekday()
+                        let day = s.first() + d
+                        v.col("empty", ui.Box { h: .Fill }) { mut v =>
+                            v.on_drag({ e => .Some(Msg.Edit(.Pull { day, kind: e.kind, from: minute_at(e.start_y - e.rect.y), to: minute_at(e.y - e.rect.y) })) })
+                            v.decorative()
+                        }
                         let spans: Vec<(i64, i64)> = []
                         let which: Vec<u64> = []
                         for i in 0..events.len() {
@@ -386,6 +395,8 @@ priv fn grid(s: State, events: Vec<Event>, mut v: ui.View<Msg>) {
     }
 }
 
+priv fn minute_at(y: f32) -> i64 { std.num.clamp((y / HOUR_H * 60.0).to_i64(), 0, 1439) }
+
 /// Where the scrolling grid sits in the window.
 pub fn grid_id() -> ui.Id { ui.key("root").child("app").child("body").child("week").child("grid") }
 
@@ -393,9 +404,13 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
     let back = v.style(ui.Style { bg: .Some(rgb(GRID)) })
     let events = visible(s)
     v.stack("root", ui.Box { h: .Fill, style: back }) { mut v =>
-        v.key(ui.KeyIn.Char { ch: 't' }, ui.Mods {}, .Today)
-        v.key(ui.KeyIn.Left, ui.Mods {}, .Week(-1))
-        v.key(ui.KeyIn.Right, ui.Mods {}, .Week(1))
+        if s.edit.draft is .None {
+            v.key(ui.KeyIn.Char { ch: 't' }, ui.Mods {}, .Today)
+            v.key(ui.KeyIn.Left, ui.Mods {}, .Week(-1))
+            v.key(ui.KeyIn.Right, ui.Mods {}, .Week(1))
+            v.key(ui.KeyIn.Char { ch: 'c' }, ui.Mods {}, .Edit(.New))
+            v.key(ui.KeyIn.Char { ch: 'z' }, ui.Mods { cmd: true }, if s.removed.len() > 0 { .Undo } else { .Edit(.Undo) })
+        }
         if s.details is .Some(_) {
             v.rect("outside", ui.Box { h: .Fill })
             v.on_click(.CloseDetails)

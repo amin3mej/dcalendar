@@ -1,10 +1,10 @@
 # Plan
 
 ## Where we are
-The Mac week view works in dark mode with real Google calendars, from more than one account. The month view and the mini month work too. Settings adds and removes accounts and remembers which calendars you show. Day, search and create are drawn but do nothing yet.
+The Mac week view works in dark mode with real Google calendars, from more than one account. The month view and the mini month work too. Settings adds and removes accounts and remembers which calendars you show. You can create and delete events, with Undo. Day and search are drawn but do nothing yet.
 
 ## Next
-1. Event details, create, edit, move, Undo. Edit also adds "Repeats" and the reminder to the details.
+1. Move, change the length and edit, with Undo. Then guests and repeated events, and "Repeats" and the reminder in the details. Until then these events are read-only.
 2. Search, all shortcuts, light mode.
 3. iPhone.
 
@@ -14,6 +14,10 @@ The Mac week view works in dark mode with real Google calendars, from more than 
 - A month day with more events than fit shows how many are left out. A click opens that week. Add a list of the day if that is too slow.
 - Loaded weeks stay in memory until the app quits, with their notes and guests. Keep only the newest ones if the app gets too large after long browsing.
 - Google is asked once for a whole month, with one request for each calendar. Ask for the months before and after in advance if moving feels slow.
+- Undo knows only the last change, until the app quits.
+- Notes for a new event are one line. Editing adds more lines.
+- While you drag in the grid, it does not scroll by itself.
+- Changing "this and all following" events of a repeated event is left out. Google needs two separate changes for it.
 - Tinted and clear Dock icons show as light or dark. Draw them when the owner uses that style.
 - Blood has no function for the name of a time zone, so `date` gives it.
 - Blood has no command to scroll the grid, so the app sets the offset on the open window.

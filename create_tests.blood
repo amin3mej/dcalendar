@@ -1,0 +1,569 @@
+namespace dcalendar
+
+priv fn owner() -> State {
+    let s = State { today: std.time.Date { year: 2027, month: 1, day: 6 }, now_min: 620, place: "/var/db/timezone/zoneinfo/Europe/Amsterdam", ids: 1 }
+    s.edit.seed = "5eed"
+    s.accounts.push(Account { id: 1, login: Login { email: "me@example.com", refresh: "r" } })
+    s
+}
+
+pub fn Desk.fetch(mut d: Desk) -> News needs { http.Client, std.sys.Clock, std.sys.Fs } {
+    let loads = std.sync.Channel.new<Load>(0)
+    let news = std.sync.Channel.new<News>(0)
+    let (first, weeks) = d.s.span()
+    d.s.accounts[0].asked = first
+    d.s.accounts[0].asked_weeks = weeks
+    d.s.loading = true
+    let _ = loads.send(Load { id: d.s.accounts[0].id, login: d.s.accounts[0].login.clone(), first, weeks })
+    loads.close()
+    load_worker("client", loads, news)
+    let got = news.recv() ?? News.Saved { ok: false }
+    loads.release()
+    news.release()
+    got
+}
+
+pub fn Desk.take(mut d: Desk, move item: News) needs { ui.WindowHost } {
+    if move item is .Loaded { id, first, got } { arrived(mut d.s, id, first, 1000, move got) }
+    d.settle()
+}
+
+pub fn Desk.load(mut d: Desk) needs { ui.WindowHost, http.Client, std.sys.Clock, std.sys.Fs } {
+    let got = d.fetch()
+    d.take(move got)
+}
+
+pub fn Desk.save(mut d: Desk) needs { ui.WindowHost, http.Client, std.sys.Clock, std.sys.Fs } {
+    while next_job(mut d.s) is .Some(job) {
+        let saves = std.sync.Channel.new<Job>(0)
+        let news = std.sync.Channel.new<News>(0)
+        let _ = saves.send(job)
+        saves.close()
+        save_worker("client", saves, news)
+        while news.try_recv() is .Ok(item) { if move item is .Written { got } { answered(mut d.s, move got) } }
+        saves.release()
+        news.release()
+    }
+    d.settle()
+}
+
+priv fn start() -> Desk needs { ui.WindowHost, http.Client, std.sys.Clock, std.sys.Fs } { start_on(owner().today) }
+
+priv fn start_on(today: std.time.Date) -> Desk needs { ui.WindowHost, http.Client, std.sys.Clock, std.sys.Fs } {
+    let _ = try std.sys.write_text("client", r#"{"installed":{"client_id":"c","client_secret":"s"}}"#)
+    let d = desk(State { today, ..owner() }, false)
+    d.load()
+    d
+}
+
+pub fn Desk.post(mut d: Desk, kind: u32, mods: u64, a: i64, b: i64) needs { ui.WindowHost } {
+    let _ = ui.WindowHost.post_event(d.r.window_handle(ui.app.MAIN), kind.to_u64(), mods, a, b)
+}
+
+pub fn Desk.drag(mut d: Desk, x: f32, from: f32, to: f32) needs { ui.WindowHost } {
+    d.post(ui.engine.EV_MOVE, 0, (x * 16.0).to_i64(), (from * 16.0).to_i64())
+    d.post(ui.engine.EV_DOWN, 0, (x * 16.0).to_i64(), (from * 16.0).to_i64())
+    d.settle()
+    if from != to {
+        d.post(ui.engine.EV_MOVE, 0, (x * 16.0).to_i64(), ((from + to) * 8.0).to_i64())
+        d.post(ui.engine.EV_MOVE, 0, (x * 16.0).to_i64(), (to * 16.0).to_i64())
+        d.settle()
+    }
+    d.post(ui.engine.EV_UP, 0, (x * 16.0).to_i64(), (to * 16.0).to_i64())
+    d.settle()
+}
+
+priv fn column(day: i64) -> f32 { GUTTER + (1384.0 - GUTTER) / 7.0 * (day.to_f32() + 0.5) }
+
+pub fn Desk.pull(mut d: Desk, day: i64, from: i64, to: i64) needs { ui.WindowHost } {
+    let top = d.grid_top()
+    d.drag(column(day), top + y_of(from), top + y_of(to))
+}
+
+pub fn Desk.write_text(mut d: Desk, text: str) needs { ui.WindowHost } {
+    let .Some(ix) = d.r.find_slot(ui.app.MAIN) else { return }
+    let slot = d.r.take_slot(ix)
+    if move slot is .Some(win) {
+        win.session.scene.input_with(mut d.s, ui.Input.Commit { text: text.clone() }, draw) { mut s, move msg, move cmds => on(mut s, move msg, mut cmds); move cmds }
+        d.r.restore_slot(ix, move win)
+    }
+    d.settle()
+}
+
+pub fn Desk.replace(mut d: Desk, field: str, text: str) needs { ui.WindowHost, std.test.Asserts } {
+    d.click(field)
+    d.post(ui.engine.EV_KEY, 1, 97, 0)
+    d.settle()
+    d.write_text(text)
+}
+
+pub fn Desk.undo_key(mut d: Desk) needs { ui.WindowHost } {
+    d.post(ui.engine.EV_KEY, 1, 122, 0)
+    d.settle()
+}
+
+priv const GYM: str = r#"{"id":"gym","status":"confirmed","summary":"Gym","colorId":"5","attachments":[{"title":"plan"}],"start":{"dateTime":"2027-01-05T17:00:00Z"},"end":{"dateTime":"2027-01-05T18:00:00Z"},"organizer":{"self":true}}"#
+
+priv const ME: str = "me@example.com"
+priv const HERE: str = "me%40example.com/events"
+
+priv fn body(id: str, title: str, from: str, to: str, more: str = "") -> str {
+    "{\"id\":\"${id}\",\"summary\":\"${title}\",\"start\":{\"dateTime\":\"${from}\",\"timeZone\":\"Europe/Amsterdam\"},\"end\":{\"dateTime\":\"${to}\",\"timeZone\":\"Europe/Amsterdam\"}${more},\"reminders\":{\"useDefault\":true}}"
+}
+
+priv const COFFEE: str = "POST me%40example.com/events?sendUpdates=none [no version] "
+
+priv fn coffee() -> str { "${COFFEE}${body("5eed1", "Coffee with Sam", "2027-01-07T15:00:00Z", "2027-01-07T15:30:00Z")}" }
+
+pub fn Desk.coffee(mut d: Desk) needs { ui.WindowHost } {
+    d.pull(3, 965, 965)
+    d.write_text("Coffee with Sam")
+    d.type_key(ui.engine.HOST_KEY_ENTER)
+}
+
+priv fn sent(name: str, want: Vec<str>) needs { Fake, std.test.Asserts } {
+    let got = Fake.sent()
+    std.test.assert_eq("${name}: ${std.text.join(got, "\n")}", got, want)
+}
+
+priv fn cancelled(id: str) -> bool needs { Fake } { Fake.shows(id).contains(r#""status":"cancelled""#) }
+
+test "a click, a title and Return create an event, and Command-Z takes it away again" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { FakeGoogle } {
+            let d = start()
+            defer d.r.close()
+            d.coffee()
+            assert d.shows("Coffee with Sam, 16:00–16:30") && d.shows("Created “Coffee with Sam”.") && !d.shows("Create")
+            d.save()
+            sent("create", [coffee()])
+            d.load()
+            assert d.all("Coffee with Sam, 16:00–16:30").len() == 1
+            d.undo_key()
+            assert !d.says("Coffee with Sam, ")
+            d.save()
+            sent("undo", ["DELETE ${HERE}/5eed1?sendUpdates=none [\"v1\"] "])
+            assert cancelled("5eed1")
+            d.load()
+            d.undo_key()
+            d.save()
+            sent("nothing more", [])
+        } }
+    }
+}
+
+test "dragging down or up makes a longer event in steps of 15 minutes" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { FakeGoogle } {
+            let d = start()
+            defer d.r.close()
+            d.pull(0, 542, 664)
+            d.write_text("Down")
+            d.type_key(ui.engine.HOST_KEY_ENTER)
+            d.pull(1, 840, 722)
+            d.write_text("Up")
+            d.type_key(ui.engine.HOST_KEY_ENTER)
+            assert d.shows("Down, 09:00–11:00") && d.shows("Up, 12:00–14:00")
+            d.save()
+            sent("both", [
+                "${COFFEE}${body("5eed1", "Down", "2027-01-04T08:00:00Z", "2027-01-04T10:00:00Z")}"
+                "${COFFEE}${body("5eed2", "Up", "2027-01-05T11:00:00Z", "2027-01-05T13:00:00Z")}"
+            ])
+        } }
+    }
+}
+
+test "the plus button starts at the next half hour, and letters in the title are not shortcuts" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { FakeGoogle } {
+            let d = start()
+            defer d.r.close()
+            d.click("New event")
+            assert d.s.edit.draft is .Some(x) && x.start == 630 && x.day == d.s.first() + 2
+            d.write_text("cut")
+            d.type_key(ui.engine.HOST_KEY_LEFT)
+            d.write_text("z")
+            assert d.s.week == 0 && d.s.edit.draft is .Some(x) && x.title == "cuzt"
+            d.type_key(ui.engine.HOST_KEY_ESCAPE)
+            assert d.s.edit.draft is .None && d.s.details is .None && !d.says("is not saved")
+            d.type_key(99)
+            assert d.s.edit.draft is .Some(_)
+            d.type_key(ui.engine.HOST_KEY_ENTER)
+            assert d.shows("Give the event a title first.")
+            d.save()
+            sent("nothing", [])
+        } }
+    }
+}
+
+test "more options: another day, typed times, a place and notes that Google must not read as HTML" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { FakeGoogle } {
+            let d = start()
+            defer d.r.close()
+            d.pull(3, 965, 965)
+            d.write_text("Plan")
+            d.click("Day: Thu, Jan 7")
+            d.click("January 9, 2027")
+            d.click("More options")
+            d.replace("Start", "930")
+            assert d.s.edit.draft is .Some(x) && x.from == "930" && x.to == "10:00"
+            d.replace("End", "7x")
+            d.click("Create")
+            assert d.shows("Write the time like 16:00.")
+            d.replace("End", "7")
+            d.click("Place")
+            d.write_text("Room 4")
+            d.click("Notes")
+            d.write_text("a < b & c")
+            d.click("Create")
+            d.save()
+            sent("night", ["${COFFEE}${body("5eed1", "Plan", "2027-01-09T08:30:00Z", "2027-01-10T06:00:00Z", ",\"location\":\"Room 4\",\"description\":\"a &lt; b &amp; c\"")}"])
+            d.pull(1, 965, 965)
+            d.write_text("Trip")
+            d.click("More options")
+            d.click("All day")
+            d.click("Create")
+            d.save()
+            sent("whole day", ["${COFFEE}{\"id\":\"5eed2\",\"summary\":\"Trip\",\"start\":{\"date\":\"2027-01-05\"},\"end\":{\"date\":\"2027-01-06\"},\"reminders\":{\"useDefault\":true}}"])
+            d.load()
+            assert d.shows("Trip") && d.says("Plan, 09:30")
+        } }
+    }
+}
+
+test "Delete asks nothing, and Undo brings back the same event with everything the app does not know" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { FakeGoogle } {
+            Fake.add(ME, GYM)
+            let d = start()
+            defer d.r.close()
+            d.click("Gym, 18:00–19:00")
+            d.click("More")
+            d.click("Delete")
+            assert !d.shows("Gym, 18:00–19:00") && d.shows("Deleted “Gym”.")
+            d.save()
+            sent("delete", ["DELETE ${HERE}/gym?sendUpdates=none [\"v1\"] "])
+            assert cancelled("gym")
+            d.click("Undo")
+            assert d.shows("Gym, 18:00–19:00")
+            d.save()
+            sent("undo", ["PATCH ${HERE}/gym?sendUpdates=none [\"v2\"] {\"status\":\"confirmed\"}"])
+            assert !cancelled("gym") && Fake.shows("gym").contains(r#""attachments":[{"title":"plan"}]"#) && Fake.shows("gym").contains(r#""colorId":"5""#)
+            d.load()
+            assert d.all("Gym, 18:00–19:00").len() == 1
+        } }
+    }
+}
+
+test "events with guests, repeated events, other people's events and read-only calendars cannot be deleted yet" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { FakeGoogle } {
+            let at = r#""start":{"dateTime":"2027-01-05T17:00:00Z"},"end":{"dateTime":"2027-01-05T18:00:00Z"}"#
+            Fake.calendars(r#"{"id":"me@example.com","summary":"Me","selected":true,"accessRole":"owner"},{"id":"holidays","summary":"Holidays","selected":true,"accessRole":"reader"}"#)
+            Fake.add(ME, "{\"id\":\"guests\",\"summary\":\"Guests\",\"attendees\":[{\"email\":\"sam@example.com\"}],${at}}")
+            Fake.add(ME, "{\"id\":\"weekly\",\"summary\":\"Weekly\",\"recurringEventId\":\"w\",${at}}")
+            Fake.add(ME, "{\"id\":\"theirs\",\"summary\":\"Theirs\",\"organizer\":{\"email\":\"sam@example.com\"},${at}}")
+            Fake.add(ME, "{\"id\":\"mail\",\"summary\":\"Mail\",\"eventType\":\"fromGmail\",${at}}")
+            Fake.add("holidays", "{\"id\":\"day\",\"summary\":\"Holiday\",${at}}")
+            Fake.add(ME, "{\"id\":\"mine\",\"summary\":\"Mine\",${at}}")
+            let d = start()
+            defer d.r.close()
+            for name in ["Guests", "Weekly", "Theirs", "Mail", "Holiday"] {
+                d.click("${name}, 18:00–19:00")
+                std.test.assert_eq(name, d.shows("Close") && !d.shows("More"), true)
+                d.type_key(ui.engine.HOST_KEY_ESCAPE)
+            }
+            d.click("Mine, 18:00–19:00")
+            assert d.shows("More")
+            d.type_key(ui.engine.HOST_KEY_ESCAPE)
+            d.pull(0, 965, 965)
+            d.click("Calendar: Me")
+            assert d.shows("Me") && !d.s.edit.unsaved.any({ _ => true }) && d.all("Holidays").len() == 1
+            sent("nothing", [])
+        } }
+    }
+}
+
+test "without a connection the form comes back with its text, and trying again makes one event" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { FakeGoogle } {
+            let d = start()
+            defer d.r.close()
+            d.coffee()
+            Fake.trouble([.NoConnection, .NoConnection])
+            d.save()
+            assert !d.says("Coffee with Sam, 16:00–16:30") && d.shows("Not saved. No connection to Google.")
+            assert d.s.edit.draft is .Some(x) && x.title == "Coffee with Sam"
+            d.click("Create")
+            d.save()
+            sent("twice the same", [coffee(), coffee()])
+            d.load()
+            assert d.all("Coffee with Sam, 16:00–16:30").len() == 1
+        } }
+    }
+}
+
+test "when only the answer gets lost, there is still one event, one deletion and one return" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { FakeGoogle } {
+            let d = start()
+            defer d.r.close()
+            Fake.trouble([.LostAnswer])
+            d.coffee()
+            d.save()
+            sent("create", [coffee(), "PUT ${HERE}/5eed1?sendUpdates=none [\"v1\"] ${body("5eed1", "Coffee with Sam", "2027-01-07T15:00:00Z", "2027-01-07T15:30:00Z")}"])
+            d.load()
+            assert d.all("Coffee with Sam, 16:00–16:30").len() == 1 && d.s.edit.draft is .None
+            Fake.trouble([.LostAnswer])
+            d.undo_key()
+            d.save()
+            assert cancelled("5eed1") && !d.says("is not deleted") && !d.says("Coffee with Sam, ")
+            Fake.add(ME, GYM)
+            d.load()
+            d.click("Gym, 18:00–19:00")
+            d.click("More")
+            d.click("Delete")
+            d.save()
+            Fake.trouble([.Status { code: 0 }, .LostAnswer])
+            d.click("Undo")
+            d.save()
+            assert !cancelled("gym") && d.shows("Gym, 18:00–19:00") && !d.says("is not back")
+        } }
+    }
+}
+
+test "an event that changed in Google is never deleted, also not by Undo" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { FakeGoogle } {
+            Fake.add(ME, GYM)
+            let d = start()
+            defer d.r.close()
+            Fake.touch("gym")
+            d.click("Gym, 18:00–19:00")
+            d.click("More")
+            d.click("Delete")
+            d.save()
+            assert !cancelled("gym") && d.shows("Gym, 18:00–19:00") && d.says("“Gym” changed in Google, so it was not deleted.")
+            d.coffee()
+            d.save()
+            Fake.touch("5eed1")
+            d.undo_key()
+            d.save()
+            assert !cancelled("5eed1") && d.shows("Coffee with Sam, 16:00–16:30") && d.says("“Coffee with Sam” changed in Google")
+        } }
+    }
+}
+
+test "a deletion that Google refuses puts the event back and can be tried again" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { FakeGoogle } {
+            Fake.add(ME, GYM)
+            let d = start()
+            defer d.r.close()
+            d.click("Gym, 18:00–19:00")
+            d.click("More")
+            d.click("Delete")
+            Fake.trouble([.Status { code: 503 }])
+            d.save()
+            assert d.shows("Gym, 18:00–19:00") && d.says("“Gym” is not deleted.")
+            d.click("Try again")
+            d.save()
+            assert cancelled("gym") && !d.shows("Gym, 18:00–19:00")
+        } }
+    }
+}
+
+test "an older answer that arrives late does not bring back a deleted event or hide a new one" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { FakeGoogle } {
+            Fake.add(ME, GYM)
+            let d = start()
+            defer d.r.close()
+            let old = d.fetch()
+            d.click("Gym, 18:00–19:00")
+            d.click("More")
+            d.click("Delete")
+            d.coffee()
+            d.save()
+            d.take(move old)
+            assert !d.shows("Gym, 18:00–19:00") && d.all("Coffee with Sam, 16:00–16:30").len() == 1
+            assert d.s.edit.changes.len() == 0
+            d.load()
+            assert !d.shows("Gym, 18:00–19:00") && d.all("Coffee with Sam, 16:00–16:30").len() == 1
+        } }
+    }
+}
+
+test "an event over Sunday night leaves and returns in both weeks" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { FakeGoogle } {
+            Fake.add(ME, r#"{"id":"train","summary":"Night train","start":{"dateTime":"2027-01-10T21:00:00Z"},"end":{"dateTime":"2027-01-11T05:00:00Z"}}"#)
+            let d = start()
+            defer d.r.close()
+            d.click("Month")
+            d.load()
+            let name = "Night train, 22:00–30:00"
+            std.test.assert_eq("both weeks", d.s.accounts[0].weeks.values().filter({ w => w.any({ e => e.id == "train" }) }).len(), 2)
+            d.click(d.spots().filter({ p => p.name.starts_with("Night train, ") })[0].name)
+            d.click("More")
+            d.click("Delete")
+            std.test.assert_eq("gone", d.s.accounts[0].weeks.values().filter({ w => w.any({ e => e.id == "train" }) }).len(), 0)
+            d.save()
+            d.click("Undo")
+            d.save()
+            std.test.assert_eq("back", d.s.accounts[0].weeks.values().filter({ w => w.any({ e => e.id == "train" }) }).len(), 2)
+            assert name != ""
+        } }
+    }
+}
+
+test "a click on an empty day of the month creates a timed event there" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { FakeGoogle } {
+            let d = start()
+            defer d.r.close()
+            d.click("Month")
+            d.load()
+            let days = d.spots().filter({ p => p.name == "20" })
+            let next = d.spots().filter({ p => p.name == "28" })
+            assert days.len() > 0 && next.len() > 0
+            d.drag(days[0].x + 60.0, days[0].y + 70.0, days[0].y + 70.0)
+            assert d.shows("Day: Wed, Jan 20") && d.shows("Create")
+            d.write_text("Dentist")
+            d.replace("Start", "14:15")
+            d.drag(next[0].x + 30.0, next[0].y + 70.0, next[0].y + 70.0)
+            assert d.shows("Day: Thu, Jan 28")
+            d.click("New event")
+            d.click("Title")
+            d.type_key(ui.engine.HOST_KEY_ENTER)
+            assert d.shows("Dentist, 14:15–14:45") && d.s.view is .Month
+            d.save()
+            sent("month", ["${COFFEE}${body("5eed1", "Dentist", "2027-01-28T13:15:00Z", "2027-01-28T13:45:00Z")}"])
+        } }
+    }
+}
+
+test "with an old login everything stays readable, nothing is sent, and the app asks for a new sign-in" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { FakeGoogle } {
+            Fake.add(ME, GYM)
+            Fake.permission("${SCOPE_CALENDARS} https://www.googleapis.com/auth/calendar.events.readonly")
+            let d = start()
+            defer d.r.close()
+            assert d.shows("Gym, 18:00–19:00")
+            d.coffee()
+            d.save()
+            sent("nothing", [])
+            assert d.says("Sign in once more") && d.s.edit.draft is .Some(x) && x.title == "Coffee with Sam"
+            d.type_key(ui.engine.HOST_KEY_ESCAPE)
+            d.click("Gym, 18:00–19:00")
+            d.click("More")
+            d.click("Delete")
+            d.save()
+            sent("still nothing", [])
+            assert d.shows("Gym, 18:00–19:00") && d.says("“Gym” is not deleted. Sign in once more")
+            d.click("Sign in")
+            assert d.s.sign_in is .Waiting
+        } }
+    }
+}
+
+test "the round handles change the start and the end, and another calendar can be chosen and is remembered" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { FakeGoogle } {
+            Fake.calendars(r#"{"id":"me@example.com","summary":"Me","selected":true,"accessRole":"owner"},{"id":"family","summary":"Family","selected":true,"accessRole":"writer"}"#)
+            let d = start()
+            defer d.r.close()
+            d.pull(3, 965, 965)
+            d.write_text("Dinner")
+            for (name, by) in [("Change the end", 70i64), ("Change the start", -28i64)] {
+                let spot = d.all(name)
+                assert spot.len() == 1
+                let (x, y) = (spot[0].x + 5.0, spot[0].y + 5.0)
+                d.drag(x, y, y + y_of(by))
+            }
+            assert d.s.edit.draft is .Some(x) && x.from == "15:30" && x.to == "17:45"
+            let low = d.all("Change the end")
+            d.drag(low[0].x + 5.0, low[0].y + 5.0, 9000.0)
+            assert d.s.edit.draft is .Some(x) && x.end - x.start == 1425
+            d.replace("End", "17:45")
+            d.click("Calendar: Me")
+            let choices = d.all("Family")
+            assert choices.len() == 2
+            let list = if choices[0].y > choices[1].y { 0u64 } else { 1 }
+            d.drag(choices[list].x + 9.0, choices[list].y + 9.0, choices[list].y + 9.0)
+            d.click("Create")
+            d.save()
+            sent("family", ["POST family/events?sendUpdates=none [no version] ${body("5eed1", "Dinner", "2027-01-07T14:30:00Z", "2027-01-07T16:45:00Z")}"])
+            d.click("New event")
+            assert d.shows("Calendar: Family")
+        } }
+    }
+}
+
+test "typed text survives a click somewhere else" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { FakeGoogle } {
+            Fake.add(ME, GYM)
+            let d = start()
+            defer d.r.close()
+            d.pull(3, 965, 965)
+            d.write_text("Coffee with Sam")
+            d.click("Settings")
+            d.type_key(ui.engine.HOST_KEY_ESCAPE)
+            assert d.says("“Coffee with Sam” is not saved.")
+            d.click("Open")
+            assert d.s.edit.draft is .Some(x) && x.title == "Coffee with Sam" && d.shows("Create")
+            d.pull(4, 965, 965)
+            d.type_key(ui.engine.HOST_KEY_ENTER)
+            assert d.shows("Coffee with Sam, 16:00–16:30") && d.s.edit.unsaved.len() == 0
+        } }
+    }
+}
+
+test "quitting waits for a change that is being saved, and stays open when it fails" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { FakeGoogle } {
+            let d = start()
+            defer d.r.close()
+            d.coffee()
+            d.post(ui.engine.EV_QUIT, ui.QUIT_APP.to_u64(), 0, 0)
+            d.settle()
+            assert d.s.edit.leaving && d.says("Saving your last change before closing")
+            Fake.trouble([.NoConnection, .NoConnection])
+            d.save()
+            assert !d.s.edit.leaving && d.s.edit.draft is .Some(x) && x.title == "Coffee with Sam"
+        } }
+    }
+}
+
+test "times in the hour that a clock change skips or repeats are sent as real times" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { FakeGoogle } {
+            for (date, from, to, start_z, end_z) in [(std.time.Date { year: 2027, month: 3, day: 28 }, "02:30", "03:00", "2027-03-28T01:30:00Z", "2027-03-28T02:00:00Z"), (std.time.Date { year: 2027, month: 10, day: 31 }, "02:30", "03:30", "2027-10-31T00:30:00Z", "2027-10-31T02:30:00Z")] {
+                let d = start_on(date)
+                defer d.r.close()
+                d.s.edit.seed = "${from.replace(":", "")}${to.replace(":", "")}"
+                d.type_key(99)
+                d.write_text("X")
+                d.replace("Start", from)
+                d.replace("End", to)
+                d.click("Create")
+                d.save()
+                sent("clock change", ["${COFFEE}${body("${d.s.edit.seed}1", "X", start_z, end_z)}"])
+            }
+        } }
+    }
+}
+
+test "the program for the test calendar passes against the fake Google and cleans up after nothing else" {
+    provide { std.sys.Host } {
+        provide { Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { FakeGoogle } {
+            let token = Option.Some(Token { value: "t", until_s: 9_000_000_000 })
+            let good = try trial_steps(Client { id: "c", secret: "s" }, "test", "abc", mut token)
+            assert good is .Ok(true)
+            for line in Fake.sent() { assert line.contains("test/events") && line.contains("sendUpdates=none") }
+        } }
+    }
+}
