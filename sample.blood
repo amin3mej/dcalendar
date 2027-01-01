@@ -20,7 +20,7 @@ priv const EVENTS: [Event; 13] = [
 ]
 
 /// Harder cases that the design does not show: overlaps, a night, several days, many colors.
-priv const BUSY: [Event; 11] = [
+priv const BUSY: [Event; 13] = [
     Event { day: 2, start: 675, end: 705, title: "Call with the bank", cal: 1, link: CALL },
     Event { day: 2, start: 690, end: 780, title: "Team lunch", cal: 2 },
     Event { day: 3, start: 810, end: 870, title: "Dentist", cal: 1 },
@@ -31,6 +31,8 @@ priv const BUSY: [Event; 11] = [
     Event { day: 3, start: 960, end: 1020, title: "Graphite gray", cal: 0, color: .Some(0x616161) },
     Event { day: 4, start: 600, end: 660, title: "Tomato red", cal: 0, color: .Some(0xD50000) },
     Event { day: 5, start: 780, end: 840, title: "Peacock blue", cal: 0, color: .Some(0x039BE5) },
+    Event { day: 6, start: 600, end: 605, title: "Five minutes", cal: 0 },
+    Event { day: 6, start: 606, end: 611, title: "Five more", cal: 1 },
     Event { day: 6, start: 660, end: 720, title: "Citron", cal: 0, color: .Some(0xC0CA33) },
 ]
 
@@ -41,7 +43,7 @@ pub fn sample() -> State {
         Calendar { id: "family", name: "Family", color: 0xFFAD5C },
     ]
     let s = State { sample: true, today: std.time.Date { year: 2027, month: 1, day: 6 }, now_min: 620, zone: "CET" }
-    let a = Account { email: "sample@example.com", calendars: calendars.to_vec() }
+    let a = Account { id: 1, login: Login { email: "sample@example.com", refresh: "" }, calendars: calendars.to_vec() }
     a.weeks.insert(s.first(), EVENTS.to_vec())
     s.accounts.push(move a)
     s
@@ -50,7 +52,10 @@ pub fn sample() -> State {
 /// Pictures of the parts that are not in the design. `--sample` takes one of these names.
 pub fn scene(name: str) -> State {
     let s = sample()
-    if name == "" { return s }
+    match name {
+        "busy" | "panel" | "start" | "waiting" | "offline" | "unloaded" | "signed-out" => ()
+        _ => return s
+    }
     let first = s.first()
     let events = EVENTS.to_vec()
     for e in BUSY { events.push(e.clone()) }
@@ -59,7 +64,7 @@ pub fn scene(name: str) -> State {
         "panel" => {
             s.panel = true
             s.now_min = 640
-            let b = Account { email: "second@example.com", calendars: [Calendar { id: "club", name: "Running club of the whole neighborhood", color: 0xF6BF26 }, Calendar { id: "holidays", name: "Holidays", color: 0x616161, shown: false }] }
+            let b = Account { id: 2, login: Login { email: "second@example.com", refresh: "" }, calendars: [Calendar { id: "club", name: "Running club of the whole neighborhood", color: 0xF6BF26 }, Calendar { id: "holidays", name: "Holidays", color: 0x616161, shown: false }] }
             b.weeks.insert(first, [])
             s.accounts.push(move b)
         }

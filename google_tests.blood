@@ -25,7 +25,7 @@ priv fn week_with(events: str) -> Result<Loaded, Problem> {
 
 priv fn only(events: str) -> Event {
     let .Ok(w) = week_with(events) else { assert false; return Event { day: 9, start: 0, end: 0, title: "", cal: 0 } }
-    assert w.events.len() == 1 && w.problem is .None
+    assert w.events.len() == 1 && w.failed.len() == 0
     w.events[0].clone()
 }
 
@@ -91,13 +91,13 @@ test "all pages of calendars and events are read" {
     }
 }
 
-test "a refused calendar is named and the others stay" {
+test "a refused calendar is reported and the others stay" {
     provide { PlusTwo, http.Client.Stub(http.ClientStubConfig.empty()) } {
         http.ClientStubCtrl.on_get(LIST, 200, r#"{"items":[{"id":"me@example.com","summary":"Me"},{"id":"club","summary":"Club"}]}"#)
         http.ClientStubCtrl.on_get(MINE, 200, "{\"items\":[${timed("2027-01-05T10:00:00Z", "2027-01-05T11:00:00Z", "")}]}")
         http.ClientStubCtrl.on_get("/calendar/v3/calendars/club/events", 403, "{}")
         let .Ok(w) = try load_week("t", MONDAY) else { assert false; return }
-        assert w.events.len() == 1 && w.problem == .Google { why: "Could not load “Club”." }
+        assert w.events.len() == 1 && w.failed == [1]
     }
 }
 
@@ -109,6 +109,72 @@ test "no internet and an unreadable answer are problems, never an empty week" {
     provide { PlusTwo, http.Client.Stub(http.ClientStubConfig.empty()) } {
         http.ClientStubCtrl.on_get(LIST, 200, "<html>")
         assert (try load_week("t", MONDAY)) is .Err(.Google { .. })
+    }
+}
+
+/// Amsterdam around the two changes of 2027: March 28 and October 31, both at 01:00 UTC.
+priv layer Amsterdam: std.sys.Clock {
+    fn now() -> u64 { 0 }
+    fn wall() -> std.time.Timestamp { std.time.Timestamp { ns: 0 } }
+    fn sleep(_d: std.time.Duration) { () }
+    fn zone_offset(t: std.time.Timestamp) -> i64 fails { std.sys.IoError } {
+        let s = t.ns / 1_000_000_000
+        if s >= 1806195600 && s < 1824944400 { 7200 } else { 3600 }
+    }
+}
+
+priv fn in_amsterdam(first: i64, event: str) -> Event {
+    provide { Amsterdam, http.Client.Stub(http.ClientStubConfig.empty()) } {
+        http.ClientStubCtrl.on_get(LIST, 200, ONE)
+        http.ClientStubCtrl.on_get(MINE, 200, "{\"items\":[${event}]}")
+        let .Ok(w) = try load_week("t", first) else { assert false; return Event { day: 9, start: 0, end: 0, title: "", cal: 0 } }
+        assert w.events.len() == 1
+        w.events[0].clone()
+    }
+}
+
+test "meetings survive both changes of summer time" {
+    // Sunday, October 31: 02:45 summer time to 02:15 winter time is half an hour.
+    let autumn = in_amsterdam(std.time.days_from_civil(std.time.Date { year: 2027, month: 10, day: 25 }), timed("2027-10-31T00:45:00Z", "2027-10-31T01:15:00Z", ""))
+    assert part_of(autumn, 6) == .Some((165, 195))
+    // Sunday, March 28: 01:30 to 03:30 by the clock, although it lasts one hour.
+    let spring = in_amsterdam(std.time.days_from_civil(std.time.Date { year: 2027, month: 3, day: 22 }), timed("2027-03-28T00:30:00Z", "2027-03-28T01:30:00Z", ""))
+    assert part_of(spring, 6) == .Some((90, 210))
+}
+
+test "a damaged calendar color becomes gray" {
+    for c in ["#12##34", "#zzzzzz", "red", ""] { assert calendar_color(c) == PLAIN }
+    assert calendar_color("#16A765") == 0x0B8043
+}
+
+test "a page that fails takes only its own calendar with it" {
+    provide { PlusTwo, http.Client.Stub(http.ClientStubConfig.empty()) } {
+        let events = "${MINE}?singleEvents=true&maxResults=2500&maxAttendees=1&timeMin=2027-01-03T00:00:00Z&timeMax=2027-01-12T00:00:00Z&pageToken="
+        http.ClientStubCtrl.on_get(LIST, 200, ONE)
+        page(events, "{\"items\":[${timed("2027-01-05T10:00:00Z", "2027-01-05T11:00:00Z", "")}],\"nextPageToken\":\"n\"}")
+        http.ClientStubCtrl.on(.Get, .Target { target: "${events}n" }, 503, "")
+        let .Ok(w) = try load_week("t", MONDAY) else { assert false; return }
+        assert w.events.len() == 0 && w.failed == [0]
+    }
+}
+
+test "a token that Google ended early is renewed once" {
+    provide { PlusTwo, http.Client.Stub(http.ClientStubConfig.empty()) } {
+        http.ClientStubCtrl.on_get(LIST, 401, "{}")
+        http.ClientStubCtrl.on_post("/token", 200, r#"{"access_token":"new","expires_in":3600}"#)
+        let token = Option.Some(Token { value: "old", until_s: 99 })
+        assert (try load(Client { id: "c", secret: "s" }, Login { email: "", refresh: "r" }, MONDAY, mut token)) is .Err(.SignedOut)
+        assert token is .Some(t) && t.value == "new"
+        assert http.ClientStubCtrl.request_count() == 3
+    }
+}
+
+test "Cancel works while no browser has come" {
+    provide { std.sys.Net.Live, std.sys.Random.Live, std.sys.Clock.Live, http.Client.Stub(http.ClientStubConfig.empty()) } {
+        assert (try run_sign_in(Client { id: "c", secret: "s" }, { _url => () }, { => true })) is .Err(.None)
+        let start = std.sys.Clock.now()
+        let got = try run_sign_in(Client { id: "c", secret: "s" }, { _url => () }, { => std.sys.Clock.now() - start > 200_000_000 })
+        assert got is .Err(.None)
     }
 }
 
@@ -126,7 +192,7 @@ test "an ended login asks for a new sign-in, a broken server does not" {
     assert renewed(200, r#"{"access_token":"t","expires_in":3600}"#) is .Ok(t) && t.until_s == 3540
 }
 
-priv fn signed_in(scope: str) -> Result<Login, Problem> {
+priv fn exchanged(scope: str) -> Result<Login, Problem> {
     provide { http.Client.Stub(http.ClientStubConfig.empty()) } {
         http.ClientStubCtrl.on_post("/token", 200, "{\"access_token\":\"t\",\"expires_in\":3600,\"refresh_token\":\"r\",\"scope\":\"${scope}\"}")
         http.ClientStubCtrl.on_get("${LIST}/primary", 200, r#"{"id":"me@example.com"}"#)
@@ -135,8 +201,8 @@ priv fn signed_in(scope: str) -> Result<Login, Problem> {
 }
 
 test "a sign-in needs both permissions" {
-    assert signed_in("${SCOPE_EVENTS} ${SCOPE_CALENDARS}") is .Ok(l) && l.email == "me@example.com" && l.refresh == "r"
-    assert signed_in(SCOPE_EVENTS) is .Err(.Google { .. })
+    assert exchanged("${SCOPE_EVENTS} ${SCOPE_CALENDARS}") is .Ok(l) && l.email == "me@example.com" && l.refresh == "r"
+    assert exchanged(SCOPE_EVENTS) is .Err(.Google { .. })
 }
 
 priv fn ask(a: Attempt, target: str, host: str) -> Callback { a.receive("GET ${target} HTTP/1.1\r\nHost: ${host}\r\n\r\n") }

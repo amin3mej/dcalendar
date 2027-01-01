@@ -16,12 +16,13 @@ scripts/check          # types, lint, tests, build, and a picture of the real ap
 ```
 
 ## Map
-- `main.blood`: window, main loop, and everything outside the window: clock, browser, Keychain, the two workers
+- `main.blood`: window, main loop, and everything outside the window: clock, browser, and the three workers
 - `state.blood`: what the app knows, and what each message changes
 - `week.blood`: the week view
 - `panel.blood`: accounts and calendars at the left, and the line for problems
 - `google.blood`: reads calendars and events
 - `signin.blood`: Google sign-in in the browser
+- `keychain.blood`: the saved logins
 - `theme.blood`: every color, and how a Google color becomes one of ours
 - `sample.blood`: the sample week from the design, and harder cases
 

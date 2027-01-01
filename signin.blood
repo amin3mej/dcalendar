@@ -2,7 +2,7 @@
 /// The approach follows Crypt by Anomaly. No code was copied.
 namespace dcalendar
 
-priv const WAIT_S: i64 = 300
+priv const WAIT_NS: u64 = 300_000_000_000
 priv const HEAD_MAX: u64 = 16384
 
 pub struct Attempt { port: u16, state: str, verifier: str }
@@ -38,11 +38,13 @@ pub fn run_sign_in(client: Client, visit: (str) -> (), stopped: () -> bool) -> L
     let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(0), std.sys.ListenOptions { backlog: 8 }) catch { _ => fail .Google { why: "Could not open a local address for the sign-in." } }
     defer std.sys.Net.close_quiet(move listener)
     let attempt = try {
+        // Without this, waiting for a browser that never comes would also block Cancel.
+        std.sys.Net.set_nonblocking(listener, true)?
         Attempt { port: std.sys.Net.local_port(listener)?, state: secret()?, verifier: secret()? }
     } catch { _ => fail .Google { why: "Could not start the sign-in." } }
     visit(attempt.url(client))
-    let end = now_s() + WAIT_S
-    while now_s() < end {
+    let start = std.sys.Clock.now()
+    while std.sys.Clock.now() - start < WAIT_NS {
         if stopped() { fail .None }
         match next_request(listener, attempt) {
             .Ignored => std.time.sleep(std.time.millis(50))

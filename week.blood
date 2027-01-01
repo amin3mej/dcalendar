@@ -194,20 +194,19 @@ priv fn all_day(s: State, events: Vec<Event>, mut v: ui.View<Msg>) {
     }
 }
 
-/// The part of an event that falls on day `d`, in minutes of that day. At least 15 minutes, to stay visible.
+/// The part of an event that falls on day `d`, in minutes of that day.
 pub fn part_of(e: Event, d: i64) -> Option<(i64, i64)> {
     if e.all_day { return .None }
     let from = std.num.max(e.start + (e.day - d) * 1440, 0)
     let to = std.num.min(e.end + (e.day - d) * 1440, 1440)
-    if to < from || (to == from && e.end > e.start) || from >= 1440 { return .None }
-    let start = std.num.min(from, 1425)
-    .Some((start, std.num.max(to, start + 15)))
+    if to < from || (to == from && e.end > e.start) || from >= 1440 { .None } else { .Some((from, to)) }
 }
 
 /// `w` is the width of the card. `tight` ones share their column with other events and keep only what fits beside them.
 priv fn event(e: Event, w: f32, len: i64, now: i64, today: bool, tight: bool, mut v: ui.View<Msg>) {
     let past = e.past(now)
     let c = ink(e.color ?? PLAIN, past)
+    if len < 15 { return tiny(e, c, w, len, mut v) }
     let h = y_of(len) - 1.0
     let short = len <= 30
     let card = v.style(ui.Style { radius: if len < 30 { 4.0 } else { 6.0 }, bg: .Some(rgb(c.fill)), clip_children: true })
@@ -250,6 +249,23 @@ priv fn event(e: Event, w: f32, len: i64, now: i64, today: bool, tight: bool, mu
     }
 }
 
+/// Under 15 minutes the text is taller than the event, so it stands over a strip of the true length.
+priv fn tiny(e: Event, c: Ink, w: f32, len: i64, mut v: ui.View<Msg>) {
+    let strip = v.style(ui.Style { radius: 1.0, bg: .Some(rgb(c.fill)) })
+    let bar = v.style(ui.Style { radius: 1.0, bg: .Some(rgb(c.bar)) })
+    let title = v.style(font(11.0, ui.FACE_SEMIBOLD, c.title))
+    let h = std.num.max(y_of(len) - 1.0, 2.0)
+    v.stack("card", ui.Box { h: fixed(12.0) }) { mut v =>
+        v.describe_label("${e.title}, ${clock(e.start)}–${clock(e.end)}")
+        v.rect("strip", ui.Box { h: fixed(h), style: strip })
+        v.row("line", ui.Box { h: fixed(12.0) }) { mut v =>
+            v.rect("bar", ui.Box { w: fixed(6.5), h: fixed(h), style: bar })
+            v.spacer("g", fixed(6.0), fixed(1.0))
+            v.text("title", fitted(e.title, 11.0, ui.FACE_SEMIBOLD, w - 12.5, mut v), title)
+        }
+    }
+}
+
 priv fn join_button(e: Event, c: Ink, w: f32, h: f32, mut v: ui.View<Msg>) {
     let back = v.style(ui.Style { corners: .Capsule, bg: .Some(rgb(c.strong)) })
     let word = v.style(font(if h < 26.0 { 11.5 } else { 13.0 }, ui.FACE_SEMIBOLD, GRID))
@@ -261,12 +277,12 @@ priv fn join_button(e: Event, c: Ink, w: f32, h: f32, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn now_line(s: State, mut v: ui.View<Msg>) {
+priv fn now_line(s: State, events: Vec<Event>, mut v: ui.View<Msg>) {
     let red = v.style(ui.Style { bg: .Some(rgb(NOW)) })
     let dot = v.style(ui.Style { corners: .Circle, bg: .Some(rgb(NOW)) })
     let time = v.style(font(13.0, ui.FACE_SEMIBOLD, NOW))
     let free = v.style(font(12.0, ui.FACE_REGULAR, TEXT_2))
-    let left = free_min(s)
+    let left = free_min(s, events)
     v.col("now", ui.Box { pad: ui.Insets { left: 0.0, top: y_of(s.now_min) - 9.0, right: 0.0, bottom: 0.0 } }) { mut v =>
         v.row("line", ui.Box { h: fixed(18.0), align: .Center }) { mut v =>
             v.margin_x(-3.5, 0.0)
@@ -322,11 +338,15 @@ priv fn grid(s: State, events: Vec<Event>, mut v: ui.View<Msg>) {
                         let spans: Vec<(i64, i64)> = []
                         let which: Vec<u64> = []
                         for i in 0..events.len() {
-                            if part_of(events[i], d) is .Some(p) { spans.push(p); which.push(i) }
+                            if part_of(events[i], d) is .Some(p) {
+                                // Text needs the height of 15 minutes, so shorter events next to each other go side by side.
+                                spans.push((p.0, std.num.max(p.1, p.0 + 15)))
+                                which.push(i)
+                            }
                         }
                         let places = lanes(spans)
                         for k in 0..which.len() {
-                            let (start, end) = spans[k]
+                            let .Some((start, end)) = part_of(events[which[k]], d) else { continue }
                             let (lane, count) = places[k]
                             let w = (day_w - 9.0) / count.to_f32()
                             v.col_ix(which[k], ui.Box { pad: ui.Insets { left: 4.0 + lane.to_f32() * w, top: y_of(start) + 1.0, right: 0.0, bottom: 0.0 } }) { mut v =>
@@ -334,7 +354,7 @@ priv fn grid(s: State, events: Vec<Event>, mut v: ui.View<Msg>) {
                                 v.col("lane", ui.Box { w: fixed(card) }) { mut v => event(events[which[k]], card, end - start, s.now(), today, count > 1, mut v) }
                             }
                         }
-                        if today { now_line(s, mut v) }
+                        if today { now_line(s, events, mut v) }
                     }
                 }
             }

@@ -6,10 +6,10 @@ test "overlapping events share the width, others keep it" {
     assert lanes([]).len() == 0
 }
 
-test "an event without length stays visible, also at midnight" {
+test "short events keep their true time" {
     let e = Event { day: 0, start: 600, end: 600, title: "", cal: 0 }
-    assert part_of(e, 0) == .Some((600, 615)) && part_of(e, 1) is .None
-    assert part_of(Event { day: 0, start: 1435, end: 1440, title: "", cal: 0 }, 0) == .Some((1425, 1440))
+    assert part_of(e, 0) == .Some((600, 600)) && part_of(e, 1) is .None
+    assert part_of(Event { day: 0, start: 1435, end: 1440, title: "", cal: 0 }, 0) == .Some((1435, 1440))
 }
 
 priv fn live_state() -> State {
@@ -24,7 +24,7 @@ test "an error is never shown as an empty week" {
     s.week = 1
     assert notice(s) is .Some(n) && n.0 == "Loading this week…"
     for p in [Problem.Offline, Problem.SignedOut, Problem.Google { why: "Oh." }] {
-        arrived(mut s, "sample@example.com", s.first(), .Err(p.clone()))
+        arrived(mut s, 1, s.first(), 0, .Err(p.clone()))
         assert notice(s) is .Some(n) && n.0.contains("This week is not loaded.") && n.1 != ""
     }
     s.accounts.clear()
@@ -33,20 +33,20 @@ test "an error is never shown as an empty week" {
 
 test "events stay after a problem, and hidden calendars stay hidden after an answer" {
     let s = live_state()
-    arrived(mut s, "sample@example.com", s.first(), .Err(.Offline))
+    arrived(mut s, 1, s.first(), 0, .Err(.Offline))
     assert visible(s).len() == 13
     let mine = s.accounts[0].calendars.clone()
     s.accounts[0].calendars[1].shown = false
-    arrived(mut s, "sample@example.com", s.first() + 7, .Ok(Loaded { calendars: mine.clone(), events: [], problem: .None }))
+    arrived(mut s, 1, s.first() + 7, 0, .Ok(Loaded { calendars: mine.clone(), events: [] }))
     assert !s.accounts[0].calendars[1].shown && s.accounts[0].weeks.len() == 2
     // Without the first calendar, the positions in the older weeks are wrong.
     let _ = try mine.remove(0)
-    arrived(mut s, "sample@example.com", s.first() + 7, .Ok(Loaded { calendars: mine, events: [], problem: .None }))
+    arrived(mut s, 1, s.first() + 7, 0, .Ok(Loaded { calendars: mine, events: [] }))
     assert s.accounts[0].weeks.len() == 1 && s.accounts[0].problem is .None
 }
 
 test "Google is asked again for another week, after 15 minutes, and sooner after a problem" {
-    let a = Account { email: "", asked: 7, asked_s: 1000 }
+    let a = Account { id: 1, login: Login { email: "", refresh: "" }, asked: 7, asked_s: 1000 }
     assert !due(a, 7, 1899) && due(a, 7, 1900) && due(a, 14, 1001)
     a.problem = .Offline
     assert !due(a, 7, 1059) && due(a, 7, 1060)
@@ -59,11 +59,103 @@ test "the clock decides the week, also on a Sunday" {
     assert s.weekday() == 6 && s.first() == sample().first() && s.now() == 6 * 1440 + 30
 }
 
-test "removing an account forgets its login, and Join opens its link" {
-    let s = live_state()
+priv fn act(mut s: State, move msg: Msg) {
     let cmds = ui.Cmds.new<Msg>()
-    on(mut s, .Join { link: "https://example.com" }, mut cmds)
-    on(mut s, .Remove(0), mut cmds)
-    assert s.accounts.len() == 0
-    assert s.asks == [Ask.Open { link: "https://example.com" }, Ask.Forget { email: "sample@example.com" }]
+    on(mut s, move msg, mut cmds)
+}
+
+priv fn login(email: str, refresh: str) -> Login { Login { email: email.clone(), refresh: refresh.clone() } }
+
+test "after a partial answer, the events of the calendar that failed stay" {
+    let s = live_state()
+    let mine = s.accounts[0].calendars.clone()
+    let fresh = Event { day: 1, start: 0, end: 60, title: "New", cal: 1 }
+    arrived(mut s, 1, s.first(), 0, .Ok(Loaded { calendars: mine, events: [fresh], failed: [0] }))
+    let now = visible(s)
+    // Eight from "Work" before, one new from "Personal", none from "Family".
+    assert now.len() == 9 && now.filter({ e => e.title == "New" }).len() == 1 && now.any({ e => e.title == "Product sync" })
+    assert notice(s) is .Some(n) && n.0 == "Could not load “Work”."
+}
+
+test "no free time is claimed while an account could still have a meeting" {
+    let s = live_state()
+    assert free_min(s, visible(s)) == .Some(40)
+    s.accounts.push(Account { id: 2, login: login("b@example.com", "") })
+    assert free_min(s, visible(s)) is .None
+    s.accounts[1].weeks.insert(s.first(), [])
+    assert free_min(s, visible(s)) == .Some(40)
+    s.accounts[1].problem = .Offline
+    assert free_min(s, visible(s)) is .None
+}
+
+test "nothing is saved before the saved logins were read" {
+    let s = State { keys: .Reading }
+    act(mut s, .SignIn)
+    assert s.asks.len() == 0
+    keys_read(mut s, .None)
+    act(mut s, .SignIn)
+    assert s.asks.len() == 0 && notice(s) is .Some(n) && n.2 == .Keys
+    act(mut s, .Keys)
+    assert s.asks == [Ask.ReadKeys]
+    keys_read(mut s, .Some([login("a@example.com", "1")]))
+    act(mut s, .SignIn)
+    assert s.accounts.len() == 1 && s.asks.len() == 2
+}
+
+test "a cancelled or older sign-in adds nothing" {
+    let s = State {}
+    act(mut s, .SignIn)
+    let old = s.attempt
+    act(mut s, .Cancel)
+    signed_in(mut s, old, .Ok(login("a@example.com", "1")))
+    act(mut s, .SignIn)
+    signed_in(mut s, old, .Err(.Offline))
+    assert s.accounts.len() == 0 && s.sign_in is .Waiting
+    signed_in(mut s, s.attempt, .Ok(login("a@example.com", "2")))
+    assert s.accounts.len() == 1 && s.sign_in is .Idle && s.asks.contains(Ask.SaveKeys)
+}
+
+test "a late answer to an old login does not touch the new one" {
+    let s = State {}
+    keys_read(mut s, .Some([login("a@example.com", "1")]))
+    let old = s.accounts[0].id
+    s.loading = true
+    act(mut s, .SignIn)
+    signed_in(mut s, s.attempt, .Ok(login("a@example.com", "2")))
+    arrived(mut s, old, s.first(), 0, .Err(.SignedOut))
+    assert !s.loading && s.accounts.len() == 1 && s.accounts[0].problem is .None && s.accounts[0].login.refresh == "2"
+}
+
+test "a slow account does not block the others" {
+    let s = State {}
+    keys_read(mut s, .Some([login("slow@example.com", "1"), login("b@example.com", "2")]))
+    assert next_load(s, 1000) == .Some(0)
+    s.accounts[0].asked = s.first()
+    s.loading = true
+    assert next_load(s, 1000) is .None
+    arrived(mut s, s.accounts[0].id, s.first(), 1090, .Err(.Offline))
+    assert next_load(s, 1090) == .Some(1)
+    s.accounts[1].asked = s.first()
+    s.accounts[1].asked_s = 1090
+    assert next_load(s, 1149) is .None && next_load(s, 1150) == .Some(0)
+}
+
+test "another time zone asks for every week again" {
+    let s = live_state()
+    s.accounts[0].asked = s.first()
+    s.accounts[0].asked_s = 1000
+    assert next_load(s, 1001) is .None
+    zone_changed(mut s)
+    assert s.accounts[0].weeks.len() == 0 && next_load(s, 1001) == .Some(0)
+}
+
+test "removing an account saves the shorter list, and Join asks for the browser" {
+    let s = live_state()
+    act(mut s, .Join { link: "https://example.com" })
+    act(mut s, .Remove(0))
+    assert s.accounts.len() == 0 && s.asks == [Ask.Open { link: "https://example.com" }, Ask.SaveKeys]
+}
+
+test "only known names show another sample" {
+    assert visible(scene("--headless-render")).len() == 13 && visible(scene("busy")).len() == 26
 }

@@ -1,21 +1,22 @@
 /// Opens the window and does everything outside it: clock, Google, browser and Keychain.
 namespace dcalendar
 
-priv const KEYCHAIN: str = "Dcalendar"
-priv const LOGINS: str = "google-logins"
-
 priv enum News {
-    Visit { url: str }
-    SignedIn { got: Result<Login, Problem> }
-    Loaded { email: str, first: i64, got: Result<Loaded, Problem> }
+    Visit { attempt: u64, url: str }
+    SignedIn { attempt: u64, got: Result<Login, Problem> }
+    Loaded { id: u64, first: i64, got: Result<Loaded, Problem> }
+    Keys { logins: Option<Vec<Login>> }
+    Saved { ok: bool }
 }
 
-priv struct Load { login: Login, first: i64 }
+priv struct Load { id: u64, login: Login, first: i64 }
+
+priv enum KeyJob { Read, Save { logins: Vec<Login> } }
 
 pub fn main() -> u8 {
     provide {
         std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, ui.WindowHost
-        ui.desktop.DesktopSys, ui.desktop.Host.Live, ui.desktop.KeychainSys, ui.desktop.CredentialHost.Live
+        ui.desktop.DesktopSys, ui.desktop.Host.Live, Keychain
         crypto.awslc.Sys, crypto.awslc.Live, tls.awslc.Sys, tls.awslc.Live, http.DnsLookup, http.Client.Live
     } {
         let args = std.os.args()
@@ -38,69 +39,51 @@ priv fn show(move s: State) -> u8 needs { ui.WindowHost } {
     if r.has_open_error(ui.app.MAIN) { 2 } else { 0 }
 }
 
-priv fn live() -> u8 needs { ui.WindowHost, ui.desktop.Host, ui.desktop.CredentialHost, http.Client, std.tasks.Tasks, std.sys.Net, std.sys.Random, std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } {
-    let client = read_client()
-    let s = State {}
-    let logins: Vec<Login> = []
-    match read_logins() {
-        .Ok(saved) => logins = move saved
-        .Err(why) => s.sign_in = .Failed { why }
-    }
-    for l in logins { s.accounts.push(Account { email: l.email.clone() }) }
-
+priv fn live() -> u8 needs { ui.WindowHost, ui.desktop.Host, Keychain, http.Client, std.tasks.Tasks, std.sys.Net, std.sys.Random, std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Process } {
+    let file = "${std.sys.Env.var("HOME") ?? ""}/Library/Application Support/Dcalendar/google-client.json"
+    let s = State { keys: .Reading, asks: [.ReadKeys] }
     let loads = std.sync.Channel.new<Load>(0)
-    // True starts a sign-in, false stops it.
-    let signs = std.sync.Channel.new<bool>(0)
+    // The number of a sign-in to start, or 0 to stop the running one.
+    let signs = std.sync.Channel.new<u64>(0)
+    let keys = std.sync.Channel.new<KeyJob>(0)
     let news = std.sync.Channel.new<News>(0)
     let code: u8 = scope {
-        let loader = fork { if client is .Some(c) { load_worker(c, loads, news) } }
-        let signer = fork { if client is .Some(c) { sign_worker(c, signs, news) } }
+        let loader = fork { load_worker(file, loads, news) }
+        let signer = fork { sign_worker(file, signs, news) }
+        // macOS can show a question for the Keychain, so it must not hold up the window.
+        let keeper = fork { key_worker(keys, news) }
         let r = ui.app.Runner.open<ui.app.Main, Msg>()
         defer r.close()
-        let offset: Option<i64> = .None
+        let zone: Option<(i64, i64)> = .None
+        tell_time(mut s, mut zone)
         while r.next(mut s, shell, |_, s, mut v| { draw(s, mut v) }, on) {
-            for ask in std.mem.take(mut s.asks) {
-                match ask {
-                    .SignIn => if client is .None { s.sign_in = .Failed { why: "The Google client file is missing." } } else { let _ = signs.send(true) }
-                    .Cancel => { let _ = signs.send(false) }
-                    .Open { link } => if (try ui.desktop.open_url(link)) is .Err(e) { std.sys.Stdio.eprintln("Could not open the call link: ${e}") }
-                    .Forget { email } => {
-                        logins.retain({ l => l.email != email })
-                        if !save_logins(logins) { s.sign_in = .Failed { why: "macOS did not remove the login from your Keychain." } }
-                    }
-                }
-            }
             while news.try_recv() is .Ok(item) {
                 match move item {
-                    .Visit { url } => if (try ui.desktop.open_url(url)) is .Err(_) { let _ = signs.send(false); s.sign_in = .Failed { why: "Could not open your browser." } }
-                    .Loaded { email, first, got } => { s.loading = false; arrived(mut s, email, first, move got) }
-                    .SignedIn { got } => match move got {
-                        .Ok(login) => {
-                            s.sign_in = .Idle
-                            logins.retain({ l => l.email != login.email })
-                            logins.push(login.clone())
-                            if !save_logins(logins) { s.sign_in = .Failed { why: "macOS did not save the login, so it ends when you quit." } }
-                            let known = s.accounts.find_index({ a => a.email == login.email })
-                            if known is .Some(i) { s.accounts[i].problem = .None; s.accounts[i].asked_s = 0 } else { s.accounts.push(Account { email: login.email.clone() }) }
-                        }
-                        .Err(.None) => ()
-                        .Err(.Google { why }) => s.sign_in = .Failed { why }
-                        .Err(_) => s.sign_in = .Failed { why: "No connection to Google." }
+                    .Visit { attempt, url } => if attempt == s.attempt && (try ui.desktop.open_url(url)) is .Err(_) {
+                        let _ = signs.send(0)
+                        s.attempt = 0
+                        s.sign_in = .Failed { why: "Could not open your browser." }
                     }
+                    .SignedIn { attempt, got } => signed_in(mut s, attempt, move got)
+                    .Loaded { id, first, got } => arrived(mut s, id, first, now_s(), move got)
+                    .Keys { logins } => keys_read(mut s, logins)
+                    .Saved { ok } => if !ok { s.keys = .Unsaved }
                 }
             }
-            tell_time(mut s, mut offset)
-            if !s.loading && client is .Some(_) {
-                let first = s.first()
-                let now = now_s()
-                for a in mut s.accounts {
-                    if s.loading || !due(a, first, now) { continue }
-                    let .Some(i) = logins.find_index({ l => l.email == a.email }) else { continue }
-                    a.asked = first
-                    a.asked_s = now
-                    s.loading = true
-                    let _ = loads.send(Load { login: logins[i].clone(), first })
+            for ask in std.mem.take(mut s.asks) {
+                let _ = match ask {
+                    .SignIn { attempt } => signs.send(attempt).is_ok()
+                    .Cancel => signs.send(0).is_ok()
+                    .ReadKeys => keys.send(.Read).is_ok()
+                    .SaveKeys => keys.send(.Save { logins: s.accounts.map({ a => a.login.clone() }) }).is_ok()
+                    .Open { link } => (try ui.desktop.open_url(link)).is_ok()
                 }
+            }
+            tell_time(mut s, mut zone)
+            if next_load(s, now_s()) is .Some(i) {
+                s.loading = true
+                s.accounts[i].asked = s.first()
+                let _ = loads.send(Load { id: s.accounts[i].id, login: s.accounts[i].login.clone(), first: s.first() })
             }
             r.invalidate(ui.app.MAIN)
             scroll(mut r, mut s)
@@ -108,39 +91,49 @@ priv fn live() -> u8 needs { ui.WindowHost, ui.desktop.Host, ui.desktop.Credenti
         let failed = r.has_open_error(ui.app.MAIN)
         loads.close()
         signs.close()
+        keys.close()
         loader.cancel()
         signer.cancel()
+        // Not cancelled: a login that is being saved must arrive.
+        keeper.join_ok()
         if failed { 2 } else { 0 }
     }
     loads.release()
     signs.release()
+    keys.release()
     news.release()
     code
 }
 
-priv fn load_worker(client: Client, loads: std.sync.Channel<Load>, news: std.sync.Channel<News>) needs { http.Client, std.sys.Clock } {
-    let tokens: Map<str, Token> = Map.new()
+priv fn load_worker(file: str, loads: std.sync.Channel<Load>, news: std.sync.Channel<News>) needs { http.Client, std.sys.Clock, std.sys.Fs } {
+    let tokens: Map<u64, Option<Token>> = Map.new()
     while true {
         let job = loads.recv() catch { std.sync.ChannelClosed {} => return }
-        let got: Result<Loaded, Problem> = try {
-            let held = tokens.lookup(job.login.refresh)
-            let token = if held is .Some(t) && t.until_s > now_s() { t.value.clone() } else {
-                let t = fresh_token(client, job.login)?
-                tokens.insert(job.login.refresh.clone(), t.clone())
-                t.value
-            }
-            .Ok(load_week(token, job.first)?)
-        } catch { p => .Err(p) }
-        let _ = news.send(.Loaded { email: job.login.email.clone(), first: job.first, got })
+        let token = tokens.lookup(job.id) ?? .None
+        let got: Result<Loaded, Problem> = try { .Ok(load(read_client(file)?, job.login, job.first, mut token)?) } catch { p => .Err(p) }
+        tokens.insert(job.id, token)
+        let _ = news.send(.Loaded { id: job.id, first: job.first, got })
     }
 }
 
-priv fn sign_worker(client: Client, signs: std.sync.Channel<bool>, news: std.sync.Channel<News>) needs { http.Client, std.sys.Net, std.sys.Random, std.sys.Clock } {
+priv fn sign_worker(file: str, signs: std.sync.Channel<u64>, news: std.sync.Channel<News>) needs { http.Client, std.sys.Net, std.sys.Random, std.sys.Clock, std.sys.Fs } {
     while true {
-        let start = signs.recv() catch { std.sync.ChannelClosed {} => return }
-        if !start { continue }
-        let got: Result<Login, Problem> = try run_sign_in(client, { url => let _ = news.send(.Visit { url: url.clone() }) }, { => match signs.try_recv() { .Ok(go) => !go, .Err(.Closed) => true, .Err(.Empty) => false } })
-        let _ = news.send(.SignedIn { got })
+        let attempt = signs.recv() catch { std.sync.ChannelClosed {} => return }
+        if attempt == 0 { continue }
+        let got: Result<Login, Problem> = try {
+            .Ok(run_sign_in(read_client(file)?, { url => let _ = news.send(.Visit { attempt, url: url.clone() }) }, { => !(signs.try_recv() is .Err(.Empty)) })?)
+        } catch { p => .Err(p) }
+        let _ = news.send(.SignedIn { attempt, got })
+    }
+}
+
+priv fn key_worker(keys: std.sync.Channel<KeyJob>, news: std.sync.Channel<News>) needs { Keychain } {
+    while true {
+        let job = keys.recv() catch { std.sync.ChannelClosed {} => return }
+        let _ = match job {
+            .Read => news.send(.Keys { logins: read_logins() })
+            .Save { logins } => news.send(.Saved { ok: save_logins(logins) })
+        }
     }
 }
 
@@ -148,36 +141,27 @@ priv fn sign_worker(client: Client, signs: std.sync.Channel<bool>, news: std.syn
 @derive(std.Json) priv struct ClientFile { installed: ClientKeys }
 @derive(std.Json) priv struct ClientKeys { client_id: str, client_secret: str }
 
-priv fn read_client() -> Option<Client> needs { std.sys.Fs, std.sys.Env } {
-    let home = std.sys.Env.var("HOME")?
-    let text = std.sys.Fs.read_text("${home}/Library/Application Support/Dcalendar/google-client.json") ?? return .None
-    let keys = std.json.decode<ClientFile>(text) ?? return .None
-    .Some(Client { id: keys.installed.client_id.clone(), secret: keys.installed.client_secret.clone() })
+/// Read for every job, so a file that was missing works as soon as it is there.
+priv fn read_client(file: str) -> Client needs { std.sys.Fs } fails { Problem } {
+    let missing = "The Google client file is missing or damaged."
+    let text = std.sys.Fs.read_text(file) catch { _ => fail .Google { why: missing } }
+    let keys = std.json.decode<ClientFile>(text) catch { std.json.Bad { .. } => fail .Google { why: missing } }
+    Client { id: keys.installed.client_id.clone(), secret: keys.installed.client_secret.clone() }
 }
 
-priv fn read_logins() -> Result<Vec<Login>, str> needs { ui.desktop.CredentialHost } {
-    let raw = ui.desktop.CredentialHost.get(KEYCHAIN, LOGINS) catch {
-        ui.desktop.CredentialError.NotFound => return .Ok([])
-        _ => return .Err("macOS did not let Dcalendar read your login.")
-    }
-    match try std.json.decode_bytes<Vec<Login>>(raw) { .Ok(l) => .Ok(l), .Err(_) => .Err("Your saved login is damaged.") }
-}
-
-priv fn save_logins(logins: Vec<Login>) -> bool needs { ui.desktop.CredentialHost } {
-    (try ui.desktop.CredentialHost.set(KEYCHAIN, LOGINS, std.json.encode(logins))) is .Ok(_)
-}
-
-priv fn tell_time(mut s: State, mut offset: Option<i64>) needs { std.sys.Clock, std.sys.Process } {
+/// `zone` keeps the offset from UTC now, and the one of the shown week, which can differ around summer time.
+priv fn tell_time(mut s: State, mut zone: Option<(i64, i64)>) needs { std.sys.Clock, std.sys.Process } {
     let t = std.sys.Clock.wall()
     let at = std.time.local(t) ?? std.time.utc(t)
     s.today = at.date
     s.now_min = at.time.hour.to_i64() * 60 + at.time.minute.to_i64()
-    // The name of the time zone at noon on the shown Monday. Blood has no function for the name, so `date` tells it.
-    let noon = std.time.Timestamp { ns: (s.first() * 86400 + 43200) * 1_000_000_000 }
-    let now = std.sys.Clock.zone_offset(noon) ?? 0
-    if offset == .Some(now) { return }
-    offset = .Some(now)
-    let asked = std.sys.Command { args: ["-r", "${noon.ns / 1_000_000_000}", "+%Z"], ..std.sys.command("/bin/date") }
+    let noon = s.first() * 86400 + 43200
+    let now = (std.sys.Clock.zone_offset(t) ?? 0, std.sys.Clock.zone_offset(std.time.Timestamp { ns: noon * 1_000_000_000 }) ?? 0)
+    if zone == .Some(now) { return }
+    if zone is .Some(old) && old.0 != now.0 { zone_changed(mut s) }
+    zone = .Some(now)
+    // Blood has no function for the name of a time zone, so `date` tells it.
+    let asked = std.sys.Command { args: ["-r", "${noon}", "+%Z"], ..std.sys.command("/bin/date") }
     s.zone = (std.sys.Process.run(asked) ?? return).stdout.trim()
 }
 
@@ -187,7 +171,7 @@ priv fn shell(s: State, mut sh: ui.app.Shell<ui.app.Main, Msg>) {
     })
     sh.traffic_light_inset(ui.TrafficLightInset { start: 21.0, top: 24.0 })
     // Answers from the workers wait for the next tick.
-    if !s.sample { sh.every("tick", std.time.millis(if s.loading || s.sign_in is .Waiting { 100 } else { 2000 }), .Tick) }
+    if !s.sample { sh.every("tick", std.time.millis(if s.loading || s.sign_in is .Waiting || s.keys is .Reading { 100 } else { 2000 }), .Tick) }
 }
 
 /// Blood has no command for this yet, so it sets the offset on the open window.

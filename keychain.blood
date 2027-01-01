@@ -1,0 +1,30 @@
+/// Saved Google logins in the Mac Keychain, for use from a worker.
+namespace dcalendar
+
+priv const PLACE: str = "Dcalendar"
+priv const LOGINS: str = "google-logins"
+priv const NOT_FOUND: i32 = -1
+priv const MAX: u64 = 65536
+
+/// The same C functions as `ui.desktop.KeychainSys`. Blood keeps that one off workers, but Apple's Keychain calls are thread-safe.
+pub shareable extern service Keychain {
+    fn get(place: [u8], name: [u8], mut out: [u8], mut len: u64) -> i32 = "blood_ui_desktop_cred_get"
+    fn set(place: [u8], name: [u8], secret: [u8]) -> i32 = "blood_ui_desktop_cred_set"
+}
+
+/// None when macOS refuses. That is not the same as no logins.
+pub fn read_logins() -> Option<Vec<Login>> needs { Keychain } {
+    let raw = std.bytes.Bytes.zeroed(MAX)
+    defer raw.zeroize()
+    let len: u64 = 0
+    let status = {
+        let out = raw.slice_mut(0, MAX)
+        Keychain.get(PLACE, LOGINS, mut out, mut len)
+    }
+    if status == NOT_FOUND { return .Some([]) }
+    if status != 0 || len > MAX { return .None }
+    // Damaged text holds no login that could still be saved.
+    .Some(std.json.decode_bytes<Vec<Login>>(raw.view_range(0, len)) ?? [])
+}
+
+pub fn save_logins(logins: Vec<Login>) -> bool needs { Keychain } { Keychain.set(PLACE, LOGINS, std.json.encode(logins)) == 0 }

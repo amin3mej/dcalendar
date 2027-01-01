@@ -30,10 +30,10 @@ test "times have two digits" {
 }
 
 test "free time counts only calendars that are shown" {
-    assert free_min(sample()) == .Some(40)
+    assert free_min(sample(), visible(sample())) == .Some(40)
     let s = sample()
     s.accounts[0].calendars[0].shown = false
-    assert free_min(s) == .None
+    assert free_min(s, visible(s)) == .None
 }
 
 test "pressing a calendar hides its events" {
