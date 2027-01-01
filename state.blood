@@ -2,7 +2,7 @@
 namespace dcalendar
 
 @derive(Eq) pub enum Msg {
-    Today, Week(i64), Show { account: u64, cal: u64 }, Panel, Settings, SignIn, Cancel, Reload, Keys, Remove(u64), Undo, Join { link: str }
+    Today, Week(i64), Show { account: u64, cal: u64 }, Panel, Settings, SignIn, CopySignIn, Cancel, Reload, Keys, Remove(u64), Undo, Join { link: str }
     View(View), Day(i64), WeekOf(i64), Mini(i64)
     Details { id: str, day: u64 }, CloseDetails, Copy { link: str }
     /// Only wakes the main loop.
@@ -15,6 +15,8 @@ namespace dcalendar
 @derive(Eq) pub enum Ask { SignIn { attempt: u64 }, Cancel, ReadKeys, SaveKeys, Open { link: str }, Copy { link: str } }
 
 @derive(Eq) pub enum SignIn { Idle, Waiting, Failed { why: str } }
+
+@derive(Copy, Eq) pub enum Way { Browser, Link, Copied }
 
 /// The saved logins. Nothing is saved before they were read, or a refused read would end in losing them.
 @derive(Copy, Eq) pub enum Keys { Ready, Reading, Refused, Unreadable, Unsaved }
@@ -51,6 +53,7 @@ pub struct State {
     settings: bool = false
     removed: Vec<(u64, Account)> = []
     sign_in: SignIn = .Idle
+    way: Way = .Browser
     /// A call link the browser did not open.
     unopened: str = ""
     keys: Keys = .Ready
@@ -270,7 +273,14 @@ priv fn forget_weeks(mut a: Account, id: u64) {
 pub fn notice(s: State) -> Option<(str, str, Msg)> {
     if s.sample { return .None }
     // First, because it is the only way to stop a sign-in.
-    if s.sign_in is .Waiting { return .Some(("Finish the sign-in in your browser.", "Cancel", .Cancel)) }
+    if s.sign_in is .Waiting {
+        let text = match s.way {
+            .Browser => "Finish the sign-in in your browser."
+            .Link => "Copying the sign-in link…"
+            .Copied => "Link copied. Open it in a browser on this Mac and finish within ${WAIT_NS / 60_000_000_000} minutes."
+        }
+        return .Some((text, "Cancel", .Cancel))
+    }
     match s.keys {
         .Reading => return .Some(("Opening your saved logins…", "", .Tick))
         .Refused => return .Some(("macOS did not let Dcalendar read your saved logins.", "Try again", .Keys))
@@ -281,7 +291,7 @@ pub fn notice(s: State) -> Option<(str, str, Msg)> {
     if s.unopened != "" { return .Some(("Your browser did not open the call.", "Try again", .Join { link: s.unopened.clone() })) }
     if s.removed.len() > 0 { return .Some(("Removed ${s.removed[s.removed.len() - 1].1.login.email}.", "Undo", .Undo)) }
     match s.sign_in {
-        .Failed { why } => return .Some((why.clone(), "Try again", .SignIn))
+        .Failed { why } => return .Some((why.clone(), "Try again", if s.way is .Browser { .SignIn } else { .CopySignIn }))
         .Idle | .Waiting => ()
     }
     if s.accounts.len() == 0 { return .Some(("Your calendars are not connected yet.", "Sign in with Google", .SignIn)) }
@@ -304,11 +314,13 @@ pub fn notice(s: State) -> Option<(str, str, Msg)> {
 }
 
 pub fn on(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {
-    if msg is .SignIn && (s.sign_in is .Waiting || !(s.keys is .Ready | .Unsaved)) { return }
+    if msg is .SignIn && s.sign_in is .Waiting { return }
+    if (msg is .SignIn | .CopySignIn) && !(s.keys is .Ready | .Unsaved) { return }
     if msg != .Tick { s.unopened = "" }
     let before = s.details.clone()
     if msg != .Tick { s.details = .None }
     if !(msg is .Tick | .Undo | .Settings | .Cancel | .Keys | .Remove(_)) { s.removed.clear() }
+    let way: Way = if msg is .CopySignIn { .Link } else { .Browser }
     match move msg {
         .Today => { s.week = 0; s.month = 0; s.to_morning = true; s.keep_mini() }
         .Week(n) => s.step(n)
@@ -326,7 +338,9 @@ pub fn on(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {
         }
         .Settings => s.settings = !s.settings
         .Panel => { s.panel = !s.panel; if s.panel { s.mini = s.shown_month() } }
-        .SignIn => {
+        .SignIn | .CopySignIn => {
+            if s.sign_in is .Waiting { s.asks.push(.Cancel) }
+            s.way = way
             s.sign_in = .Waiting
             s.attempt = new_id(mut s)
             s.asks.push(.SignIn { attempt: s.attempt })

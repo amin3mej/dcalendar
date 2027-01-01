@@ -12,7 +12,7 @@ A simple calendar for one person, written in [Blood](https://github.com/anomalyc
 export PATH="$HOME/.blood/bin:$PATH"
 scripts/check          # types, lint, tests, build, and a picture of the real app
 .build/dcalendar             # the live app, for the owner only
-.build/dcalendar --sample    # the sample week; `--sample busy|panel|settings|settings-empty|settings-many|settings-removed|start|waiting|offline|unloaded|unreadable|signed-out|mini|month|month-full|month-details|month-long|month-long-offline|month-panel|month-part|month-loading|month-offline|month-signed-out` shows other states
+.build/dcalendar --sample    # the sample week; `--sample busy|panel|settings|settings-empty|settings-many|settings-copied|settings-removed|start|waiting|offline|unloaded|unreadable|signed-out|mini|month|month-full|month-details|month-long|month-long-offline|month-panel|month-part|month-loading|month-offline|month-signed-out` shows other states
 scripts/app            # build .build/Dcalendar.app, with the icon and the number in the Dock
 ```
 
