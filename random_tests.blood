@@ -219,7 +219,7 @@ priv fn play(first: u64, last: u64) needs { ui.WindowHost, std.test.Asserts } {
 }
 
 priv fn round(game: u64) needs { ui.WindowHost, std.sys.Fs, std.sys.Clock, std.test.Asserts } {
-    provide { FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { FakeGoogle } {
+    provide { FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
         Fake.calendars(r#"{"id":"me@example.com","summary":"Me","selected":true,"accessRole":"owner"},{"id":"family","summary":"Family","selected":true,"accessRole":"owner"}"#)
         let p = Player { d: start(), dice: game * 7919 }
         defer p.d.r.close()

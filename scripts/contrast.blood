@@ -1,0 +1,145 @@
+namespace dcalendar.contrast
+
+priv const WORDS: f64 = 4.5
+priv const ICONS: f64 = 3.0
+priv const GOOGLE: u64 = 60
+
+pub const COLORS: [(str, dcalendar.Paint); 29] = [
+    ("GRID", dcalendar.GRID)
+    ("WEEKEND", dcalendar.WEEKEND)
+    ("PAST_WEEKEND", dcalendar.PAST_WEEKEND)
+    ("LINE", dcalendar.LINE)
+    ("NOW", dcalendar.NOW)
+    ("NOW_TEXT", dcalendar.NOW_TEXT)
+    ("TEXT", dcalendar.TEXT)
+    ("TEXT_2", dcalendar.TEXT_2)
+    ("HOUR", dcalendar.HOUR)
+    ("SOFT", dcalendar.SOFT)
+    ("CONTROL", dcalendar.CONTROL)
+    ("UNCHECKED", dcalendar.UNCHECKED)
+    ("PILL", dcalendar.PILL)
+    ("OPEN", dcalendar.OPEN)
+    ("OPEN_ICON", dcalendar.OPEN_ICON)
+    ("TRACK", dcalendar.TRACK)
+    ("SELECTED", dcalendar.SELECTED)
+    ("HOVER", dcalendar.HOVER)
+    ("CHOSEN", dcalendar.CHOSEN)
+    ("EDGE", dcalendar.EDGE)
+    ("SIDE", dcalendar.SIDE)
+    ("SIDE_LINE", dcalendar.SIDE_LINE)
+    ("SIDE_WEEK", dcalendar.SIDE_WEEK)
+    ("POPOVER", dcalendar.POPOVER)
+    ("LINK", dcalendar.LINK)
+    ("ACCEPTED", dcalendar.ACCEPTED)
+    ("ACTION", dcalendar.ACTION)
+    ("ON_ACTION", dcalendar.ON_ACTION)
+    ("SHADE", dcalendar.SHADE)
+]
+
+pub const WORDS_ON: [(str, str); 15] = [
+    ("GRID", "TEXT TEXT_2 HOUR SOFT NOW_TEXT")
+    ("WEEKEND", "TEXT TEXT_2 HOUR SOFT NOW_TEXT")
+    ("PAST_WEEKEND", "TEXT HOUR SOFT")
+    ("NOW", "GRID")
+    ("CONTROL", "TEXT TEXT_2")
+    ("PILL", "TEXT TEXT_2")
+    ("OPEN", "OPEN_ICON")
+    ("TRACK", "TEXT TEXT_2 HOUR LINK")
+    ("SELECTED", "TEXT")
+    ("HOVER", "TEXT TEXT_2 SOFT")
+    ("CHOSEN", "TEXT")
+    ("SIDE", "TEXT TEXT_2 HOUR SOFT")
+    ("SIDE_WEEK", "TEXT SOFT")
+    ("ACTION", "ON_ACTION")
+    ("POPOVER", "TEXT TEXT_2 HOUR SOFT LINK ACCEPTED")
+]
+
+pub const ICONS_ON: [(str, str); 3] = [
+    ("SELECTED", "TEXT TEXT_2 OPEN_ICON")
+    ("GRID", "NOW")
+    ("WEEKEND", "NOW")
+]
+
+priv fn color(name: str) -> Option<dcalendar.Paint> {
+    for (known, paint) in COLORS { if known == name { return .Some(paint) } }
+    .None
+}
+
+priv fn luminance(p: dcalendar.Paint, light: bool) -> f64 {
+    let c = dcalendar.in_mode(dcalendar.rgb(p), light)
+    0.2126 * c.r.to_f64() + 0.7152 * c.g.to_f64() + 0.0722 * c.b.to_f64()
+}
+
+priv fn hex(n: u32) -> str {
+    let out = ""
+    for k in 0..6u32 { let d = ((n >> (20 - k * 4)) & 15).to_u64(); out.push("0123456789ABCDEF"[d..d + 1]) }
+    out
+}
+
+priv fn compare(what: str, ink: dcalendar.Paint, ground: dcalendar.Paint, least: f64, mut bad: Vec<str>) {
+    for light in [false, true] {
+        let a = luminance(ink, light) + 0.05
+        let b = luminance(ground, light) + 0.05
+        let got = if a > b { a / b } else { b / a }
+        if got < least { bad.push("${what} in ${if light { "light" } else { "dark" }} mode: contrast ${std.f64.round(got * 100.0) / 100.0}, needs ${least}") }
+    }
+}
+
+priv fn pairs(ground: str, inks: str, least: f64, mut bad: Vec<str>) {
+    for ink in inks.split(" ") {
+        if color(ink) is .Some(a) && color(ground) is .Some(b) { compare("${ink} on ${ground}", a, b, least, mut bad) } else { bad.push("${ink} on ${ground}: no such color") }
+    }
+}
+
+priv fn event(google: u32, mut bad: Vec<str>) {
+    for past in [false, true] {
+        let c = dcalendar.ink(google, past)
+        let name = "${if past { "past event" } else { "event" }} in Google color ${hex(google)}"
+        compare("title on fill of ${name}", c.title, c.fill, WORDS, mut bad)
+        compare("time on fill of ${name}", c.time, c.fill, WORDS, mut bad)
+        compare("GRID on strong of ${name}", dcalendar.GRID, c.strong, WORDS, mut bad)
+        compare("GRID on check of ${name}", dcalendar.GRID, c.check, ICONS, mut bad)
+        for (page, paint) in [("GRID", dcalendar.GRID), ("WEEKEND", dcalendar.WEEKEND), ("PAST_WEEKEND", dcalendar.PAST_WEEKEND)] {
+            compare("title on ${page} of ${name}", c.title, paint, WORDS, mut bad)
+            compare("check on ${page} of ${name}", c.check, paint, ICONS, mut bad)
+        }
+    }
+}
+
+priv fn colors_in(text: str) -> Vec<u32> {
+    let out: Vec<u32> = []
+    let parts = text.split("0x")
+    for k in 1..parts.len() {
+        if parts[k].len() < 6 { continue }
+        let n: u32 = 0
+        let ok = true
+        for i in 0..6u64 {
+            let b = parts[k].byte(i)
+            let d: u32 = if b >= '0' && b <= '9' { (b - '0').to_u32() } else if b >= 'A' && b <= 'F' { (b - 'A').to_u32() + 10 } else { ok = false; 0 }
+            n = n * 16 + d
+        }
+        if ok { out.push(n) }
+    }
+    out
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let bad: Vec<str> = []
+        for (ground, inks) in WORDS_ON { pairs(ground, inks, WORDS, mut bad) }
+        for (ground, inks) in ICONS_ON { pairs(ground, inks, ICONS, mut bad) }
+        let theme = std.sys.Fs.read_text("theme.blood") ?? ""
+        for line in theme.split("\n") {
+            if !line.starts_with("pub const ") || !line.contains(": Paint") { continue }
+            let name = line.split(":")[0].replace("pub const ", "")
+            if color(name) is .None { bad.push("${name}: scripts/contrast.blood does not know this color yet") }
+        }
+        let parts = theme.split("pub fn todays_google_color")
+        let google = colors_in(parts[parts.len() - 1])
+        if parts.len() != 2 || google.len() != GOOGLE { bad.push("theme.blood: found ${google.len()} Google colors, expected ${GOOGLE}") }
+        for one in google { event(one, mut bad) }
+        for i in 0..4096u32 { event(((i >> 8) * 17 << 16) | ((i >> 4 & 15) * 17 << 8) | ((i & 15) * 17), mut bad) }
+        for line in bad { std.sys.Stdio.eprintln(line) }
+        if bad.len() == 0 { 0 } else { 1 }
+    }
+}

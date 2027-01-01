@@ -1,0 +1,225 @@
+namespace dcalendar
+
+pub const PATIENCE_NS: u64 = 20_000_000_000
+pub const QUIET_NS: u64 = 400_000_000
+
+pub const WORK: str = r##"{"items":[{"id":"work","summary":"Work","backgroundColor":"#9fe1e7","selected":true},{"id":"home","summary":"Home","selected":true},{"id":"old","summary":"Old","hidden":true}]}"##
+
+pub struct Route { ask: str, status: u16, body: str }
+
+pub linear struct App {
+    folder: str, port: u16 = 0, routes: Vec<Route> = [], asked: Vec<str> = [], hold: str = ""
+    google: Option<std.os.Fd> = .None, held: Option<(std.os.Fd, str)> = .None, program: Option<std.sys.IoChild> = .None
+}
+
+@derive(Copy)
+pub struct Box { x: f64, y: f64, w: f64, h: f64 }
+
+pub fn App.new(now: str) -> App needs { std.sys.Host } fails { std.sys.IoError } {
+    let folder = std.r#test.TempDir.with_prefix("dcalendar")?.keep()
+    let a = App { folder }
+    a.write("now", now)
+    a.write("google-client.json", r#"{"installed":{"client_id":"this-app","client_secret":"hush"}}"#)
+    a.write("localtime", "Europe/Amsterdam")
+    a.google_up()
+    a
+}
+
+pub fn App.write(a: App, name: str, text: str) needs { std.sys.Host } { let _ = try std.sys.write_text("${a.folder}/fake-${name}", text) }
+
+pub fn App.read(a: App, name: str) -> str needs { std.sys.Host } { std.sys.Fs.read_text("${a.folder}/fake-${name}") ?? "" }
+
+pub fn App.google_up(mut a: App) needs { std.sys.Host } {
+    let opened = try std.sys.Net.listen(std.sys.SocketAddr.localhost(a.port), std.sys.ListenOptions {})
+    let .Ok(fd) = move opened else { return }
+    let _ = try std.sys.Net.set_nonblocking(fd, true)
+    a.port = std.sys.Net.local_port(fd) ?? 0
+    if std.mem.replace(mut a.google, .Some(move fd)) is .Some(old) { std.sys.Net.close_quiet(move old) }
+}
+
+pub fn App.google_down(mut a: App) needs { std.sys.Host } {
+    if a.google.take() is .Some(fd) { std.sys.Net.close_quiet(move fd) }
+}
+
+pub fn App.start(mut a: App) needs { std.sys.Host } {
+    let command = std.sys.command("/usr/bin/env")
+    command.args = ["TZ=Europe/Amsterdam", ".build/dcalendar", "--headless-daemon", "--sample", "fake-google", a.folder.clone(), "${a.port}"]
+    let started = try std.sys.spawn_io(command, std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Inherit, own_group: false, reset_sigpipe: true })
+    let .Ok(child) = move started else { return }
+    if std.mem.replace(mut a.program, .Some(move child)) is .Some(old) { old.abort() }
+}
+
+pub fn App.kill(mut a: App) needs { std.sys.Host } {
+    if a.program.take() is .Some(child) { child.abort() }
+}
+
+pub fn App.restart(mut a: App) needs { std.sys.Host } {
+    a.kill()
+    a.write("screen", "")
+    a.start()
+}
+
+pub fn App.done(move a: App) needs { std.sys.Host } {
+    a.kill()
+    let App { folder, google, held, program, .. } = move a
+    if move google is .Some(fd) { std.sys.Net.close_quiet(move fd) }
+    if move held is .Some((fd, _)) { std.sys.Net.close_quiet(move fd) }
+    if move program is .Some(child) { child.abort() }
+    let _ = try std.sys.Fs.remove_tree(folder)
+}
+
+pub fn App.must(mut a: App, ok: bool, why: str) needs { std.sys.Host } {
+    if ok { return }
+    a.kill()
+    std.sys.Stdio.eprintln("FAILED: ${why}\nGoogle was asked:\n${std.text.join(a.asked, "\n")}\nThe window:\n${a.read("screen")}")
+    assert false
+}
+
+pub fn App.on(mut a: App, ask: str, status: u16, body: str) { a.routes.push(Route { ask: ask.clone(), status, body: body.clone() }) }
+
+pub fn App.account(mut a: App, name: str, calendars: str) {
+    a.on("refresh_token=${name}", 200, "{\"access_token\":\"${name}\",\"expires_in\":3600}")
+    a.on("${name} /calendarList?", 200, calendars)
+    a.on("${name} /events?", 200, "{}")
+}
+
+pub fn App.events(mut a: App, ask: str, events: Vec<str>) { a.on(ask, 200, "{\"items\":[${std.text.join(events, ",")}]}") }
+
+pub fn App.signed_in_as(a: App, names: Vec<str>) needs { std.sys.Host } {
+    a.write("logins", "[${std.text.join(names.map({ n => "{\"email\":\"${n}@example.com\",\"refresh\":\"${n}\"}" }), ",")}]")
+}
+
+pub fn item(title: str, from: str, to: str, more: str) -> str {
+    "{\"summary\":\"${title}\",\"start\":{\"dateTime\":\"${from}\"},\"end\":{\"dateTime\":\"${to}\"}${more}}"
+}
+
+pub fn standup() -> str { item("Standup", "2027-01-06T11:00:00+01:00", "2027-01-06T12:00:00+01:00", "") }
+
+pub fn matches(asked: str, route: str) -> bool {
+    for word in route.split(" ") { if !asked.contains(word) { return false } }
+    true
+}
+
+pub fn App.reply(mut a: App, move fd: std.os.Fd, asked: str) needs { std.sys.Host } {
+    defer std.sys.Net.close_quiet(move fd)
+    let status: u16 = 404
+    let body = "{}"
+    for r in a.routes { if matches(asked, r.ask) { status = r.status; body = r.body.clone() } }
+    let _ = try std.sys.Net.send(fd, "HTTP/1.1 ${status} X\r\nContent-Type: application/json\r\nContent-Length: ${body.len()}\r\nConnection: close\r\n\r\n${body}")
+}
+
+pub fn App.serve(mut a: App) needs { std.sys.Host } {
+    let peer = {
+        if a.google is .Some(fd) { try std.sys.Net.accept_nonblocking(fd) } else { return }
+    }
+    let .Ok(fd) = move peer else { return }
+    let _ = try std.sys.Net.set_nonblocking(fd, true)
+    let raw = std.bytes.Bytes.new()
+    let start = std.sys.Clock.now()
+    let whole = false
+    while !whole && std.sys.Clock.now() - start < 2_000_000_000 {
+        if (std.sys.Net.recv_upto(fd, mut raw, 65536) ?? 0) == 0 { std.time.sleep(std.time.millis(1)) }
+        let text = raw.to_str() ?? ""
+        let head = text.find("\r\n\r\n") ?? continue
+        let length = header(text, "content-length")
+        whole = text.len() >= head + 4 + (std.num.parse_u64(length) ?? 0)
+    }
+    let text = raw.to_str() ?? ""
+    let body = text[(text.find("\r\n\r\n") ?? 0)..text.len()].trim()
+    let asked = "${header(text, "authorization")} ${text.lines()[0]} if-match:${header(text, "if-match")} ${body}"
+    a.asked.push(asked.clone())
+    if a.hold == "" || !matches(asked, a.hold) { a.reply(move fd, asked); return }
+    a.hold = ""
+    if std.mem.replace(mut a.held, .Some((move fd, asked))) is .Some((old, _)) { std.sys.Net.close_quiet(move old) }
+}
+
+pub fn header(text: str, name: str) -> str {
+    for line in text.lines() { if std.text.ascii_lower_str(line).starts_with("${name}: ") { return line[name.len() + 2..line.len()].trim() } }
+    ""
+}
+
+pub fn App.holds(mut a: App) needs { std.sys.Host } {
+    let start = std.sys.Clock.now()
+    while a.held.is_none() && std.sys.Clock.now() - start < PATIENCE_NS { a.serve(); std.time.sleep(std.time.millis(5)) }
+    a.must(a.held.is_some(), "Google is asked for “${a.hold}”")
+}
+
+pub fn App.release(mut a: App) needs { std.sys.Host } {
+    if a.held.take() is .Some((fd, asked)) { a.reply(move fd, asked) }
+}
+
+pub fn App.boxes(a: App, text: str) -> Vec<Box> needs { std.sys.Host } {
+    let out: Vec<Box> = []
+    for line in a.read("screen").lines() {
+        let part = line.split("|")
+        if part.len() != 6 || !part[0].contains(text) { continue }
+        out.push(Box { x: std.num.parse_f64(part[2]) ?? 0.0, y: std.num.parse_f64(part[3]) ?? 0.0, w: std.num.parse_f64(part[4]) ?? 0.0, h: std.num.parse_f64(part[5]) ?? 0.0 })
+    }
+    out
+}
+
+pub fn App.shows(a: App, text: str) -> bool needs { std.sys.Host } { a.boxes(text).len() > 0 }
+
+pub fn App.box(mut a: App, text: str) -> Box needs { std.sys.Host } {
+    a.must(a.shows(text), "the window shows “${text}”")
+    let all = a.boxes(text)
+    all[0]
+}
+
+pub fn App.sees(mut a: App, text: str) needs { std.sys.Host } {
+    let start = std.sys.Clock.now()
+    while !a.shows(text) && std.sys.Clock.now() - start < PATIENCE_NS { a.serve(); std.time.sleep(std.time.millis(5)) }
+    a.must(a.shows(text), "the window shows “${text}”")
+}
+
+pub fn App.loses(mut a: App, text: str) needs { std.sys.Host } {
+    let start = std.sys.Clock.now()
+    while a.shows(text) && std.sys.Clock.now() - start < PATIENCE_NS { a.serve(); std.time.sleep(std.time.millis(5)) }
+    a.must(!a.shows(text), "the window no longer shows “${text}”")
+}
+
+pub fn App.settle(mut a: App) needs { std.sys.Host } {
+    let start = std.sys.Clock.now()
+    while std.sys.Clock.now() - start < QUIET_NS { a.serve(); std.time.sleep(std.time.millis(5)) }
+}
+
+pub fn App.gives(mut a: App, name: str, word: str) needs { std.sys.Host } {
+    let start = std.sys.Clock.now()
+    while !a.read(name).contains(word) && std.sys.Clock.now() - start < PATIENCE_NS { a.serve(); std.time.sleep(std.time.millis(5)) }
+    a.must(a.read(name).contains(word), "${name} has “${word}”, not “${a.read(name)}”")
+}
+
+pub fn App.drops(mut a: App, name: str, word: str) needs { std.sys.Host } {
+    let start = std.sys.Clock.now()
+    while a.read(name).contains(word) && std.sys.Clock.now() - start < PATIENCE_NS { a.serve(); std.time.sleep(std.time.millis(5)) }
+    a.must(!a.read(name).contains(word), "${name} no longer has “${word}”")
+}
+
+pub fn App.tell(mut a: App, order: str) needs { std.sys.Host } {
+    a.write("order", order)
+    let start = std.sys.Clock.now()
+    while a.read("order") != "" && std.sys.Clock.now() - start < PATIENCE_NS { a.serve(); std.time.sleep(std.time.millis(5)) }
+    a.must(a.read("order") == "", "the window takes “${order}”")
+}
+
+pub fn App.asked_times(a: App, ask: str) -> u64 { a.asked.filter({ k => matches(k, ask) }).len() }
+
+pub fn App.browser(a: App, query: str, good_state: bool) -> str needs { std.sys.Host } {
+    let asked = a.read("visited").replace("?", "&")
+    let port = std.num.parse_u64((std.url.query_param(asked, "redirect_uri") ?? "").replace("http://127.0.0.1:", "")) ?? 0
+    let state = if good_state { std.url.query_param(asked, "state") ?? "" } else { "wrong" }
+    let opened = try std.sys.Net.connect(std.sys.SocketAddr.localhost(port.to_u16()), .None)
+    let .Ok(fd) = move opened else { return "no answer" }
+    defer std.sys.Net.close_quiet(move fd)
+    let _ = try std.sys.Net.send(fd, "GET /?state=${state}&${query} HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\n\r\n")
+    let raw = std.bytes.Bytes.new()
+    while (std.sys.Net.recv_upto(fd, mut raw, 65536) ?? 0) > 0 { () }
+    raw.to_str() ?? ""
+}
+
+pub fn App.accept_sign_in(mut a: App, name: str, scope: str) {
+    a.on("grant_type=authorization_code", 200, "{\"access_token\":\"${name}\",\"expires_in\":3600,\"refresh_token\":\"${name}\",\"scope\":\"${scope}\"}")
+    a.on("${name} /calendarList/primary", 200, "{\"id\":\"ana@example.com\"}")
+}
+
+pub fn near(a: f64, b: f64) -> bool { std.f64.abs(a - b) < 0.6 }

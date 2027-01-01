@@ -1,4 +1,3 @@
-/// Opens the window and does everything outside it: clock, Google, browser and Keychain.
 namespace dcalendar
 
 priv enum News {
@@ -9,6 +8,7 @@ priv enum News {
     Keys { got: Result<Vec<Login>, Keys> }
     Saved { ok: bool }
     Written { got: Outcome }
+    Found { number: u64, id: u64, got: Result<Hits, Problem> }
 }
 
 priv struct Load { id: u64, login: Login, first: i64, weeks: i64 }
@@ -16,26 +16,38 @@ priv struct Load { id: u64, login: Login, first: i64, weeks: i64 }
 priv enum KeyJob { Read, Save { logins: Vec<Login> } }
 
 pub fn main() -> u8 {
+    let args = provide { std.sys.Host } { std.os.args() }
+    let flag = args.find_index({ a => a == "--sample" })
+    if flag is .Some(i) && args.get_cloned(i + 1) == .Some("fake-google") && args.contains("--headless-daemon") {
+        let folder = args.get_cloned(i + 2) ?? ""
+        let port = args.get_cloned(i + 3) ?? ""
+        return provide {
+            std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, ui.WindowHost
+            FakeFs(folder), FakeClock, FileSafe, ui.desktop.Host.Memory, FakeBrowser, Look
+            crypto.awslc.Sys, crypto.awslc.Live, tls.awslc.Sys, tls.awslc.Live, http.LiteralLookup
+            http.Client.Reactor(http.ClientReactorConfig { allow_http: true, allow_private_ips: true }), FakeGoogle(port)
+        } { live(true) }
+    }
     provide {
         std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, ui.WindowHost
-        ui.desktop.DesktopSys, ui.desktop.Host.Live, Keychain, MacSafe, Kernel
+        ui.desktop.DesktopSys, ui.desktop.Host.Live, Keychain, MacSafe, Kernel, Look
         crypto.awslc.Sys, crypto.awslc.Live, tls.awslc.Sys, tls.awslc.Live, http.DnsLookup, http.Client.Live
     } {
-        let args = std.os.args()
-        // Pictures always use the sample week, so real events can never end up in one.
-        let flag = args.find_index({ a => a == "--sample" })
+        if args.contains("--headless-render") { Look.force(if args.contains("--light") { 1 } else { 0 }) }
         if flag is .Some(i) { return show(scene(args.get_cloned(i + 1) ?? "")) }
         if args.contains("--headless-render") || !is_installed() { return show(sample()) }
-        live()
+        live(false)
     }
 }
 
-/// The sample week: no clock, no network, no Keychain.
-priv fn show(move s: State) -> u8 needs { ui.WindowHost, std.sys.Stdio } {
+priv fn show(move s: State) -> u8 needs { ui.WindowHost, std.sys.Stdio, Look } {
     let r = ui.app.Runner.open<ui.app.Main, Msg>()
     defer r.close()
     let told = false
+    look(r, mut s)
     while r.next(mut s, shell, |_, s, mut v| { draw(s, mut v) }, on) {
+        look(r, mut s)
+        if s.asks.contains(.Find) { sample_answer(mut s) }
         s.asks.clear()
         if !told { told = true; std.sys.Stdio.eprintln("Dcalendar shows sample data.") }
         follow(mut r, mut s)
@@ -45,36 +57,42 @@ priv fn show(move s: State) -> u8 needs { ui.WindowHost, std.sys.Stdio } {
     if r.has_open_error(ui.app.MAIN) { 2 } else { 0 }
 }
 
-priv fn live() -> u8 needs { ui.WindowHost, ui.desktop.Host, Safe, http.Client, std.tasks.Tasks, std.sys.Net, std.sys.Random, std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Process } {
+priv fn live(fakes: bool) -> u8 needs { ui.WindowHost, ui.desktop.Host, Look, Safe, http.Client, std.tasks.Tasks, std.sys.Net, std.sys.Random, std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Process } {
     let file = "${std.sys.Env.var("HOME") ?? ""}/Library/Application Support/Dcalendar/google-client.json"
     let s = State { keys: .Reading, asks: [.ReadKeys] }
     s.edit.seed = std.enc.hex_str(std.sys.Random.bytes(16) ?? return 2)
     let loads = std.sync.Channel.new<Load>(0)
-    // The number of a sign-in to start, or 0 to stop the running one.
     let signs = std.sync.Channel.new<u64>(0)
     let keys = std.sync.Channel.new<KeyJob>(0)
     let saves = std.sync.Channel.new<Job>(0)
+    let queries = std.sync.Channel.new<Query>(0)
     let news = std.sync.Channel.new<News>(0)
     let code: u8 = scope {
         let loader = fork { load_worker(file, loads, news) }
         let saver = fork { save_worker(file, saves, news) }
+        let finder = fork { search_worker(file, queries, news) }
         let signer = fork { sign_worker(file, signs, news) }
-        // macOS can show a question for the Keychain, so it must not hold up the window.
         let keeper = fork { key_worker(keys, news) }
         let r = ui.app.Runner.open<ui.app.Main, Msg>()
         defer r.close()
         let zone: Option<(str, i64)> = .None
+        let outside = Outside {}
         tell_time(mut s, mut zone)
+        look(r, mut s)
         while r.next(mut s, shell, |_, s, mut v| { draw(s, mut v) }, on) {
-            while news.try_recv() is .Ok(item) {
+            look(r, mut s)
+            while outside.step is .Idle && news.try_recv() is .Ok(item) {
                 match move item {
-                    .Visit { attempt, url } => provide { MacClipboard(r.window_handle(ui.app.MAIN)) } { visit(mut s, attempt, url, signs) }
+                    .Visit { attempt, url } => if fakes { provide { FileClipboard } { visit(mut s, attempt, url, signs) } } else {
+                        provide { MacClipboard(r.window_handle(ui.app.MAIN)) } { visit(mut s, attempt, url, signs) }
+                    }
                     .Answered { attempt } => answered(mut s, attempt)
                     .SignedIn { attempt, got } => signed_in(mut s, attempt, move got)
                     .Loaded { id, first, got } => arrived(mut s, id, first, now_s(), move got)
                     .Keys { got } => keys_read(mut s, got)
                     .Saved { ok } => s.keys = if ok { .Ready } else { .Unsaved }
                     .Written { got } => google_answered(mut s, move got)
+                    .Found { number, id, got } => found(mut s, number, id, move got)
                 }
             }
             for ask in std.mem.take(mut s.asks) {
@@ -83,7 +101,10 @@ priv fn live() -> u8 needs { ui.WindowHost, ui.desktop.Host, Safe, http.Client, 
                     .Cancel => signs.send(0).is_ok()
                     .ReadKeys => keys.send(.Read).is_ok()
                     .SaveKeys => keys.send(.Save { logins: s.accounts.map({ a => a.login.clone() }) }).is_ok()
-                    .Copy { link } => provide { MacClipboard(r.window_handle(ui.app.MAIN)) } { copy_link(mut s, link) }
+                    .Find => queries.send(question(s)).is_ok()
+                    .Copy { link } => if fakes { provide { FileClipboard } { copy_link(mut s, link) } } else {
+                        provide { MacClipboard(r.window_handle(ui.app.MAIN)) } { copy_link(mut s, link) }
+                    }
                     .Open { link } => {
                         let ok = (try ui.desktop.open_url(link)).is_ok()
                         if !ok { s.unopened = link.clone() }
@@ -106,25 +127,39 @@ priv fn live() -> u8 needs { ui.WindowHost, ui.desktop.Host, Safe, http.Client, 
             r.invalidate(ui.app.MAIN)
             follow(mut r, mut s)
             scroll(mut r, mut s)
+            if fakes { from_outside(mut r, mut outside) }
         }
         let failed = r.has_open_error(ui.app.MAIN)
         loads.close()
+        queries.close()
         signs.close()
         keys.close()
         saves.close()
         loader.cancel()
+        finder.cancel()
         signer.cancel()
-        // Not cancelled: a login that is being saved must arrive.
         keeper.join_ok()
         saver.join_ok()
         if failed { 2 } else { 0 }
     }
     loads.release()
+    queries.release()
     signs.release()
     keys.release()
     saves.release()
     news.release()
     code
+}
+
+extern service Look {
+    fn light() -> i32 = "dcalendar_look_light"
+    fn watch(window: u64) = "dcalendar_look_watch"
+    fn force(light: i32) = "dcalendar_look_force"
+}
+
+priv fn look(r: ui.app.Runner<ui.app.Main, Msg>, mut s: State) needs { Look } {
+    Look.watch(r.window_handle(ui.app.MAIN))
+    s.light = Look.light() == 1
 }
 
 priv fn visit(mut s: State, attempt: u64, url: str, signs: std.sync.Channel<u64>) needs { ui.desktop.Host, Clipboard, std.sys.Clock } {
@@ -187,11 +222,9 @@ priv fn key_worker(keys: std.sync.Channel<KeyJob>, news: std.sync.Channel<News>)
     }
 }
 
-/// The client file that Google gives for a desktop app. It stays outside the repo.
 @derive(std.Json) priv struct ClientFile { installed: ClientKeys }
 @derive(std.Json) priv struct ClientKeys { client_id: str, client_secret: str }
 
-/// Read for every job, so a file that was missing works as soon as it is there.
 pub fn read_client(file: str) -> Client needs { std.sys.Fs } fails { Problem } {
     let missing = "The Google client file is missing or damaged."
     let text = std.sys.Fs.read_text(file) catch { _ => fail .Google { why: missing } }
@@ -199,7 +232,6 @@ pub fn read_client(file: str) -> Client needs { std.sys.Fs } fails { Problem } {
     Client { id: keys.installed.client_id.clone(), secret: keys.installed.client_secret.clone() }
 }
 
-/// `zone` keeps what the name of the zone was asked for: the place, and the shown week's offset from UTC, which changes with summer time.
 priv fn tell_time(mut s: State, mut zone: Option<(str, i64)>) needs { std.sys.Clock, std.sys.Process, std.sys.Fs } {
     let t = std.sys.Clock.wall()
     let at = std.time.local(t) ?? std.time.utc(t)
@@ -211,7 +243,6 @@ priv fn tell_time(mut s: State, mut zone: Option<(str, i64)>) needs { std.sys.Cl
     let now = (s.place.clone(), std.sys.Clock.zone_offset(std.time.Timestamp { ns: noon * 1_000_000_000 }) ?? 0)
     if zone is .Some(old) && old == now { return }
     zone = .Some(now)
-    // Blood has no function for the name of a time zone, so `date` tells it.
     let asked = std.sys.Command { args: ["-r", "${noon}", "+%Z"], ..std.sys.command("/bin/date") }
     s.zone = (std.sys.Process.run(asked) ?? return).stdout.trim()
 }
@@ -220,14 +251,14 @@ priv fn shell(s: State, mut sh: ui.app.Shell<ui.app.Main, Msg>) {
     let busy = s.edit.busy() && !s.sample
     sh.window_with(ui.app.MAIN, "Dcalendar", ui.app.WindowSpec {
         kind: .Standard { initial_size: ui.Size { w: 1384.0, h: 852.0 }, min: .Some(ui.Size { w: 1180.0, h: 480.0 }), toolbar: .Unified {}, close: if busy { .Ask } else { .Close } }
+        theme: if s.light { .Light } else { .Dark }
     })
     sh.traffic_light_inset(ui.TrafficLightInset { start: 21.0, top: 24.0 })
     if busy {
         sh.on_close(.Edit(.Quit))
         sh.on_quit(.Edit(.Quit))
     }
-    // Answers from the workers wait for the next tick.
-    if !s.sample { sh.every("tick", std.time.millis(if busy || s.loading || s.sign_in is .Waiting | .Finishing || s.keys is .Reading { 100 } else { 2000 }), .Tick) }
+    if !s.sample { sh.every("tick", std.time.millis(if busy || s.loading || s.sign_in is .Waiting | .Finishing || s.keys is .Reading || (s.search is .Some(q) && q.waiting.len() > 0) { 100 } else { 2000 }), .Tick) }
 }
 
 priv fn pretend(mut s: State) {
@@ -236,17 +267,23 @@ priv fn pretend(mut s: State) {
 
 pub fn close_when_saved(mut r: ui.app.Runner<ui.app.Main, Msg>, s: State) { if s.edit.leaving && !s.edit.busy() { r.request_quit() } }
 
-/// Blood has no command for this yet, so it sets the offset on the open window.
 priv fn scroll(mut r: ui.app.Runner<ui.app.Main, Msg>, mut s: State) {
-    if !s.to_morning { return }
-    s.to_morning = false
+    let moved = s.search is .Some(q) && q.moved
+    if !s.to_morning && !moved { return }
     let now = r.now_ns()
     let .Some(ix) = r.find_slot(ui.app.MAIN) else { return }
     let slot = r.take_slot(ix)
     if move slot is .Some(win) {
-        let _ = win.session.scene.set_host_scroll(grid_id(), MORNING, .Settled, now)
+        if s.to_morning {
+            let top = if s.from_minute is .Some(minute) { std.num.max(y_of(minute) - HOUR_H, 0.0) } else { MORNING }
+            let _ = win.session.scene.set_host_scroll(grid_id(), top, .Settled, now)
+        }
+        if s.search is .Some(q) && moved && win.session.scene.rect_of(search_list_id()) is .Some(list) { let _ = win.session.scene.set_host_scroll(search_list_id(), chosen_top(q, list.h), .Settled, now) }
         r.restore_slot(ix, move win)
     }
+    s.to_morning = false
+    s.from_minute = .None
+    if s.search is .Some(q) { s.search = .Some(Search { moved: false, ..q.clone() }) }
 }
 
 priv fn follow(mut r: ui.app.Runner<ui.app.Main, Msg>, mut s: State) needs { ui.WindowHost } {

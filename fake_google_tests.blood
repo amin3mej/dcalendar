@@ -167,7 +167,7 @@ priv layer FakeWorld: Fake {
     }
 }
 
-priv layer FakeGoogle: http.Client needs { Fake, http.Client, http.ClientStubCtrl } {
+priv layer GoogleInMemory: http.Client needs { Fake, http.Client, http.ClientStubCtrl } {
     fn open(req: http.ClientRequest) -> http.OpenedResponse fails { http.ClientError } {
         http.ClientStubCtrl.set_default_reply(.Some(match Fake.answer(req) {
             .Ok((status, body)) => http.StubReply.Ok { status, body: std.bytes.of_str(body) }

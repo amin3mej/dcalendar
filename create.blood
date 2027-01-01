@@ -15,7 +15,7 @@ pub struct Draft {
     why: str = "", real: (i64, i64)
 }
 
-@derive(Eq) pub enum Step {
+@derive(Eq) pub enum EditStep {
     New, Day(i64), Focus, Save, Close, Open, More, Whole, Undo, Retry, Aside, Quit, Dots, Delete
     Pull { day: i64, kind: ui.DragKind, from: i64, to: i64 }
     Stretch { top: bool, kind: ui.DragKind, by: i64 }
@@ -143,7 +143,7 @@ priv fn pulled(from: i64, to: i64) -> (i64, i64) {
     else { let end = std.num.min((from + 14) / 15 * 15, 1440); (std.num.min(snapped(to), end - 15), end) }
 }
 
-pub fn edit_step(mut s: State, move step: Step, move before: Option<Details>, mut cmds: ui.Cmds<Msg>) {
+pub fn edit_step(mut s: State, move step: EditStep, move before: Option<Details>, mut cmds: ui.Cmds<Msg>) {
     let other = before is .Some(d) && d.id != DRAFT
     match step {
         .New => if s.edit.draft is .Some(_) { s.details = before } else {
@@ -194,7 +194,7 @@ pub fn edit_step(mut s: State, move step: Step, move before: Option<Details>, mu
     }
 }
 
-priv fn Draft.changed(move d: Draft, step: Step) -> Draft {
+priv fn Draft.changed(move d: Draft, step: EditStep) -> Draft {
     match step {
         .Title(title) => Draft { title: title.clone(), why: "", ..d }
         .Place(place) => Draft { place: place.clone(), ..d }
@@ -221,7 +221,7 @@ priv fn Draft.changed(move d: Draft, step: Step) -> Draft {
     }
 }
 
-priv fn step(move to: Step) -> Msg { .Edit(to) }
+priv fn step(move to: EditStep) -> Msg { .Edit(to) }
 
 priv fn chip(mut v: ui.View<Msg>) -> ui.Style { ui.Style { radius: 7.0, bg: .Some(rgb(CONTROL)), hover_bg: .Some(rgb(SELECTED)), pressed_bg: .Some(rgb(SELECTED)) } }
 
@@ -336,8 +336,8 @@ pub fn form(s: State, mut v: ui.View<Msg>) {
         v.row("create", ui.Box { w: fixed(90.0), h: .Fill, align: .Center, justify: .Center, gap: 7.0, style: back }) { mut v =>
             v.on_click(step(.Save))
             v.describe_label("Create")
-            v.text("t", "Create", v.style(font(13.5, ui.FACE_SEMIBOLD, TEXT)))
-            symbol(mut v, "i", "return", 14.0, 11.5, TEXT)
+            v.text("t", "Create", v.style(font(13.5, ui.FACE_SEMIBOLD, ON_ACTION)))
+            symbol(mut v, "i", "return", 14.0, 11.5, ON_ACTION)
         }
     }
 }

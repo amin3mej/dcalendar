@@ -42,7 +42,7 @@ priv fn account(s: State, i: u64, mut v: ui.View<Msg>) {
 pub fn settings(s: State, mut v: ui.View<Msg>) {
     let shade = v.style(ui.Style { overlay: true, blocks_input: true, bg: .Some(rgb(SHADE).with_alpha(0.45)) })
     let clear = v.style(ui.Style { bg: .Some(ui.Color.clear()) })
-    let back = v.style(ui.Style { overlay: true, blocks_input: true, radius: 16.0, bg: .Some(rgb(TRACK)), border_w: 1.0, border: .Some(rgb(SELECTED)), pad: ui.Insets.all(20.0) })
+    let back = v.style(ui.Style { overlay: true, blocks_input: true, radius: 16.0, bg: .Some(rgb(TRACK)), border_w: 1.0, border: .Some(rgb(EDGE)), pad: ui.Insets.all(20.0) })
     let title = v.style(font(17.0, ui.FACE_SEMIBOLD, TEXT))
     let head = v.style(font(13.0, ui.FACE_SEMIBOLD, TEXT_2))
     let tap = v.style(ui.Style { corners: .Circle, hover_bg: .Some(rgb(SELECTED)), pressed_bg: .Some(rgb(SELECTED)) })

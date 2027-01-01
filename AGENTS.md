@@ -11,19 +11,21 @@ A simple calendar for one person, written in [Blood](https://github.com/anomalyc
 ```sh
 export PATH="$HOME/.blood/bin:$PATH"
 scripts/check          # types, lint, tests, build, and a picture of the real app
-.build/dcalendar             # the sample week; `--sample busy|panel|settings|settings-empty|settings-many|settings-copied|settings-removed|start|waiting|offline|unloaded|unreadable|signed-out|mini|month|month-full|month-details|month-long|month-long-offline|month-panel|month-part|month-loading|month-offline|month-signed-out|create|create-more|create-month|create-calendars|create-days|create-failed|create-clock|delete|deleted|unsure` shows other states
+.build/dcalendar             # the sample week; `--sample busy|panel|settings|settings-empty|settings-many|settings-copied|settings-removed|start|waiting|offline|unloaded|unreadable|signed-out|mini|month|month-full|month-details|month-long|month-long-offline|month-panel|month-part|month-loading|month-offline|month-signed-out|search|search-month|search-many|search-open|search-none|search-part|search-offline|create|create-more|create-month|create-calendars|create-days|create-failed|create-clock|delete|deleted|unsure` shows other states. It follows the Mac; `--headless-render FILE` makes a dark picture, and a light one with `--light`
 scripts/check-lock     # proves that a build outside /Applications never asks for the real logins
 scripts/try-google     # tests the real Google with a test calendar. It opens the browser, so ask the owner first
 scripts/app            # build .build/Dcalendar.app, with the icon and the number in the Dock
 ```
 
 ## Map
-- `main.blood`: window, main loop, and everything outside the window: clock, browser, and the three workers
+- `main.blood`: window, main loop, and everything outside the window: clock, browser, and the four workers
 - `state.blood`: what the app knows, and what each message changes
 - `week.blood`: the week view
 - `month.blood`: the month view, and how the app moves between weeks, months and dates
 - `mini.blood`: the two small months at the top of the panel
 - `panel.blood`: accounts and calendars at the left, and the line for problems
+- `search.blood`: the search panel, its results and the jump to an event
+- `search_google.blood`: asks Google for matching events
 - `settings.blood`: the Settings panel: add and remove Google accounts, show and hide calendars
 - `google.blood`: reads calendars and events
 - `write.blood`: every request that changes a calendar. It changes only the exact version that the owner saw. After a lost answer it reads, and then repeats only the very same request
@@ -32,9 +34,16 @@ scripts/app            # build .build/Dcalendar.app, with the icon and the numbe
 - `trial.blood` and `trial/`: the test program for a real Google test calendar. It opens the browser, so ask the owner first. It has its own login, which is never saved
 - `signin.blood`: Google sign-in in the browser
 - `keychain.blood`: the saved logins
-- `theme.blood`: every color, and how a Google color becomes one of ours
+- `theme.blood`: every color, dark and light, and how a Google color becomes one of ours
+- `look.m`: tells whether the Mac is light or dark, and wakes the window when that changes
 - `sample.blood`: the sample week from the design, and harder cases
 - `sample_month.blood`: the sample month from the design, and harder cases
+- `sample_search.blood`: the search panel with sample events
+- `fake.blood`: the fake Google, logins, files, clock and browser behind `.build/dcalendar --headless-daemon --sample fake-google <folder> <port>`. It opens no window and cannot reach real data. Always keep `--sample` in it: an older build without the fakes then shows the sample week, not the real one
+- `e2e_tests.blood`: starts the built app with those fakes, and clicks and reads it from outside. `e2e_search_tests.blood` does the same for search. `e2e_driver_tests.blood` has the fake Google and the clicks for both
+- `scripts/rules.blood`: fails on comments, long files and colors outside `theme.blood`
+- `scripts/contrast.blood`: fails on text and icons that are hard to read on their background, in dark or light. New pairs go in its list
+- `scripts/toolchain`: installs the pinned Blood for CI. A new version needs its hashes there
 - `icon/`: the icon in Swift. `draw.swift` draws it, `dock.swift` is the plug-in that shows today's number in the Dock
 
 ## How we work
@@ -55,7 +64,7 @@ scripts/app            # build .build/Dcalendar.app, with the icon and the numbe
 - Never switch off a check or a rule to make it pass. Ask the owner.
 - Pictures and commits use sample data only. Never real events, names or accounts, and never a login, a token or the Google client file.
 - No comments of any kind in code: no `//`, `///`, `#`, `<!-- -->` or `shortcut:`. Only a shebang is allowed. This wins over the `ponytail` skill. Known limits go in the list in [PLAN.md](PLAN.md).
-- Only `/Applications/Dcalendar.app` uses the real calendar and logins. Every other build shows the sample week, whatever options it gets.
+- Only `/Applications/Dcalendar.app` uses the real calendar and logins. Every other build shows the sample week or the fakes of the tests, whatever options it gets.
 - No color outside `theme.blood`. No file over 800 lines.
 - A visible change and its new comparison with the design belong in the same branch.
 - Blood is pinned in `workspace.blood`. It is pre-alpha and breaks between versions, so upgrade it only as its own task.

@@ -23,14 +23,16 @@ The app keeps the hue and sets lightness and color strength (OKLCH), so every Go
 | Part | Dark: lightness / max chroma | Light: lightness / max chroma |
 |---|---|---|
 | Bar and dot | 0.72-0.81 / 0.14 | 0.57-0.72 / 0.17 |
+| Checkbox of a calendar | like the bar | 0.57-0.60 / 0.17 |
+| Join button | 0.79-0.81 / 0.14 | 0.49 / 0.17 |
 | Event background | 0.34 / 0.055 | 0.94 / 0.033 |
-| Title | 0.94 / 0.05 | 0.37-0.45 / 0.13 |
-| Time | 0.84 / 0.07 | 0.43 / 0.11 |
-| Past: bar | 0.57 / 0.10 | 0.71 / 0.11 |
+| Title | 0.94 / 0.05 | 0.37-0.46 / 0.14 |
+| Time | 0.84 / 0.07 | 0.43-0.49 / 0.12 |
+| Past: bar | 0.57 / 0.10 | 0.71-0.76 / 0.12 |
 | Past: background | 0.29 / 0.033 | 0.96 / 0.012 |
 | Past: title | 0.83 / 0.04 | 0.46 / 0.06 |
 
-Gray Google colors stay gray. Text on an event has a contrast of at least 4.5:1. Yellow and gray need an extra look, because the designs do not show them.
+Gray Google colors stay gray. Text on an event has a contrast of at least 4.5:1. `scripts/check` measures this for every Google color, in dark and light.
 
 ## 3. Fixed colors
 
@@ -44,6 +46,29 @@ Gray Google colors stay gray. Text on an event has a contrast of at least 4.5:1.
 | Main text | `#F3F3F6` | `#1F2026` | use the Mac color | use the Mac color |
 | Second text | `#C0C2C9` | `#595C66` | use the Mac color | use the Mac color |
 | Hour labels | `#A4A8B2` | `#696C75` | use the Mac color | use the Mac color |
+
+More colors of the Mac app. The light ones were measured in the light designs or chosen to fit them:
+
+| Use | Mac dark | Mac light |
+|---|---|---|
+| Red text: time now and name of today | `#FF6A62` | `#D8312A` |
+| Gray text on a weekend, in the mini month or on a button | `#A4A8B2` | `#595C66` |
+| Past weekend in the month | `#1A1B1E` | `#F7F7F8` |
+| Floating buttons and the line at the bottom | `#35363D` | `#FCFCFE` with a soft shadow |
+| Edge of floating parts, lines in details | `#505159` | `#DEDFE3` |
+| Small buttons, circles of guests | `#35363D` | `#E6E8ED` |
+| Mouse on a button | `#505159` | `#E2E4E9` |
+| Mouse on gray text | `#3C3D44` | `#E2E4E9` |
+| Day, Week, Month: back and chosen part | `#2A2B31`, `#505159` | `#F0F0F3`, `#FFFFFF` |
+| Open calendar button and its icon | `#35363D`, `#F3F3F6` | `#E5EDFE`, `#155ED7` |
+| Panel at the left, its lines, the chosen week | `#2A2B31`, `#34353B`, `#35363D` | `#F0F3F7`, `#DBDFE4`, `#DFE3EB` |
+| Event details | `#2A2B31` | `#FBFBFC` |
+| Settings and its cards | `#2A2B31`, `#1D1E22` | `#F0F0F3`, `#FFFFFF` |
+| Checkbox that is off | `#35363D` | `#C9CCD4` |
+| Links | `#7FB2FF` | `#225FDB` |
+| Accepted | `#6FCFA0` | `#26755C` |
+
+The app is light or dark as the Mac is. There is no setting for it.
 
 Red is only for now and today. Never use it as a button color.
 
@@ -68,6 +93,7 @@ Red is only for now and today. Never use it as a button color.
 - **Details and create:** a popover that points to its event on Mac, a bottom sheet on iPhone.
 - **Shortcuts (Mac):** hold Command to see them. D, W, M for views, T for today, arrows for previous and next, C to create, / to search, G for the mini month, Command-J to join, Command-Z to undo, Command-comma for settings.
 - **Hover** never opens anything and never moves anything.
+- **Search (Mac):** a panel below the search button, 400 pt wide, in the style of the event details. The button or `/` opens it; Escape, the X or a click outside closes it. Coming events stand first, the nearest on top, then past ones, the newest on top. A repeated event shows only its nearest date in each part. Up and Down choose, Return or a click jumps to the event in the open week or month and opens its details.
 - **Settings (Mac):** a panel in the middle of the window over a dark layer, 480 pt wide, opened by the gear. Escape, the X or a click outside closes it. It has one card per Google account: email, status, Sign in when Google signed it out, Remove, and a checkbox per calendar. A long list scrolls inside the panel. Remove works at once and offers Undo in the line at the bottom. There are no other settings.
 
 ## 7. Different on purpose
@@ -86,4 +112,4 @@ Red is only for now and today. Never use it as a button color.
 - Where no number is possible (Finder, app switcher, iPhone), a circle with the same cut.
 
 ## 9. Not designed yet
-Ask the owner before inventing these: Google sign-in, search results, Mac Day view, no internet, sync errors, an empty week, an invitation you have not answered on Mac, and overlapping events on Mac.
+Ask the owner before inventing these: Google sign-in, Mac Day view, no internet, sync errors, an empty week, an invitation you have not answered on Mac, and overlapping events on Mac.

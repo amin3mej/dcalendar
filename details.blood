@@ -5,6 +5,7 @@ pub struct Details {
     anchor: ui.Rect = ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
     content_h: f32 = 0.0
     copied: str = "", menu: bool = false
+    crowded: bool = false
 }
 
 pub service Clipboard { fn write(text: str) -> bool }
@@ -45,13 +46,15 @@ priv fn event_id(s: State, e: Event, ix: u64, day: u64) -> ui.Id {
 pub fn follow_event(scene: ui.Scene<Msg>, mut s: State) -> bool {
     let .Some(d) = s.details.clone() else { return false }
     let events = visible_in(s, d.monday(s))
-    let .Some(ix) = events.find_index({ e => e.id == d.id }) else { s.details = .None; return true }
+    let .Some(ix) = events.find_index({ e => e.id == d.id }) else {
+        if s.accounts.any({ a => d.id.starts_with("${a.login.email} ") && !a.weeks.contains(d.monday(s)) }) { return false }
+        s.details = .None
+        return true
+    }
     if !events[ix].all_day && part_of(events[ix], (d.day % 7).to_i64()) is .None { s.details = .None; return true }
-    let .Some(anchor) = scene.rect_of(event_id(s, events[ix], ix, d.day)) else {
-        if d.id == DRAFT && s.view is .Month && scene.rect_of(month_cell_id(d.day)) is .Some(cell) {
-            let changed = anchored(mut s, d, cell, scene)
-            return changed
-        }
+    let drawn = scene.rect_of(event_id(s, events[ix], ix, d.day))
+    let crowded = drawn is .None && s.view is .Month && (d.anchor.w == 0.0 || d.crowded || d.id == DRAFT)
+    let .Some(anchor) = (if crowded { scene.rect_of(month_day_id(d.day)) } else { drawn }) else {
         if s.view is .Week || d.anchor.w == 0.0 { return false }
         s.details = .None
         return true
@@ -67,14 +70,14 @@ pub fn follow_event(scene: ui.Scene<Msg>, mut s: State) -> bool {
         }
         anchor = ui.Rect { x: anchor.x, y: top, w: anchor.w, h: bottom - top }
     }
-    let changed = anchored(mut s, d, anchor, scene)
+    let changed = anchored(mut s, d, anchor, crowded, scene)
     changed
 }
 
-priv fn anchored(mut s: State, d: Details, anchor: ui.Rect, scene: ui.Scene<Msg>) -> bool {
+priv fn anchored(mut s: State, d: Details, anchor: ui.Rect, crowded: bool, scene: ui.Scene<Msg>) -> bool {
     let content_h = if scene.rect_of(content_id()) is .Some(r) { r.h } else { 0.0 }
     if anchor == d.anchor && content_h == d.content_h { return false }
-    s.details = .Some(Details { anchor, content_h, ..d.clone() })
+    s.details = .Some(Details { anchor, content_h, crowded, ..d.clone() })
     true
 }
 
@@ -114,8 +117,8 @@ pub fn details(s: State, mut v: ui.View<Msg>) {
     let (side, x, y) = place(d.anchor, wide, h, win_w, win_h)
     let c = ink(e.color ?? PLAIN, false)
     let layer = v.style(ui.Style { overlay: true, blocks_input: false, opacity: if ready { 1.0 } else { 0.0 } })
-    let back = v.style(ui.Style { overlay: true, blocks_input: true, radius: RADIUS, bg: .Some(rgb(POPOVER)), glass: .Surface, border_w: 1.0, border: .Some(rgb(SELECTED)), shadow_blur: 28.0, shadow_dy: 10.0, shadow_alpha: 0.45, clip_children: true })
-    let ring = v.style(ui.Style { radius: 7.0, border_w: 1.5, border: .Some(rgb(c.strong)) })
+    let back = v.style(ui.Style { overlay: true, blocks_input: true, radius: RADIUS, bg: .Some(rgb(POPOVER)), glass: .Surface, border_w: 1.0, border: .Some(rgb(EDGE)), shadow_blur: 28.0, shadow_dy: 10.0, shadow_alpha: 0.45, clip_children: true })
+    let ring = v.style(ui.Style { radius: 7.0, border_w: 1.5, border: .Some(rgb(Paint { light: c.bar.light, ..c.strong })) })
     v.key(ui.KeyIn.Escape, ui.Mods {}, if d.id == DRAFT { .Edit(.Close) } else { .CloseDetails })
     v.stack("details", ui.Box { h: .Fill, style: layer }) { mut v =>
         v.col("ring", ui.Box { pad: ui.Insets { left: d.anchor.x - 1.0, top: d.anchor.y - 1.0, right: 0.0, bottom: 0.0 } }) { mut v =>
@@ -131,12 +134,12 @@ pub fn details(s: State, mut v: ui.View<Msg>) {
                 corner(d, mine, mut v)
             }
         }
-        arrow(side, x, y, wide, h, d.anchor, mut v)
+        arrow(side, x, y, wide, h, d.anchor, s.light, mut v)
         if d.id == DRAFT && s.view is .Week && !e.all_day { handles(d.anchor, c, mut v) }
     }
 }
 
-priv fn arrow(side: Side, x: f32, y: f32, width: f32, h: f32, at: ui.Rect, mut v: ui.View<Msg>) {
+priv fn arrow(side: Side, x: f32, y: f32, width: f32, h: f32, at: ui.Rect, light: bool, mut v: ui.View<Msg>) {
     let reach = RADIUS + ARROW / 2.0
     let middle = std.f32.clamp(at.y + at.h / 2.0, y + reach, y + h - reach)
     let (cx, cy) = match side {
@@ -145,8 +148,8 @@ priv fn arrow(side: Side, x: f32, y: f32, width: f32, h: f32, at: ui.Rect, mut v
         .Below => (std.f32.clamp(at.x + at.w / 2.0, x + reach, x + width - reach), y)
     }
     if side is .Below && y < at.y + at.h { return }
-    let fill = rgb(POPOVER)
-    let edge = rgb(SELECTED)
+    let fill = in_mode(rgb(POPOVER), light)
+    let edge = in_mode(rgb(EDGE), light)
     v.col("arrow", ui.Box { pad: ui.Insets { left: cx - ARROW, top: cy - ARROW, right: 0.0, bottom: 0.0 } }) { mut v =>
         v.canvas_static("shape", ui.Size { w: 2.0 * ARROW, h: 2.0 * ARROW }) { mut c =>
             let (tip, a, b) = match side {
@@ -231,7 +234,7 @@ priv fn content(monday: i64, e: Event, calendar: Calendar, c: Ink, copied: bool,
 }
 
 priv fn divider(key: str, mut v: ui.View<Msg>) {
-    let thin = v.style(ui.Style { bg: .Some(rgb(SELECTED)) })
+    let thin = v.style(ui.Style { bg: .Some(rgb(EDGE)) })
     v.col(key, ui.Box { pad: ui.Insets.xy(0.0, 8.0) }) { mut v => v.rect("line", ui.Box { h: fixed(1.0), style: thin }) }
 }
 

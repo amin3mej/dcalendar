@@ -1,0 +1,90 @@
+namespace dcalendar
+
+pub const DAYS_BACK: i64 = 730
+pub const DAYS_AHEAD: i64 = 365
+priv const ROUNDS: u64 = 4
+priv const PARTS: str = "nextPageToken,items(id,status,summary,colorId,eventType,recurringEventId,start,end,attendees(self,responseStatus))"
+
+pub struct Hit { key: str, day: i64, event: Event, calendar: str }
+
+pub struct Hits { found: Vec<Hit> = [], failed: Vec<str> = [], more: bool = false }
+
+pub struct Asked { id: u64, login: Login, calendars: Vec<Calendar> }
+
+pub struct Query { number: u64, text: str, today: i64, accounts: Vec<Asked> }
+
+priv fn hit_of(item: EventItem, login: Login, c: Calendar) -> Option<Hit> needs { std.sys.Clock } {
+    let written = if item.start.date != "" { item.start.date.clone() } else { item.start.date_time.split("T")[0].clone() }
+    let near = std.time.days_from_civil(std.time.parse_date(written) ?? return .None) - 1
+    let .Some(e) = event_of(item, 0, near) else { return .None }
+    .Some(Hit {
+        key: "${login.email} ${c.id} ${e.id}", day: near + e.day, calendar: c.name.clone()
+        event: Event { color: .Some(e.color ?? c.color), ..e.clone() }
+    })
+}
+
+priv fn search_calendars(token: str, query: Query, a: Asked) -> Hits needs { http.Client, std.sys.Clock } fails { Problem } {
+    let from = std.time.format_date(std.time.civil_from_days(query.today - DAYS_BACK))
+    let to = std.time.format_date(std.time.civil_from_days(query.today + DAYS_AHEAD))
+    let hits = Hits {}
+    let open: Vec<(u64, str)> = []
+    for i in 0..a.calendars.len() { open.push((i, "")) }
+    for _ in 0..ROUNDS {
+        if open.len() == 0 { break }
+        let asks: Vec<http.ClientRequest> = []
+        for (i, next) in open {
+            asks.push(get("${API}/calendars/${part(a.calendars[i].id)}/events?q=${part(query.text)}&singleEvents=true&orderBy=startTime&maxResults=2500&maxAttendees=1&timeMin=${from}T00:00:00Z&timeMax=${to}T00:00:00Z&fields=${part(PARTS)}&pageToken=${part(next)}", token)?)
+        }
+        let replies = http.Client.execute_all(asks, 6)
+        let more: Vec<(u64, str)> = []
+        let at: u64 = 0
+        for reply in move replies {
+            let (i, _) = open[at].clone()
+            at += 1
+            match try page_of(move reply) {
+                .Ok(got) => {
+                    for item in got.items { if hit_of(item, a.login, a.calendars[i]) is .Some(hit) { hits.found.push(hit.clone()) } }
+                    if got.next_page_token != "" { more.push((i, got.next_page_token.clone())) }
+                }
+                .Err(.Google { .. }) => hits.failed.push(a.calendars[i].name.clone())
+                .Err(p) => fail p
+            }
+        }
+        open = move more
+    }
+    hits.more = open.len() > 0
+    hits
+}
+
+priv fn search_account(client: Client, query: Query, a: Asked, mut token: Option<Token>) -> Hits needs { http.Client, std.sys.Clock } fails { Problem } {
+    if token is .Some(t) && t.until_s > now_s() {
+        let got = try search_calendars(t.value, query, a)
+        if !(got is .Err(.SignedOut)) { return move got? }
+    }
+    let t = fresh_token(client, a.login)?
+    token = .Some(t.clone())
+    search_calendars(t.value, query, a)?
+}
+
+priv fn search_all(file: str, query: Query, tokens: Map<u64, Option<Token>>, news: std.sync.Channel<News>) -> Vec<(u64, Option<Token>)> needs { http.Client, std.sys.Clock, std.sys.Fs, std.tasks.Tasks } {
+    std.tasks.par_map(query.accounts) { a =>
+        let token = tokens.lookup(a.id) ?? .None
+        let got: Result<Hits, Problem> = try { .Ok(search_account(read_client(file)?, query, a, mut token)?) } catch { p => .Err(p) }
+        let _ = news.send(.Found { number: query.number, id: a.id, got })
+        (a.id, token)
+    }
+}
+
+priv fn search_worker(file: str, queries: std.sync.Channel<Query>, news: std.sync.Channel<News>) needs { http.Client, std.sys.Clock, std.sys.Fs, std.tasks.Tasks } {
+    let tokens: Map<u64, Option<Token>> = Map.new()
+    while true {
+        let query = queries.recv() catch { std.sync.ChannelClosed {} => return }
+        while queries.try_recv() is .Ok(newer) { query = move newer }
+        let kept = scope {
+            let task = fork { search_all(file, query, tokens, news) }
+            while !task.is_finished() && queries.len() == 0 { std.tasks.sleep(std.time.millis(20)) catch { std.tasks.Cancelled { .. } => break } }
+            if task.is_finished() { task.join_ok() } else { task.cancel(); [] }
+        }
+        for (id, token) in kept { tokens.insert(id, token.clone()) }
+    }
+}

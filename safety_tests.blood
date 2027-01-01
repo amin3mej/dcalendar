@@ -2,7 +2,7 @@ namespace dcalendar
 
 test "when the answer to a new event is lost and Google has another version, the app shows that one and writes nothing" {
     provide { std.sys.Host, ui.WindowHost } {
-        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { FakeGoogle } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
             let d = start()
             defer d.r.close()
             d.coffee()
@@ -21,7 +21,7 @@ test "when the answer to a new event is lost and Google has another version, the
 
 test "a create that arrives late is never called not saved, and cannot end up in a second calendar" {
     provide { std.sys.Host, ui.WindowHost } {
-        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { FakeGoogle } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
             Fake.calendars(r#"{"id":"me@example.com","summary":"Me","selected":true,"accessRole":"owner"},{"id":"family","summary":"Family","selected":true,"accessRole":"owner"}"#)
             let d = start()
             defer d.r.close()
@@ -48,7 +48,7 @@ test "a create that arrives late is never called not saved, and cannot end up in
 
 test "a question can be set aside with a clear text, and then the app writes again" {
     provide { std.sys.Host, ui.WindowHost } {
-        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { FakeGoogle } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
             let d = start()
             defer d.r.close()
             d.coffee()
@@ -68,7 +68,7 @@ test "a question can be set aside with a clear text, and then the app writes aga
 
 test "Undo of a delete uses the version from the same answer, and never brings back a later deletion by somebody else" {
     provide { std.sys.Host, ui.WindowHost } {
-        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { FakeGoogle } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
             Fake.add(ME, GYM)
             let d = start()
             defer d.r.close()
@@ -86,7 +86,7 @@ test "Undo of a delete uses the version from the same answer, and never brings b
 
 test "only events that you made yourself can be deleted on a shared calendar" {
     provide { std.sys.Host, ui.WindowHost } {
-        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { FakeGoogle } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
             let at = r#""start":{"dateTime":"2027-01-05T17:00:00Z"},"end":{"dateTime":"2027-01-05T18:00:00Z"}"#
             Fake.calendars(r#"{"id":"family","summary":"Family","selected":true,"accessRole":"writer"}"#)
             Fake.add("family", "{\"id\":\"a\",\"summary\":\"Made by Sam\",\"status\":\"confirmed\",\"organizer\":{\"self\":true},\"creator\":{\"email\":\"sam@example.com\"},${at}}")
@@ -108,7 +108,7 @@ test "only events that you made yourself can be deleted on a shared calendar" {
 
 test "an event that is only planned for now cannot be deleted yet" {
     provide { std.sys.Host, ui.WindowHost } {
-        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { FakeGoogle } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
             Fake.add(ME, GYM.replace("confirmed", "tentative"))
             Fake.add(ME, r#"{"id":"bare","summary":"Bare","start":{"dateTime":"2027-01-06T17:00:00Z"},"end":{"dateTime":"2027-01-06T18:00:00Z"},"organizer":{"self":true},"creator":{"email":"me@example.com"}}"#)
             let d = start()
@@ -124,7 +124,7 @@ test "an event that is only planned for now cannot be deleted yet" {
 
 test "while one change is being saved nothing else is written, and Undo belongs to the last thing you did" {
     provide { std.sys.Host, ui.WindowHost } {
-        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { FakeGoogle } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
             let d = start()
             defer d.r.close()
             d.coffee()
@@ -148,7 +148,7 @@ test "while one change is being saved nothing else is written, and Undo belongs 
 
 test "when Google has another version, the app shows that one, or says that it could not be loaded" {
     provide { std.sys.Host, ui.WindowHost } {
-        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { FakeGoogle } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
             Fake.add(ME, GYM)
             let d = start()
             defer d.r.close()
@@ -167,7 +167,7 @@ test "when Google has another version, the app shows that one, or says that it c
 
 test "an open question about a removed account leaves room for the account's own Undo, and can be set aside" {
     provide { std.sys.Host, ui.WindowHost } {
-        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { FakeGoogle } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
             let d = start()
             defer d.r.close()
             d.coffee()
@@ -196,7 +196,7 @@ test "an open question about a removed account leaves room for the account's own
 
 test "an event that is already deleted in Google is only called deleted, and Undo does nothing" {
     provide { std.sys.Host, ui.WindowHost } {
-        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { FakeGoogle } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
             Fake.add(ME, GYM)
             let d = start()
             defer d.r.close()
@@ -215,7 +215,7 @@ test "an event that is already deleted in Google is only called deleted, and Und
 
 test "after an account is removed, nothing more is written to it" {
     provide { std.sys.Host, ui.WindowHost } {
-        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { FakeGoogle } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
             let d = start()
             defer d.r.close()
             d.coffee()
@@ -235,7 +235,7 @@ test "after an account is removed, nothing more is written to it" {
 
 test "a change that still waits is not sent after its account is removed, and its text stays" {
     provide { std.sys.Host, ui.WindowHost } {
-        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { FakeGoogle } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
             let d = start()
             defer d.r.close()
             d.coffee()
@@ -251,7 +251,7 @@ test "a change that still waits is not sent after its account is removed, and it
 
 test "a time that does not exist is shown at its real place before and after saving" {
     provide { std.sys.Host, ui.WindowHost } {
-        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { FakeGoogle } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
             let d = start_on(std.time.Date { year: 2027, month: 3, day: 28 })
             defer d.r.close()
             d.type_key(99)
@@ -274,7 +274,7 @@ test "a time that does not exist is shown at its real place before and after sav
 
 test "C and Command-Z do nothing while Settings is open" {
     provide { std.sys.Host, ui.WindowHost } {
-        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { FakeGoogle } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
             let d = start()
             defer d.r.close()
             d.coffee()
@@ -290,9 +290,27 @@ test "C and Command-Z do nothing while Settings is open" {
     }
 }
 
+test "C and Command-Z do nothing while search is open" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = start()
+            defer d.r.close()
+            d.coffee()
+            d.save()
+            let _ = Fake.sent()
+            d.click("Search")
+            d.type_key(99)
+            d.undo_key()
+            d.save()
+            sent("nothing", [])
+            assert d.s.search is .Some(_) && d.s.edit.draft is .None && d.s.edit.last is .Some(_) && !cancelled("5eed1")
+        } }
+    }
+}
+
 test "the window closes by itself when the last change is saved" {
     provide { std.sys.Host, ui.WindowHost } {
-        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { FakeGoogle } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
             let d = start()
             defer d.r.close()
             d.coffee()
@@ -307,7 +325,7 @@ test "the window closes by itself when the last change is saved" {
 
 test "an open question does not keep the window open" {
     provide { std.sys.Host, ui.WindowHost } {
-        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { FakeGoogle } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
             let d = start()
             defer d.r.close()
             d.coffee()

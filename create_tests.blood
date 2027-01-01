@@ -151,7 +151,7 @@ priv fn cancelled(id: str) -> bool needs { Fake } { Fake.shows(id).contains(r#""
 
 test "a click, a title and Return create an event, and Command-Z takes it away again" {
     provide { std.sys.Host, ui.WindowHost } {
-        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { FakeGoogle } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
             let d = start()
             defer d.r.close()
             d.coffee()
@@ -176,7 +176,7 @@ test "a click, a title and Return create an event, and Command-Z takes it away a
 
 test "dragging down or up makes a longer event in steps of 15 minutes" {
     provide { std.sys.Host, ui.WindowHost } {
-        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { FakeGoogle } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
             let d = start()
             defer d.r.close()
             d.pull(0, 542, 664)
@@ -198,7 +198,7 @@ test "dragging down or up makes a longer event in steps of 15 minutes" {
 
 test "the plus button starts at the next half hour, and letters in the title are not shortcuts" {
     provide { std.sys.Host, ui.WindowHost } {
-        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { FakeGoogle } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
             let d = start()
             defer d.r.close()
             d.click("New event")
@@ -221,7 +221,7 @@ test "the plus button starts at the next half hour, and letters in the title are
 
 test "more options: another day, typed times, a place and notes that Google must not read as HTML" {
     provide { std.sys.Host, ui.WindowHost } {
-        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { FakeGoogle } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
             let d = start()
             defer d.r.close()
             d.pull(3, 965, 965)
@@ -257,7 +257,7 @@ test "more options: another day, typed times, a place and notes that Google must
 
 test "Delete asks nothing, and Undo brings back the same event with everything the app does not know" {
     provide { std.sys.Host, ui.WindowHost } {
-        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { FakeGoogle } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
             Fake.add(ME, GYM)
             let d = start()
             defer d.r.close()
@@ -280,7 +280,7 @@ test "Delete asks nothing, and Undo brings back the same event with everything t
 
 test "events with guests, repeated events, other people's events and read-only calendars cannot be deleted yet" {
     provide { std.sys.Host, ui.WindowHost } {
-        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { FakeGoogle } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
             let at = r#""start":{"dateTime":"2027-01-05T17:00:00Z"},"end":{"dateTime":"2027-01-05T18:00:00Z"}"#
             Fake.calendars(r#"{"id":"me@example.com","summary":"Me","selected":true,"accessRole":"owner"},{"id":"holidays","summary":"Holidays","selected":true,"accessRole":"reader"}"#)
             Fake.add(ME, "{\"id\":\"guests\",\"status\":\"confirmed\",\"organizer\":{\"self\":true},\"creator\":{\"email\":\"me@example.com\"},\"summary\":\"Guests\",\"attendees\":[{\"email\":\"sam@example.com\"}],${at}}")
@@ -309,7 +309,7 @@ test "events with guests, repeated events, other people's events and read-only c
 
 test "without a connection the form comes back with its text, and trying again makes one event" {
     provide { std.sys.Host, ui.WindowHost } {
-        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { FakeGoogle } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
             let d = start()
             defer d.r.close()
             d.coffee()
@@ -328,7 +328,7 @@ test "without a connection the form comes back with its text, and trying again m
 
 test "when only the answer gets lost, the app reads what Google has, and offers no Undo" {
     provide { std.sys.Host, ui.WindowHost } {
-        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { FakeGoogle } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
             let d = start()
             defer d.r.close()
             Fake.trouble([.LostAnswer])
@@ -352,7 +352,7 @@ test "when only the answer gets lost, the app reads what Google has, and offers 
 
 test "an event that changed in Google is never deleted, also not by Undo" {
     provide { std.sys.Host, ui.WindowHost } {
-        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { FakeGoogle } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
             Fake.add(ME, GYM)
             let d = start()
             defer d.r.close()
@@ -372,7 +372,7 @@ test "an event that changed in Google is never deleted, also not by Undo" {
 
 test "a deletion that Google refuses puts the event back and can be tried again" {
     provide { std.sys.Host, ui.WindowHost } {
-        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { FakeGoogle } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
             Fake.add(ME, GYM)
             let d = start()
             defer d.r.close()
@@ -389,7 +389,7 @@ test "a deletion that Google refuses puts the event back and can be tried again"
 
 test "an older answer that arrives late is thrown away, and the app asks Google again at once" {
     provide { std.sys.Host, ui.WindowHost } {
-        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { FakeGoogle } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
             Fake.add(ME, GYM)
             let d = start()
             defer d.r.close()
@@ -409,7 +409,7 @@ test "an older answer that arrives late is thrown away, and the app asks Google 
 
 test "an event over Sunday night leaves and returns in both weeks" {
     provide { std.sys.Host, ui.WindowHost } {
-        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { FakeGoogle } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
             Fake.add(ME, r#"{"id":"train","status":"confirmed","organizer":{"self":true},"creator":{"email":"me@example.com"},"summary":"Night train","start":{"dateTime":"2027-01-10T21:00:00Z"},"end":{"dateTime":"2027-01-11T05:00:00Z"}}"#)
             let d = start()
             defer d.r.close()
@@ -432,7 +432,7 @@ test "an event over Sunday night leaves and returns in both weeks" {
 
 test "a click on an empty day of the month creates a timed event there" {
     provide { std.sys.Host, ui.WindowHost } {
-        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { FakeGoogle } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
             let d = start()
             defer d.r.close()
             d.click("Month")
@@ -458,7 +458,7 @@ test "a click on an empty day of the month creates a timed event there" {
 
 test "with an old login everything stays readable, nothing is sent, and the app asks for a new sign-in" {
     provide { std.sys.Host, ui.WindowHost } {
-        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { FakeGoogle } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
             Fake.add(ME, GYM)
             Fake.permission("${SCOPE_CALENDARS} https://www.googleapis.com/auth/calendar.events.readonly")
             let d = start()
@@ -481,7 +481,7 @@ test "with an old login everything stays readable, nothing is sent, and the app 
 
 test "the round handles change the start and the end, and another calendar can be chosen and is remembered" {
     provide { std.sys.Host, ui.WindowHost } {
-        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { FakeGoogle } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
             Fake.calendars(r#"{"id":"me@example.com","summary":"Me","selected":true,"accessRole":"owner"},{"id":"family","summary":"Family","selected":true,"accessRole":"writer"}"#)
             let d = start()
             defer d.r.close()
@@ -510,7 +510,7 @@ test "the round handles change the start and the end, and another calendar can b
 
 test "typed text survives a click somewhere else" {
     provide { std.sys.Host, ui.WindowHost } {
-        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { FakeGoogle } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
             Fake.add(ME, GYM)
             let d = start()
             defer d.r.close()
@@ -530,7 +530,7 @@ test "typed text survives a click somewhere else" {
 
 test "quitting waits for a change that is being saved, and stays open when it fails" {
     provide { std.sys.Host, ui.WindowHost } {
-        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { FakeGoogle } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
             let d = start()
             defer d.r.close()
             d.coffee()
@@ -546,7 +546,7 @@ test "quitting waits for a change that is being saved, and stays open when it fa
 
 test "times in the hour that a clock change skips or repeats are sent as real times" {
     provide { std.sys.Host, ui.WindowHost } {
-        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { FakeGoogle } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
             for (date, from, to, start_z, end_z) in [(std.time.Date { year: 2027, month: 3, day: 28 }, "02:30", "03:00", "2027-03-28T01:30:00Z", "2027-03-28T02:00:00Z"), (std.time.Date { year: 2027, month: 10, day: 31 }, "02:30", "03:30", "2027-10-31T00:30:00Z", "2027-10-31T02:30:00Z")] {
                 let d = start_on(date)
                 defer d.r.close()
@@ -572,7 +572,7 @@ priv fn trial_says(name: str, calendar_stays: bool, trouble: Vec<Trouble>) -> st
 
 test "the program for the test calendar touches only that calendar, and its last page says what is left at Google" {
     provide { std.sys.Host } {
-        provide { Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { FakeGoogle } {
+        provide { Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
             std.test.assert_eq("good", trial_says("a", false, []), "Finished. Everything worked. The test calendar is removed and nothing is left at Google. You can close this page.")
             for line in Fake.sent() { assert line.contains("test/events") || line.ends_with("/calendars [no version] {\"summary\":\"Dcalendar test\"}") || line == "DELETE test [no version] " }
             assert trial_says("b", true, []).ends_with(LEFT)
