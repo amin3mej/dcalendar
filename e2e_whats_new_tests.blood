@@ -126,6 +126,67 @@ test "the news waits for a login problem, a running save and messages about the 
     }
 }
 
+test "news that the owner opened in Settings first does not open again, also after a reconnect and a restart" {
+    provide { std.sys.Host } {
+        let a = with_news(THREE, "0.8.0")?
+        a.google_down()
+        a.start()
+        a.sees("No connection to Google.")
+        a.tell("Settings")
+        a.tell("Dcalendar 0.9.0")
+        a.sees("Ninth <b>line</b>.")
+        a.gives("last-version", "0.9.0")
+        a.tell("OK")
+        a.loses("Ninth <b>line</b>.")
+        a.tell("Close settings")
+        a.google_up()
+        a.tell("Try again")
+        a.sees("Standup")
+        a.settle()
+        a.must(!a.shows("What’s new"), "it does not open after the connection is back")
+        a.restart()
+        a.sees("Standup")
+        a.settle()
+        a.must(!a.shows("What’s new"), "it does not open after a restart")
+        a.done()
+    }
+}
+
+test "the news waits for Undo, and Undo stays in reach while the news is open" {
+    provide { std.sys.Host } {
+        let a = with_news(THREE, "0.8.0")?
+        a.signed_in_as(["ana", "ben"])
+        a.account("ben", WORK)
+        a.google_down()
+        a.start()
+        a.sees("No connection to Google.")
+        a.tell("Settings")
+        a.tell("Remove ben@example.com")
+        a.sees("Removed ben@example.com.")
+        a.drops("logins", "ben@example.com")
+        a.tell("Close settings")
+        a.google_up()
+        a.settle()
+        a.must(a.shows("Removed ben@example.com.") && !a.shows("What’s new"), "Undo goes first")
+        a.tell("Undo")
+        a.gives("logins", "ben@example.com")
+        a.tell("Try again")
+        a.sees("Ninth <b>line</b>.")
+        a.tell("OK")
+        a.loses("Ninth <b>line</b>.")
+        a.tell("Settings")
+        a.tell("Remove ben@example.com")
+        a.sees("Removed ben@example.com.")
+        a.tell("Dcalendar 0.9.0")
+        a.sees("Ninth <b>line</b>.")
+        a.must(a.shows("Removed ben@example.com."), "opening the news keeps Undo")
+        a.drops("logins", "ben@example.com")
+        a.tell("Undo")
+        a.gives("logins", "ben@example.com")
+        a.done()
+    }
+}
+
 test "in the smallest window, long news scrolls and the button stays in reach" {
     provide { std.sys.Host } {
         let news = ""

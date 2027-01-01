@@ -40,18 +40,22 @@ if [ -z "$tagged" ]; then
     done) || fail "Nothing is released."
 fi
 news() { sed -n "s/^What's new: *//p" | grep -ivEx 'nothing\.? *' | sed "s/^/$1 /"; }
-NEWS=$(printf '%s\n' "${notes:-}" | news "$VERSION"
-    echo "$notes_at" | while read -r version object; do git cat-file tag "$object" 2>/dev/null | news "$version"; done)
-export VERSION NEWS
+export VERSION
 echo "Building $VERSION from $commit."
 
 mkdir -p .build
 room=$(mktemp -d "$PWD/.build/release.XXXXXX")
 [ -d "$room" ]
 trap 'git worktree remove --force "$room/code" 2>/dev/null || true; rm -rf "$room"' EXIT
+export NEWS="$room/news"
+{
+    printf '%s\n' "${notes:-}" | news "$VERSION"
+    echo "$notes_at" | while read -r version object; do git cat-file tag "$object" 2>/dev/null | news "$version"; done
+} > "$NEWS"
 git worktree add -q --detach "$room/code" "$commit"
 "$room/code/scripts/check"
 [ "$(git -C "$room/code" rev-parse HEAD)" = "$commit" ] && [ -z "$(git -C "$room/code" status --porcelain)" ] || fail "The private checkout changed."
+cat "$NEWS" "$room/code/whats-new.txt" | cmp - "$room/code/.build/Dcalendar.app/Contents/Resources/whats-new.txt" || fail "The app does not have the news of $VERSION."
 
 set --
 if [ -z "$tagged" ]; then

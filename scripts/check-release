@@ -54,19 +54,21 @@ cat > scripts/check <<'END'
 set -eu
 cd "$(dirname "$0")/.."
 git rev-parse HEAD >> "$work/checked"
-printf '%s\n' "$NEWS" > "$work/news"
 [ ! -e "$work/check-fails" ] || exit 1
 make() {
     mkdir -p "$1/.build"
     rm -rf "$1/.build/Dcalendar.app"
     ditto "$here/.build/Dcalendar.app" "$1/.build/Dcalendar.app"
     plutil -replace CFBundleShortVersionString -string "$2" "$1/.build/Dcalendar.app/Contents/Info.plist"
+    cat "$news" whats-new.txt > "$1/.build/Dcalendar.app/Contents/Resources/whats-new.txt"
     plutil -replace BuiltBy -string "$3" "$1/.build/Dcalendar.app/Contents/Info.plist"
     codesign --force --sign "$4" "$1/.build/Dcalendar.app" 2>/dev/null
 }
 by=$signer
 [ ! -e "$work/unsigned" ] || by=-
 version=$VERSION
+news=$NEWS
+[ ! -e "$work/wrong-news" ] || news=/dev/null
 [ ! -e "$work/wrong-version" ] || version=9.9.9
 make "$PWD" "$version" release "$by"
 [ ! -e "$work/dirty" ] || touch changed
@@ -75,6 +77,7 @@ make "$PWD" "$version" release "$by"
 END
 chmod +x scripts/check
 echo .build/ > .gitignore
+echo "0.3.0 By hand." > whats-new.txt
 git add -A
 git commit -qm start
 git tag -a v0.3.0 -m "Dcalendar 0.3.0"
@@ -101,6 +104,7 @@ refused() { if release "$1"; then false; else true; fi; }
 state() { [ "$(offered)" = "$1" ] && [ "$(pushed)" = "$2" ]; }
 commit_of() { git -C "$work/hub.git" rev-parse "v$1^{commit}"; }
 built_by() { plutil -extract BuiltBy raw "$updates/$1/Contents/Info.plist"; }
+news_in() { cmp "$1" "$updates/$2/Contents/Resources/whats-new.txt"; }
 tidy() { [ -z "$(ls -d .build/release.* "$updates"/incoming.* 2>/dev/null)" ] && [ "$(git worktree list | wc -l)" -eq 1 ] && [ "$(git tag -l)" = v0.3.0 ]; }
 
 merge "First title" 1 "What's new: First \\n \$(touch $work/ran) \"line\"."
@@ -116,8 +120,8 @@ printf '%s\r\n' "Second title" "What's new: Second." "Text" "What's new: And mor
 expect release minor
 expect state "0.4.0 " "v0.3.0 v0.4.0 "
 expect [ "$(git -C "$work/hub.git" tag -l --format='%(contents)' v0.4.0 | tr -s '\n' '|')" = "Dcalendar 0.4.0|- #2 Second title|What's new: Second.|What's new: And more.|- #1 First title|What's new: First \\n \$(touch $work/ran) \"line\".|" ]
-printf '%s\n' "0.4.0 Second." "0.4.0 And more." "0.4.0 First \\n \$(touch $work/ran) \"line\"." > "$work/first"
-expect cmp "$work/first" "$work/news"
+printf '%s\n' "0.4.0 Second." "0.4.0 And more." "0.4.0 First \\n \$(touch $work/ran) \"line\"." "0.3.0 By hand." > "$work/first"
+expect news_in "$work/first" 0.4.0
 expect [ ! -e "$work/ran" ]
 expect [ "$(commit_of 0.4.0)" = "$(git rev-parse origin/main)" ]
 expect [ "$(cat "$work/checked")" = "$(git rev-parse origin/main)" ]
@@ -128,7 +132,7 @@ expect state "0.4.0 " "v0.3.0 v0.4.0 "
 echo "same commit: refused"
 
 merge Third 3
-for fault in check-fails dirty unsigned wrong-version; do
+for fault in check-fails dirty unsigned wrong-version wrong-news; do
     touch "$work/$fault"
     expect refused patch
     expect state "0.4.0 " "v0.3.0 v0.4.0 "
@@ -156,7 +160,7 @@ expect state "0.4.1 " "v0.3.0 v0.4.0 v0.4.1 "
 expect [ "$(commit_of 0.4.1)" = "$pinned" ]
 expect [ "$(git -C "$work/hub.git" rev-parse main)" != "$pinned" ]
 expect [ "$(built_by 0.4.1)" = release ]
-expect cmp "$work/first" "$work/news"
+expect news_in "$work/first" 0.4.1
 expect tidy
 echo "a rebuild, another checkout and a newer main during the release: the checked app of the pinned commit is offered"
 
@@ -186,7 +190,7 @@ expect release patch
 expect state "0.4.4 " "v0.3.0 v0.4.0 v0.4.1 v0.4.2 v0.4.3 v0.4.4 "
 echo "a rival takes the number and every local tag is replaced: nothing is offered, the retry gets 0.4.4"
 echo "0.4.4 Fourth." | cat - "$work/first" > "$work/both-news"
-expect cmp "$work/both-news" "$work/news"
+expect news_in "$work/both-news" 0.4.4
 echo "a version with nothing new has no line, and older news comes from the tags, newest first"
 
 merge Fifth 5

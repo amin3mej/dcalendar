@@ -26,9 +26,10 @@ pub fn read_news(mut s: State, seen: str) needs { std.sys.Fs } {
 
 pub fn offer_news(mut s: State, seen: str) needs { std.sys.Fs } {
     let busy = s.settings || s.details is .Some(_) || s.search is .Some(_) || s.saving > 0 || s.asks.len() > 0
-    if s.updated_from == "" || busy || notice(s) is .Some(_) { return }
+    let open = s.whats_new is .Some(_)
+    if s.updated_from == "" || (!open && (busy || notice(s) is .Some(_))) { return }
     let from = std.mem.take(mut s.updated_from)
-    if remember(seen, s.version) && news_since(s, from).len() > 0 { s.whats_new = .Some(from) }
+    if remember(seen, s.version) && !open && news_since(s, from).len() > 0 { s.whats_new = .Some(from) }
 }
 
 priv fn remember(seen: str, version: str) -> bool needs { std.sys.Fs } { (try std.sys.Fs.write(seen, std.bytes.of_str(version))).is_ok() }
