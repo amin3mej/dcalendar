@@ -33,4 +33,6 @@ pub fn whole_day_style(e: Event, c: Ink, pad: f32, mut v: ui.View<Msg>) -> ui.St
 
 pub fn declined_bar(e: Event, c: Ink, mut v: ui.View<Msg>) { if e.declined || e.maybe() { answer_bar(e, c.bar, 3.0, 14.0, 1.5, mut v) } }
 
+pub fn map_link(_s: State, place: str) -> str { if opens(place) { place.clone() } else { "https://www.google.com/maps/search/?api=1&query=${part(place)}" } }
+
 pub fn State.allows(s: State, e: Event) -> bool { s.choices.declined || !e.declined }

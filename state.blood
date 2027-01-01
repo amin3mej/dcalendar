@@ -1,7 +1,7 @@
 namespace dcalendar
 
 @derive(Eq) pub enum Msg {
-    Today, Week(i64), Show { account: u64, cal: u64 }, Panel, Settings, SignIn, CopySignIn, SignInPlain, Cancel, Reload, Keys, Remove(u64), Undo, Join { link: str }, JoinOnce { link: str }, Restart, KeepOld, WhatsNew, Choose(Choices), Turn(Page), CheckUpdates
+    Today, Week(i64), Show { account: u64, cal: u64 }, Panel, Settings, SignIn, CopySignIn, SignInPlain, Cancel, Reload, Keys, Remove(u64), Undo, Join { link: str }, Web { link: str }, JoinOnce { link: str }, Restart, KeepOld, WhatsNew, Choose(Choices), Turn(Page), CheckUpdates
     View(View), Day(i64), WeekOf(i64), Mini(i64)
     Details { id: str, day: u64 }, CloseDetails, Copy { link: str }, Edit(EditStep)
     Search, Type(str), Look(u64), Step(i64), Pick(u64)
@@ -312,7 +312,7 @@ pub fn notice(s: State) -> Option<(str, str, Msg)> {
     }
     if s.removed.len() > 0 { return .Some(("Removed ${s.removed[s.removed.len() - 1].1.login.email}.", "Undo", .Undo)) }
     if edit_line(s) is .Some(line) { return .Some(line) }
-    if s.unopened != "" { return .Some(("Your browser did not open the call.", "Try again", .Join { link: s.unopened.clone() })) }
+    if s.unopened != "" { return .Some(("Your browser did not open the link.", "Try again", .Join { link: s.unopened.clone() })) }
     if s.sign_in is .Failed { return sign_in_line(s) }
     if !s.accounts.any({ a => a.problem is .SignedOut }) && update_notice(s) is .Some(n) { return .Some(n) }
     if s.accounts.len() == 0 { return .Some(("Your calendars are not connected yet.", "Sign in with Google", .SignIn)) }
@@ -418,6 +418,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             s.asks.push(.SaveKeys)
         }
         .Join { link } => s.asks.push(.Open { link })
+        .Web { link } => { s.details = before; if opens(link) { s.asks.push(.Open { link }) } }
         .Restart => if s.update is .Ready { version } { s.chosen = version.clone(); cmds.quit() }
         .KeepOld => s.update = .No
         .WhatsNew => s.whats_new = if s.whats_new is .None { .Some(ALL_NEWS) } else { .None }

@@ -131,7 +131,7 @@ pub fn details(s: State, mut v: ui.View<Msg>) {
                 v.describe_dialog()
                 v.describe_label(e.title)
                 v.scroll("scroll", ui.Box { h: .Fill }) { mut v =>
-                    v.col("content", ui.Box { pad: ui.Insets.all(PAD) }) { mut v => if d.id == DRAFT { form(s, mut v) } else { content(d.monday(s), e, calendar, c, d.copied == e.link, mine, shown_guests(s, d.id, e), mut v) } }
+                    v.col("content", ui.Box { pad: ui.Insets.all(PAD) }) { mut v => if d.id == DRAFT { form(s, mut v) } else { content(s, d.monday(s), e, calendar, c, d.copied == e.link, mine, shown_guests(s, d.id, e), mut v) } }
                 }
                 corner(d, mine, mut v)
             }
@@ -207,7 +207,7 @@ priv fn corner(d: Details, own: bool, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn content(monday: i64, e: Event, calendar: Calendar, c: Ink, copied: bool, mine: bool, people: Vec<Shown>, mut v: ui.View<Msg>) {
+priv fn content(s: State, monday: i64, e: Event, calendar: Calendar, c: Ink, copied: bool, mine: bool, people: Vec<Shown>, mut v: ui.View<Msg>) {
     let title = v.style(font(20.0, ui.FACE_BOLD, TEXT))
     let quiet = v.style(font(13.0, ui.FACE_MEDIUM, TEXT_2))
     let words = v.style(font(13.5, ui.FACE_REGULAR, TEXT))
@@ -227,7 +227,7 @@ priv fn content(monday: i64, e: Event, calendar: Calendar, c: Ink, copied: bool,
         v.text("hours", hours, time)
     }
     if e.place != "" && e.place != e.link {
-        line("where", "mappin", mut v) { mut v => v.col("t", ui.Box {}) { mut v => v.text("place", e.place, paragraph) } }
+        line("where", "mappin", mut v) { mut v => web(e.place, map_link(s, e.place), mut v) }
     }
     if e.link != "" { call(e, c, copied, mut v) }
     if e.guests.len() > 0 {
@@ -236,7 +236,25 @@ priv fn content(monday: i64, e: Event, calendar: Calendar, c: Ink, copied: bool,
     }
     if e.notes != "" {
         divider("line-3", mut v)
-        line("notes", "text.alignleft", mut v) { mut v => v.col("t", ui.Box {}) { mut v => v.text("notes", e.notes, paragraph) } }
+        line("notes", "text.alignleft", mut v) { mut v => v.col("t", ui.Box { h: .Hug, gap: 4.0 }) { mut v => notes_of(e.notes, paragraph, mut v) } }
+    }
+}
+
+priv fn web(text: str, link: str, mut v: ui.View<Msg>) {
+    let blue = v.style(ui.Style { font: ui.Font { line_height: 18.0, ..ui.Font.sized(13.5, ui.FACE_REGULAR) }, color: .Some(rgb(LINK)) })
+    v.col("web", ui.Box { h: .Hug }) { mut v =>
+        v.on_click(.Web { link: link.clone() })
+        v.describe_label(if text == link { "Open ${link}" } else { "${text}, open the map" })
+        v.text("link", text, blue)
+    }
+}
+
+priv fn notes_of(notes: str, style: ui.StyleId, mut v: ui.View<Msg>) {
+    let all = pieces(notes)
+    for i in 0..all.len() {
+        v.col_ix(i, ui.Box { h: .Hug }) { mut v =>
+            if all[i].1 { web(all[i].0, all[i].0, mut v) } else { v.text("notes", all[i].0, style) }
+        }
     }
 }
 

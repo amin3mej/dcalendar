@@ -258,7 +258,7 @@ test "more options: another day, typed times, a place and notes that Google must
             assert d.s.edit.draft is .Some(x) && x.from == "930" && x.to == "10:00"
             d.replace("End", "7x")
             d.click("Create")
-            assert d.shows("Write the time like 16:00.")
+            assert d.shows("Write the time like 16:30.")
             d.replace("End", "7")
             d.click("Place")
             d.write_text("Room 4")

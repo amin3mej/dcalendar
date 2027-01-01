@@ -1,0 +1,50 @@
+namespace dcalendar
+
+test "web addresses in notes and the place open in the browser, and a tricky address stays plain text" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, GYM.replace("\"summary\":\"Gym\"", "\"summary\":\"Gym\",\"location\":\"Hall 1 & Café\",\"description\":\"Plan (https://example.com/plan), bring shoes.<br><a href=\\\"https://example.com/b?x=(1)\\\">Map</a><br>https://google.com@evil.example/login<br>javascript:alert(1)<br>ftp://example.com/a\""))
+            let d = start()
+            defer d.r.close()
+            d.click("Gym, 18:00–19:00")
+            assert d.shows("Open https://example.com/plan") && d.shows("Open https://example.com/b?x=(1)")
+            assert !d.says("Open https://google.com") && !d.says("Open javascript") && !d.says("Open ftp") && d.says("https://google.com@evil.example/login")
+            for (name, link) in [("Open https://example.com/plan", "https://example.com/plan"), ("Hall 1 & Café, open the map", "https://www.google.com/maps/search/?api=1&query=Hall%201%20%26%20Caf%C3%A9")] {
+                d.s.asks = []
+                d.click(name)
+                std.test.assert_eq(name, d.s.asks.any({ a => a == Ask.Open { link: link.clone() } }), true)
+                assert d.shows("Close")
+            }
+            d.s.asks = []
+            let _ = d.r.send(mut d.s, ui.app.MAIN, .Web { link: "https://google.com@evil.example/login" }, on)
+            assert d.s.asks.len() == 0
+        } }
+    }
+}
+
+test "the form says at once when a time cannot be, and Fewer options hides the rest without losing it" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = start()
+            defer d.r.close()
+            d.pull(3, 965, 965)
+            d.write_text("Coffee with Sam")
+            d.replace("End", "25:00")
+            assert d.shows("Write the time like 16:30.")
+            d.click("Create")
+            assert d.s.edit.now is .None && d.all("Write the time like 16:30.").len() == 1
+            d.replace("End", "15:00")
+            d.replace("Start", "16:00")
+            d.replace("End", "17:00")
+            assert !d.shows("Write the time like 16:30.")
+            d.click("More options")
+            assert d.shows("All day") && d.shows("Fewer options")
+            d.replace("Place", "Corner café")
+            d.click("Fewer options")
+            assert !d.shows("All day") && d.shows("More options")
+            d.click("Create")
+            d.save()
+            assert Fake.shows("5eed1").contains("Corner café")
+        } }
+    }
+}
