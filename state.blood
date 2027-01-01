@@ -239,13 +239,13 @@ pub fn notice(s: State) -> Option<(str, str, Msg)> {
     if s.sample { return .None }
     // First, because it is the only way to stop a sign-in.
     if s.sign_in is .Waiting { return .Some(("Finish the sign-in in your browser.", "Cancel", .Cancel)) }
-    if s.unopened != "" { return .Some(("Your browser did not open the call.", "Try again", .Join { link: s.unopened.clone() })) }
     match s.keys {
         .Reading => return .Some(("Opening your saved logins…", "", .Tick))
         .Refused => return .Some(("macOS did not let Dcalendar read your saved logins.", "Try again", .Keys))
         .Unsaved => return .Some(("macOS did not save your accounts. Try again before you quit.", "Try again", .Keys))
         .Ready => ()
     }
+    if s.unopened != "" { return .Some(("Your browser did not open the call.", "Try again", .Join { link: s.unopened.clone() })) }
     match s.sign_in {
         .Failed { why } => return .Some((why.clone(), "Try again", .SignIn))
         .Idle | .Waiting => ()
