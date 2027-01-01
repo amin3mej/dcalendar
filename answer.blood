@@ -29,7 +29,7 @@ pub fn reply_step(mut s: State, move step: ReplyStep, before: Option<Details>, m
         .Note(text) => s.details = .Some(Details { note: .Some(text.clone()), ..d.clone() })
         .Say(answer) => {
             let note = (d.note ?? c.event.note).trim()
-            if s.edit.now is .Some(_) { return }
+            if s.edit.now is .Some(_) { s.edit.refuse(); return }
             s.details = .Some(Details { note: .None, ..d.clone() })
             if c.event.mine == .Some(answer) && note == c.event.note { return }
             save_change(mut s, Change { event: c.event.with_answer(answer, note), old: .Some(c.event.clone()), ..c.clone() })

@@ -14,6 +14,8 @@ pub fn State.shows_keys(s: State) -> bool { s.command && s.free() }
 pub fn shortcuts(s: State, mut v: ui.View<Msg>) {
     let command = ui.Mods { cmd: true }
     v.key(ui.KeyIn.Char { ch: ',' }, command, .Settings)
+    if s.edit.hold is .Some(_) { v.key(.Escape, ui.Mods {}, .Edit(.Drag { kind: .Cancel, days: 0, minutes: 0 })) }
+    else if s.edit.draft is .Some(d) && d.pulling { v.key(.Escape, ui.Mods {}, .Edit(.Close)) }
     if !s.free() { return }
     v.key(ui.KeyIn.Char { ch: 'z' }, command, if s.removed.len() > 0 { .Undo } else { .Edit(.Undo) })
     let letters: [(u32, Msg); 4] = [('g', .Panel), ('t', .Today), ('w', .View(.Week)), ('m', .View(.Month))]

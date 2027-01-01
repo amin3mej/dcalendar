@@ -56,6 +56,45 @@ for kind in "crash 0 0" "hang 1 0" "full-crash 0 1" "full-good 2 1"; do
     set -- $kind "$@"; clang -w -DKIND=$2 -DFILL=$3 "$work/broken.c" -o "$work/bin/$1"; shift 3
 done
 
+mkdir "$work/web"
+openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=localhost -addext subjectAltName=DNS:localhost -keyout "$work/web.key" -out "$work/web.pem" 2>/dev/null
+cat > "$work/web.py" <<'PY'
+import http.server, os, ssl, sys, time
+work = sys.argv[1]
+class Web(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        case, _, what = self.path[1:].partition("/releases")
+        with open(f"{work}/web/{case}.asked", "a") as f: f.write(what + "\n")
+        if what == "/latest":
+            self.send_response(302)
+            self.send_header("Location", f"https://localhost:{port}/{case}/releases" + ("" if case == "net-none" else "/tag/v0.10.0"))
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        if what != "/download/v0.10.0/Dcalendar-0.10.0.tar.gz" or not os.path.exists(f"{work}/web/{case}"):
+            self.send_error(404)
+            return
+        data = open(f"{work}/web/{case}", "rb").read()
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        if case == "net-slow":
+            self.wfile.write(data[:1000])
+            time.sleep(60)
+        self.wfile.write(data[:len(data) // 2] if case == "net-cut" else data)
+server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Web)
+port = server.server_address[1]
+tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+tls.load_cert_chain(f"{work}/web.pem", f"{work}/web.key")
+server.socket = tls.wrap_socket(server.socket, server_side=True)
+with open(f"{work}/web.port.new", "w") as f: f.write(str(port))
+os.rename(f"{work}/web.port.new", f"{work}/web.port")
+server.serve_forever()
+PY
+python3 -I "$work/web.py" "$work" 2>"$work/web.log" & web=$!
+trap 'kill $web 2>/dev/null || true' EXIT
+n=0; until [ -s "$work/web.port" ]; do n=$((n + 1)); [ $n -lt 100 ] || { cat "$work/web.log" >&2; exit 1; }; sleep 0.1; done
+
 make() {
     ditto "$real" "$1"
     cp "$work/trial" "$1/$program"
@@ -70,6 +109,8 @@ make() {
     fi
     sign "$1"
 }
+sign_as_github() { codesign --force --sign "$signer" -r="designated => $(cat "$dir/signer")" "$1" 2>/dev/null; }
+asked() { grep -qx "$1" "$work/web/$case.asked" 2>/dev/null; }
 sign() { codesign --force --sign "$signer" "$1" 2>/dev/null; }
 version() { plutil -extract CFBundleShortVersionString raw "$1/Contents/Info.plist"; }
 running() { pgrep -f "^$app/$program" || true; }
@@ -82,7 +123,7 @@ wait_for() { n=0; until "$@"; do n=$((n + 1)); [ $n -lt 900 ] || { echo "$case: 
 now() { perl -MTime::HiRes=time -e 'printf "%.1f", time'; }
 since() { perl -e 'printf "%.1f", $ARGV[1] - $ARGV[0]' "$1" "$(now)"; }
 offer() { "$here/scripts/stage" "$1" "$(version "$1")" "$app" "$updates" >/dev/null; }
-start() { open -gn --stderr "$said" "$app"; wait_for says "UpdateTrial 0.9.0 runs"; old=$(running); }
+start() { open -gn --env CURL_CA_BUNDLE="$work/web.pem" --stderr "$said" "$app"; wait_for says "UpdateTrial 0.9.0 runs"; old=$(running); }
 press() { wait_for says "Dcalendar 0.10.0 is ready"; clicked=$(now); touch "$dir/go"; }
 old_is_back() {
     wait_for says "UpdateTrial 0.9.0 runs. The new version did not start"
@@ -125,6 +166,11 @@ run_case() {
     updates=$dir/Update
     said=$dir/said
     make "$app" 0.9.0
+    case $1 in net-*)
+        team=$(codesign -dv "$app" 2>&1 | sed -n 's/^TeamIdentifier=//p')
+        printf 'identifier "%s" and anchor apple generic and certificate leaf[subject.OU] = "%s"' "$id" "$team" > "$dir/signer"
+        printf 'https://localhost:%s/%s/releases' "$(cat "$work/web.port")" "$1" > "$dir/releases" ;;
+    esac
     case $1 in
         crash|hang|full-crash|full-good) make "$new" 0.10.0 "$1" ;;
         release-during-restart) make "$new" 0.10.0 hang ;;
@@ -167,6 +213,93 @@ run_case() {
             expect [ "$(version "$owner")" = 0.9.0 ]
             expect eval '! says ready'
             echo "sample: the real program with --sample never touches an update" ;;
+        net-good)
+            sign_as_github "$new"
+            expect [ "$(codesign -d -r- "$new" 2>/dev/null)" != "$(codesign -d -r- "$app" 2>/dev/null)" ]
+            mkdir "$work/$1.pack"
+            ditto "$new" "$work/$1.pack/Dcalendar.app"
+            tar -czf "$work/web/$1" -C "$work/$1.pack" Dcalendar.app
+            mkdir -p "$updates/0.9.5"
+            start
+            press
+            wait_for says "UpdateTrial 0.10.0 runs"
+            wait_for [ ! -e "$updates/attempt" ]
+            wait_for eval '[ "$(running | wc -l)" -eq 1 ] && [ "$(running)" != "$old" ]'
+            expect is_version 0.10.0
+            expect whole "$app"
+            expect eval '[ ! -e "$updates/download" ] && [ ! -e "$updates/0.9.5" ]'
+            rm "$dir/go"
+            make "$work/$1.old-signer" 0.11.0
+            ditto "$work/$1.old-signer" "$updates/0.11.0"
+            wait_for says "Dcalendar 0.10.0 did not take the update 0.11.0"
+            make "$work/$1.by-hand" 0.12.0
+            sign_as_github "$work/$1.by-hand"
+            ditto "$work/$1.by-hand" "$updates/by-hand"
+            mv "$updates/by-hand" "$updates/0.12.0"
+            wait_for says "Dcalendar 0.12.0 is ready"
+            echo "net-good: downloaded, took the new signer, then refused the old one, and the folder still works" ;;
+        net-slow)
+            head -c 5000 /dev/zero > "$work/web/$1"
+            make "$work/$1.local" 0.9.5
+            offer "$work/$1.local"
+            start
+            wait_for asked /download/v0.10.0/Dcalendar-0.10.0.tar.gz
+            expect says "Dcalendar 0.9.5 is ready"
+            expect pgrep -qf "curl.*/$1/releases/download"
+            clicked=$(now)
+            touch "$dir/go"
+            wait_for says "UpdateTrial 0.9.5 runs"
+            took=$(since "$clicked")
+            expect [ "${took%.*}" -lt 10 ]
+            expect is_version 0.9.5
+            echo "net-slow: Restart during a slow download took $took s" ;;
+        net-repair)
+            mkdir -p "$updates" "$work/$1.pack"
+            ditto "$new" "$work/$1.pack/Dcalendar.app"
+            tar -czf "$work/web/$1" -C "$work/$1.pack" Dcalendar.app
+            ditto "$new" "$updates/0.10.0"
+            printf x >> "$updates/0.10.0/Contents/Resources/Assets.car"
+            expect eval '! whole "$updates/0.10.0" 2>/dev/null'
+            start
+            wait_for says "did not take the update 0.10.0"
+            wait_for says "Dcalendar 0.10.0 is ready"
+            expect whole "$updates/0.10.0"
+            expect [ ! -e "$updates/download" ]
+            echo "net-repair: a damaged 0.10.0 in the folder was replaced and offered" ;;
+        net-changed|net-adhoc|net-stranger|net-label|net-hostile|net-huge|net-nested|net-cut|net-missing|net-none)
+            sign_as_github "$new"
+            case $1 in
+                net-changed) printf x >> "$new/Contents/Resources/Assets.car" ;;
+                net-adhoc) codesign --force --sign - -r="designated => $(cat "$dir/signer")" "$new" 2>/dev/null ;;
+                net-stranger) codesign --force --sign "$signer" -r="designated => identifier \"$id\" and anchor apple generic" "$new" 2>/dev/null ;;
+                net-label) plutil -replace CFBundleShortVersionString -string 0.11.0 "$new/Contents/Info.plist"; sign_as_github "$new" ;;
+            esac
+            mkdir "$work/$1.pack"
+            ditto "$new" "$work/$1.pack/Dcalendar.app"
+            case $1 in
+                net-hostile) echo escaped > "$work/$1.pack/escaped"; tar -czf "$work/web/$1" -C "$work/$1.pack" -s ',^escaped$,../../../escaped,' escaped Dcalendar.app ;;
+                net-huge) mkfile -n 400m "$work/$1.pack/zeros"; tar -czf "$work/web/$1" -C "$work/$1.pack" --no-read-sparse zeros Dcalendar.app; expect [ "$(wc -c < "$work/web/$1")" -lt 100000000 ] ;;
+                net-nested) mkfile -n 400m "$work/$1.pack/zeros"; tar -czf - -C "$work/$1.pack" --no-read-sparse zeros Dcalendar.app | gzip -c > "$work/web/$1"; expect [ "$(gunzip -c "$work/web/$1" | wc -c)" -lt 300000000 ] ;;
+                net-missing|net-none) ;;
+                *) tar -czf "$work/web/$1" -C "$work/$1.pack" Dcalendar.app ;;
+            esac
+            start
+            wait_for asked /latest
+            case $1 in
+                net-none) ;;
+                net-missing|net-cut) wait_for asked /download/v0.10.0/Dcalendar-0.10.0.tar.gz ;;
+                *) wait_for says "did not keep the download of 0.10.0" ;;
+            esac
+            wait_for [ ! -e "$updates/download" ]
+            sleep 2
+            expect eval '[ ! -e "$updates/0.10.0" ] && [ ! -e "$dir/escaped" ] && [ ! -e "$updates/escaped" ]'
+            expect eval '! says "is ready"'
+            expect is_version 0.9.0
+            expect [ "$(running)" = "$old" ]
+            make "$work/$1.local" 0.10.0
+            offer "$work/$1.local"
+            wait_for says "Dcalendar 0.10.0 is ready"
+            echo "$1: not kept, 0.9.0 still runs, and the local way still works" ;;
         older|equal)
             mkdir -p "$updates"
             ditto "$new" "$updates/$(version "$new")"
@@ -266,7 +399,7 @@ run_case() {
 }
 
 jobs=
-for name in ${*:-sample good changed adhoc forged older equal link renamed crash hang cut-before cut-after release-during-restart full-before full-crash full-good}; do
+for name in ${*:-sample good changed adhoc forged older equal link renamed crash hang cut-before cut-after release-during-restart full-before full-crash full-good net-good net-changed net-adhoc net-stranger net-label net-hostile net-cut net-missing net-none net-slow net-repair net-huge net-nested}; do
     (run_case $name) & jobs="$jobs $!"
 done
 failed=0
@@ -274,5 +407,7 @@ for job in $jobs; do wait "$job" || failed=1; done
 if [ $failed != 0 ]; then
     for said in "$work"/*/said "$work"/*.log; do [ ! -s "$said" ] || { echo "-- $said"; tail -5 "$said"; }; done >&2
 fi
+kill $web 2>/dev/null || true
+wait $web 2>/dev/null || true
 rm -rf "$work"
 exit $failed
