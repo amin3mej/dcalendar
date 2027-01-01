@@ -198,7 +198,7 @@ priv fn all_day(s: State, events: Vec<Event>, mut v: ui.View<Msg>) {
             let card = if e.id == GHOST || !(e.doubt is .None) { ui.StyleId.none() } else { whole_day_style(e, c, 11.0, mut v) }
             let w = (last - first).to_f32() * day_w - 8.5
             let birthday = e.kind is .Birthday
-            let name = fitted(e.title, 13.0, ui.FACE_MEDIUM, w - if birthday || e.declined || e.answer is .Maybe { 44.0 } else { 22.0 }, mut v)
+            let name = fitted(e.title, 13.0, ui.FACE_MEDIUM, w - if birthday || e.declined || e.maybe() { 44.0 } else { 22.0 }, mut v)
             v.row_ix(which[k], ui.Box { pad: ui.Insets { left: GUTTER + first.to_f32() * day_w + 3.5, top: 3.0 + places[k].0.to_f32() * 26.0, right: 0.0, bottom: 0.0 } }) { mut v =>
                 v.row("event", ui.Box { w: fixed(w), h: fixed(24.0), align: .Center, gap: 7.0, style: card }) { mut v =>
                     v.on_click(.Details { id: e.id.clone(), day: 0 })
