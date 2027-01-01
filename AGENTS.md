@@ -31,7 +31,7 @@ scripts/app            # build .build/Dcalendar.app, with the icon and the numbe
 - `write.blood`: every request that changes a calendar. It changes only the exact version that the owner saw. After a lost answer it reads, and then repeats only the very same request
 - `change.blood`: the one change on its way to Google, its one Undo, and what the app says. `random_tests.blood` plays it in random orders
 - `create.blood`: the form for a new event
-- `trial.blood` and `trial/`: the test program for a real Google test calendar. It opens the browser, so ask the owner first. It has its own login, which is never saved
+- `google_trial.blood` and `google_trial/`: the test program for a real Google test calendar. It opens the browser, so ask the owner first. It has its own login, which is never saved
 - `signin.blood`: Google sign-in in the browser
 - `keychain.blood`: the saved logins
 - `theme.blood`: every color, dark and light, and how a Google color becomes one of ours

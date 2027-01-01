@@ -1,4 +1,4 @@
-namespace dcalendar.trial
+namespace dcalendar.google_trial
 
 pub fn main() -> u8 {
     provide {
