@@ -33,7 +33,9 @@ END
     VERSION=$major.$minor.$patch
 fi
 if [ -z "$tagged" ]; then
-    notes=$(git log --first-parent --format=%s ${since:+"$since.."}"$commit" | sed -nE 's/^Merge pull request #([0-9]+) .*/\1/p' | while read -r number; do
+    notes=$(git log --first-parent --format=%s ${since:+"$since.."}"$commit" | while read -r subject; do
+        number=$(printf '%s\n' "$subject" | sed -nE -e 's/.* \(#([0-9]+)\)$/\1/p' -e t -e 's/^Merge pull request #([0-9]+) .*/\1/p')
+        [ -n "$number" ] || { echo "This commit of main names no pull request: $subject" >&2; exit 1; }
         text=$(gh pr view "$number" --json title,body --jq '.title, .body' </dev/null | tr -d '\r')
         printf -- '- #%s %s\n' "$number" "$(printf '%s\n' "$text" | sed -n 1p)"
         printf '%s\n' "$text" | grep "^What's new: *[^ ]" || { echo "#$number has no line \"What's new: ...\" or \"What's new: nothing\". Add it with: gh pr edit $number" >&2; exit 1; }
