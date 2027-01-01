@@ -35,7 +35,7 @@ scripts/app            # build .build/Dcalendar.app, with the icon and the numbe
 - For a new feature or an unclear request, first say in two sentences what the owner wants and which problem it solves. Then say what will show that the result is right.
 - Do only what was asked. List other problems you find at the end and leave them alone.
 - Ask when a decision is the owner's to make. Do not guess.
-- An edge case is a real problem that the owner would almost never hit. Do not fix it by default. Tell the owner what happens, how likely it is and what a fix costs. No answer means: leave it. Losing or wrongly changing an event, writing to guests and leaking a login are never edge cases.
+- An edge case is a real problem that the owner would almost never hit. Do not fix it by default. Tell the owner what happens, how likely it is and what a fix costs. No answer means: leave it, and it does not block a merge. Lost or wrongly changed events, unwanted messages to guests and leaked logins are never edge cases. Always fix them.
 - Write to the owner in simple English, about 80% of the way to ASD-STE100.
 
 ## Rules
