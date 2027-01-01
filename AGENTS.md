@@ -11,8 +11,9 @@ A simple calendar for one person, written in [Blood](https://github.com/anomalyc
 ```sh
 export PATH="$HOME/.blood/bin:$PATH"
 scripts/check          # types, lint, tests, build, and a picture of the real app
-.build/dcalendar             # the sample week; `--sample busy|panel|settings|settings-empty|settings-many|settings-copied|settings-removed|start|waiting|offline|unloaded|unreadable|signed-out|mini|month|month-full|month-details|month-long|month-long-offline|month-panel|month-part|month-loading|month-offline|month-signed-out|search|search-month|search-many|search-open|search-none|search-part|search-offline|update|update-failed|update-newest|keys|keys-month|keys-panel|whats-new|whats-new-many|whats-new-one|whats-new-bar|settings-version` shows other states. It follows the Mac; `--headless-render FILE` makes a dark picture, and a light one with `--light`
+.build/dcalendar             # the sample week; `--sample busy|panel|settings|settings-empty|settings-many|settings-copied|settings-removed|start|waiting|offline|unloaded|unreadable|signed-out|mini|month|month-full|month-details|month-long|month-long-offline|month-panel|month-part|month-loading|month-offline|month-signed-out|search|search-month|search-many|search-open|search-none|search-part|search-offline|update|update-failed|update-newest|keys|keys-month|keys-panel|create|create-more|create-month|create-calendars|create-days|create-failed|create-clock|delete|deleted|unsure|whats-new|whats-new-many|whats-new-one|whats-new-bar|whats-new-create|settings-version` shows other states. It follows the Mac; `--headless-render FILE` makes a dark picture, and a light one with `--light`
 scripts/check-lock     # proves that a build outside /Applications never asks for the real logins
+scripts/try-google     # tests the real Google with a test calendar. It opens the browser, so ask the owner first
 scripts/app            # build .build/Dcalendar.app, with the icon and the number in the Dock
 scripts/release patch  # after a merge: build `main`, tag it, and offer it to the installed app; `minor` for a new feature
 scripts/check-update   # proves the updater with test copies and sample data, needs scripts/app first
@@ -34,6 +35,10 @@ scripts/check-release  # proves `scripts/release` with a local copy of the repos
 - `shortcuts.blood`: every key of the week and the month, when they work, and the labels that show while Command is held
 - `settings.blood`: the Settings panel: add and remove Google accounts, show and hide calendars
 - `google.blood`: reads calendars and events
+- `write.blood`: every request that changes a calendar. It changes only the exact version that the owner saw. After a lost answer it reads, and then repeats only the very same request
+- `change.blood`: the one change on its way to Google, its one Undo, and what the app says. `random_tests.blood` plays it in random orders
+- `create.blood`: the form for a new event
+- `google_trial.blood` and `google_trial/`: the test program for a real Google test calendar. It opens the browser, so ask the owner first. It has its own login, which is never saved
 - `signin.blood`: Google sign-in in the browser
 - `keychain.blood`: the saved logins
 - `update.blood`: takes a new version, and goes back to the old one when it does not start

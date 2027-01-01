@@ -1,6 +1,10 @@
 namespace dcalendar
 
-priv const NEWS: str = "0.6.0 The top bar is simpler: only search is left.
+priv const NEWS: str = "0.7.0 Drag in the week to create an event.
+0.7.0 A click makes one of 30 minutes, also on an empty day of the month. Type a title and press Return.
+0.7.0 To delete an event, open it and click the three dots. Undo or Command-Z brings it back for 10 seconds.
+0.7.0 Sign in once more with each account, so that Dcalendar may change events.
+0.6.0 The top bar is simpler: only search is left.
 0.6.0 To open Settings, press Command-comma or choose Settings in the Dcalendar menu.
 0.6.0 The Dcalendar menu has About, Check for Updates and Settings.
 0.6.0 After each update, a window shows what is new.
@@ -20,13 +24,14 @@ priv const NEWS: str = "0.6.0 The top bar is simpler: only search is left.
 
 pub fn news_scene(name: str) -> Option<State> {
     let s = sample()
-    s.version = match name { "whats-new-one" => "0.5.1", "whats-new-bar" => "0.6.0", _ => "0.5.0" }
+    s.version = match name { "whats-new-one" => "0.5.1", "whats-new-bar" => "0.6.0", "whats-new-create" => "0.7.0", _ => "0.5.0" }
     s.news = news_in(NEWS)
     match name {
         "whats-new" => s.whats_new = .Some("0.3.0")
         "whats-new-many" => s.whats_new = .Some(ALL_NEWS)
         "whats-new-one" => s.whats_new = .Some("0.5.0")
         "whats-new-bar" => s.whats_new = .Some("0.5.1")
+        "whats-new-create" => s.whats_new = .Some("0.6.0")
         "settings-version" => s.settings = true
         _ => return .None
     }

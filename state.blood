@@ -3,7 +3,7 @@ namespace dcalendar
 @derive(Eq) pub enum Msg {
     Today, Week(i64), Show { account: u64, cal: u64 }, Panel, Settings, SignIn, CopySignIn, Cancel, Reload, Keys, Remove(u64), Undo, Join { link: str }, JoinOnce { link: str }, Restart, KeepOld, WhatsNew
     View(View), Day(i64), WeekOf(i64), Mini(i64)
-    Details { id: str, day: u64 }, CloseDetails, Copy { link: str }
+    Details { id: str, day: u64 }, CloseDetails, Copy { link: str }, Edit(EditStep)
     Search, Type(str), Look(u64), Step(i64), Pick(u64)
     Tick
 }
@@ -65,6 +65,7 @@ pub struct State {
     attempt: u64 = 0
     loading: bool = false
     asks: Vec<Ask> = []
+    edit: Edits = Edits {}
     to_morning: bool = true
     from_minute: Option<i64> = .None
 }
@@ -95,6 +96,7 @@ pub fn visible_in(s: State, first: i64) -> Vec<Event> {
             if c.shown { out.push(Event { color: .Some(e.color ?? c.color), id: event_key(a, c, e), ..e.clone() }) }
         }
     }
+    if draft_in(s, first) is .Some(e) { out.push(e.clone()) }
     out
 }
 
@@ -116,7 +118,7 @@ pub fn free_min(s: State, events: Vec<Event>) -> Option<i64> {
     let next: Option<i64> = .None
     for e in events {
         let left = e.day * 1440 + e.start - now
-        if e.all_day || e.past(now) || left + s.now_min >= 1440 { continue }
+        if e.id == DRAFT || e.all_day || e.past(now) || left + s.now_min >= 1440 { continue }
         if left <= 0 { return .None }
         if next is .Some(n) && n <= left { continue }
         next = .Some(left)
@@ -194,6 +196,7 @@ pub fn signed_in(mut s: State, attempt: u64, move got: Result<Login, Problem>) {
             s.sign_in = .Idle
             let id = new_id(mut s)
             s.removed.retain({ r => r.1.login.email != login.email })
+            may_change_now(mut s, login.email)
             if s.accounts.find_index({ a => a.login.email == login.email }) is .Some(i) {
                 s.accounts[i].id = id
                 login.picks = std.mem.take(mut s.accounts[i].login.picks)
@@ -211,7 +214,9 @@ pub fn signed_in(mut s: State, attempt: u64, move got: Result<Login, Problem>) {
 
 pub fn arrived(mut s: State, id: u64, first: i64, now_s: i64, move got: Result<Loaded, Problem>) {
     s.loading = false
+    let stale = std.mem.replace(mut s.edit.stale, false)
     let .Some(i) = s.accounts.find_index({ a => a.id == id }) else { return }
+    if stale { s.accounts[i].asked_s = 0; return }
     s.accounts[i].asked_s = now_s
     let unloaded = s.accounts[i].calendars.len() == 0 && s.accounts[i].weeks.len() == 0
     match move got {
@@ -242,6 +247,7 @@ pub fn arrived(mut s: State, id: u64, first: i64, now_s: i64, move got: Result<L
             for events in move later { s.accounts[i].weeks.insert(monday, events); monday += 7 }
         }
     }
+    reapply(mut s)
     if unloaded && s.search is .Some(q) && q.waiting.contains(id) { search_again(mut s) }
 }
 
@@ -250,6 +256,8 @@ pub fn in_place(mut s: State, place: str) {
     let started = s.place == ""
     s.place = place.clone()
     if started { return }
+    s.edit.last = .None
+    if s.edit.now.clone() is .Some(c) { s.edit.now = .Some(Change { hidden: true, ..c }) }
     for i in 0..s.accounts.len() {
         let id = new_id(mut s)
         forget_weeks(mut s.accounts[i], id)
@@ -269,7 +277,7 @@ priv fn forget_weeks(mut a: Account, id: u64) {
 }
 
 pub fn notice(s: State) -> Option<(str, str, Msg)> {
-    if s.sample { return update_notice(s) }
+    if s.sample { return if edit_line(s) is .Some(line) { .Some(line) } else { update_notice(s) } }
     if s.sign_in is .Waiting {
         let text = match s.way {
             .Browser => "Finish the sign-in in your browser."
@@ -286,8 +294,9 @@ pub fn notice(s: State) -> Option<(str, str, Msg)> {
         .Unsaved => return .Some(("macOS did not save your accounts. Try again before you quit.", "Try again", .Keys))
         .Ready => ()
     }
-    if s.unopened != "" { return .Some(("Your browser did not open the call.", "Try again", .Join { link: s.unopened.clone() })) }
     if s.removed.len() > 0 { return .Some(("Removed ${s.removed[s.removed.len() - 1].1.login.email}.", "Undo", .Undo)) }
+    if edit_line(s) is .Some(line) { return .Some(line) }
+    if s.unopened != "" { return .Some(("Your browser did not open the call.", "Try again", .Join { link: s.unopened.clone() })) }
     match s.sign_in {
         .Failed { why } => return .Some((why.clone(), "Try again", if s.way is .Browser { .SignIn } else { .CopySignIn }))
         .Idle | .Waiting | .Finishing => ()
@@ -314,6 +323,7 @@ pub fn notice(s: State) -> Option<(str, str, Msg)> {
 }
 
 priv fn update_notice(s: State) -> Option<(str, str, Msg)> {
+    if s.edit.now is .Some(_) || s.edit.last is .Some(_) || s.edit.draft is .Some(_) || s.edit.unsaved.len() > 0 { return .None }
     match s.update {
         .Ready { version } => if s.saving > 0 || s.asks.contains(.SaveKeys) { .None } else { .Some(("Dcalendar ${version} is ready.", "Restart", .Restart)) }
         .Failed => .Some(("The new version did not start. You still have the old one.", "OK", .KeepOld))
@@ -329,19 +339,22 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     if (msg is .SignIn | .CopySignIn) && (s.sign_in is .Finishing || !(s.keys is .Ready | .Unsaved)) { return }
     let again = msg is .CopySignIn && s.sign_in is .Waiting
     if msg != .Tick { s.unopened = "" }
+    if msg is .Details { id, .. } && id == DRAFT { return }
     let before = s.details.clone()
     if msg != .Tick { s.details = .None }
     let search = if msg == .Tick { Option<Search>.None } else { s.search.take() }
     if search is .Some(q) && q.waiting.len() > 0 { s.asks.push(.Find) }
     if !again && !(msg is .Tick | .Undo | .Settings | .Cancel | .Keys | .Remove(_) | .WhatsNew) { s.removed.clear() }
+    if !(msg is .Tick | .Edit(_) | .Day(_) | .Mini(_)) { leave_draft(mut s) }
     let way: Way = if msg is .CopySignIn { .Copying } else { .Browser }
     match move msg {
         .Today => { s.week = 0; s.month = 0; s.to_morning = true; s.keep_mini() }
         .Week(n) => s.step(n)
         .View(view) => s.look_at(view)
-        .Day(day) => s.jump(day)
+        .Day(day) => { s.jump(day); move_draft(mut s, day, before) }
         .WeekOf(day) => { s.look_at(.Week); s.jump(day) }
-        .Mini(n) => s.mini += n
+        .Mini(n) => { s.mini += n; if s.edit.draft is .Some(_) { s.details = before } }
+        .Edit(step) => edit_step(mut s, step, before, mut cmds)
         .Show { account, cal } => {
             let shown = !s.accounts[account].calendars[cal].shown
             let id = s.accounts[account].calendars[cal].id.clone()
@@ -369,6 +382,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         }
         .Remove(i) => {
             let gone = s.accounts.remove(i) catch { std.NotFound {} => return }
+            forget_account(mut s, gone.login.email)
             s.removed.push((i, move gone))
             s.asks.push(.SaveKeys)
         }

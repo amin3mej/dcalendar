@@ -16,7 +16,7 @@ test "first start: sign in, see the week, and still be signed in after a restart
         a.sees("Finish the sign-in in your browser.")
         a.gives("visited", "https://accounts.google.com/o/oauth2/v2/auth?")
         let url = a.read("visited")
-        a.must(url.contains("calendar.calendarlist.readonly%20") && url.contains("calendar.events.readonly&") && !url.contains("hush"), "the browser asks for reading only")
+        a.must(url.contains("calendar.calendarlist.readonly%20") && url.contains("calendar.events&") && !url.contains("hush"), "the browser asks for the list of calendars and for changing events")
         a.must(a.browser("code=stolen", false).contains("404 Not Found"), "an answer to another sign-in is ignored")
         a.must(a.browser("code=4%2Fgood", true).contains("Done."), "the browser says it is done")
         a.sees("Standup, 11:00–12:00")
@@ -51,7 +51,7 @@ test "a sign-in can be stopped, refused or incomplete, and adds nothing" {
         a.tell("Try again")
         a.gives("visited", "state=")
         let _ = a.browser("code=good", true)
-        a.sees("Dcalendar needs both boxes ticked at Google.")
+        a.sees("Dcalendar needs every box ticked at Google.")
         a.write("browser", "broken")
         a.tell("Try again")
         a.sees("Could not open your browser.")
@@ -565,6 +565,48 @@ test "late answers: each goes to its own week, and one to an old login changes n
         a.sees("Fresh")
         a.must(a.asked_times("refresh_token=ana") == 2, "Google said that the old login ended")
         a.must(!a.shows("signed you out"), "the old answer does not end the new login")
+        a.done()
+    }
+}
+
+pub fn stored(id: str, title: str, version: str, status: str) -> str {
+    "{\"id\":\"${id}\",\"etag\":\"${version}\",\"status\":\"${status}\",\"eventType\":\"default\",\"organizer\":{\"self\":true},\"creator\":{\"email\":\"ana@example.com\"},\"summary\":\"${title}\",\"start\":{\"dateTime\":\"2027-01-06T10:30:00+01:00\"},\"end\":{\"dateTime\":\"2027-01-06T11:00:00+01:00\"}}"
+}
+
+test "create and Undo in the built app, where a new version waits, and every change carries its version and tells no guests" {
+    provide { std.sys.Host } {
+        let a = App.new("2027-01-06T09:20:00Z")?
+        a.account("ana", r#"{"items":[{"id":"work","summary":"Work","selected":true,"accessRole":"owner"}]}"#)
+        a.on("refresh_token=ana", 200, "{\"access_token\":\"ana\",\"expires_in\":3600,\"scope\":\"${SCOPE_CALENDARS} ${SCOPE_EVENTS}\"}")
+        a.on("POST /calendars/work/events?sendUpdates=none", 200, stored("x", "Coffee", "one", "confirmed"))
+        a.on("PATCH cancelled if-match:one", 200, stored("x", "Coffee", "two", "cancelled"))
+        a.signed_in_as(["ana"])
+        a.start()
+        a.sees("Work")
+        a.write("offer", "0.10.0")
+        a.sees("Dcalendar 0.10.0 is ready.")
+        let (ten, eleven) = (a.box("10:00"), a.box("11:00"))
+        let wednesday = a.box("Wednesday")
+        a.tell("at ${wednesday.x.to_i64()} ${((ten.y + eleven.y) / 2.0 + 12.0).to_i64()}")
+        a.sees("Create")
+        a.tell("type Coffee")
+        a.must(!a.shows("is ready"), "a half-typed event hides the new version")
+        a.hold = "POST /calendars/work/events"
+        a.tell("return")
+        a.holds()
+        a.must(a.shows("Saving “Coffee”…") && !a.shows("is ready"), "an event that is being saved hides the new version")
+        a.release()
+        a.sees("Created “Coffee”.")
+        a.must(!a.shows("is ready"), "an event that can be undone hides the new version")
+        a.sees("Coffee, 10:30–11:00")
+        a.tell("command z")
+        a.sees("Deleted “Coffee”.")
+        a.loses("Coffee, 10:30–11:00")
+        a.write("now", "2027-01-06T09:20:11Z")
+        a.sees("Dcalendar 0.10.0 is ready.")
+        let writes = a.asked.filter({ k => k.contains("POST /www.googleapis.com/calendar") || k.contains("PATCH ") || k.contains("PUT ") || k.contains("DELETE ") })
+        a.must(writes.len() == 2 && writes[0].contains("\"summary\":\"Coffee\"") && writes[1].contains("{\"status\":\"cancelled\"}"), "Google gets one create and one cancel")
+        for w in writes { a.must(w.contains("sendUpdates=none"), "no guest is told: ${w}") }
         a.done()
     }
 }
