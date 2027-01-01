@@ -12,6 +12,7 @@ A simple calendar for one person, written in [Blood](https://github.com/anomalyc
 export PATH="$HOME/.blood/bin:$PATH"
 scripts/check          # types, lint, tests, build, and a picture of the real app
 .build/dcalendar             # open the app (only when the owner wants to see it)
+scripts/app            # build .build/Dcalendar.app, with the icon and the number in the Dock
 ```
 
 ## Map
@@ -19,6 +20,7 @@ scripts/check          # types, lint, tests, build, and a picture of the real ap
 - `week.blood`: state, messages and the week view
 - `theme.blood`: every color
 - `sample.blood`: the sample week from the design
+- `icon/`: the icon in Swift. `draw.swift` draws it, `dock.swift` is the plug-in that shows today's number in the Dock
 
 ## Rules
 - Use the `ponytail` skill for every change and `ponytail-review` for every review.

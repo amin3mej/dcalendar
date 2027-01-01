@@ -1,0 +1,29 @@
+// Checks the date rules, then loads the finished plug-in like the Dock does and saves what it shows.
+// Run by scripts/app: check <plug-in> <picture to save>
+import AppKit
+
+@main struct Check {
+    @MainActor static func main() throws {
+        let night = ISO8601DateFormatter().date(from: "2027-01-31T23:30:00Z")!
+        func name(_ icons: String?, _ system: String?, _ zone: String = "UTC") -> String {
+            picture(on: night, icons: icons, system: system, zone: TimeZone(identifier: zone)!)
+        }
+        precondition(name(nil, nil) == "light-31")
+        precondition(name(nil, "Dark") == "light-31")
+        precondition(name("RegularAutomatic", "Dark") == "dark-31")
+        precondition(name("RegularAutomatic", nil) == "light-31")
+        precondition(name("RegularDark", nil) == "dark-31")
+        precondition(name("RegularDark", nil, "Europe/Amsterdam") == "dark-1")
+
+        let bundle = Bundle(path: CommandLine.arguments[1])!
+        for day in 1...31 { for mode in ["light", "dark"] { precondition(bundle.url(forResource: "\(mode)-\(day)", withExtension: "png") != nil) } }
+        let plugin = (bundle.principalClass as! NSObject.Type).init() as! NSDockTilePlugIn
+        let tile = NSApplication.shared.dockTile
+        plugin.setDockTile(tile)
+        let face = tile.contentView!
+        let shown = face.bitmapImageRepForCachingDisplay(in: face.bounds)!
+        face.cacheDisplay(in: face.bounds, to: shown)
+        try shown.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: CommandLine.arguments[2]))
+        plugin.setDockTile(nil)
+    }
+}

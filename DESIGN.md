@@ -77,5 +77,12 @@ Red is only for now and today. Never use it as a button color.
 | Event shape | Tinted with a color bar at the left | Tinted, without a bar in Day |
 | Create button | Blue | Color of the chosen calendar |
 
-## 8. Not designed yet
+## 8. Icon
+![All days, light and dark](design/icon.png)
+
+- The day number in heavy, narrow digits with one diagonal cut. White on red (`#DC352E`), and coral (`#FF6A62`) on black with dark icons.
+- The Dock always shows today's number, also while the app is closed.
+- Where no number is possible (Finder, app switcher, iPhone), a circle with the same cut.
+
+## 9. Not designed yet
 Ask the owner before inventing these: Google sign-in and account list, settings, search results, Mac Day view, no internet, sync errors, an empty week, an invitation you have not answered on Mac, and overlapping events on Mac.
