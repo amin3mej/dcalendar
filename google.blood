@@ -34,13 +34,13 @@ pub struct Event {
 
 @derive(Copy, Eq) pub enum Answer { Yes, No, Maybe, Waiting }
 
-pub struct Guest { name: str, answer: Answer }
+pub struct Guest { name: str, answer: Answer, address: str = "", named: bool = false }
 
 pub struct Calendar { id: str, name: str, color: u32, shown: bool = true, writable: bool = false }
 
 pub struct Loaded { calendars: Vec<Calendar>, events: Vec<Event>, failed: Vec<u64> = [], later: Vec<Vec<Event>> = [] }
 
-pub struct Token { value: str, until_s: i64, writes: bool = true }
+pub struct Token { value: str, until_s: i64, writes: bool = true, given: Vec<str> = [] }
 
 @derive(std.Json) priv struct TokenReply { access_token: str, expires_in: i64, refresh_token: str = "", scope: str = "" }
 @derive(std.Json) priv struct ErrorReply { error: str = "" }
@@ -124,7 +124,7 @@ pub fn part(text: str) -> str { std.enc.percent_encode(text, .Component) }
 pub fn sign_in(client: Client, code: str, verifier: str, redirect: str) -> Login needs { http.Client } fails { Problem } {
     let reply = trade(client, "grant_type=authorization_code&code=${part(code)}&code_verifier=${part(verifier)}&redirect_uri=${part(redirect)}")?
     let given = reply.scope.split(" ")
-    for scope in ASKED { if !given.contains(scope) { fail .Google { why: "Dcalendar needs every box ticked at Google." } } }
+    for scope in ASKED { if !given.contains(scope) { fail .Google { why: "Dcalendar needs both calendar boxes ticked at Google." } } }
     if reply.refresh_token == "" { fail .Google { why: UNREADABLE } }
     let main = answer(try http.Client.execute(get("${API}/users/me/calendarList/primary", reply.access_token)?))?
     Login { email: read<CalendarItem>(main.bytes())?.id, refresh: reply.refresh_token }
@@ -132,7 +132,8 @@ pub fn sign_in(client: Client, code: str, verifier: str, redirect: str) -> Login
 
 pub fn fresh_token(client: Client, login: Login) -> Token needs { http.Client, std.sys.Clock } fails { Problem } {
     let reply = trade(client, "grant_type=refresh_token&refresh_token=${part(login.refresh)}")?
-    Token { value: reply.access_token, until_s: now_s() + reply.expires_in - 60, writes: reply.scope.split(" ").contains(SCOPE_EVENTS) }
+    let given = reply.scope.split(" ")
+    Token { value: reply.access_token, until_s: now_s() + reply.expires_in - 60, writes: given.contains(SCOPE_EVENTS), given }
 }
 
 pub fn now_s() -> i64 needs { std.sys.Clock } { std.sys.Clock.wall().ns / 1_000_000_000 }
@@ -273,8 +274,11 @@ priv fn event_of(item: EventItem, cal: u64, first: i64, simple: bool = false) ->
 }
 
 priv fn guest_of(a: Attendee) -> Guest {
-    let name = if a.me { "You" } else if a.display_name.trim() != "" { a.display_name.trim() } else if a.email != "" { a.email.clone() } else { "Unnamed guest" }
-    Guest { name, answer: match a.response_status { "accepted" => .Yes, "declined" => .No, "tentative" => .Maybe, _ => .Waiting } }
+    let address = if a.me { "" } else { a.email.trim() }
+    let written = one_line(a.display_name)
+    let named = !a.me && written != "" && std.text.lower(written) != std.text.lower(address)
+    let name = if a.me { "You" } else if named { written } else if address != "" { address.clone() } else { "Unnamed guest" }
+    Guest { name, address, named, answer: match a.response_status { "accepted" => .Yes, "declined" => .No, "tentative" => .Maybe, _ => .Waiting } }
 }
 
 priv fn call_link(item: EventItem) -> str {

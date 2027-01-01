@@ -362,12 +362,12 @@ priv layer RefusedClipboard: Clipboard needs { Pasteboard } {
     }
 }
 
-priv struct Lines { signs: std.sync.Channel<u64>, news: std.sync.Channel<News> }
+priv struct Lines { signs: std.sync.Channel<(u64, bool)>, news: std.sync.Channel<News> }
 
 @inline
 priv fn with_app(steps: (mut Open, Lines) -> ()) needs { std.test.Asserts, http.Client, std.sys.Net, std.sys.Random, std.sys.Clock, std.sys.Fs, std.tasks.Tasks } {
     let assert .Ok(_) = try std.sys.Fs.write("client.json", std.bytes.of_str(CLIENT))
-    let c = Lines { signs: std.sync.Channel.new<u64>(0), news: std.sync.Channel.new<News>(0) }
+    let c = Lines { signs: std.sync.Channel.new<(u64, bool)>(0), news: std.sync.Channel.new<News>(0) }
     scope {
         let worker = fork { sign_worker("client.json", c.signs, c.news) }
         let o = open(two_accounts())
@@ -391,8 +391,8 @@ priv fn Open.pump(mut o: Open, c: Lines) needs { Clipboard, ui.desktop.Host, std
     }
     for ask in std.mem.take(mut o.s.asks) {
         let _ = match ask {
-            .SignIn { attempt } => c.signs.send(attempt).is_ok()
-            .Cancel => c.signs.send(0).is_ok()
+            .SignIn { attempt, names } => c.signs.send((attempt, names)).is_ok()
+            .Cancel => c.signs.send((0, false)).is_ok()
             .SaveKeys => save_logins(o.s.accounts.map({ a => a.login.clone() }))
             _ => true
         }
