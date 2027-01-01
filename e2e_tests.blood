@@ -43,7 +43,7 @@ priv fn App.google_down(mut a: App) needs { std.sys.Host } {
 
 priv fn App.start(mut a: App) needs { std.sys.Host } {
     let command = std.sys.command("/usr/bin/env")
-    command.args = ["TZ=Europe/Amsterdam", ".build/dcalendar", "--headless-daemon", a.folder.clone(), "${a.port}"]
+    command.args = ["TZ=Europe/Amsterdam", ".build/dcalendar", "--headless-daemon", "--sample", "fake-google", a.folder.clone(), "${a.port}"]
     let started = try std.sys.spawn_io(command, std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Inherit, own_group: false, reset_sigpipe: true })
     let .Ok(child) = move started else { return }
     if std.mem.replace(mut a.program, .Some(move child)) is .Some(old) { old.abort() }
@@ -615,6 +615,13 @@ test "Join opens the call in the browser, and only a safe link" {
         a.tell("Try again")
         a.loses("Your browser did not open the call.")
         a.gives("visited", "https://meet.example.com/a")
+        a.tell("Call, 11:00–12:00")
+        a.sees("Copy link")
+        a.tell("Copy link")
+        a.sees("Copied")
+        a.must(a.read("clipboard") == "https://meet.example.com/a", "the link is copied")
+        a.tell("Close")
+        a.loses("Copied")
         a.done()
     }
 }

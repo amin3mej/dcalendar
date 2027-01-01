@@ -13,7 +13,7 @@ code() {
 
 app() {
     [ -x .build/rules ] || blood build scripts/rules.blood -o .build/rules
-    scripts/app
+    if [ -n "${CI:-}" ]; then scripts/app; else blood build -o .build/dcalendar; fi
     BLOOD_NO_VERDICT_CACHE=1 blood test
     .build/dcalendar --headless-render .build/week-dark.png --frames 60
     echo "Compare .build/week-dark.png with design/mac/05-week-dark.png"

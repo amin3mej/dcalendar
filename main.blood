@@ -14,9 +14,10 @@ priv enum KeyJob { Read, Save { logins: Vec<Login> } }
 
 pub fn main() -> u8 {
     let args = provide { std.sys.Host } { std.os.args() }
-    if args.find_index({ a => a == "--headless-daemon" }) is .Some(i) {
-        let folder = args.get_cloned(i + 1) ?? ""
-        let port = args.get_cloned(i + 2) ?? ""
+    let flag = args.find_index({ a => a == "--sample" })
+    if flag is .Some(i) && args.get_cloned(i + 1) == .Some("fake-google") && args.contains("--headless-daemon") {
+        let folder = args.get_cloned(i + 2) ?? ""
+        let port = args.get_cloned(i + 3) ?? ""
         return provide {
             std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, ui.WindowHost
             FakeFs(folder), FakeClock, FileSafe, ui.desktop.Host.Memory, FakeBrowser
@@ -29,7 +30,6 @@ pub fn main() -> u8 {
         ui.desktop.DesktopSys, ui.desktop.Host.Live, Keychain, MacSafe
         crypto.awslc.Sys, crypto.awslc.Live, tls.awslc.Sys, tls.awslc.Live, http.DnsLookup, http.Client.Live
     } {
-        let flag = args.find_index({ a => a == "--sample" })
         if flag is .Some(i) { return show(scene(args.get_cloned(i + 1) ?? "")) }
         if args.contains("--headless-render") { return show(sample()) }
         live(false)
@@ -41,6 +41,7 @@ priv fn show(move s: State) -> u8 needs { ui.WindowHost } {
     defer r.close()
     while r.next(mut s, shell, |_, s, mut v| { draw(s, mut v) }, on) {
         s.asks.clear()
+        follow(mut r, mut s)
         scroll(mut r, mut s)
     }
     if r.has_open_error(ui.app.MAIN) { 2 } else { 0 }
@@ -82,6 +83,9 @@ priv fn live(fakes: bool) -> u8 needs { ui.WindowHost, ui.desktop.Host, Safe, ht
                     .Cancel => signs.send(0).is_ok()
                     .ReadKeys => keys.send(.Read).is_ok()
                     .SaveKeys => keys.send(.Save { logins: s.accounts.map({ a => a.login.clone() }) }).is_ok()
+                    .Copy { link } => if fakes { provide { FileClipboard } { copy_link(mut s, link) } } else {
+                        provide { MacClipboard(r.window_handle(ui.app.MAIN)) } { copy_link(mut s, link) }
+                    }
                     .Open { link } => {
                         let ok = (try ui.desktop.open_url(link)).is_ok()
                         if !ok { s.unopened = link.clone() }
@@ -96,6 +100,7 @@ priv fn live(fakes: bool) -> u8 needs { ui.WindowHost, ui.desktop.Host, Safe, ht
                 let _ = loads.send(Load { id: s.accounts[i].id, login: s.accounts[i].login.clone(), first: s.first() })
             }
             r.invalidate(ui.app.MAIN)
+            follow(mut r, mut s)
             scroll(mut r, mut s)
             if fakes { from_outside(mut r, mut told) }
         }
@@ -188,5 +193,16 @@ priv fn scroll(mut r: ui.app.Runner<ui.app.Main, Msg>, mut s: State) {
     if move slot is .Some(win) {
         let _ = win.session.scene.set_host_scroll(grid_id(), MORNING, .Settled, now)
         r.restore_slot(ix, move win)
+    }
+}
+
+priv fn follow(mut r: ui.app.Runner<ui.app.Main, Msg>, mut s: State) {
+    if s.details is .None || s.to_morning { return }
+    let .Some(ix) = r.find_slot(ui.app.MAIN) else { return }
+    let slot = r.take_slot(ix)
+    if move slot is .Some(win) {
+        let moved = follow_event(win.session.scene, mut s)
+        r.restore_slot(ix, move win)
+        if moved { r.invalidate(ui.app.MAIN) }
     }
 }

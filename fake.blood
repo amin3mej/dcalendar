@@ -1,16 +1,16 @@
 namespace dcalendar
 
-priv fn inside(folder: str, path: str) -> str {
+priv fn in_folder(folder: str, path: str) -> str {
     let parts = path.split("/")
     "${folder}/fake-${parts[parts.len() - 1]}"
 }
 
 pub layer FakeFs(folder: str): std.sys.Fs needs { std.sys.Fs } {
-    fn read(path: str) -> Vec<u8> fails { std.sys.IoError } { std.sys.Fs.read(inside(folder, path))? }
-    fn read_text(path: str) -> str fails { std.sys.IoError, std.Malformed } { std.sys.Fs.read_text(inside(folder, path))? }
-    fn read_link(path: str) -> str fails { std.sys.IoError } { std.sys.Fs.read_text(inside(folder, path)) ?? "" }
-    fn write(path: str, bytes: Vec<u8>) fails { std.sys.IoError } { std.sys.Fs.write(inside(folder, path), bytes)? }
-    fn remove(path: str) fails { std.sys.IoError } { std.sys.Fs.remove(inside(folder, path))? }
+    fn read(path: str) -> Vec<u8> fails { std.sys.IoError } { std.sys.Fs.read(in_folder(folder, path))? }
+    fn read_text(path: str) -> str fails { std.sys.IoError, std.Malformed } { std.sys.Fs.read_text(in_folder(folder, path))? }
+    fn read_link(path: str) -> str fails { std.sys.IoError } { std.sys.Fs.read_text(in_folder(folder, path)) ?? "" }
+    fn write(path: str, bytes: Vec<u8>) fails { std.sys.IoError } { std.sys.Fs.write(in_folder(folder, path), bytes)? }
+    fn remove(path: str) fails { std.sys.IoError } { std.sys.Fs.remove(in_folder(folder, path))? }
     ..
 }
 
@@ -58,6 +58,10 @@ pub layer FakeBrowser: ui.desktop.Host needs { ui.desktop.Host, std.sys.Fs } {
         std.sys.Fs.write("visited", std.bytes.of_str(url)) catch { std.sys.IoError { .. } => fail .Unsupported }
     }
     ..
+}
+
+pub layer FileClipboard: Clipboard needs { std.sys.Fs } {
+    fn write(text: str) -> bool { (try std.sys.Fs.write("clipboard", std.bytes.of_str(text))).is_ok() }
 }
 
 priv struct Seen { name: str, state: str, x: f32, y: f32, w: f32, h: f32 }

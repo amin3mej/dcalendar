@@ -4,7 +4,7 @@
 The Mac week view works in dark mode with real Google calendars, from more than one account. Settings adds and removes accounts and remembers which calendars you show. Day, Month, search and create are drawn but do nothing yet.
 
 ## Next
-1. Event details, create, edit, move, Undo.
+1. Event details, create, edit, move, Undo. Edit also adds "Repeats" and the reminder to the details.
 2. Month view, mini month, search, all shortcuts, light mode.
 3. iPhone.
 
@@ -14,6 +14,7 @@ The Mac week view works in dark mode with real Google calendars, from more than 
 - Tinted and clear Dock icons show as light or dark. Draw them when the owner uses that style.
 - Blood has no function for the name of a time zone, so `date` gives it.
 - Blood has no command to scroll the grid, so the app sets the offset on the open window.
+- Web addresses in the notes of an event are text: they cannot be clicked or copied.
 - Blood only wraps text, so the app shortens a long title itself.
 - Blood keeps its Keychain service off workers, so `keychain.blood` declares the same C functions itself.
 - Blood cannot add an item to the macOS app menu, so Settings has only the gear and Command-comma.
