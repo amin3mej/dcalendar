@@ -33,7 +33,7 @@ pub fn Attempt.receive(a: Attempt, head: str) -> Callback {
 }
 
 /// Runs one sign-in. `visit` gets the address for the browser, `stopped` says when the owner pressed Cancel.
-pub fn run_sign_in(client: Client, visit: (str) -> (), stopped: () -> bool) -> Login
+pub fn run_sign_in(client: Client, visit: (str) -> (), answered: () -> (), stopped: () -> bool) -> Login
     needs { http.Client, std.sys.Net, std.sys.Random, std.sys.Clock } fails { Problem } {
     let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(0), std.sys.ListenOptions { backlog: 8 }) catch { _ => fail .Google { why: "Could not open a local address for the sign-in." } }
     defer std.sys.Net.close_quiet(move listener)
@@ -49,7 +49,10 @@ pub fn run_sign_in(client: Client, visit: (str) -> (), stopped: () -> bool) -> L
         match next_request(listener, attempt) {
             .Ignored => std.time.sleep(std.time.millis(50))
             .Denied => fail .Google { why: "Google did not give access." }
-            .Code { code } => return sign_in(client, code, attempt.verifier, attempt.redirect())?
+            .Code { code } => {
+                answered()
+                return sign_in(client, code, attempt.verifier, attempt.redirect())?
+            }
         }
     }
     fail .Google { why: "The sign-in took too long." }

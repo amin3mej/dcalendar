@@ -2,7 +2,7 @@
 namespace dcalendar
 
 @derive(Eq) pub enum Msg {
-    Today, Week(i64), Show { account: u64, cal: u64 }, Panel, Settings, SignIn, Cancel, Reload, Keys, Remove(u64), Undo, Join { link: str }
+    Today, Week(i64), Show { account: u64, cal: u64 }, Panel, Settings, SignIn, CopySignIn, Cancel, Reload, Keys, Remove(u64), Undo, Join { link: str }
     View(View), Day(i64), WeekOf(i64), Mini(i64)
     Details { id: str, day: u64 }, CloseDetails, Copy { link: str }
     /// Only wakes the main loop.
@@ -14,7 +14,11 @@ namespace dcalendar
 /// Something `main.blood` has to do outside the window.
 @derive(Eq) pub enum Ask { SignIn { attempt: u64 }, Cancel, ReadKeys, SaveKeys, Open { link: str }, Copy { link: str } }
 
-@derive(Eq) pub enum SignIn { Idle, Waiting, Failed { why: str } }
+@derive(Eq) pub enum SignIn { Idle, Waiting, Finishing, Failed { why: str } }
+
+@derive(Copy, Eq) pub enum Way { Browser, Copying, Copied, Link }
+
+priv const COPIED_NS: u64 = 2_000_000_000
 
 /// The saved logins. Nothing is saved before they were read, or a refused read would end in losing them.
 @derive(Copy, Eq) pub enum Keys { Ready, Reading, Refused, Unreadable, Unsaved }
@@ -51,6 +55,8 @@ pub struct State {
     settings: bool = false
     removed: Vec<(u64, Account)> = []
     sign_in: SignIn = .Idle
+    way: Way = .Browser
+    copied_ns: u64 = 0
     /// A call link the browser did not open.
     unopened: str = ""
     keys: Keys = .Ready
@@ -174,6 +180,10 @@ priv fn new_id(mut s: State) -> u64 {
     s.ids
 }
 
+pub fn forget_copied(mut s: State, now_ns: u64) { if s.way is .Copied && now_ns - s.copied_ns >= COPIED_NS { s.way = .Link } }
+
+pub fn answered(mut s: State, attempt: u64) { if attempt == s.attempt && s.sign_in is .Waiting { s.sign_in = .Finishing } }
+
 pub fn keys_read(mut s: State, got: Result<Vec<Login>, Keys>) {
     match got {
         .Ok(all) => {
@@ -186,7 +196,7 @@ pub fn keys_read(mut s: State, got: Result<Vec<Login>, Keys>) {
 
 /// The end of a sign-in. A second sign-in to a known account replaces its login.
 pub fn signed_in(mut s: State, attempt: u64, move got: Result<Login, Problem>) {
-    if attempt != s.attempt || !(s.sign_in is .Waiting) { return }
+    if attempt != s.attempt || !(s.sign_in is .Waiting | .Finishing) { return }
     match move got {
         .Ok(login) => {
             s.sign_in = .Idle
@@ -270,7 +280,15 @@ priv fn forget_weeks(mut a: Account, id: u64) {
 pub fn notice(s: State) -> Option<(str, str, Msg)> {
     if s.sample { return .None }
     // First, because it is the only way to stop a sign-in.
-    if s.sign_in is .Waiting { return .Some(("Finish the sign-in in your browser.", "Cancel", .Cancel)) }
+    if s.sign_in is .Waiting {
+        let text = match s.way {
+            .Browser => "Finish the sign-in in your browser."
+            .Copying => "Copying the sign-in link…"
+            .Copied | .Link => "Waiting for your sign-in with the link, in a browser on this Mac. The link works for ${WAIT_NS / 60_000_000_000} minutes."
+        }
+        return .Some((text, "Cancel", .Cancel))
+    }
+    if s.sign_in is .Finishing { return .Some(("Finishing the sign-in…", "Cancel", .Cancel)) }
     match s.keys {
         .Reading => return .Some(("Opening your saved logins…", "", .Tick))
         .Refused => return .Some(("macOS did not let Dcalendar read your saved logins.", "Try again", .Keys))
@@ -281,8 +299,8 @@ pub fn notice(s: State) -> Option<(str, str, Msg)> {
     if s.unopened != "" { return .Some(("Your browser did not open the call.", "Try again", .Join { link: s.unopened.clone() })) }
     if s.removed.len() > 0 { return .Some(("Removed ${s.removed[s.removed.len() - 1].1.login.email}.", "Undo", .Undo)) }
     match s.sign_in {
-        .Failed { why } => return .Some((why.clone(), "Try again", .SignIn))
-        .Idle | .Waiting => ()
+        .Failed { why } => return .Some((why.clone(), "Try again", if s.way is .Browser { .SignIn } else { .CopySignIn }))
+        .Idle | .Waiting | .Finishing => ()
     }
     if s.accounts.len() == 0 { return .Some(("Your calendars are not connected yet.", "Sign in with Google", .SignIn)) }
     let loading = false
@@ -304,11 +322,14 @@ pub fn notice(s: State) -> Option<(str, str, Msg)> {
 }
 
 pub fn on(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {
-    if msg is .SignIn && (s.sign_in is .Waiting || !(s.keys is .Ready | .Unsaved)) { return }
+    if msg is .SignIn && s.sign_in is .Waiting { return }
+    if (msg is .SignIn | .CopySignIn) && (s.sign_in is .Finishing || !(s.keys is .Ready | .Unsaved)) { return }
+    let again = msg is .CopySignIn && s.sign_in is .Waiting
     if msg != .Tick { s.unopened = "" }
     let before = s.details.clone()
     if msg != .Tick { s.details = .None }
-    if !(msg is .Tick | .Undo | .Settings | .Cancel | .Keys | .Remove(_)) { s.removed.clear() }
+    if !again && !(msg is .Tick | .Undo | .Settings | .Cancel | .Keys | .Remove(_)) { s.removed.clear() }
+    let way: Way = if msg is .CopySignIn { .Copying } else { .Browser }
     match move msg {
         .Today => { s.week = 0; s.month = 0; s.to_morning = true; s.keep_mini() }
         .Week(n) => s.step(n)
@@ -326,7 +347,9 @@ pub fn on(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {
         }
         .Settings => s.settings = !s.settings
         .Panel => { s.panel = !s.panel; if s.panel { s.mini = s.shown_month() } }
-        .SignIn => {
+        .SignIn | .CopySignIn => {
+            if again { s.asks.push(.Cancel) }
+            s.way = way
             s.sign_in = .Waiting
             s.attempt = new_id(mut s)
             s.asks.push(.SignIn { attempt: s.attempt })
