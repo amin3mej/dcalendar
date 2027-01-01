@@ -36,7 +36,7 @@ pub fn note(folder: str, name: str, lines: Vec<str>) needs { std.sys.Fs } fails 
 }
 
 priv fn forbidden(req: http.ClientRequest, calendars: Vec<str>, events: Vec<str>) -> str {
-    if req.method is .Post && req.url == TOKEN_URL || req.method is .Get && req.url.starts_with("${API}/") { return "" }
+    if req.method is .Post && req.url == TOKEN_URL || req.method is .Get && (req.url.starts_with("${API}/") || req.url.starts_with("${PEOPLE}/")) { return "" }
     if !req.url.starts_with("${API}/") { return "it goes to another address" }
     let body = match req.body { .Json { data } => data.clone(), .Empty => "{}", _ => "" }
     let doc = std.json.Value.parse(body) ?? return "its content is unreadable"

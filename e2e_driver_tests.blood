@@ -12,7 +12,7 @@ pub struct Route { ask: str, status: u16, body: str }
 
 pub linear struct App {
     folder: str, port: u16 = 0, routes: Vec<Route> = [], asked: Vec<str> = [], hold: str = ""
-    google: Option<std.os.Fd> = .None, held: Option<(std.os.Fd, str)> = .None, world: Option<World> = .None, program: Option<std.sys.IoChild> = .None
+    google: Option<std.os.Fd> = .None, held: Option<(std.os.Fd, str)> = .None, world: Option<World> = .None, real: bool = false, step: str = "", program: Option<std.sys.IoChild> = .None
 }
 
 @derive(Copy)
@@ -76,6 +76,11 @@ pub fn App.done(move a: App) needs { std.sys.Host } {
 pub fn App.must(mut a: App, ok: bool, why: str) needs { std.sys.Host } {
     if ok { return }
     a.kill()
+    if a.real {
+        let _ = try std.sys.Fs.remove_tree(a.folder)
+        std.sys.Stdio.eprintln("FAILED the window: ${a.step}")
+        assert false
+    }
     std.sys.Stdio.eprintln("FAILED: ${why}\nGoogle was asked:\n${std.text.join(a.asked, "\n")}\nThe window:\n${a.read("screen")}")
     assert false
 }

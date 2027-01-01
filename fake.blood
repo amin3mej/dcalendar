@@ -157,6 +157,11 @@ pub fn from_outside(mut r: ui.app.Runner<ui.app.Main, Msg>, mut o: Outside) need
         let at = order.split(" ")
         for kind in [3u64, 4u64, 5u64] { let _ = ui.WindowHost.post_event(host, kind, 0, (std.num.parse_i64(at[1]) ?? 0) * 16, (std.num.parse_i64(at[2]) ?? 0) * 16) }
     }
+    else if order.starts_with("drag ") {
+        let at = order.split(" ").map({ n => (std.num.parse_i64(n) ?? 0) * 16 })
+        let (half_x, half_y) = ((at[1] + at[3]) / 2, (at[2] + at[4]) / 2)
+        for (kind, x, y) in [(3u64, at[1], at[2]), (4u64, at[1], at[2]), (3u64, half_x, half_y), (3u64, at[3], at[4]), (5u64, at[3], at[4])] { let _ = ui.WindowHost.post_event(host, kind, 0, x, y) }
+    }
     else if order == "smallest window" { let _ = ui.WindowHost.post_event(host, 2, 0, 1180 * 16, 480 * 16) }
     else if order == "click outside" { press(host, 20 * 16, 400 * 16) }
     else if order == "Settings" { Look.pick(3) }

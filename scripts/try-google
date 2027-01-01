@@ -9,4 +9,8 @@ if LC_ALL=C grep -aq google-logins .build/try-google || nm -u .build/try-google 
     echo "The test program could reach the real logins." >&2
     exit 1
 fi
-[ "${1:-}" = build ] || exec .build/try-google "$@"
+[ "${1:-}" != build ] || exit 0
+.build/try-google "$@"
+[ $# = 0 ] || exit 0
+DCALENDAR_REAL_GOOGLE=1 BLOOD_NO_VERDICT_CACHE=1 blood test google_app_tests.blood --tag google --show-output
+echo "The window passed too."

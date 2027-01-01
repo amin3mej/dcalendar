@@ -6,14 +6,21 @@ pub fn main() -> u8 {
         let folder = args[1].clone()
         let own = "${folder}/${dcalendar.trial_account(args)}"
         return provide {
-            std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, crypto.awslc.Sys, crypto.awslc.Live, tls.awslc.Sys, tls.awslc.Live, http.LiteralLookup
+            std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, crypto.awslc.Sys, crypto.awslc.Live, tls.awslc.Sys, tls.awslc.Live, http.LiteralLookup, ui.WindowHost, ui.desktop.Host.Memory, dcalendar.Look
             http.Client.Reactor(http.ClientReactorConfig { allow_http: true, allow_private_ips: true }), dcalendar.FakeGoogle(args[2]), dcalendar.Guarded(own), dcalendar.TrialSafe(own)
-        } { dcalendar.trial(folder, "${folder}/fake-google-client.json", args.slice(3, args.len()), { url => if (try std.sys.write_text("${folder}/fake-visited", url)) is .Err(_) { std.sys.Stdio.eprintln("The fake browser did not open.") } }) }
+        } { if args.contains("app") { window(folder, args) } else { dcalendar.trial(folder, "${folder}/fake-google-client.json", args.slice(3, args.len()), { url => if (try std.sys.write_text("${folder}/fake-visited", url)) is .Err(_) { std.sys.Stdio.eprintln("The fake browser did not open.") } }) } }
     }
     let support = provide { std.sys.Host } { "${std.sys.Env.var("HOME") ?? ""}/Library/Application Support" }
     let own = "${support}/Dcalendar Test/${dcalendar.trial_account(args)}"
     provide {
-        std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live
+        std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, dcalendar.Look
         crypto.awslc.Sys, crypto.awslc.Live, tls.awslc.Sys, tls.awslc.Live, http.DnsLookup, http.Client.Live, dcalendar.Guarded(own), dcalendar.TrialSafe(own)
-    } { dcalendar.trial("${support}/Dcalendar Test", "${support}/Dcalendar/google-client.json", args, { url => if (try ui.desktop.open_url(url)) is .Err(_) { std.sys.Stdio.eprintln("The browser did not open.") } }) }
+    } {
+        if args.get_cloned(0) == .Some("app") && args.len() > 1 { return window(args[1], args) }
+        dcalendar.trial("${support}/Dcalendar Test", "${support}/Dcalendar/google-client.json", args, { url => if (try ui.desktop.open_url(url)) is .Err(_) { std.sys.Stdio.eprintln("The browser did not open.") } })
+    }
+}
+
+priv fn window(folder: str, args: Vec<str>) -> u8 needs { ui.WindowHost, ui.desktop.Host, dcalendar.Look, http.Client, dcalendar.Safe, std.tasks.Tasks, std.sys.Net, std.sys.Random, std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Process } {
+    provide { dcalendar.FakeFs(folder), dcalendar.FakeBrowser, dcalendar.FakeCommandKey, dcalendar.FakeUpdates } { dcalendar.live(args, true) }
 }
