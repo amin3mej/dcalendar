@@ -11,7 +11,7 @@ A simple calendar for one person, written in [Blood](https://github.com/anomalyc
 ```sh
 export PATH="$HOME/.blood/bin:$PATH"
 scripts/check          # types, lint, tests, build, and a picture of the real app
-.build/dcalendar             # the sample week; `--sample busy|panel|settings|settings-empty|settings-many|settings-copied|settings-nameless|details-guests|settings-removed|start|waiting|offline|unloaded|unreadable|signed-out|mini|month|month-full|month-details|month-long|month-long-offline|month-panel|month-part|month-loading|month-offline|month-signed-out|search|search-month|search-many|search-open|search-none|search-part|search-offline|update|update-failed|update-newest|keys|keys-month|keys-panel|create|create-more|create-month|create-calendars|create-days|create-failed|create-clock|delete|deleted|unsure|whats-new|whats-new-many|whats-new-one|whats-new-bar|whats-new-create|settings-version|declined|month-declined|numbers|month-numbers|months-none|months-two|months-three` shows other states. It follows the Mac; `--headless-render FILE` makes a dark picture, and a light one with `--light`
+.build/dcalendar             # the sample week; `--sample busy|panel|settings|settings-empty|settings-many|settings-copied|settings-nameless|details-guests|settings-removed|start|waiting|offline|unloaded|unreadable|signed-out|mini|month|month-full|month-details|month-long|month-long-offline|month-panel|month-part|month-loading|month-offline|month-signed-out|search|search-month|search-many|search-open|search-none|search-part|search-offline|update|update-failed|update-newest|keys|keys-month|keys-panel|create|create-more|create-month|create-calendars|create-days|create-failed|create-clock|delete|deleted|unsure|whats-new|whats-new-many|whats-new-one|whats-new-bar|whats-new-create|settings-version|declined|month-declined|numbers|month-numbers|months-none|months-two|months-three|settings-general|settings-account|settings-again|settings-calendars` shows other states. It follows the Mac; `--headless-render FILE` makes a dark picture, and a light one with `--light`
 scripts/check-lock     # proves that a build outside /Applications never asks for the real logins
 scripts/try-google     # tests the real Google with a test calendar. It opens the browser, so ask the owner first
 scripts/app            # build .build/Dcalendar.app, with the icon and the number in the Dock
@@ -34,7 +34,7 @@ scripts/check-release  # proves `scripts/release` with a local copy of the repos
 - `news_pictures.blood`: small pictures for big news, drawn with the parts of the app
 - `whats-new.txt`: what was new up to 0.5.0. Never add to it: `scripts/release` takes newer lines from the pull requests
 - `shortcuts.blood`: every key of the week and the month, when they work, and the labels that show while Command is held
-- `settings.blood`: the Settings panel: add and remove Google accounts, show and hide calendars
+- `settings.blood`: the Settings panel: the list at the left, the page of each Google account, Calendar view and General. A new page is a `Page` with a line in `side`; a new line on a page is a `switch_row` or a `parts_row`
 - `choices.blood`: what the owner can choose about the look, the file `settings.json` that keeps it, and how a declined event looks. A new choice is a field with a first value in `Choices`
 - `google.blood`: reads calendars and events
 - `write.blood`: every request that changes a calendar. It changes only the exact version that the owner saw. After a lost answer it reads, and then repeats only the very same request

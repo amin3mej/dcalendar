@@ -24,7 +24,7 @@ pub fn panel(s: State, mut v: ui.View<Msg>) {
                     v.row("account", ui.Box { h: fixed(24.0), align: .Center, pad: ui.Insets { left: 10.0, top: 0.0, right: 4.0, bottom: 0.0 } }) { mut v =>
                         v.row("email", ui.Box {}) { mut v => v.text("t", fitted(s.accounts[i].login.email, 12.0, ui.FACE_REGULAR, PANEL - 40.0, mut v), quiet) }
                     }
-                    calendars(s, i, PANEL - 66.0, mut v)
+                    calendars(s, i, false, PANEL - 66.0, mut v)
                 }
             }
         }

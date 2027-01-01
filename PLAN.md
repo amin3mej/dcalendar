@@ -1,7 +1,7 @@
 # Plan
 
 ## Where we are
-The Mac week view works, light or dark as the Mac is, with real Google calendars, from more than one account. The month view and the mini month work too. Settings adds and removes accounts and remembers which calendars you show. Search finds events in every account. Keys work in the week and in the month, and holding Command shows them. You can create and delete events, with Undo. Day is drawn but does nothing yet.
+The Mac week view works, light or dark as the Mac is or as the owner chooses, with real Google calendars, from more than one account. The month view and the mini month work too. Settings adds and removes accounts and remembers which calendars you show. Search finds events in every account. Keys work in the week and in the month, and holding Command shows them. You can create and delete events, with Undo. Day is drawn but does nothing yet.
 
 ## Next
 1. Move, change the length and edit, with Undo. Then guests and repeated events, and "Repeats" and the reminder in the details. Until then these events are read-only.

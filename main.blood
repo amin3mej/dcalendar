@@ -116,6 +116,7 @@ priv fn live(args: Vec<str>, fakes: bool) -> u8 needs { ui.WindowHost, ui.deskto
                     .ReadKeys => keys.send(.Read).is_ok()
                     .SaveKeys => { s.saving += 1; keys.send(.Save { logins: s.accounts.map({ a => a.login.clone() }) }).is_ok() }
                     .SaveChoices => save_choices(choices, s.choices)
+                    .CheckUpdates => { if !s.checking { s.checking = true; let _ = checks.send(true) }; true }
                     .Find => queries.send(question(s)).is_ok()
                     .Copy { link } => if fakes { provide { FileClipboard } { copy_link(mut s, link, std.sys.Clock.now()) } } else {
                         provide { MacClipboard(r.window_handle(ui.app.MAIN)) } { copy_link(mut s, link, std.sys.Clock.now()) }

@@ -90,7 +90,7 @@ pub fn scene(name: str) -> State {
         }
         "details-long" => s.details = .Some(Details { id: id_of(s, "Citron"), day: 6 })
         "details-all-day" => s.details = .Some(Details { id: id_of(s, "Conference in Berlin"), day: 0 })
-        "settings-empty" => { s.sample = false; s.accounts.clear(); s.settings = true }
+        "settings-empty" => { s.sample = false; s.accounts.clear(); s.settings = true; s.turned = .Add }
         "settings-many" => {
             s.sample = false
             s.settings = true

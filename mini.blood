@@ -47,7 +47,7 @@ priv fn mini_month(s: State, n: i64, mut v: ui.View<Msg>) {
         for w in 0..weeks {
             let monday = first + w * 7
             v.row_ix(w.to_u64(), ui.Box { h: fixed(30.0), style: if monday == s.first() { chosen } else { ui.StyleId.none() } }) { mut v =>
-                if s.choices.week_numbers { v.row("number", ui.Box { w: fixed(NUMBER_W), h: .Fill, align: .Center, justify: .Center }) { mut v => v.text("t", "${week_number(monday)}", v.style(font(11.0, ui.FACE_REGULAR, SOFT))) } }
+                if s.choices.week_numbers { v.row("number", ui.Box { w: fixed(NUMBER_W), h: .Fill, align: .Center, justify: .Center }) { mut v => v.text("t", "${week_number(monday)}", v.style(font(10.5, ui.FACE_REGULAR, SOFT))) } }
                 for d in 0..7i64 { mini_day(s, monday + d, start.month, mut v) }
             }
         }

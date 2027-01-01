@@ -63,13 +63,14 @@ More colors of the Mac app. The light ones were measured in the light designs or
 | Open calendar button and its icon | `#35363D`, `#F3F3F6` | `#E5EDFE`, `#155ED7` |
 | Panel at the left, its lines, the chosen week | `#2A2B31`, `#34353B`, `#35363D` | `#F0F3F7`, `#DBDFE4`, `#DFE3EB` |
 | Event details | `#2A2B31` | `#FBFBFC` |
-| Settings and its cards | `#2A2B31`, `#1D1E22` | `#F0F0F3`, `#FFFFFF` |
+| Settings: list, page, a card on a page | `#2A2B31`, `#1D1E22`, `#2A2B31` | `#F0F3F7`, `#FFFFFF`, `#F0F0F3` |
+| Switch: on, off | `#2563D6`, `#505159` | `#155ED7`, `#C9CCD4` |
 | Checkbox that is off | `#35363D` | `#C9CCD4` |
 | Key labels while Command is held | `#DFDFE9` | `#4B4E58` |
 | Links | `#7FB2FF` | `#225FDB` |
 | Accepted | `#6FCFA0` | `#26755C` |
 
-The app is light or dark as the Mac is. There is no setting for it.
+The app is light or dark as the Mac is, unless the owner chooses Light or Dark in Settings.
 
 Red is only for now and today. Never use it as a button color.
 
@@ -97,12 +98,12 @@ Red is only for now and today. Never use it as a button color.
 - **Hover** never opens anything and never moves anything.
 - **Left panel (Mac):** one month, not the two in `design/mac/08-mini-month.png`. The owner can choose none, one, two or three. Each month keeps the height of six weeks, so the calendars below never jump.
 - **Declined events (Mac):** no box, only the bar or dot in the color of a past event, with gray text and the title struck through on one line. They offer no Join and do not count as busy. The owner can hide them in the week, the month and search.
-- **Week numbers (Mac):** off at first, also in the month, where the images show them. The small arrow at the left of a week in the month stays and opens that week. When they are on, the week, the month and the left panel show them.
+- **Week numbers (Mac):** off at first. The month then has no column at the left, as in `design/mac/13-month-without-week-numbers-dark.png`, and a click on the number of a day opens its week. When they are on, the month has the column with the numbers again, the week shows "Week 1" after the year, and the small months show them at the left.
 - **Top bar (Mac):** only search stands at the right. The + in the images is gone: a new event starts in the calendar itself.
 - **Dcalendar menu (Mac):** About, Check for Updates…, Settings…, Services, Hide, Hide Others, Show All, Quit, with lines between them as in other Mac apps. Check for Updates answers in the line at the bottom: the new version with Restart, or for a few seconds that this one is the newest. Every other message goes first.
 - **Search (Mac):** a panel below the search button, 400 pt wide, in the style of the event details. The button or `/` opens it; Escape, the X or a click outside closes it. Coming events stand first, the nearest on top, then past ones, the newest on top. A repeated event shows only its nearest date in each part. Up and Down choose, Return or a click jumps to the event in the open week or month and opens its details.
 - **What’s new (Mac):** a panel in the middle of the window over a dark layer, 480 pt wide, as in `design/mac/09-whats-new.png`. The first line of the newest version is the title. When that version has a line with a picture, that line is the title, with the picture above it. The other lines are smaller, and older versions stand below, the newest on top. A long list scrolls, and a small window leaves out the picture. It opens once after an update that brings something the owner can notice, with the news of every version since the old one. It waits until no line at the bottom has something to say, nothing is being saved, and no other panel is open. OK, Escape or a click outside closes it. A click on the version at the bottom of Settings opens it again, with all versions.
-- **Settings (Mac):** a panel in the middle of the window over a dark layer, 480 pt wide, opened by Command-comma or by "Settings…" in the Dcalendar menu at the top of the screen. Escape, the X or a click outside closes it. It has one card per Google account: email, status, Sign in when Google signed it out or the names of guests need a new sign-in, Remove, and a checkbox per calendar. A long list scrolls inside the panel. Remove works at once and offers Undo in the line at the bottom. After Cancel of a sign-in, that line offers one without the names of guests, in case Google blocked it. There are no other settings.
+- **Settings (Mac):** a panel in the middle of the window over a dark layer, 760 pt wide, as in `design/mac/11-settings.png` and `12-settings-account-dark.png`, opened by Command-comma or by "Settings…" in the Dcalendar menu at the top of the screen. Escape, the X or a click outside closes it. At the left stands the list: Calendar view, General, and one line per Google account with the Google sign, then "Add calendar account" with the copy icon for the sign-in link. At the right stands the chosen page. An account that Google signed out has a sign in the list. Its page has the number of calendars, Remove, a checkbox per calendar, and a card with "Sign in again" when Google signed it out or the names of guests are missing. Only the calendars scroll, and the list when it is too long. Every choice acts and is saved at once. Remove works at once and offers Undo in the line at the bottom, which the panel never covers. After Cancel of a sign-in, that line offers one without the names of guests, in case Google blocked it. The list shows only pages and lines that work.
 
 ## 7. Different on purpose
 | | Mac | iPhone |

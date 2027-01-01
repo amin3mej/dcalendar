@@ -8,7 +8,26 @@ priv const DECLINED: [Event; 5] = [
     Event { day: 2, start: 0, end: 2880, title: "Trade fair", cal: 1, all_day: true, declined: true, id: "no-5" },
 ]
 
+priv const TEAM: [str; 16] = ["Design reviews", "Office holidays", "Support shifts", "Company events", "Launches", "Training", "Meeting rooms on the second floor of the new building in Amsterdam", "Interviews", "Time off, Product", "Time off, Design", "Birthdays", "Releases", "Team lunches", "Visitors", "Travel", "Sales calls"]
+
+priv fn settings_scene(name: str) -> State {
+    let s = scene("settings")
+    let work = Account { id: 3, login: Login { email: "work@example.com", refresh: "" }, calendars: [Calendar { id: "1", name: "Meetings", color: event_color("7") ?? PLAIN }, Calendar { id: "2", name: "Product team", color: event_color("4") ?? PLAIN }, Calendar { id: "3", name: "Office holidays", color: PLAIN, shown: false }] }
+    if name == "settings-calendars" {
+        work.calendars.clear()
+        for i in 0..TEAM.len() { work.calendars.push(Calendar { id: "${i}", name: TEAM[i].clone(), color: event_color(["1", "2", "5", "6"][i / 2 % 4]) ?? PLAIN, shown: i % 2 == 0 }) }
+    }
+    if name == "settings-again" { work.problem = .SignedOut }
+    work.weeks.insert(s.first(), [])
+    s.accounts.push(move work)
+    s.version = "0.9.0"
+    s.news = news_in("0.9.0 Settings has a list at the left.")
+    s.turned = match name { "settings-general" => .General, "settings-account" => .Account { email: "sample@example.com" }, _ => .Account { email: "work@example.com" } }
+    s
+}
+
 pub fn choice_scene(name: str) -> Option<State> {
+    if name is "settings-general" | "settings-account" | "settings-again" | "settings-calendars" { return .Some(settings_scene(name)) }
     let s = if name.starts_with("month-") { month_scene("month") ?? return .None } else { sample() }
     match name {
         "declined" | "month-declined" => {

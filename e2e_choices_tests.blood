@@ -9,7 +9,7 @@ priv fn with_choices(saved: str) -> App needs { std.sys.Host } fails { std.sys.I
     let week: Vec<str> = [standup(), item("Sales call", "2027-01-06T10:30:00+01:00", "2027-01-06T10:45:00+01:00", NO), r#"{"id":"fair","summary":"Trade fair","start":{"date":"2027-01-07"},"end":{"date":"2027-01-08"},"attendees":[{"self":true,"responseStatus":"declined"}]}"#]
     a.events("ana /work/ timeMin=2027-01-03", week)
     a.events("ana /work/ timeMin=2026-12-27", week)
-    a.events("ana /work/ q=call", [item("Old call", "2026-11-04T10:00:00+01:00", "2026-11-04T11:00:00+01:00", NO), item("Spring call", "2027-03-03T10:00:00+01:00", "2027-03-03T11:00:00+01:00", "")])
+    a.events("ana /work/ q=call", [item("Old call", "2026-11-04T10:00:00+01:00", "2026-11-04T11:00:00+01:00", "${NO},\"id\":\"old\""), item("Spring call", "2027-03-03T10:00:00+01:00", "2027-03-03T11:00:00+01:00", ",\"id\":\"spring\"")])
     if saved != "" { a.write("settings.json", saved) }
     a.start()
     a.sees("Standup, 11:00–12:00")
@@ -70,12 +70,55 @@ test "week numbers show in the week, the month and the left panel only when chos
         a.must(a.box("January 4, 2027").x > plain + 10.0, "the left panel makes room for the numbers")
         a.tell("Month")
         a.sees("Open week 2")
-        let wide = a.box("Open week 2").w
+        let narrow = a.box("Thursday").x - a.box("Monday").x
         a.choose("Week numbers")
-        a.must(a.box("Open week 2").w < wide, "the number is gone from the month")
-        a.tell("Open week 2")
+        a.loses("Open week 2")
+        a.must(a.box("Thursday").x - a.box("Monday").x > narrow + 20.0, "the days take the room of the numbers")
+        a.tell("Open the week of January 13")
         a.sees("Next week")
         a.must(a.shows("11") && !a.shows("Week 2"), "the second week is open, without a number")
+        a.done()
+    }
+}
+
+test "the first account is added in Settings, and its page shows its calendars" {
+    provide { std.sys.Host } {
+        let a = App.new("2027-01-06T09:20:00Z")?
+        a.account("ana", WORK)
+        a.accept_sign_in("ana", "${SCOPE_EVENTS} ${SCOPE_CALENDARS}")
+        a.start()
+        a.sees("Your calendars are not connected yet.")
+        a.tell("Settings")
+        a.tell("Add your first Google account")
+        a.gives("visited", "state=")
+        let _ = a.browser("code=good", true)
+        a.sees("Remove ana@example.com")
+        a.sees("2 calendars")
+        a.must(a.shows("Work") && !a.shows("Add your first"), "the page of the new account is open")
+        a.done()
+    }
+}
+
+test "Undo of a removed account stays while the owner looks at other pages and changes a choice" {
+    provide { std.sys.Host } {
+        let a = with_choices("")?
+        a.tell("Settings")
+        a.tell("Account ana@example.com")
+        a.tell("Remove ana@example.com")
+        a.sees("Removed ana@example.com.")
+        a.tell("General")
+        a.tell("Theme: Light")
+        a.gives("settings.json", "Light")
+        a.tell("Calendar view")
+        a.tell("Week numbers")
+        a.gives("settings.json", "\"week_numbers\":true")
+        a.must(a.shows("Removed ana@example.com."), "Undo is still offered")
+        a.tell("Undo")
+        a.sees("Account ana@example.com")
+        a.gives("logins", "ana@example.com")
+        a.tell("General")
+        a.tell("Check for updates")
+        a.sees("Dcalendar 0.9.0 is the newest version.")
         a.done()
     }
 }
@@ -85,7 +128,7 @@ test "the left panel shows none, one, two or three months, and keeps the choice"
         let a = with_choices("")?
         a.tell("Mini month and calendars")
         for (months, last) in [(1u64, "January 20, 2027"), (2, "February 20, 2027"), (3, "March 20, 2027"), (0, "")] {
-            a.choose("Months in the left panel: ${months}")
+            a.choose("Months in the left panel: ${if months == 0 { "None" } else { "${months}" }}")
             a.gives("settings.json", "\"months\":${months}")
             a.restart()
             a.sees("Standup, 11:00–12:00")

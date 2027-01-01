@@ -1,7 +1,7 @@
 namespace dcalendar
 
 @derive(Eq) pub enum Msg {
-    Today, Week(i64), Show { account: u64, cal: u64 }, Panel, Settings, SignIn, CopySignIn, SignInPlain, Cancel, Reload, Keys, Remove(u64), Undo, Join { link: str }, JoinOnce { link: str }, Restart, KeepOld, WhatsNew, Choose(Choices)
+    Today, Week(i64), Show { account: u64, cal: u64 }, Panel, Settings, SignIn, CopySignIn, SignInPlain, Cancel, Reload, Keys, Remove(u64), Undo, Join { link: str }, JoinOnce { link: str }, Restart, KeepOld, WhatsNew, Choose(Choices), Turn(Page), CheckUpdates
     View(View), Day(i64), WeekOf(i64), Mini(i64)
     Details { id: str, day: u64 }, CloseDetails, Copy { link: str }, Edit(EditStep)
     Search, Type(str), Look(u64), Step(i64), Pick(u64)
@@ -10,7 +10,7 @@ namespace dcalendar
 
 @derive(Copy, Eq) pub enum View { Week, Month }
 
-@derive(Eq) pub enum Ask { SignIn { attempt: u64, names: bool }, Cancel, ReadKeys, SaveKeys, SaveChoices, Open { link: str }, Copy { link: str }, Find }
+@derive(Eq) pub enum Ask { SignIn { attempt: u64, names: bool }, Cancel, ReadKeys, SaveKeys, SaveChoices, CheckUpdates, Open { link: str }, Copy { link: str }, Find }
 
 @derive(Eq) pub enum SignIn { Idle, Waiting, Finishing, Failed { why: str } }
 
@@ -48,7 +48,7 @@ pub struct State {
     choices: Choices = Choices {}
     details: Option<Details> = .None
     search: Option<Search> = .None
-    settings: bool = false
+    settings: bool = false, turned: Page = .View
     removed: Vec<(u64, Account)> = []
     sign_in: SignIn = .Idle
     plain: bool = false, stopped: bool = false
@@ -197,6 +197,7 @@ pub fn signed_in(mut s: State, attempt: u64, move got: Result<Login, Problem>) {
     match move got {
         .Ok(login) => {
             s.sign_in = .Idle
+            s.turned = .Account { email: login.email.clone() }
             let id = new_id(mut s)
             s.removed.retain({ r => r.1.login.email != login.email })
             may_change_now(mut s, login.email)
@@ -350,7 +351,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     if msg != .Tick { s.details = .None }
     let search = if msg == .Tick { Option<Search>.None } else { s.search.take() }
     if search is .Some(q) && q.waiting.len() > 0 { s.asks.push(.Find) }
-    if !again && !(msg is .Tick | .Undo | .Settings | .Cancel | .Keys | .Remove(_) | .WhatsNew | .Choose(_)) { s.removed.clear() }
+    if !again && !(msg is .Tick | .Undo | .Settings | .Cancel | .Keys | .Remove(_) | .WhatsNew | .Choose(_) | .Turn(_) | .CheckUpdates) { s.removed.clear() }
     if !(msg is .Tick | .Edit(_) | .Day(_) | .Mini(_)) { leave_draft(mut s) }
     let way: Way = if msg is .CopySignIn || (msg is .SignInPlain && !(s.way is .Browser)) { .Copying } else { .Browser }
     match move msg {
@@ -370,7 +371,9 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             s.accounts[account].login.picks.push(Pick { id, shown })
             s.asks.push(.SaveKeys)
         }
-        .Settings => { s.settings = s.whats_new is .Some(_) || !s.settings; s.whats_new = .None }
+        .Turn(page) => s.turned = page.clone()
+        .CheckUpdates => s.asks.push(.CheckUpdates)
+        .Settings => { if !s.settings { s.turned = if s.accounts.len() == 0 { .Add } else { .View } }; s.settings = s.whats_new is .Some(_) || !s.settings; s.whats_new = .None }
         .Panel => { s.panel = !s.panel; if s.panel { s.mini = s.shown_month() } }
         .SignIn | .CopySignIn | .SignInPlain => {
             if again { s.asks.push(.Cancel) }

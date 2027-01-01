@@ -57,6 +57,10 @@ priv fn toolbar(s: State, mut v: ui.View<Msg>) {
         v.text("month", months, bold)
         v.spacer("g2", fixed(6.0), fixed(1.0))
         v.text("year", year, light)
+        if shows_week(s) {
+            v.spacer("g5", fixed(10.0), fixed(1.0))
+            v.text("number", "Week ${week_number(s.first())}", v.style(font(13.5, ui.FACE_MEDIUM, HOUR)))
+        }
         v.spacer("g3", fixed(20.0), fixed(1.0))
         v.row("nav", ui.Box { w: .Hug, h: fixed(34.0), align: .Center, style: nav }) { mut v =>
             v.row("prev", ui.Box { w: fixed(24.0), h: fixed(26.0), align: .Center, justify: .Center, style: tap }) { mut v =>
@@ -78,7 +82,7 @@ priv fn toolbar(s: State, mut v: ui.View<Msg>) {
             }
         }
         v.space()
-        if fits(s, mut v) { calendars(s, 0, 400.0, mut v) }
+        if fits(s, mut v) { calendars(s, 0, false, 400.0, mut v) }
         v.space()
         let track = v.style(ui.Style { corners: .Capsule, bg: .Some(rgb(TRACK)), pad: ui.Insets.all(3.0) })
         let chosen = v.style(ui.Style { corners: .Capsule, bg: .Some(rgb(CHOSEN)) })
@@ -106,26 +110,29 @@ priv fn toolbar(s: State, mut v: ui.View<Msg>) {
     }
 }
 
+priv fn shows_week(s: State) -> bool { s.choices.week_numbers && s.view is .Week }
+
 priv fn fits(s: State, mut v: ui.View<Msg>) -> bool {
     if s.panel || s.accounts.len() != 1 { return false }
     let wide: f32 = 0.0
     for c in s.accounts[0].calendars { wide += v.measure_text(c.name, ui.Font.sized(13.5, ui.FACE_MEDIUM)) + 42.0 }
-    wide < v.width() - 822.0
+    wide < v.width() - 822.0 - if shows_week(s) { 70.0 } else { 0.0 }
 }
 
-pub fn calendars(s: State, account: u64, w: f32, mut v: ui.View<Msg>) {
+pub fn calendars(s: State, account: u64, large: bool, w: f32, mut v: ui.View<Msg>) {
     let plain = v.style(font(13.5, ui.FACE_MEDIUM, TEXT_2))
     let a = s.accounts[account]
     for i in 0..a.calendars.len() {
         let c = a.calendars[i]
-        v.row_ix(i, ui.Box { w: .Hug, h: fixed(28.0), align: .Center, gap: 8.0, pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
+        v.row_ix(i, ui.Box { w: .Hug, h: fixed(if large { 34.0 } else { 28.0 }), align: .Center, gap: if large { 10.0 } else { 8.0 }, pad: ui.Insets.xy(if large { 0.0 } else { 10.0 }, 0.0) }) { mut v =>
             v.on_click(.Show { account, cal: i })
             v.describe_switch(c.shown)
             v.describe_label(c.name)
             let key = calendar_key(s, account, i)
             let name = fitted(c.name, 13.5, ui.FACE_MEDIUM, if key == "" { w } else { w - key_width(key, mut v) - 8.0 }, mut v)
             let on = v.style(ui.Style { radius: 4.0, bg: .Some(rgb(if c.shown { ink(c.color, false).check } else { UNCHECKED })) })
-            v.row("box", ui.Box { w: fixed(14.0), h: fixed(14.0), align: .Center, justify: .Center, style: on }) { mut v =>
+            let side: f32 = if large { 16.0 } else { 14.0 }
+            v.row("box", ui.Box { w: fixed(side), h: fixed(side), align: .Center, justify: .Center, style: on }) { mut v =>
                 if c.shown { v.system_symbol("i", "checkmark", 14.0, 11.0, 3, ui.IconTint.Color { color: rgb(GRID) }) }
                 if !s.panel { key_below(s, key, (word_width(name, mut v) + 8.0) / 2.0 - if c.shown { 7.0 } else { 0.0 }, mut v) }
             }
@@ -139,13 +146,8 @@ priv fn day_names(s: State, mut v: ui.View<Msg>) {
     let zone = v.style(font(12.0, ui.FACE_REGULAR, HOUR))
     v.row("days", ui.Box { h: fixed(47.0), align: .Center }) { mut v =>
         v.row("zone", ui.Box { w: fixed(GUTTER), align: .Center, gap: 4.0, pad: ui.Insets { left: 18.5, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
-            v.col("lines", ui.Box { h: .Hug, gap: 2.0 }) { mut v =>
-                if s.choices.week_numbers { v.text("week", "Week ${week_number(s.first())}", zone) }
-                v.row("zone", ui.Box { h: .Hug, align: .Center, gap: 4.0 }) { mut v =>
-                    v.text("t", s.zone, zone)
-                    symbol(mut v, "i", "chevron.down", 10.0, 8.0, HOUR)
-                }
-            }
+            v.text("t", s.zone, zone)
+            symbol(mut v, "i", "chevron.down", 10.0, 8.0, HOUR)
         }
         for d in 0..7i64 {
             let date = std.time.civil_from_days(s.first() + d)

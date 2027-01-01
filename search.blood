@@ -201,11 +201,11 @@ priv fn hit_row(s: State, q: Search, i: u64, mut v: ui.View<Msg>) {
     let date = std.time.civil_from_days(h.day)
     let year = if date.year == s.today.year { "" } else { ", ${date.year}" }
     let (_, hours) = when(h.day - h.event.day, h.event)
-    let line = "${short_day(date)}${year} · ${hours} · ${h.calendar}"
+    let line = "${short_day(date)}${year} · ${hours}${if h.event.declined { " · Declined" } else { "" }} · ${h.calendar}"
     let room = SEARCH_W - 62.0 - if h.event.series != "" { 22.0 } else { 0.0 }
     v.row_ix(i, ui.Box { h: fixed(SEARCH_ROW), align: .Center, gap: 10.0, pad: ui.Insets.xy(10.0, 0.0), style: back }) { mut v =>
         v.on_click(.Pick(i))
-        v.describe_label(told(h.event, "${h.event.title}, ${line}"))
+        v.describe_label("${h.event.title}, ${line}")
         v.rect("bar", ui.Box { w: fixed(3.0), h: fixed(28.0), style: bar })
         v.col("words", ui.Box { h: .Hug, gap: 2.0 }) { mut v =>
             name_of(h.event, "title", fitted(h.event.title, 13.5, ui.FACE_SEMIBOLD, room, mut v), 13.5, ui.FACE_SEMIBOLD, if h.event.declined { SOFT } else if past { TEXT_2 } else { TEXT }, mut v)
