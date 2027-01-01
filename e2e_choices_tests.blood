@@ -133,7 +133,7 @@ test "the first account is added in Settings, and its page shows its calendars" 
         a.account("ana", WORK)
         a.accept_sign_in("ana", ALL_SCOPES)
         a.start()
-        a.sees("Your calendars are not connected yet.")
+        a.sees("Connect your Google Calendar")
         a.tell("Settings")
         a.tell("Add your first Google account")
         a.gives("visited", "state=")
