@@ -1,0 +1,31 @@
+# Ruz
+
+A simple calendar for one person, written in [Blood](https://github.com/anomalyco/blood). Read these before you change anything:
+
+- [GOALS.md](GOALS.md): what belongs in the app
+- [DESIGN.md](DESIGN.md): how it looks and behaves, with the chosen screens in `design/`
+- [DONE.md](DONE.md): what must be true before a merge
+
+## Commands
+```sh
+export PATH="$HOME/.blood/bin:$PATH"
+scripts/check          # types, lint, tests, build, and a picture of the real app
+.build/ruz             # open the app (only when the owner wants to see it)
+```
+
+## Map
+- `main.blood`: window and main loop
+- `week.blood`: state, messages and the week view
+- `theme.blood`: every color
+- `sample.blood`: the sample week from the design
+
+## Rules
+- Use the `ponytail` skill for every change and `ponytail-review` for every review.
+- Work on a branch. One task, one branch, then merge into `main`.
+- Check the look with `--headless-render`. Do not take over the owner's screen, mouse or keyboard.
+- Pictures, tests and commits use sample data only. Never real events, names or accounts.
+- No color outside `theme.blood`. No file over 800 lines.
+- A visible change and its new comparison with the design belong in the same branch.
+- Blood is pinned in `workspace.blood`. It is pre-alpha and breaks between versions, so upgrade it only as its own task.
+- When Blood lacks something, write a one-line comment that says so. Report a clear bug to the owner, do not post it.
+- `grep -rn shortcut: *.blood` lists what is unfinished on purpose.
