@@ -167,7 +167,7 @@ pub fn next_job(mut s: State) -> Option<Job> needs { std.sys.Clock } {
     let c = s.edit.changes[i].clone()
     let .Some(a) = s.accounts.find_index({ a => a.login.email == c.login.email }) else {
         let removed = "Its account was removed."
-        answered(mut s, if c.look { .Unsure { why: removed } } else { .Failed { why: removed } })
+        google_answered(mut s, if c.look { .Unsure { why: removed } } else { .Failed { why: removed } })
         return .None
     }
     let tried = if c.draft is .Some(d) { d.tried.clone() } else { "" }
@@ -191,7 +191,7 @@ pub fn check_again(mut s: State) {
     for c in mut s.edit.changes { if c.unsure != "" { c.unsure = ""; c.sent = false; c.look = true } }
 }
 
-pub fn answered(mut s: State, move got: Outcome) {
+pub fn google_answered(mut s: State, move got: Outcome) {
     let .Some(i) = s.edit.changes.find_index({ c => c.sent && !c.done && c.unsure == "" }) else { return }
     let c = s.edit.changes[i].clone()
     let title = c.event.title.clone()

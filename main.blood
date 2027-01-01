@@ -3,6 +3,7 @@ namespace dcalendar
 
 priv enum News {
     Visit { attempt: u64, url: str }
+    Answered { attempt: u64 }
     SignedIn { attempt: u64, got: Result<Login, Problem> }
     Loaded { id: u64, first: i64, got: Result<Loaded, Problem> }
     Keys { got: Result<Vec<Login>, Keys> }
@@ -66,16 +67,13 @@ priv fn live() -> u8 needs { ui.WindowHost, ui.desktop.Host, Safe, http.Client, 
         while r.next(mut s, shell, |_, s, mut v| { draw(s, mut v) }, on) {
             while news.try_recv() is .Ok(item) {
                 match move item {
-                    .Visit { attempt, url } => if attempt == s.attempt && (try ui.desktop.open_url(url)) is .Err(_) {
-                        let _ = signs.send(0)
-                        s.attempt = 0
-                        s.sign_in = .Failed { why: "Could not open your browser." }
-                    }
+                    .Visit { attempt, url } => provide { MacClipboard(r.window_handle(ui.app.MAIN)) } { visit(mut s, attempt, url, signs) }
+                    .Answered { attempt } => answered(mut s, attempt)
                     .SignedIn { attempt, got } => signed_in(mut s, attempt, move got)
                     .Loaded { id, first, got } => arrived(mut s, id, first, now_s(), move got)
                     .Keys { got } => keys_read(mut s, got)
                     .Saved { ok } => s.keys = if ok { .Ready } else { .Unsaved }
-                    .Written { got } => answered(mut s, move got)
+                    .Written { got } => google_answered(mut s, move got)
                 }
             }
             for ask in std.mem.take(mut s.asks) {
@@ -92,6 +90,7 @@ priv fn live() -> u8 needs { ui.WindowHost, ui.desktop.Host, Safe, http.Client, 
                     }
                 }
             }
+            forget_copied(mut s, std.sys.Clock.now())
             tell_time(mut s, mut zone)
             mind_the_clock(mut s)
             close_when_saved(mut r, s)
@@ -127,6 +126,19 @@ priv fn live() -> u8 needs { ui.WindowHost, ui.desktop.Host, Safe, http.Client, 
     code
 }
 
+priv fn visit(mut s: State, attempt: u64, url: str, signs: std.sync.Channel<u64>) needs { ui.desktop.Host, Clipboard, std.sys.Clock } {
+    if attempt != s.attempt { return }
+    let browser = s.way is .Browser
+    let ok = if browser { (try ui.desktop.open_url(url)).is_ok() } else { Clipboard.write(url) }
+    if ok {
+        if !browser { s.way = .Copied; s.copied_ns = std.sys.Clock.now() }
+        return
+    }
+    let _ = signs.send(0)
+    s.attempt = 0
+    s.sign_in = .Failed { why: if browser { "Could not open your browser." } else { "macOS did not copy the sign-in link." } }
+}
+
 priv fn load_worker(file: str, loads: std.sync.Channel<Load>, news: std.sync.Channel<News>) needs { http.Client, std.sys.Clock, std.sys.Fs } {
     let tokens: Map<u64, Option<Token>> = Map.new()
     while true {
@@ -158,7 +170,7 @@ priv fn sign_worker(file: str, signs: std.sync.Channel<u64>, news: std.sync.Chan
         let attempt = signs.recv() catch { std.sync.ChannelClosed {} => return }
         if attempt == 0 { continue }
         let got: Result<Login, Problem> = try {
-            .Ok(run_sign_in(read_client(file)?, { url => let _ = news.send(.Visit { attempt, url: url.clone() }) }, { => !(signs.try_recv() is .Err(.Empty)) })?)
+            .Ok(run_sign_in(read_client(file)?, { url => let _ = news.send(.Visit { attempt, url: url.clone() }) }, { => let _ = news.send(.Answered { attempt }) }, { => !(signs.try_recv() is .Err(.Empty)) })?)
         } catch { p => .Err(p) }
         let _ = news.send(.SignedIn { attempt, got })
     }
@@ -214,7 +226,7 @@ priv fn shell(s: State, mut sh: ui.app.Shell<ui.app.Main, Msg>) {
         sh.on_quit(.Edit(.Quit))
     }
     // Answers from the workers wait for the next tick.
-    if !s.sample { sh.every("tick", std.time.millis(if busy || s.loading || s.sign_in is .Waiting || s.keys is .Reading { 100 } else { 2000 }), .Tick) }
+    if !s.sample { sh.every("tick", std.time.millis(if busy || s.loading || s.sign_in is .Waiting | .Finishing || s.keys is .Reading { 100 } else { 2000 }), .Tick) }
 }
 
 pub fn close_when_saved(mut r: ui.app.Runner<ui.app.Main, Msg>, s: State) { if s.edit.leaving && !s.edit.busy() { r.request_quit() } }

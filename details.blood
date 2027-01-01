@@ -269,9 +269,17 @@ priv fn fitted_end(host: str, w: f32, mut v: ui.View<Msg>) -> str {
     ""
 }
 
+pub fn copy_button(copied: bool, move msg: Msg, mut v: ui.View<Msg>) {
+    let blue = v.style(font(13.5, ui.FACE_MEDIUM, LINK))
+    v.row("copy", ui.Box { w: .Hug, h: fixed(27.0), align: .Center, gap: 5.0 }) { mut v =>
+        v.on_click(move msg)
+        symbol(mut v, "i", if copied { "checkmark" } else { "square.on.square" }, 15.0, 12.0, LINK)
+        v.text("t", if copied { "Copied" } else { "Copy link" }, blue)
+    }
+}
+
 priv fn call(e: Event, c: Ink, copied: bool, mut v: ui.View<Msg>) {
     let words = v.style(font(13.5, ui.FACE_REGULAR, TEXT))
-    let blue = v.style(font(13.5, ui.FACE_MEDIUM, LINK))
     let dark = v.style(font(13.0, ui.FACE_SEMIBOLD, GRID))
     let back = v.style(ui.Style { corners: .Capsule, bg: .Some(rgb(c.strong)) })
     let host = (std.url.parse(e.link) ?? return).host
@@ -281,11 +289,7 @@ priv fn call(e: Event, c: Ink, copied: bool, mut v: ui.View<Msg>) {
         v.spacer("g", fixed(TEXT_LEFT - 18.0), fixed(1.0))
         v.text("name", fitted_end(name, 125.0, mut v), words)
         v.space()
-        v.row("copy", ui.Box { w: .Hug, h: fixed(27.0), align: .Center, gap: 5.0 }) { mut v =>
-            v.on_click(.Copy { link: e.link.clone() })
-            symbol(mut v, "i", if copied { "checkmark" } else { "square.on.square" }, 15.0, 12.0, LINK)
-            v.text("t", if copied { "Copied" } else { "Copy link" }, blue)
-        }
+        copy_button(copied, .Copy { link: e.link.clone() }, mut v)
         v.spacer("g2", fixed(14.0), fixed(1.0))
         v.row("join", ui.Box { w: fixed(60.0), h: fixed(27.0), align: .Center, justify: .Center, style: back }) { mut v =>
             v.on_click(.Join { link: e.link.clone() })

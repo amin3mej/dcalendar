@@ -40,7 +40,7 @@ pub fn Desk.save(mut d: Desk) needs { ui.WindowHost, http.Client, std.sys.Clock,
         let _ = saves.send(job)
         saves.close()
         save_worker("client", saves, news)
-        while news.try_recv() is .Ok(item) { if move item is .Written { got } { answered(mut d.s, move got) } }
+        while news.try_recv() is .Ok(item) { if move item is .Written { got } { google_answered(mut d.s, move got) } }
         saves.release()
         news.release()
     }
