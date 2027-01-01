@@ -1,8 +1,7 @@
 namespace dcalendar
 
-pub const SCOPE_CALENDARS: str = "https://www.googleapis.com/auth/calendar.calendarlist.readonly"
+pub const SCOPE_CALENDAR: str = "https://www.googleapis.com/auth/calendar"
 pub const SCOPE_EVENTS: str = "https://www.googleapis.com/auth/calendar.events"
-pub const ASKED: [str; 2] = [SCOPE_CALENDARS, SCOPE_EVENTS]
 priv const API: str = "https://www.googleapis.com/calendar/v3"
 priv const TOKEN_URL: str = "https://oauth2.googleapis.com/token"
 
@@ -38,7 +37,7 @@ pub struct Guest { name: str, answer: Answer, address: str = "", named: bool = f
 
 pub struct Calendar { id: str, name: str, color: u32, shown: bool = true, writable: bool = false }
 
-pub struct Loaded { calendars: Vec<Calendar>, events: Vec<Event>, failed: Vec<u64> = [], later: Vec<Vec<Event>> = [] }
+pub struct Loaded { calendars: Vec<Calendar>, events: Vec<Event>, failed: Vec<u64> = [], later: Vec<Vec<Event>> = [], writes: bool = true }
 
 pub struct Token { value: str, until_s: i64, writes: bool = true, given: Vec<str> = [] }
 
@@ -124,7 +123,7 @@ pub fn part(text: str) -> str { std.enc.percent_encode(text, .Component) }
 pub fn sign_in(client: Client, code: str, verifier: str, redirect: str) -> Login needs { http.Client } fails { Problem } {
     let reply = trade(client, "grant_type=authorization_code&code=${part(code)}&code_verifier=${part(verifier)}&redirect_uri=${part(redirect)}")?
     let given = reply.scope.split(" ")
-    for scope in ASKED { if !given.contains(scope) { fail .Google { why: "Dcalendar needs both calendar boxes ticked at Google." } } }
+    if !given.contains(SCOPE_CALENDAR) { fail .Google { why: "Dcalendar needs the calendar box ticked at Google." } }
     if reply.refresh_token == "" { fail .Google { why: UNREADABLE } }
     let main = answer(try http.Client.execute(get("${API}/users/me/calendarList/primary", reply.access_token)?))?
     Login { email: read<CalendarItem>(main.bytes())?.id, refresh: reply.refresh_token }
@@ -133,7 +132,7 @@ pub fn sign_in(client: Client, code: str, verifier: str, redirect: str) -> Login
 pub fn fresh_token(client: Client, login: Login) -> Token needs { http.Client, std.sys.Clock } fails { Problem } {
     let reply = trade(client, "grant_type=refresh_token&refresh_token=${part(login.refresh)}")?
     let given = reply.scope.split(" ")
-    Token { value: reply.access_token, until_s: now_s() + reply.expires_in - 60, writes: given.contains(SCOPE_EVENTS), given }
+    Token { value: reply.access_token, until_s: now_s() + reply.expires_in - 60, writes: given.contains(SCOPE_CALENDAR) || given.contains(SCOPE_EVENTS), given }
 }
 
 pub fn now_s() -> i64 needs { std.sys.Clock } { std.sys.Clock.wall().ns / 1_000_000_000 }
@@ -199,11 +198,11 @@ pub fn load_week(token: str, first: i64, weeks: i64 = 1) -> Loaded needs { http.
 pub fn load(client: Client, login: Login, first: i64, mut token: Option<Token>, weeks: i64 = 1) -> Loaded needs { http.Client, std.sys.Clock } fails { Problem } {
     if token is .Some(t) && t.until_s > now_s() {
         let got = try load_week(t.value, first, weeks)
-        if !(got is .Err(.SignedOut)) { return move got? }
+        if !(got is .Err(.SignedOut)) { return Loaded { writes: t.writes, ..move got? } }
     }
     let t = fresh_token(client, login)?
     token = .Some(t.clone())
-    load_week(t.value, first, weeks)?
+    Loaded { writes: t.writes, ..load_week(t.value, first, weeks)? }
 }
 
 priv const HARMLESS: str = " anyoneCanAddSelf colorId created creator description end etag eventLabelId eventType guestsCanInviteOthers guestsCanModify guestsCanSeeOtherGuests htmlLink iCalUID id kind location organizer reminders sequence start status summary transparency updated visibility "

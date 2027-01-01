@@ -96,7 +96,7 @@ test "an old login keeps working without names, and one sign-in brings them, als
         a.sees("Sign in again to see names of guests")
         a.must(a.asked_times("people.googleapis.com") == 0 && a.read("logins") == saved, "Google is not asked for names and the login is untouched")
         a.accept_sign_in("less", "${SCOPE_CALENDARS} ${SCOPE_CONTACTS} ${SCOPE_OTHERS} ${SCOPE_DIRECTORY}")
-        for (answer, said) in [("code=less", "Dcalendar needs both calendar boxes ticked at Google."), ("error=access_denied", "Google did not give access.")] {
+        for (answer, said) in [("code=less", "Dcalendar needs the calendar box ticked at Google."), ("error=access_denied", "Google did not give access.")] {
             a.write("visited", "")
             a.tell("Sign in to ana@example.com")
             a.gives("visited", "state=")
@@ -106,7 +106,7 @@ test "an old login keeps working without names, and one sign-in brings them, als
         }
         for refused in [true, false] {
             let name = if refused { "part" } else { "new" }
-            let scope = if refused { "${SCOPE_EVENTS} ${SCOPE_CALENDARS}" } else { ALL_SCOPES }
+            let scope = if refused { SCOPE_CALENDAR } else { ALL_SCOPES }
             a.account(name, WORK)
             a.on("refresh_token=${name}", 200, "{\"access_token\":\"${name}\",\"expires_in\":3600,\"scope\":\"${scope}\"}")
             a.events("${name} /work/ timeMin=2027-01-03", [item("Planning", "2027-01-06T11:00:00+01:00", "2027-01-06T12:00:00+01:00", ",\"id\":\"plan\",\"attendees\":[{\"email\":\"maya@example.com\"}]")])
@@ -238,12 +238,60 @@ test "when Google blocks the sign-in, Cancel offers one without names" {
         a.tell("Cancel")
         a.write("visited", "")
         a.account("new", WORK)
-        a.accept_sign_in("new", "${SCOPE_EVENTS} ${SCOPE_CALENDARS}")
+        a.accept_sign_in("new", SCOPE_CALENDAR)
         a.tell("Sign in without names")
         a.gives("visited", "state=")
-        a.must(a.read("visited").contains("calendar.events&") && !a.read("visited").contains("contacts") && !a.read("visited").contains("directory"), "the browser asks only for the calendars")
+        a.must(a.read("visited").contains("auth%2Fcalendar&") && !a.read("visited").contains("contacts") && !a.read("visited").contains("directory"), "the browser asks only for the calendars")
         let _ = a.browser("code=good", true)
         a.gives("logins", "\"refresh\":\"new\"")
+        a.done()
+    }
+}
+
+test "with a typed title, the app says why the sign-in failed or offers one without names, and the text comes back" {
+    provide { std.sys.Host } {
+        let a = App.new("2027-01-06T09:20:00Z")?
+        a.signed_in_as(["ana"])
+        a.account("ana", r#"{"items":[{"id":"work","summary":"Work","selected":true,"accessRole":"owner"}]}"#)
+        a.on("refresh_token=ana", 200, "{\"access_token\":\"ana\",\"expires_in\":3600,\"scope\":\"${SCOPE_CALENDARS}\"}")
+        a.start()
+        a.sees("Work")
+        a.loses("Loading this week…")
+        let (ten, eleven) = (a.box("10:00"), a.box("11:00"))
+        let wednesday = a.box("Wednesday")
+        a.tell("at ${wednesday.x.to_i64()} ${((ten.y + eleven.y) / 2.0 + 12.0).to_i64()}")
+        a.sees("Sign in once more to create events.")
+        a.tell("type Coffee")
+        a.accept_sign_in("less", "${SCOPE_CONTACTS} ${SCOPE_OTHERS}")
+        for answer in ["code=less", "error=access_denied"] {
+            a.write("visited", "")
+            a.tell("Sign in")
+            a.gives("visited", "state=")
+            let _ = a.browser(answer, true)
+            a.sees(if answer == "code=less" { "Dcalendar needs the calendar box ticked at Google." } else { "Google did not give access." })
+            a.settle()
+            a.must(a.shows("Try again") && !a.shows("is not saved"), "the reason stays until the next click")
+            a.tell("Today")
+            a.sees("Your text for “Coffee” is not saved.")
+            a.tell("Open")
+            a.sees("Sign in once more to create events.")
+        }
+        a.tell("Sign in")
+        a.sees("Finish the sign-in")
+        a.tell("Cancel")
+        a.sees("Sign-in stopped. If Google blocked it, try without the names of guests.")
+        a.write("visited", "")
+        a.account("new", r#"{"items":[{"id":"work","summary":"Work","selected":true,"accessRole":"owner"}]}"#)
+        a.on("new POST /calendars/work/events?sendUpdates=none", 200, stored("x", "Coffee", "one", "confirmed"))
+        a.accept_sign_in("new", SCOPE_CALENDAR)
+        a.tell("Sign in without names")
+        a.gives("visited", "state=")
+        let _ = a.browser("code=good", true)
+        a.sees("Your text for “Coffee” is not saved.")
+        a.tell("Open")
+        a.must(!a.shows("Sign in once more"), "the new login may create events")
+        a.tell("return")
+        a.sees("Created “Coffee”.")
         a.done()
     }
 }
