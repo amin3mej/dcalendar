@@ -1,0 +1,52 @@
+namespace dcalendar
+
+pub const PICTURE_H: f32 = 172.0
+
+pub fn has_picture(news: str) -> bool { news is "Hold Command to see every shortcut." }
+
+pub fn news_picture(news: str, mut v: ui.View<Msg>) {
+    match news {
+        "Hold Command to see every shortcut." => keys_picture(mut v)
+        _ => ()
+    }
+}
+
+priv fn spot(key: str, x: f32, y: f32, w: f32, h: f32, paint: Paint, mut v: ui.View<Msg>) {
+    v.col(key, ui.Box { pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0 } }) { mut v => v.rect("r", ui.Box { w: fixed(w), h: fixed(h), style: v.style(ui.Style { bg: .Some(rgb(paint)) }) }) }
+}
+
+priv fn keys_picture(mut v: ui.View<Msg>) {
+    let medium = v.style(font(13.5, ui.FACE_MEDIUM, TEXT))
+    let plain = v.style(font(13.5, ui.FACE_MEDIUM, TEXT_2))
+    let track = v.style(ui.Style { corners: .Capsule, bg: .Some(rgb(TRACK)), pad: ui.Insets.all(3.0) })
+    let chosen = v.style(ui.Style { corners: .Capsule, bg: .Some(rgb(CHOSEN)) })
+    spot("line", 0.0, 143.0, SHEET, 1.0, LINE, mut v)
+    for (key, x) in [("left", 21.0f32), ("middle", 241.0f32), ("right", 461.0f32)] { spot(key, x, 144.0, 1.0, PICTURE_H - 144.0, LINE, mut v) }
+    v.row("days", ui.Box { h: fixed(136.0), align: .End, pad: ui.Insets { left: 21.0, top: 104.0, right: 18.0, bottom: 0.0 } }) { mut v =>
+        for (key, day) in [("today", std.time.Date { year: 2027, month: 1, day: 6 }), ("tomorrow", std.time.Date { year: 2027, month: 1, day: 7 })] { v.row(key, ui.Box { w: fixed(220.0), h: fixed(32.0) }) { mut v => day_name(day, key == "today", TEXT, mut v) } }
+    }
+    v.row("bar", ui.Box { h: fixed(60.0), align: .Center, pad: ui.Insets { left: 29.0, top: 26.0, right: 29.0, bottom: 0.0 } }) { mut v =>
+        v.row("nav", ui.Box { w: .Hug, h: fixed(34.0), align: .Center, style: v.style(pill(v, 6.0)) }) { mut v =>
+            for (key, icon, letter) in [("prev", "chevron.left", "←"), ("today", "", "T"), ("next", "chevron.right", "→")] {
+                v.row(key, ui.Box { w: fixed(if icon == "" { 50.0 } else { 24.0 }), h: fixed(26.0), align: .Center, justify: .Center }) { mut v =>
+                    if icon == "" { v.text("t", "Today", medium) } else { symbol(mut v, "i", icon, 14.0, 12.0, TEXT) }
+                    key_under(letter, if icon == "" { word_width("Today", mut v) / -2.0 } else { -7.0 }, mut v)
+                }
+            }
+        }
+        v.space()
+        v.row("views", ui.Box { w: .Hug, h: fixed(34.0), align: .Center, style: track }) { mut v =>
+            for (name, w, letter) in [("Day", 60.0f32, ""), ("Week", 64.0f32, "W"), ("Month", 69.0f32, "M")] {
+                v.row(name, ui.Box { w: fixed(w), h: .Fill, align: .Center, justify: .Center, style: if name == "Week" { chosen } else { ui.StyleId.none() } }) { mut v =>
+                    v.text("t", name, if name == "Week" { medium } else { plain })
+                    if letter != "" { key_under(letter, word_width(name, mut v) / -2.0, mut v) }
+                }
+            }
+        }
+        v.space()
+        v.row("find", ui.Box { w: fixed(52.0), h: fixed(34.0), align: .Center, justify: .Center, style: v.style(pill(v, 0.0)) }) { mut v =>
+            symbol(mut v, "i", "magnifyingglass", 20.0, 16.0, TEXT)
+            key_under("/", -10.0, mut v)
+        }
+    }
+}

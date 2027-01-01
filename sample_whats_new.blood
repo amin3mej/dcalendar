@@ -1,9 +1,13 @@
 namespace dcalendar
 
-priv const NEWS: str = "0.5.0 After an update, this window shows what is new. To see it again, open Settings and click the version at the bottom.
-0.4.0 Search finds any event by title, place, notes or guest. Click the magnifying glass or press /.
+priv const NEWS: str = "0.5.1 Copy the sign-in link with one click.
+0.5.0 Hold Command to see every shortcut.
+0.5.0 G opens the mini month, T goes to today, the arrows move, W and M change the view, and / searches.
+0.5.0 Command-J joins the nearest call on the screen. To show or hide a calendar, press Option-Command-1 to 9.
+0.5.0 In Settings, a small icon next to Add account copies the sign-in link.
+0.4.0 Search finds any event by title, place, notes or guest.
 0.4.0 Dcalendar is light or dark, like your Mac.
-0.4.0 When a new version is ready, a line at the bottom says so. Click Restart to get it.
+0.4.0 When a new version is ready, click Restart to get it.
 0.3.0 In Settings you can copy the sign-in link, to sign in with another browser.
 0.2.0 Click an event to see its place, call, guests and notes.
 0.2.0 Month shows a whole month.
@@ -11,11 +15,12 @@ priv const NEWS: str = "0.5.0 After an update, this window shows what is new. To
 
 pub fn news_scene(name: str) -> Option<State> {
     let s = sample()
-    s.version = "0.5.0"
+    s.version = if name == "whats-new-one" { "0.5.1" } else { "0.5.0" }
     s.news = news_in(NEWS)
     match name {
-        "whats-new" => s.whats_new = .Some("0.4.0")
+        "whats-new" => s.whats_new = .Some("0.3.0")
         "whats-new-many" => s.whats_new = .Some(ALL_NEWS)
+        "whats-new-one" => s.whats_new = .Some("0.5.0")
         "settings-version" => s.settings = true
         _ => return .None
     }

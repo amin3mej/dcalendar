@@ -1,6 +1,6 @@
 namespace dcalendar
 
-priv const WIDE: f32 = 480.0
+pub const SHEET: f32 = 480.0
 
 priv fn status(a: Account) -> str {
     match a.problem {
@@ -29,27 +29,28 @@ priv fn account(s: State, i: u64, mut v: ui.View<Msg>) {
     v.col_ix(i, ui.Box { h: .Hug, gap: 4.0, style: card }) { mut v =>
         v.row("head", ui.Box { h: fixed(38.0), align: .Center, gap: 8.0, pad: ui.Insets { left: 10.0, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
             v.col("who", ui.Box { h: .Hug, gap: 2.0 }) { mut v =>
-                v.text("email", fitted(a.login.email, 13.5, ui.FACE_SEMIBOLD, WIDE - 240.0, mut v), email)
-                v.text("status", fitted(status(a), 12.0, ui.FACE_REGULAR, WIDE - 240.0, mut v), small)
+                v.text("email", fitted(a.login.email, 13.5, ui.FACE_SEMIBOLD, SHEET - 240.0, mut v), email)
+                v.text("status", fitted(status(a), 12.0, ui.FACE_REGULAR, SHEET - 240.0, mut v), small)
             }
             if a.problem is .SignedOut { button("again", "Sign in", "Sign in to ${a.login.email}", .SignIn, mut v) }
             button("remove", "Remove", "Remove ${a.login.email}", .Remove(i), mut v)
         }
-        calendars(s, i, WIDE - 120.0, mut v)
+        calendars(s, i, SHEET - 120.0, mut v)
     }
 }
 
-pub fn in_the_middle(s: State, key: str, label: str, close: Msg, mut v: ui.View<Msg>, body: (mut ui.View<Msg>) -> ()) {
+pub fn sheet_style(bg: Paint) -> ui.Style { ui.Style { overlay: true, blocks_input: true, radius: 16.0, bg: .Some(rgb(bg)), border_w: 1.0, border: .Some(rgb(EDGE)) } }
+
+pub fn in_the_middle(s: State, key: str, label: str, close: Msg, at: ui.Box, mut v: ui.View<Msg>, body: (mut ui.View<Msg>) -> ()) {
     let shade = v.style(ui.Style { overlay: true, blocks_input: true, bg: .Some(rgb(SHADE).with_alpha(0.45)) })
     let clear = v.style(ui.Style { bg: .Some(ui.Color.clear()) })
-    let back = v.style(ui.Style { overlay: true, blocks_input: true, radius: 16.0, bg: .Some(rgb(TRACK)), border_w: 1.0, border: .Some(rgb(EDGE)), pad: ui.Insets.all(20.0) })
     v.stack(key, ui.Box { h: .Fill, style: shade }) { mut v =>
         v.key(.Escape, ui.Mods {}, close.clone())
         v.rect("outside", ui.Box { h: .Fill, style: clear })
         v.on_click(close.clone())
         v.decorative()
         v.col("center", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
-            v.col("sheet", ui.Box { w: fixed(WIDE), h: .Hug, gap: 12.0, style: back }) { mut v =>
+            v.col("sheet", at) { mut v =>
                 v.describe_dialog()
                 v.describe_label(label)
                 body(mut v)
@@ -66,7 +67,8 @@ pub fn settings(s: State, mut v: ui.View<Msg>) {
     let tap = v.style(ui.Style { corners: .Circle, hover_bg: .Some(rgb(SELECTED)), pressed_bg: .Some(rgb(SELECTED)) })
     let tall: f32 = 0.0
     for a in s.accounts { tall += 66.0 + a.calendars.len().to_f32() * 32.0 }
-    in_the_middle(s, "settings", "Settings", .Settings, mut v) { mut v =>
+    let back = v.style(ui.Style { pad: ui.Insets.all(20.0), ..sheet_style(TRACK) })
+    in_the_middle(s, "settings", "Settings", .Settings, ui.Box { w: fixed(SHEET), h: .Hug, gap: 12.0, style: back }, mut v) { mut v =>
         v.key(ui.KeyIn.Char { ch: ',' }, ui.Mods { cmd: true }, .Settings)
         v.row("top", ui.Box { h: fixed(26.0), align: .Center }) { mut v =>
             v.text("t", "Settings", title)
@@ -97,7 +99,7 @@ pub fn settings(s: State, mut v: ui.View<Msg>) {
                 }
             }
         }
-        if s.version == "" || s.news.len() == 0 { v.text("version", if s.version == "" { "Local build" } else { "Dcalendar ${s.version}" }, quiet) }
+        if s.version == "" || news_since(s, ALL_NEWS).len() == 0 { v.text("version", if s.version == "" { "Local build" } else { "Dcalendar ${s.version}" }, quiet) }
         else {
             v.row("version", ui.Box { w: .Hug, h: .Hug, align: .Center, gap: 8.0 }) { mut v =>
                 v.on_click(.WhatsNew)

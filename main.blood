@@ -22,31 +22,32 @@ pub fn main() -> u8 {
         let port = args.get_cloned(i + 3) ?? ""
         return provide {
             std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, ui.WindowHost
-            FakeFs(folder), FakeClock, FileSafe, ui.desktop.Host.Memory, FakeBrowser, Look
+            FakeFs(folder), FakeClock, FileSafe, ui.desktop.Host.Memory, FakeBrowser, Look, FakeCommandKey
             crypto.awslc.Sys, crypto.awslc.Live, tls.awslc.Sys, tls.awslc.Live, http.LiteralLookup
             http.Client.Reactor(http.ClientReactorConfig { allow_http: true, allow_private_ips: true }), FakeGoogle(port), FakeUpdates
         } { live(args, true) }
     }
     provide {
         std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, ui.WindowHost
-        ui.desktop.DesktopSys, ui.desktop.Host.Live, Keychain, MacSafe, Kernel, Look
+        ui.desktop.DesktopSys, ui.desktop.Host.Live, Keychain, MacSafe, Kernel, Look, MacCommandKey
         crypto.awslc.Sys, crypto.awslc.Live, tls.awslc.Sys, tls.awslc.Live, http.DnsLookup, http.Client.Live
     } {
         if args.contains("--headless-render") { Look.force(if args.contains("--light") { 1 } else { 0 }) }
-        if flag is .Some(i) { return show(scene(args.get_cloned(i + 1) ?? "")) }
-        if args.contains("--headless-render") || !is_installed() { return show(sample()) }
+        if flag is .Some(i) { return show(scene(args.get_cloned(i + 1) ?? ""), args.contains("--headless-render")) }
+        if args.contains("--headless-render") || !is_installed() { return show(sample(), args.contains("--headless-render")) }
         let updates = "${std.sys.Env.var("HOME") ?? ""}/Library/Application Support/Dcalendar/Update"
         provide { FolderUpdates(home("/Applications/Dcalendar.app", updates, ["-n"], 60_000)) } { live(args, false) }
     }
 }
 
-priv fn show(move s: State) -> u8 needs { ui.WindowHost, std.sys.Stdio, Look } {
+priv fn show(move s: State, still: bool) -> u8 needs { ui.WindowHost, std.sys.Stdio, Look, CommandKey } {
     let r = ui.app.Runner.open<ui.app.Main, Msg>()
     defer r.close()
     let told = false
     look(r, mut s)
     while r.next(mut s, shell, |_, s, mut v| { draw(s, mut v) }, on) {
         look(r, mut s)
+        if !still { watch_command(mut r, mut s) }
         if s.asks.contains(.Find) { sample_answer(mut s) }
         s.asks.clear()
         if !told { told = true; std.sys.Stdio.eprintln("Dcalendar shows sample data.") }
@@ -56,7 +57,7 @@ priv fn show(move s: State) -> u8 needs { ui.WindowHost, std.sys.Stdio, Look } {
     if r.has_open_error(ui.app.MAIN) { 2 } else { 0 }
 }
 
-priv fn live(args: Vec<str>, fakes: bool) -> u8 needs { ui.WindowHost, ui.desktop.Host, Look, Safe, http.Client, std.tasks.Tasks, std.sys.Net, std.sys.Random, std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Process, Updates } {
+priv fn live(args: Vec<str>, fakes: bool) -> u8 needs { ui.WindowHost, ui.desktop.Host, Look, CommandKey, Safe, http.Client, std.tasks.Tasks, std.sys.Net, std.sys.Random, std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Process, Updates } {
     let file = "${std.sys.Env.var("HOME") ?? ""}/Library/Application Support/Dcalendar/google-client.json"
     let s = State { keys: .Reading, asks: [.ReadKeys], update: update_state(args), version: Updates.version() }
     let seen = "${std.sys.Env.var("HOME") ?? ""}/Library/Application Support/Dcalendar/last-version"
@@ -94,6 +95,7 @@ priv fn live(args: Vec<str>, fakes: bool) -> u8 needs { ui.WindowHost, ui.deskto
                     .Found { number, id, got } => found(mut s, number, id, move got)
                 }
             }
+            join_once(mut s, std.sys.Clock.now())
             for ask in std.mem.take(mut s.asks) {
                 let _ = match ask {
                     .SignIn { attempt } => signs.send(attempt).is_ok()
@@ -101,8 +103,8 @@ priv fn live(args: Vec<str>, fakes: bool) -> u8 needs { ui.WindowHost, ui.deskto
                     .ReadKeys => keys.send(.Read).is_ok()
                     .SaveKeys => { s.saving += 1; keys.send(.Save { logins: s.accounts.map({ a => a.login.clone() }) }).is_ok() }
                     .Find => queries.send(question(s)).is_ok()
-                    .Copy { link } => if fakes { provide { FileClipboard } { copy_link(mut s, link) } } else {
-                        provide { MacClipboard(r.window_handle(ui.app.MAIN)) } { copy_link(mut s, link) }
+                    .Copy { link } => if fakes { provide { FileClipboard } { copy_link(mut s, link, std.sys.Clock.now()) } } else {
+                        provide { MacClipboard(r.window_handle(ui.app.MAIN)) } { copy_link(mut s, link, std.sys.Clock.now()) }
                     }
                     .Open { link } => {
                         let ok = (try ui.desktop.open_url(link)).is_ok()
@@ -122,6 +124,7 @@ priv fn live(args: Vec<str>, fakes: bool) -> u8 needs { ui.WindowHost, ui.deskto
                 s.accounts[i].asked_weeks = weeks
                 let _ = loads.send(Load { id: s.accounts[i].id, login: s.accounts[i].login.clone(), first, weeks })
             }
+            watch_command(mut r, mut s)
             r.invalidate(ui.app.MAIN)
             follow(mut r, mut s)
             scroll(mut r, mut s)
@@ -153,6 +156,20 @@ extern service Look {
     fn light() -> i32 = "dcalendar_look_light"
     fn watch(window: u64) = "dcalendar_look_watch"
     fn force(light: i32) = "dcalendar_look_force"
+    fn command() -> i32 = "dcalendar_look_command"
+}
+
+pub service CommandKey { fn held() -> bool }
+
+priv layer MacCommandKey: CommandKey needs { Look } {
+    fn held() -> bool { Look.command() == 1 }
+}
+
+priv fn watch_command(mut r: ui.app.Runner<ui.app.Main, Msg>, mut s: State) needs { ui.WindowHost, CommandKey } {
+    let held = r.window(ui.app.MAIN) is .Some(w) && w.focused && CommandKey.held()
+    if held == s.command { return }
+    s.command = held
+    r.invalidate(ui.app.MAIN)
 }
 
 priv fn look(r: ui.app.Runner<ui.app.Main, Msg>, mut s: State) needs { Look } {
@@ -235,7 +252,7 @@ priv fn shell(s: State, mut sh: ui.app.Shell<ui.app.Main, Msg>) {
         theme: if s.light { .Light } else { .Dark }
     })
     sh.traffic_light_inset(ui.TrafficLightInset { start: 21.0, top: 24.0 })
-    if !s.sample { sh.every("tick", std.time.millis(if s.loading || s.sign_in is .Waiting | .Finishing || s.keys is .Reading || (s.search is .Some(q) && q.waiting.len() > 0) { 100 } else { 2000 }), .Tick) }
+    if !s.sample { sh.every("tick", std.time.millis(if s.loading || s.sign_in is .Waiting | .Finishing || s.keys is .Reading || (s.search is .Some(q) && q.waiting.len() > 0) || (s.details is .Some(d) && d.copied != "") { 100 } else { 2000 }), .Tick) }
 }
 
 priv fn scroll(mut r: ui.app.Runner<ui.app.Main, Msg>, mut s: State) {
@@ -258,11 +275,13 @@ priv fn scroll(mut r: ui.app.Runner<ui.app.Main, Msg>, mut s: State) {
 }
 
 priv fn follow(mut r: ui.app.Runner<ui.app.Main, Msg>, mut s: State) {
-    if s.details is .None || s.to_morning { return }
+    if s.to_morning { return }
     let .Some(ix) = r.find_slot(ui.app.MAIN) else { return }
     let slot = r.take_slot(ix)
     if move slot is .Some(win) {
-        let moved = follow_event(win.session.scene, mut s)
+        let moved = see_call(win.session.scene, mut s)
+        if follow_event(win.session.scene, mut s) { moved = true }
+        if measure_news(win.session.scene, mut s) { moved = true }
         r.restore_slot(ix, move win)
         if moved { r.invalidate(ui.app.MAIN) }
     }

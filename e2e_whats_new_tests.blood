@@ -25,7 +25,7 @@ test "after an update, the news of every version since the old one shows once, a
         let a = with_news(THREE, "0.7.0")?
         a.start()
         a.sees("Ninth <b>line</b>.")
-        a.must(a.shows("Dcalendar 0.9.0") && a.shows("Another ninth line.") && a.shows("New in 0.8.0"), "the panel has the version and its news")
+        a.must(a.shows("New in 0.9.0") && a.shows("Another ninth line.") && a.shows("0.8.0"), "the panel has the versions and their news")
         a.must(a.box("Ninth <b>line</b>.").y < a.box("Eighth line.").y, "the newest version stands on top")
         a.must(!a.shows("Seventh line.") && !a.shows("Not yet here."), "the version that the owner had, and later ones, are left out")
         a.gives("last-version", "0.9.0")
@@ -123,6 +123,29 @@ test "the news waits for a login problem, a running save and messages about the 
         b.settle()
         b.must(!b.shows("What’s new"), "a failed update goes first")
         b.done()
+    }
+}
+
+test "the real list shows the picture of its newest version, without it in the smallest window, and Command-comma goes to Settings" {
+    provide { std.sys.Host } {
+        let a = with_news(std.sys.Fs.read_text("whats-new.txt")?, "0.4.0")?
+        a.write("version", "0.5.0")
+        a.start()
+        a.sees("Hold Command to see every shortcut.")
+        a.must(a.box("Wednesday").y < a.box("New in 0.5.0").y, "the picture stands above the title")
+        a.tell("Week")
+        a.must(a.shows("Hold Command to see every shortcut."), "the picture is not a button")
+        a.tell("smallest window")
+        a.loses("Wednesday")
+        a.must(a.shows("Hold Command to see every shortcut."), "the news stays without its picture")
+        a.tell("command ,")
+        a.sees("Google accounts")
+        a.must(!a.shows("Hold Command to see every shortcut."), "Settings takes the place of the news")
+        a.tell("Dcalendar 0.5.0")
+        a.sees("Hold Command to see every shortcut.")
+        a.tell("command ,")
+        a.sees("Google accounts")
+        a.done()
     }
 }
 
