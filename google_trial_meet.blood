@@ -1,0 +1,60 @@
+namespace dcalendar
+
+priv fn call_of(calendar: str, id: str, token: str) -> (str, str) needs { http.Client } fails { Problem } {
+    let item = read_item(calendar, id, token)?
+    (item.hangout_link.clone(), if item.conference_data.is_null() { "" } else { text_in(item.conference_data, "conferenceId") })
+}
+
+priv fn app_changes(client: Client, a: TestAccount, calendar: str, act: Act, old: Option<Event>, next: Event, mut token: Option<Token>) -> State needs { http.Client, std.sys.Clock } {
+    let mine = Calendar { id: calendar.clone(), name: "Dcalendar test", color: PLAIN, writable: true, meets: true }
+    let s = State { today: std.time.civil_from_days(next.day), place: "/zoneinfo/Europe/Amsterdam", accounts: [Account { id: 1, login: a.login.clone(), calendars: [mine] }] }
+    save_change(mut s, Change { act, email: a.login.email.clone(), calendar: calendar.clone(), event: next.clone(), old: old.clone() })
+    if s.edit.question is .Some(_) { decide(mut s, .All) }
+    let _ = finish_app(client, mut s, mut token)
+    s
+}
+
+priv fn event_now(calendar: str, id: str, token: str) -> Event needs { http.Client, std.sys.Clock } fails { Problem } {
+    let item = read_item(calendar, id, token)?
+    absolute(item, true) ?? fail .Google { why: UNREADABLE }
+}
+
+pub fn meet_steps(client: Client, a: TestAccount, calendar: str, seed: str) -> bool needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Problem } {
+    let day = now_s() / 86400 + 1
+    let token = Option.Some(a.token.clone())
+    let value = a.token.value.clone()
+    let week = load_week(value, day - (day + 3) % 7)?
+    let good = tell("Google says that the test calendar can have Google Meet", week.calendars.any({ c => c.id == calendar && c.meets }))
+    let id = "${seed}c1"
+    let fresh = Event { day, start: 1080, end: 1140, title: "Call", cal: 0, id: id.clone(), simple: true, creator: a.login.email.clone(), call: "new:${id}" }
+    let _ = app_changes(client, a, calendar, .Create, .None, fresh, mut token)
+    let first = call_of(calendar, id, value)?
+    good = tell("the app: a new event with a call has a link at once", first.0.starts_with("https://meet.google.com/") && first.1 != "") && good
+    let was = event_now(calendar, id, value)?
+    let _ = app_changes(client, a, calendar, .Update, .Some(was.clone()), Event { start: was.start + 60, end: was.end + 60, began: "", ended: "", ..was.clone() }, mut token)
+    good = tell("the app: a new time keeps the call", call_of(calendar, id, value)? == first) && good
+    let now = event_now(calendar, id, value)?
+    let s = app_changes(client, a, calendar, .Update, .Some(now.clone()), Event { call: "", link: "", ..now.clone() }, mut token)
+    good = tell("the app: remove the call", call_of(calendar, id, value)? == ("", "")) && good
+    undo_change(mut s)
+    let _ = finish_app(client, mut s, mut token)
+    good = tell("the app: Undo brings back the same call", call_of(calendar, id, value)? == first) && good
+    let gone = app_changes(client, a, calendar, .Delete, .None, event_now(calendar, id, value)?, mut token)
+    undo_change(mut gone)
+    let _ = finish_app(client, mut gone, mut token)
+    good = tell("the app: delete the event, and Undo brings it back with its call", call_of(calendar, id, value)? == first && read_item(calendar, id, value)?.status == "confirmed") && good
+
+    let many = "${seed}c2"
+    let _ = plain_call(.Post, "/calendars/${part(calendar)}/events?sendUpdates=none", value, "{\"id\":\"${many}\",\"summary\":\"Calls\",${at_body(day, 8, 9)},\"recurrence\":[\"RRULE:FREQ=DAILY;COUNT=3\"]}")?
+    let date = trial_dates(calendar, many, value)?[1].clone()
+    let one = absolute(date, true) ?? return false
+    let all = app_changes(client, a, calendar, .Update, .Some(one.clone()), Event { call: "new:${many}", ..one.clone() }, mut token)
+    let with_link = trial_dates(calendar, many, value)?
+    good = tell("the app: all dates of a repeated event get one call", with_link.len() == 3 && with_link.all({ e => e.hangout_link != "" && e.hangout_link == with_link[0].hangout_link })) && good
+    undo_change(mut all)
+    let _ = finish_app(client, mut all, mut token)
+    let after = trial_dates(calendar, many, value)?
+    let left = after.filter({ e => e.hangout_link != "" }).len()
+    good = tell("the app: Undo takes it away from all dates${if left == 0 { "" } else { ". ${app_says(all)} ${left} of ${after.len()} still have a link, the repeated event itself ${if read_item(calendar, many, value)?.hangout_link == "" { "has none" } else { "too" }}" }}", left == 0) && good
+    good
+}

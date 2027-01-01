@@ -166,6 +166,10 @@ priv fn prepared(c: Change, m: Master, alone: bool, all: Alone) -> Verdict {
     if e.title != old.title || e.untitled != old.untitled { w.field_str("summary", if e.untitled { "" } else { e.title }); back.field_str("summary", m.item.summary) }
     if e.place != old.place { w.field_str("location", e.place); back.field_str("location", m.item.location) }
     if e.notes != old.notes { w.field_str("description", html_text(e.notes)); back.field_str("description", m.item.description) }
+    if e.call != old.call {
+        write_call(mut w, e.call)
+        write_call(mut back, if m.item.conference_data.is_null() { "" } else { m.item.conference_data.encode() })
+    }
     if !same_times(e, old) {
         if alone { return .Refused { why: "This date was moved alone before. Move another date to move all." } }
         if e.whole != old.whole { return .Refused { why: "Only Google Calendar can change all dates to whole days or back." } }
@@ -196,6 +200,7 @@ priv fn holds(m: Master, body: str) -> bool {
         let same = match key {
             "attendeesOmitted" => true
             "attendees" => m.item.attendees.any({ a => a.me && body.contains("\"responseStatus\":\"${a.response_status}\"") })
+            "conferenceData" => has_call(if v.is_null() { "" } else { wanted_call(v.encode()) }, if m.item.conference_data.is_null() { "" } else { m.item.conference_data.encode() })
             "start" | "end" => {
                 let when = std.json.decode<When>(v.encode()) ?? When {}
                 wall_minutes(when) == wall_minutes(if key == "start" { m.item.start } else { m.item.end })

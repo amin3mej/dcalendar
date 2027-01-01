@@ -177,7 +177,7 @@ Pictures: `events-form-dark`, `events-form-light`, `events-form-small`, `events-
 - A list opens inside the form, below its chip. Only one is open.
 - **Buttons:** Create or Save without guests. Send to 4 guests for a new event, and No email next to it for a change; then "Fewer options" goes away to make room. "Send to 5 people" when a removed guest also gets an email. The owner is never counted. A repeated event has "Save…", and the line at the bottom asks the rest.
 - **Guests:** at most 5 suggestions by name and address. Up, Down, Return. More than 6 guests become one line with the count, the answers and "Show all".
-- **Google Meet:** needs `conferenceDataVersion=1`. The link can come later: ask again, then show "No call yet" with Try again. Removing shows a line through it, with Keep, until Save.
+- **Google Meet:** needs `conferenceDataVersion=1`. The link can come later: ask again, then show "No call yet" with Try again. Removing shows a line through it, with Keep, until Save. Tried at the real Google on 2027-01-01: the link is there at once, Undo of removing brings back the same link, and a move, a new title, a delete and its Undo leave the call alone. Calls of other services stay, and only Google Calendar can remove them.
 - **Repeat:** seven choices, and "Until", with no end as the first choice. Other repeats from Google are shown in words and cannot be changed here.
 
 ### Invitations and declined events

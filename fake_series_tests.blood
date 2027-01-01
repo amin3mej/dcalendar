@@ -80,6 +80,17 @@ pub fn World.drop_lost_dates(mut w: World, calendar: str, id: str) {
     w.rows.retain({ r => !r.is_date_of(calendar, id) || there.contains(r.id) })
 }
 
+pub fn World.share_call(mut w: World, calendar: str, id: str) {
+    let m = w.rows.find_index({ r => r.calendar == calendar && r.id == id }) ?? return
+    let call = without(w.rows[m].doc, [])
+    for i in 0..w.rows.len() {
+        if !w.rows[i].is_date_of(calendar, id) { continue }
+        let doc = without(w.rows[i].doc, ["conferenceData", "hangoutLink"])
+        if call.get_view("conferenceData") is .Some(_) { doc = merged(doc, std.json.Value.parse("{\"conferenceData\":${object_of(call, "conferenceData").encode()},\"hangoutLink\":${object_of(call, "hangoutLink").encode()}}") ?? return, false) }
+        w.rows[i].doc = doc
+    }
+}
+
 pub fn World.change_dates(mut w: World, calendar: str, id: str, was_gone: bool, doc: std.json.Value) {
     w.rows.retain({ r => !r.is_date_of(calendar, id) || !(was_gone && field_of(doc, "status") == "confirmed" && field_of(r.doc, "status") == "cancelled") })
     for key in ["summary", "location", "description"] {

@@ -11,7 +11,7 @@ A simple calendar for one person, written in [Blood](https://github.com/anomalyc
 ```sh
 export PATH="$HOME/.blood/bin:$PATH"
 scripts/check          # types, lint, tests, build, and a picture of the real app
-.build/dcalendar             # the sample week; `--sample busy|panel|settings|settings-empty|settings-many|settings-copied|settings-nameless|details-guests|invitation|invitation-note|invitation-answered|question|question-length|question-delete|question-edit|question-alone|settings-removed|start|waiting|offline|unloaded|unreadable|signed-out|mini|month|month-full|month-details|month-long|month-long-offline|month-panel|month-part|month-loading|month-offline|month-signed-out|search|search-month|search-many|search-open|search-none|search-part|search-offline|update|update-failed|update-newest|keys|keys-month|keys-panel|create|create-more|create-month|create-calendars|create-days|create-failed|create-clock|create-old-login|edit|edit-month|move|delete|deleted|unsure|unsure-move|whats-new|whats-new-many|whats-new-one|whats-new-bar|whats-new-create|settings-version` shows other states. It follows the Mac; `--headless-render FILE` makes a dark picture, and a light one with `--light`
+.build/dcalendar             # the sample week; `--sample busy|panel|settings|settings-empty|settings-many|settings-copied|settings-nameless|details-guests|invitation|invitation-note|invitation-answered|question|question-length|question-delete|question-edit|question-alone|create-meet|edit-meet|edit-meet-gone|details-no-call|settings-removed|start|waiting|offline|unloaded|unreadable|signed-out|mini|month|month-full|month-details|month-long|month-long-offline|month-panel|month-part|month-loading|month-offline|month-signed-out|search|search-month|search-many|search-open|search-none|search-part|search-offline|update|update-failed|update-newest|keys|keys-month|keys-panel|create|create-more|create-month|create-calendars|create-days|create-failed|create-clock|create-old-login|edit|edit-month|move|delete|deleted|unsure|unsure-move|whats-new|whats-new-many|whats-new-one|whats-new-bar|whats-new-create|settings-version` shows other states. It follows the Mac; `--headless-render FILE` makes a dark picture, and a light one with `--light`
 scripts/check-lock     # proves that a build outside /Applications never asks for the real logins
 scripts/try-google     # tests the real Google with the two saved test accounts. No question and no browser needed
 scripts/app            # build .build/Dcalendar.app, with the icon and the number in the Dock
@@ -41,11 +41,13 @@ scripts/check-release  # proves `scripts/release` with a local copy of the repos
 - `change.blood`: the one change on its way to Google, its one Undo, and what the app says. `random_tests.blood` plays it in random orders
 - `answer.blood`: Yes, Maybe and No for an invitation, and the note to the organizer. It sends only the own answer, never the list of guests
 - `question.blood`: the question in the line at the bottom, "Only this one" or "All", and how the event looks until the answer
+- `meet.blood`: Google Meet in the form and in the details: add, remove, keep, and try again when Google made no link
 - `series.blood`: a change to all dates of a repeated event. It first reads, then sends one request that is never computed twice
 - `create.blood`: the form for a new event, also used to edit one
 - `move.blood`: dragging an event to another time or length
 - `google_trial.blood` and `google_trial/`: the test program for the real Google. Only its `sign-in` opens the browser, so ask the owner first. `google_guard.blood` stops every request that is not for the tests, and keeps the test logins in a file outside the repository
 - `google_trial_guests.blood`: the steps of that program with both test accounts: one invites, the other answers. `fake_guest_tests.blood` is the same for the fake Google
+- `google_trial_meet.blood`: its steps for Google Meet
 - `google_trial_series.blood`: its steps for repeated events. `fake_series_tests.blood` makes the fake Google treat them as the real one does
 - `signin.blood`: Google sign-in in the browser
 - `keychain.blood`: the saved logins

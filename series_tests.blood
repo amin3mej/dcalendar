@@ -6,7 +6,7 @@ priv fn lunch_series(rule: str, more: str = "") -> str {
 
 priv fn Desk.lunches(d: Desk) -> Vec<str> { visible(d.s).filter({ e => e.series == "lunch" }).map({ e => "${e.day} ${clock(e.start)}–${clock(e.end)} ${e.title}" }) }
 
-priv fn Desk.step(mut d: Desk, name: str) needs { ui.WindowHost, http.Client, std.sys.Clock, std.sys.Fs, std.test.Asserts } {
+pub fn Desk.step(mut d: Desk, name: str) needs { ui.WindowHost, http.Client, std.sys.Clock, std.sys.Fs, std.test.Asserts } {
     d.click(name)
     d.save()
     d.load()

@@ -51,10 +51,11 @@ priv fn request(method: http.Method, job: Job, token: str, etag: str, body: str)
 
 priv fn request_once(method: http.Method, job: Job, token: str, etag: str, body: str) -> Heard needs { http.Client } fails { Problem } {
     let events = "${API}/calendars/${part(job.calendar)}/events"
+    let meets = if body.contains("\"conferenceData\":") { "conferenceDataVersion=1&" } else { "" }
     let url = match method {
         .Get => "${events}/${part(job.id)}"
-        .Post => "${events}?sendUpdates=none"
-        _ => "${events}/${part(job.id)}?sendUpdates=${if job.act is .Answer { "externalOnly" } else { "none" }}"
+        .Post => "${events}?${meets}sendUpdates=none"
+        _ => "${events}/${part(job.id)}?${meets}sendUpdates=${if job.act is .Answer { "externalOnly" } else { "none" }}"
     }
     if job.calendar is "" | "." | ".." || job.id is "" | "." | ".." { return .Status { code: 404 } }
     if method is .Patch && etag == "" { return .Status { code: 412 } }

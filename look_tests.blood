@@ -1,12 +1,12 @@
 namespace dcalendar
 
-priv const SCENES: [str; 58] = [
+priv const SCENES: [str; 62] = [
     "week", "busy", "panel", "settings", "settings-empty", "settings-many", "settings-copied", "settings-nameless", "settings-removed", "start", "waiting", "offline", "unloaded", "unreadable", "signed-out", "mini"
     "details", "details-long", "details-guests", "details-all-day", "month", "month-full", "month-details", "month-long", "month-long-offline", "month-panel", "month-part", "month-loading", "month-offline", "month-signed-out"
     "search", "search-month", "search-many", "search-open", "search-none", "search-part", "search-offline",
     "update", "update-failed", "update-newest",
     "keys", "keys-month", "keys-panel",
-    "whats-new", "whats-new-many", "whats-new-one", "whats-new-bar", "whats-new-create", "settings-version", "create-old-login", "invitation", "invitation-note", "invitation-answered", "question", "question-alone", "question-length", "question-delete", "question-edit"
+    "whats-new", "whats-new-many", "whats-new-one", "whats-new-bar", "whats-new-create", "settings-version", "create-old-login", "invitation", "invitation-note", "invitation-answered", "question", "question-alone", "question-length", "question-delete", "question-edit", "create-meet", "edit-meet", "edit-meet-gone", "details-no-call"
 ]
 
 priv fn Desk.turn(mut d: Desk) needs { ui.WindowHost, Look } {

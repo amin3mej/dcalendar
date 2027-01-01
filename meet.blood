@@ -1,0 +1,146 @@
+namespace dcalendar
+
+@derive(Copy, Eq) pub enum CallStep { Add, Drop, Keep, Again }
+
+priv const NEW_CALL: str = "new:"
+
+pub fn is_new_call(call: str) -> bool { call.starts_with(NEW_CALL) }
+
+priv fn is_meet(call: str) -> bool { is_new_call(call) || call.contains("\"hangoutsMeet\"") }
+
+priv fn can_meet(s: State, email: str, calendar: str) -> Option<Calendar> {
+    for a in s.accounts { if a.login.email == email { for c in a.calendars { if c.id == calendar { return .Some(c.clone()) } } } }
+    .None
+}
+
+pub fn call_step(mut s: State, step: CallStep, before: Option<Details>) {
+    s.details = before.clone()
+    if step is .Again {
+        let .Some(d) = before else { return }
+        let .Some(c) = changeable(s, d.id, d.monday(s)) else { return }
+        if s.edit.now is .Some(_) || s.edit.question is .Some(_) { s.edit.refuse(); return }
+        save_change(mut s, Change { act: .Update, event: Event { call: "${NEW_CALL}${new_draft_id(mut s)}", ..c.event.clone() }, old: .Some(c.event.clone()), ..c })
+        return
+    }
+    let .Some(d) = s.edit.draft.clone() else { return }
+    let old = if d.old is .Some(c) { c.event.call.clone() } else { "" }
+    let call = match step { .Add => "${NEW_CALL}${new_draft_id(mut s)}", .Keep => old, _ => "" }
+    s.edit.draft = .Some(Draft { call, ..d })
+}
+
+pub fn Draft.with_call(d: Draft, e: Event) -> Event {
+    let same = if d.old is .Some(c) { c.event.call == d.call } else { d.call == "" }
+    if same { e.clone() } else { Event { call: d.call.clone(), link: if e.place.starts_with("https://") && !e.place.contains(" ") { e.place.clone() } else { "" }, ..e.clone() } }
+}
+
+pub fn without_wrong_call(s: State, d: Draft) -> Draft {
+    if is_new_call(d.call) && !(can_meet(s, d.email, d.calendar) is .Some(c) && c.meets) { Draft { call: "", ..d.clone() } } else { d.clone() }
+}
+
+pub fn write_call(mut w: std.json.Writer, call: str) {
+    if call == "" { w.field_null("conferenceData"); return }
+    w.key("conferenceData")
+    if !is_new_call(call) { w.raw(call) catch { std.json.Bad { .. } => w.null() }; return }
+    w.begin_object()
+    w.key("createRequest")
+    w.begin_object()
+    w.field_str("requestId", call[NEW_CALL.len()..call.len()])
+    w.key("conferenceSolutionKey")
+    w.begin_object()
+    w.field_str("type", "hangoutsMeet")
+    w.end_object()
+    w.end_object()
+    w.end_object()
+}
+
+pub fn wanted_call(text: str) -> str {
+    let parts = text.split("\"requestId\":\"")
+    if parts.len() == 2 && !text.contains("\"conferenceId\"") { "${NEW_CALL}${(parts[1].split("\""))[0]}" } else { text.clone() }
+}
+
+pub fn has_call(want: str, now: str) -> bool {
+    if want == "" || now == "" { return want == now }
+    if is_new_call(want) { now.contains("\"requestId\":\"${want[NEW_CALL.len()..want.len()]}\"") } else { call_id(want) == call_id(now) }
+}
+
+priv fn call_id(call: str) -> str { text_in(std.json.Value.parse(call) ?? std.json.Value.Null, "conferenceId") }
+
+priv fn short_link(link: str) -> str { link.replace("https://", "") }
+
+pub fn call_row(s: State, d: Draft, mut v: ui.View<Msg>) {
+    let words = v.style(font(13.5, ui.FACE_MEDIUM, TEXT))
+    let blue = v.style(font(13.5, ui.FACE_MEDIUM, LINK))
+    let quiet = v.style(font(12.0, ui.FACE_REGULAR, TEXT_2))
+    let soft = v.style(font(13.5, ui.FACE_MEDIUM, SOFT))
+    let old = if d.old is .Some(c) { c.event.clone() } else { Event { day: 0, start: 0, end: 0, title: "", cal: 0 } }
+    let home = can_meet(s, d.email, d.calendar)
+    let place = d.place.trim()
+    let elsewhere = d.call == "" && old.call == "" && place.starts_with("https://") && !place.contains(" ")
+    if d.call == "" && old.call == "" && !elsewhere {
+        v.row("call", ui.Box { h: fixed(26.0), align: .Center, gap: 12.0 }) { mut v =>
+            symbol(mut v, "i", "video.fill", 18.0, 13.0, TEXT_2)
+            if home is .Some(c) && !c.meets { v.text("none", fitted("No Google Meet in “${c.name}”", 13.5, ui.FACE_MEDIUM, 250.0, mut v), soft); return }
+            v.row("add", ui.Box { w: .Hug, h: .Fill, align: .Center }) { mut v =>
+                v.on_click(.Edit(.Call(.Add)))
+                v.text("t", "Add Google Meet", blue)
+            }
+        }
+        return
+    }
+    let gone = d.call == "" && old.call != ""
+    let shown = if gone { old.call.clone() } else { d.call.clone() }
+    let host = if elsewhere { (std.url.parse(place) ?? return).host.clone() } else if is_meet(shown) { "Google Meet" } else if old.link != "" { (std.url.parse(old.link) ?? return).host.clone() } else { "Call" }
+    let under = if elsewhere { "To remove it, delete the link in the place." }
+        else if gone { "The link stops when you save." }
+        else if is_new_call(d.call) { "The link comes when you save." }
+        else if !is_meet(shown) { "Only Google Calendar can remove it." }
+        else if old.link == "" { "Google made no link." }
+        else { short_link(old.link) }
+    v.row("call", ui.Box { h: fixed(36.0), align: .Center, gap: 12.0 }) { mut v =>
+        symbol(mut v, "i", "video.fill", 18.0, 13.0, TEXT_2)
+        v.col("lines", ui.Box { h: .Hug, gap: 1.0 }) { mut v =>
+            if gone {
+                let wide = v.measure_text(host, ui.Font.sized(13.5, ui.FACE_MEDIUM))
+                v.stack("name", ui.Box { w: fixed(wide), h: .Hug }) { mut v =>
+                    v.text("t", host, soft)
+                    v.col("middle", ui.Box { h: .Fill, justify: .Center }) { mut v => v.rect("strike", ui.Box { h: fixed(1.0), style: v.style(ui.Style { bg: .Some(rgb(SOFT)) }) }) }
+                }
+            } else { v.text("name", fitted(host, 13.5, ui.FACE_MEDIUM, 200.0, mut v), words) }
+            v.text("under", fitted(under, 12.0, ui.FACE_REGULAR, 220.0, mut v), quiet)
+        }
+        if gone {
+            v.row("keep", ui.Box { w: .Hug, h: .Fill, align: .Center }) { mut v =>
+                v.on_click(.Edit(.Call(.Keep)))
+                v.describe_label("Keep Google Meet")
+                v.text("t", "Keep", blue)
+            }
+        } else if !elsewhere && is_meet(shown) {
+            v.row("drop", ui.Box { w: fixed(24.0), h: fixed(24.0), align: .Center, justify: .Center, style: v.style(ui.Style { corners: .Circle, hover_bg: .Some(rgb(SELECTED)), pressed_bg: .Some(rgb(SELECTED)) }) }) { mut v =>
+                v.on_click(.Edit(.Call(.Drop)))
+                v.describe_label("Remove Google Meet")
+                symbol(mut v, "i", "xmark", 14.0, 11.0, TEXT_2)
+            }
+        }
+    }
+}
+
+pub fn no_call(e: Event, mine: bool, mut v: ui.View<Msg>) {
+    let words = v.style(font(13.5, ui.FACE_REGULAR, TEXT))
+    let quiet = v.style(font(12.0, ui.FACE_REGULAR, TEXT_2))
+    let coming = is_new_call(e.call)
+    v.row("no-call", ui.Box { h: fixed(40.0), align: .Center }) { mut v =>
+        symbol(mut v, "i", "video.fill", 18.0, 13.0, TEXT_2)
+        v.spacer("g", fixed(12.0), fixed(1.0))
+        v.col("lines", ui.Box { h: .Hug, gap: 1.0 }) { mut v =>
+            v.text("t", if coming { "Google Meet" } else { "No call yet" }, words)
+            v.text("under", if coming { "The link comes in a moment." } else { "The event is saved. Google made no link." }, quiet)
+        }
+        if !coming && mine {
+            v.row("again", ui.Box { w: .Hug, h: .Fill, align: .Center }) { mut v =>
+                v.on_click(.Edit(.Call(.Again)))
+                v.describe_label("Try again to make a call")
+                v.text("t", "Try again", v.style(font(13.5, ui.FACE_MEDIUM, LINK)))
+            }
+        }
+    }
+}

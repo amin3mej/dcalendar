@@ -225,7 +225,9 @@ pub fn event_json(e: Event, before: Option<Event>, place: str) -> str needs { st
         if !same_times(e, old) { times(mut w, e, .Some(old.whole), place) }
         if e.place != old.place { w.field_str("location", e.place) }
         if e.notes != old.notes { w.field_str("description", if e.raw != "" { e.raw.clone() } else { html_text(e.notes) }) }
+        if e.call != old.call { write_call(mut w, e.call) }
     } else {
+        if e.call != "" { write_call(mut w, e.call) }
         w.field_str("id", e.id)
         w.field_str("summary", e.title)
         times(mut w, e, .None, place)
@@ -313,7 +315,7 @@ pub fn google_answered(mut s: State, move got: Verdict) {
         if began != "" { event = Event { began: began.clone(), ended: ended.clone(), ..event } }
         let done = Change { event: if c.scope is .All { c.event.clone() } else { event }, series_etag: etag.clone(), ..c.clone() }
         if c.scope is .All { ask_again(mut s, c.email); forget_other_weeks(mut s, c.email); s.edit.settling = if c.undoes { .None } else { .Some(done.clone()) } }
-        if c.hidden || c.act is .Answer { ask_again(mut s, c.email) }
+        if c.hidden || c.act is .Answer || c.event.call != (if c.old is .Some(old) { old.call.clone() } else { "" }) { ask_again(mut s, c.email) }
         if !c.hidden { show_result(mut s, done) }
         let here = s.accounts.any({ a => a.login.email == c.email })
         let next: Option<Change> = if here && !c.hidden && !c.undoes && !c.lost && !(c.scope is .All && c.undo == "") { .Some(back(done)) } else { .None }
@@ -393,7 +395,7 @@ pub fn renew_drafts(mut s: State, newer: (Change) -> Option<Event>) {
 
 priv fn landed(c: Change, now: Event) -> bool {
     let (old, want) = ((c.old ?? c.event).clone(), c.event.clone())
-    (same_times(old, want) || same_times(want, now)) && (old.title == want.title || want.title == now.title) && (old.place == want.place || want.place == now.place) && (old.notes == want.notes || want.notes == now.notes)
+    (same_times(old, want) || same_times(want, now)) && (old.title == want.title || want.title == now.title) && (old.place == want.place || want.place == now.place) && (old.notes == want.notes || want.notes == now.notes) && (old.call == want.call || has_call(want.call, now.call))
 }
 
 priv fn keep(mut s: State, d: Draft, move why: str) {
