@@ -53,7 +53,7 @@ pub fn sample() -> State {
 pub fn scene(name: str) -> State {
     let s = sample()
     match name {
-        "busy" | "panel" | "start" | "waiting" | "offline" | "unloaded" | "signed-out" | "settings" | "settings-removed" | "settings-empty" | "settings-many" => ()
+        "busy" | "panel" | "start" | "waiting" | "offline" | "unloaded" | "signed-out" | "settings" | "settings-removed" | "settings-empty" | "settings-many" | "unreadable" => ()
         _ => return s
     }
     let first = s.first()
@@ -83,6 +83,7 @@ pub fn scene(name: str) -> State {
             s.accounts[1].problem = .SignedOut
         }
         "start" => { s.sample = false; s.accounts.clear() }
+        "unreadable" => { s.sample = false; s.accounts.clear(); s.keys = .Unreadable }
         "waiting" => { s.sample = false; s.accounts.clear(); s.sign_in = .Waiting }
         "offline" => { s.sample = false; s.accounts[0].problem = .Offline }
         "unloaded" => { s.sample = false; s.accounts[0].problem = .Offline; s.accounts[0].weeks.clear() }

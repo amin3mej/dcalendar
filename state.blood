@@ -13,7 +13,7 @@ namespace dcalendar
 @derive(Eq) pub enum SignIn { Idle, Waiting, Failed { why: str } }
 
 /// The saved logins. Nothing is saved before they were read, or a refused read would end in losing them.
-@derive(Copy, Eq) pub enum Keys { Ready, Reading, Refused, Unsaved }
+@derive(Copy, Eq) pub enum Keys { Ready, Reading, Refused, Unreadable, Unsaved }
 
 pub struct Account {
     /// New for every sign-in, so a late answer to an older login is not mistaken for this one.
@@ -161,11 +161,14 @@ priv fn new_id(mut s: State) -> u64 {
     s.ids
 }
 
-/// The saved logins, or none when macOS refused.
-pub fn keys_read(mut s: State, logins: Option<Vec<Login>>) {
-    let .Some(all) = logins else { s.keys = .Refused; return }
-    s.keys = .Ready
-    for l in all { s.accounts.push(Account { id: new_id(mut s), login: l.clone() }) }
+pub fn keys_read(mut s: State, got: Result<Vec<Login>, Keys>) {
+    match got {
+        .Ok(all) => {
+            s.keys = .Ready
+            for l in all { s.accounts.push(Account { id: new_id(mut s), login: l.clone() }) }
+        }
+        .Err(why) => s.keys = why
+    }
 }
 
 /// The end of a sign-in. A second sign-in to a known account replaces its login.
@@ -252,14 +255,15 @@ pub fn notice(s: State) -> Option<(str, str, Msg)> {
     if s.sample { return .None }
     // First, because it is the only way to stop a sign-in.
     if s.sign_in is .Waiting { return .Some(("Finish the sign-in in your browser.", "Cancel", .Cancel)) }
-    if s.unopened != "" { return .Some(("Your browser did not open the call.", "Try again", .Join { link: s.unopened.clone() })) }
-    if s.removed.len() > 0 { return .Some(("Removed ${s.removed[s.removed.len() - 1].1.login.email}.", "Undo", .Undo)) }
     match s.keys {
         .Reading => return .Some(("Opening your saved logins…", "", .Tick))
         .Refused => return .Some(("macOS did not let Dcalendar read your saved logins.", "Try again", .Keys))
+        .Unreadable => return .Some(("Dcalendar cannot read your saved logins. If you start again, your next sign-in replaces them.", "Start again", .Keys))
         .Unsaved => return .Some(("macOS did not save your accounts. Try again before you quit.", "Try again", .Keys))
         .Ready => ()
     }
+    if s.unopened != "" { return .Some(("Your browser did not open the call.", "Try again", .Join { link: s.unopened.clone() })) }
+    if s.removed.len() > 0 { return .Some(("Removed ${s.removed[s.removed.len() - 1].1.login.email}.", "Undo", .Undo)) }
     match s.sign_in {
         .Failed { why } => return .Some((why.clone(), "Try again", .SignIn))
         .Idle | .Waiting => ()
@@ -280,8 +284,9 @@ pub fn notice(s: State) -> Option<(str, str, Msg)> {
 }
 
 pub fn on(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {
+    if msg is .SignIn && (s.sign_in is .Waiting || !(s.keys is .Ready | .Unsaved)) { return }
     if msg != .Tick { s.unopened = "" }
-    if !(msg is .Tick | .Undo | .Settings | .Cancel | .Remove(_)) { s.removed.clear() }
+    if !(msg is .Tick | .Undo | .Settings | .Cancel | .Keys | .Remove(_)) { s.removed.clear() }
     match move msg {
         .Today => { s.week = 0; s.to_morning = true }
         .Week(n) => s.week += n
@@ -295,7 +300,7 @@ pub fn on(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {
         }
         .Settings => s.settings = !s.settings
         .Panel => s.panel = !s.panel
-        .SignIn => if !(s.sign_in is .Waiting) && s.keys is .Ready | .Unsaved {
+        .SignIn => {
             s.sign_in = .Waiting
             s.attempt = new_id(mut s)
             s.asks.push(.SignIn { attempt: s.attempt })
@@ -305,6 +310,7 @@ pub fn on(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {
         .Keys => match s.keys {
             .Unsaved => { s.keys = .Ready; s.asks.push(.SaveKeys) }
             .Refused => { s.keys = .Reading; s.asks.push(.ReadKeys) }
+            .Unreadable => s.keys = .Ready
             .Ready | .Reading => ()
         }
         .Remove(i) => {

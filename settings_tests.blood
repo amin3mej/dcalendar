@@ -1,5 +1,37 @@
 namespace dcalendar
 
+priv struct Stored { text: str, broken: bool }
+
+priv shareable service Drawer {
+    fn text() -> str
+    fn put(text: str)
+    fn break_saves(broken: bool)
+    fn broken() -> bool
+}
+
+priv layer MemoryDrawer: Drawer {
+    let state: std.sync.Shared<std.sync.Mutex<Stored>> = std.sync.Shared.new_mutex<Stored>(Stored { text: "", broken: false })
+    fn text() -> str { std.sync.Shared.with_mutex<Stored, str>(state, |mut d: Stored| -> str { d.text.clone() }) }
+    fn put(text: str) { std.sync.Shared.with_mutex<Stored, ()>(state, |mut d: Stored| { d.text = text.clone() }) }
+    fn break_saves(broken: bool) { std.sync.Shared.with_mutex<Stored, ()>(state, |mut d: Stored| { d.broken = broken }) }
+    fn broken() -> bool { std.sync.Shared.with_mutex<Stored, bool>(state, |mut d: Stored| -> bool { d.broken }) }
+}
+
+priv layer FakeSafe: Safe needs { Drawer } {
+    fn get(mut out: [u8], mut len: u64) -> i32 {
+        let text = Drawer.text()
+        if text == "" { return -1 }
+        len = text.len()
+        for i in 0..len { out[i] = text.byte(i) }
+        0
+    }
+    fn set(secret: [u8]) -> i32 {
+        if Drawer.broken() { return -6 }
+        Drawer.put(secret.to_str() ?? "")
+        0
+    }
+}
+
 priv struct Open { s: State, scene: ui.Scene<Msg> }
 
 priv fn open_at(move s: State, w: f32, h: f32) -> Open {
@@ -35,6 +67,38 @@ priv fn Open.click(mut o: Open, id: ui.Id) {
     let .Some(r) = o.scene.rect_of(id) else { assert false; return }
     o.click_at(r.x + r.w / 2.0, r.y + r.h / 2.0)
 }
+
+priv fn Open.store(mut o: Open) needs { Safe } {
+    let keys = std.sync.Channel.new<KeyJob>(0)
+    let news = std.sync.Channel.new<News>(0)
+    for ask in std.mem.take(mut o.s.asks) {
+        let _ = match ask {
+            .ReadKeys => keys.send(.Read).is_ok()
+            .SaveKeys => keys.send(.Save { logins: o.s.accounts.map({ a => a.login.clone() }) }).is_ok()
+            _ => true
+        }
+    }
+    keys.close()
+    key_worker(keys, news)
+    while news.try_recv() is .Ok(item) {
+        match move item {
+            .Keys { got } => keys_read(mut o.s, got)
+            .Saved { ok } => o.s.keys = if ok { .Ready } else { .Unsaved }
+            _ => ()
+        }
+    }
+    keys.release()
+    news.release()
+    o.show()
+}
+
+priv fn launch() -> Open needs { Safe } {
+    let o = open(State { today: sample().today, keys: .Reading, asks: [.ReadKeys] })
+    o.store()
+    o
+}
+
+priv fn Open.emails(o: Open) -> Vec<str> { o.s.accounts.map({ a => a.login.email.clone() }) }
 
 priv fn Open.shows(o: Open, id: ui.Id) -> bool { o.scene.rect_of(id) is .Some(_) }
 
@@ -88,45 +152,101 @@ test "keys and clicks do not reach the week behind Settings" {
     o.press(.Right)
     o.press(.Char { ch: 't' })
     assert o.s.week == 0 && !o.s.to_morning && o.shows(sheet())
-    o.press(.Escape)
+    o.click(ui.key("root").child("app").child("toolbar").child("nav").child("next"))
+    assert o.s.week == 0 && !o.shows(sheet())
+    o.click(ui.key("root").child("app").child("toolbar").child("nav").child("next"))
     o.press(.Right)
-    assert o.s.week == 1
+    assert o.s.week == 2
 }
 
-test "a calendar hidden in Settings stays hidden after a reload, a restart and a new sign-in" {
-    let o = open(two_accounts())
-    o.click(gear())
-    o.click(card_of(0).index(1))
-    assert !o.s.accounts[0].calendars[1].shown && o.s.asks == [Ask.SaveKeys]
-    arrived(mut o.s, 1, o.s.first(), 0, all_shown(o.s, 0))
-    assert !o.s.accounts[0].calendars[1].shown
+priv const TWO: str = r#"[{"email":"a@example.com","refresh":"1"},{"email":"b@example.com","refresh":"2"}]"#
 
-    let saved = std.json.encode(o.s.accounts.map({ a => a.login.clone() }))
-    let again = State { today: o.s.today, keys: .Reading }
-    keys_read(mut again, .Some(std.json.decode<Vec<Login>>(saved)?))
-    arrived(mut again, again.accounts[0].id, again.first(), 0, all_shown(o.s, 0))
-    let p = open(move again)
-    p.click(gear())
-    assert p.s.accounts[0].calendars[0].shown && !p.s.accounts[0].calendars[1].shown
+test "a calendar hidden in Settings stays hidden after a reload, a restart and a new sign-in, also for a login of an older version" {
+    provide { MemoryDrawer, FakeSafe } {
+        Drawer.put(TWO)
+        let loaded = two_accounts()
+        let o = launch()
+        arrived(mut o.s, o.s.accounts[0].id, o.s.first(), 0, all_shown(loaded, 0))
+        o.show()
+        o.click(gear())
+        assert o.s.accounts[0].login.refresh == "1" && o.s.accounts[0].calendars[1].shown
+        o.click(card_of(0).index(1))
+        o.store()
+        arrived(mut o.s, o.s.accounts[0].id, o.s.first(), 0, all_shown(loaded, 0))
+        assert !o.s.accounts[0].calendars[1].shown
 
-    p.click(sheet().child("accounts").child("add"))
-    signed_in(mut p.s, p.s.attempt, .Ok(Login { email: "sample@example.com", refresh: "new" }))
-    arrived(mut p.s, p.s.accounts[0].id, p.s.first(), 0, all_shown(o.s, 0))
-    p.show()
-    assert p.s.accounts.len() == 2 && p.s.accounts[0].login.refresh == "new" && !p.s.accounts[0].calendars[1].shown
-    p.click(card_of(0).index(1))
-    assert p.s.accounts[0].calendars[1].shown
+        let p = launch()
+        arrived(mut p.s, p.s.accounts[0].id, p.s.first(), 0, all_shown(loaded, 0))
+        p.show()
+        assert p.emails() == ["a@example.com", "b@example.com"] && p.s.accounts[0].calendars[0].shown && !p.s.accounts[0].calendars[1].shown
+        p.click(gear())
+        p.click(sheet().child("accounts").child("add"))
+        signed_in(mut p.s, p.s.attempt, .Ok(Login { email: "a@example.com", refresh: "new" }))
+        p.store()
+
+        let q = launch()
+        arrived(mut q.s, q.s.accounts[0].id, q.s.first(), 0, all_shown(loaded, 0))
+        q.show()
+        assert q.s.accounts.len() == 2 && q.s.accounts[0].login.refresh == "new" && !q.s.accounts[0].calendars[1].shown
+        q.click(gear())
+        q.click(card_of(0).index(1))
+        assert q.s.accounts[0].calendars[1].shown
+    }
 }
 
-test "a login saved by an older version still loads and can hide a calendar" {
-    let s = State { today: sample().today, keys: .Reading }
-    keys_read(mut s, .Some(std.json.decode<Vec<Login>>(r#"[{"email":"sample@example.com","refresh":"old"}]"#)?))
-    arrived(mut s, s.accounts[0].id, s.first(), 0, all_shown(sample(), 0))
-    let o = open(move s)
-    o.click(gear())
-    assert o.shows(card_of(0)) && o.s.accounts[0].login.refresh == "old" && o.s.accounts[0].calendars[0].shown
-    o.click(card_of(0).index(0))
-    assert !o.s.accounts[0].calendars[0].shown && o.s.accounts[0].login.refresh == "old"
+test "a removal that was not saved says so, can be saved again, and can still be undone" {
+    provide { MemoryDrawer, FakeSafe } {
+        Drawer.put(TWO)
+        let o = launch()
+        o.click(gear())
+        Drawer.break_saves(true)
+        o.click(remove_of(0))
+        o.store()
+        assert launch().emails() == ["a@example.com", "b@example.com"]
+        Drawer.break_saves(false)
+        o.click(notice_button())
+        o.store()
+        assert o.emails() == ["b@example.com"] && launch().emails() == ["b@example.com"]
+        o.click(notice_button())
+        o.store()
+        assert launch().emails() == ["a@example.com", "b@example.com"]
+    }
+}
+
+test "saved logins that cannot be read stay untouched until the owner starts again and signs in" {
+    provide { MemoryDrawer, FakeSafe } {
+        let damaged = TWO[0..60].clone()
+        Drawer.put(damaged)
+        let o = launch()
+        o.click(gear())
+        o.click(sheet().child("accounts").child("add"))
+        signed_in(mut o.s, o.s.attempt, .Ok(Login { email: "c@example.com", refresh: "3" }))
+        o.store()
+        assert Drawer.text() == damaged && o.shows(notice_button())
+        o.click(notice_button())
+        o.store()
+        assert Drawer.text() == damaged && launch().s.keys is .Unreadable
+        o.click(sheet().child("accounts").child("add"))
+        signed_in(mut o.s, o.s.attempt, .Ok(Login { email: "c@example.com", refresh: "3" }))
+        o.store()
+        assert launch().emails() == ["c@example.com"]
+    }
+}
+
+test "a second click on Add account during a sign-in does not take away Undo" {
+    provide { MemoryDrawer, FakeSafe } {
+        Drawer.put(TWO)
+        let o = launch()
+        o.click(gear())
+        o.click(sheet().child("accounts").child("add"))
+        o.click(remove_of(0))
+        o.click(sheet().child("accounts").child("add"))
+        o.click(notice_button())
+        assert o.s.sign_in is .Idle && o.shows(notice_button())
+        o.click(notice_button())
+        o.store()
+        assert launch().emails() == ["a@example.com", "b@example.com"]
+    }
 }
 
 test "Undo brings back every removed account in its place, also after a late answer from Google" {
@@ -171,11 +291,6 @@ test "the buttons of the notice work while Settings is open, and its text does n
     assert o.s.sign_in is .Idle && o.s.accounts.len() == 1
     o.click(notice_button())
     assert o.s.accounts.len() == 2 && o.shows(sheet())
-    o.s.keys = .Unsaved
-    o.s.asks.clear()
-    o.show()
-    o.click(notice_button())
-    assert o.s.keys is .Ready && o.s.asks == [Ask.SaveKeys]
 }
 
 test "at the smallest window, Settings and the toolbar fit and the last calendar can be reached" {
