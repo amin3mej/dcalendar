@@ -44,7 +44,7 @@ pub fn sample() -> State {
     ]
     let s = State { sample: true, today: std.time.Date { year: 2027, month: 1, day: 6 }, now_min: 620, zone: "CET" }
     let a = Account { id: 1, login: Login { email: "sample@example.com", refresh: "" }, calendars: calendars.to_vec() }
-    a.weeks.insert(s.first(), EVENTS.to_vec())
+    a.weeks.insert(s.first(), with_details(EVENTS.to_vec()))
     s.accounts.push(move a)
     s
 }
@@ -54,13 +54,14 @@ pub fn scene(name: str) -> State {
     if month_scene(name) is .Some(month) { return month.clone() }
     let s = sample()
     match name {
-        "busy" | "panel" | "start" | "waiting" | "offline" | "unloaded" | "signed-out" | "settings" | "settings-removed" | "settings-empty" | "settings-many" | "unreadable" => ()
+        "details" => { s.details = .Some(Details { id: id_of(s, "Product sync"), day: 2 }); return s }
+        "busy" | "details-long" | "details-all-day" | "panel" | "start" | "waiting" | "offline" | "unloaded" | "signed-out" | "settings" | "settings-removed" | "settings-empty" | "settings-many" | "unreadable" => ()
         _ => return s
     }
     let first = s.first()
     let events = EVENTS.to_vec()
     for e in BUSY { events.push(e.clone()) }
-    s.accounts[0].weeks.insert(first, move events)
+    s.accounts[0].weeks.insert(first, with_details(move events))
     match name {
         "panel" | "settings" | "settings-removed" => {
             s.panel = name == "panel"
@@ -71,6 +72,8 @@ pub fn scene(name: str) -> State {
             if name == "settings-removed" { s.sample = false; s.removed.push((1, move b)); return s }
             s.accounts.push(move b)
         }
+        "details-long" => s.details = .Some(Details { id: id_of(s, "Citron"), day: 6 })
+        "details-all-day" => s.details = .Some(Details { id: id_of(s, "Conference in Berlin"), day: 0 })
         "settings-empty" => { s.sample = false; s.accounts.clear(); s.settings = true }
         "settings-many" => {
             s.sample = false
@@ -92,4 +95,32 @@ pub fn scene(name: str) -> State {
         _ => ()
     }
     s
+}
+
+priv fn id_of(s: State, title: str) -> str {
+    for e in visible(s) { if e.title == title { return e.id.clone() } }
+    ""
+}
+
+priv fn with_details(move events: Vec<Event>) -> Vec<Event> {
+    for i in 0..events.len() {
+        events[i].id = "${i}"
+        match events[i].title {
+            "Product sync" => {
+                events[i].guests = [Guest { name: "Maya Patel", answer: .Yes }, Guest { name: "Daniel Kim", answer: .Yes }, Guest { name: "Nora de Vries", answer: .Yes }, Guest { name: "Jo Adams", answer: .Waiting }]
+                events[i].notes = plain("Review the prototype and decide what to show in Friday’s demo.")
+            }
+            "Citron" => {
+                events[i].place = "Central Station, platform 7"
+                events[i].link = "https://meet.google.com.department.example.org/room"
+                events[i].guests = [Guest { name: "You", answer: .Yes }, Guest { name: "a.very.long.address.of.somebody@example.com", answer: .Maybe }, Guest { name: "Sam", answer: .No }]
+                let notes = "<p>Bring <b>snacks</b> &amp; water.</p><ul><li>Tickets: <a href=\"https://example.com/tickets\">here</a></li><li>Coach 12</li></ul><p>https://example.com/a/very/long/address/without/any/space/that/has/to/wrap/0123456789012345678901234567890123456789</p>"
+                for day in 1..=12 { notes.push("<p>Day ${day}: a walk through the old town, lunch near the market, and a museum when it rains.</p>") }
+                events[i].notes = plain(notes)
+            }
+            "Conference in Berlin" => { events[i].place = "Example Hall, 1 Sample Street, Berlin"; events[i].notes = "Badge at the front desk." }
+            _ => ()
+        }
+    }
+    events
 }

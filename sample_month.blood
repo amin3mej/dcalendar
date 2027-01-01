@@ -6,30 +6,30 @@ priv fn days(day: i64, count: i64, title: str, cal: u64) -> Event { Event { all_
 
 priv fn birthday(day: i64, title: str) -> Event { Event { kind: .Birthday, ..days(day, 1, title, 2) } }
 
-priv fn call(day: i64, start: i64, end: i64, title: str) -> Event { Event { link: CALL, ..at_day(day, start, end, title, 0) } }
+priv fn with_call(day: i64, start: i64, end: i64, title: str) -> Event { Event { link: CALL, ..at_day(day, start, end, title, 0) } }
 
 priv fn put(mut s: State, week: i64, more: Vec<Event>) {
     let first = s.first() + week * 7
     let all = s.accounts[0].weeks.get(first) ?? []
     for e in more { all.push(e.clone()) }
-    s.accounts[0].weeks.insert(first, move all)
+    s.accounts[0].weeks.insert(first, with_details(move all))
 }
 
 priv fn january(mut s: State) {
     put(mut s, -1, [at_day(1, 1170, 1320, "Movie night", 1), days(3, 1, "New Year’s Eve", 2), days(4, 1, "New Year’s Day", 2), at_day(5, 660, 780, "Brunch at Jo’s", 1)])
     put(mut s, 1, [
         at_day(0, 570, 630, "Weekly planning", 0), at_day(0, 1080, 1140, "Gym", 1), at_day(1, 510, 540, "Dentist", 1), at_day(1, 660, 720, "Design review", 0)
-        at_day(2, 570, 585, "Standup", 0), call(2, 660, 720, "Product sync"), at_day(2, 840, 960, "Focus time", 0), at_day(3, 720, 780, "Team lunch", 0)
+        at_day(2, 570, 585, "Standup", 0), with_call(2, 660, 720, "Product sync"), at_day(2, 840, 960, "Focus time", 0), at_day(3, 720, 780, "Team lunch", 0)
         at_day(4, 900, 960, "Demo", 0), at_day(4, 1110, 1200, "Pizza night", 2), at_day(6, 600, 690, "Long run", 1)
     ])
     put(mut s, 2, [
         at_day(0, 570, 630, "Weekly planning", 0), at_day(1, 660, 720, "Design review", 0), at_day(1, 1140, 1260, "Book club", 1)
-        at_day(2, 570, 585, "Standup", 0), call(2, 660, 720, "Product sync"), at_day(3, 600, 630, "1:1 with Daniel", 0), at_day(3, 1020, 1050, "Pick up car", 1)
+        at_day(2, 570, 585, "Standup", 0), with_call(2, 660, 720, "Product sync"), at_day(3, 600, 630, "1:1 with Daniel", 0), at_day(3, 1020, 1050, "Pick up car", 1)
         days(4, 3, "Cabin weekend", 2), at_day(4, 900, 960, "Demo", 0)
     ])
     put(mut s, 3, [
         at_day(0, 570, 630, "Weekly planning", 0), at_day(0, 1080, 1140, "Gym", 1), at_day(1, 660, 720, "Design review", 0)
-        at_day(2, 570, 585, "Standup", 0), call(2, 660, 720, "Product sync"), at_day(2, 840, 960, "Focus time", 0)
+        at_day(2, 570, 585, "Standup", 0), with_call(2, 660, 720, "Product sync"), at_day(2, 840, 960, "Focus time", 0)
         birthday(3, "Mom’s birthday"), at_day(3, 1140, 1260, "Dinner at home", 2)
         at_day(4, 660, 720, "Team retro", 0), at_day(4, 900, 960, "Demo", 0), at_day(5, 600, 690, "Farmers market", 1)
     ])
@@ -52,15 +52,17 @@ pub fn month_scene(name: str) -> Option<State> {
     match name {
         "month" => ()
         "month-full" => crowd(mut s)
+        "month-details" => for e in visible_in(s, s.first() + 14) { if e.title == "Product sync" { s.details = .Some(Details { id: e.id.clone(), day: 23 }) } }
         "month-panel" => { crowd(mut s); s.panel = true }
         "month-long" => {
-            for w in 16..22i64 { put(mut s, w, [at_day(0, 570, 630, "Weekly planning", 0), call(2, 660, 720, "Product sync"), days(3, 2, "Trip", 2), at_day(4, 540, 600, "Dentist", 1), at_day(4, 900, 960, "Demo", 0), at_day(4, 1080, 1140, "Gym", 1), at_day(4, 1200, 1260, "Dinner", 2)]) }
+            for w in 16..22i64 { put(mut s, w, [at_day(0, 570, 630, "Weekly planning", 0), with_call(2, 660, 720, "Product sync"), days(3, 2, "Trip", 2), at_day(4, 540, 600, "Dentist", 1), at_day(4, 900, 960, "Demo", 0), at_day(4, 1080, 1140, "Gym", 1), at_day(4, 1200, 1260, "Dinner", 2)]) }
             s.month = 4
             s.week = 16
         }
         "mini" => { s.view = .Week; s.panel = true }
         "month-offline" => { s.sample = false; s.accounts[0].problem = .Offline }
         "month-part" => { s.sample = false; s.accounts[0].problem = .Offline; s.accounts[0].weeks.remove(s.first() + 7) }
+        "month-long-offline" => { s = month_scene("month-long") ?? return .None; s.sample = false; s.accounts[0].problem = .Offline }
         "month-loading" => { s.sample = false; s.accounts[0].weeks.clear() }
         "month-signed-out" => { s.sample = false; s.accounts[0].problem = .SignedOut; s.accounts[0].weeks.clear() }
         _ => return .None

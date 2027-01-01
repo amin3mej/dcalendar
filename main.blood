@@ -34,6 +34,7 @@ priv fn show(move s: State) -> u8 needs { ui.WindowHost } {
     defer r.close()
     while r.next(mut s, shell, |_, s, mut v| { draw(s, mut v) }, on) {
         s.asks.clear()
+        follow(mut r, mut s)
         scroll(mut r, mut s)
     }
     if r.has_open_error(ui.app.MAIN) { 2 } else { 0 }
@@ -76,6 +77,7 @@ priv fn live() -> u8 needs { ui.WindowHost, ui.desktop.Host, Safe, http.Client, 
                     .Cancel => signs.send(0).is_ok()
                     .ReadKeys => keys.send(.Read).is_ok()
                     .SaveKeys => keys.send(.Save { logins: s.accounts.map({ a => a.login.clone() }) }).is_ok()
+                    .Copy { link } => provide { MacClipboard(r.window_handle(ui.app.MAIN)) } { copy_link(mut s, link) }
                     .Open { link } => {
                         let ok = (try ui.desktop.open_url(link)).is_ok()
                         if !ok { s.unopened = link.clone() }
@@ -92,6 +94,7 @@ priv fn live() -> u8 needs { ui.WindowHost, ui.desktop.Host, Safe, http.Client, 
                 let _ = loads.send(Load { id: s.accounts[i].id, login: s.accounts[i].login.clone(), first, weeks })
             }
             r.invalidate(ui.app.MAIN)
+            follow(mut r, mut s)
             scroll(mut r, mut s)
         }
         let failed = r.has_open_error(ui.app.MAIN)
@@ -182,7 +185,7 @@ priv fn shell(s: State, mut sh: ui.app.Shell<ui.app.Main, Msg>) {
 
 /// Blood has no command for this yet, so it sets the offset on the open window.
 priv fn scroll(mut r: ui.app.Runner<ui.app.Main, Msg>, mut s: State) {
-    if !s.to_morning || s.view is .Month { return }
+    if !s.to_morning { return }
     s.to_morning = false
     let now = r.now_ns()
     let .Some(ix) = r.find_slot(ui.app.MAIN) else { return }
@@ -190,5 +193,16 @@ priv fn scroll(mut r: ui.app.Runner<ui.app.Main, Msg>, mut s: State) {
     if move slot is .Some(win) {
         let _ = win.session.scene.set_host_scroll(grid_id(), MORNING, .Settled, now)
         r.restore_slot(ix, move win)
+    }
+}
+
+priv fn follow(mut r: ui.app.Runner<ui.app.Main, Msg>, mut s: State) {
+    if s.details is .None || s.to_morning { return }
+    let .Some(ix) = r.find_slot(ui.app.MAIN) else { return }
+    let slot = r.take_slot(ix)
+    if move slot is .Some(win) {
+        let moved = follow_event(win.session.scene, mut s)
+        r.restore_slot(ix, move win)
+        if moved { r.invalidate(ui.app.MAIN) }
     }
 }

@@ -11,6 +11,9 @@ pub const HOUR: u32 = 0xA4A8B2
 pub const CONTROL: u32 = 0x35363D
 pub const TRACK: u32 = 0x2A2B31
 pub const SELECTED: u32 = 0x505159
+pub const POPOVER: u32 = 0x2A2B31
+pub const LINK: u32 = 0x7FB2FF
+pub const ACCEPTED: u32 = 0x6FCFA0
 pub const SHADE: u32 = 0x000000
 
 /// How one calendar's events look. `strong` fills the Join button.

@@ -80,7 +80,7 @@ priv fn page(target: str, body: str) needs { http.ClientStubCtrl } { http.Client
 
 test "all pages of calendars and events are read" {
     provide { PlusTwo, http.Client.Stub(http.ClientStubConfig.empty()) } {
-        let events = "${MINE}?singleEvents=true&maxResults=2500&maxAttendees=1&timeMin=2027-01-03T00:00:00Z&timeMax=2027-01-12T00:00:00Z&pageToken="
+        let events = "${MINE}?singleEvents=true&maxResults=2500&timeMin=2027-01-03T00:00:00Z&timeMax=2027-01-12T00:00:00Z&pageToken="
         page("${LIST}?maxResults=250&pageToken=", r#"{"items":[],"nextPageToken":"a b"}"#)
         page("${LIST}?maxResults=250&pageToken=a%20b", ONE)
         page(events, "{\"items\":[${timed("2027-01-05T10:00:00Z", "2027-01-05T11:00:00Z", "")}],\"nextPageToken\":\"n\"}")
@@ -149,7 +149,7 @@ test "a damaged calendar color becomes gray" {
 
 test "a page that fails takes only its own calendar with it" {
     provide { PlusTwo, http.Client.Stub(http.ClientStubConfig.empty()) } {
-        let events = "${MINE}?singleEvents=true&maxResults=2500&maxAttendees=1&timeMin=2027-01-03T00:00:00Z&timeMax=2027-01-12T00:00:00Z&pageToken="
+        let events = "${MINE}?singleEvents=true&maxResults=2500&timeMin=2027-01-03T00:00:00Z&timeMax=2027-01-12T00:00:00Z&pageToken="
         http.ClientStubCtrl.on_get(LIST, 200, ONE)
         page(events, "{\"items\":[${timed("2027-01-05T10:00:00Z", "2027-01-05T11:00:00Z", "")}],\"nextPageToken\":\"n\"}")
         http.ClientStubCtrl.on(.Get, .Target { target: "${events}n" }, 503, "")
