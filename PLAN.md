@@ -15,7 +15,8 @@ The Mac week view works in dark mode with real Google calendars, from more than 
 - Loaded weeks stay in memory until the app quits, with their notes and guests. Keep only the newest ones if the app gets too large after long browsing.
 - Google is asked once for a whole month, with one request for each calendar. Ask for the months before and after in advance if moving feels slow.
 - Undo knows only the last change, until the app quits.
-- If the connection drops and the app cannot know whether a new event was saved, the form stays open. Create then wins over a change made on the phone in between.
+- Only events that you made yourself can be changed. Events that somebody else made on a shared calendar are read-only.
+- When the answer to a delete gets lost, there is no Undo. The event is in the trash of Google Calendar for 30 days.
 - Quitting with a half-typed event loses its text.
 - Notes for a new event are one line. Editing adds more lines.
 - While you drag in the grid, it does not scroll by itself.

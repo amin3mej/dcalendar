@@ -54,8 +54,13 @@ pub fn scene(name: str) -> State {
     if month_scene(name) is .Some(month) { return month.clone() }
     let s = sample()
     match name {
-        "create" | "create-more" | "create-month" | "create-calendars" | "create-days" | "create-failed" => { draft_scene(mut s, name); return s }
+        "create" | "create-more" | "create-month" | "create-calendars" | "create-days" | "create-failed" | "create-clock" => { draft_scene(mut s, name); return s }
         "delete" => { s.details = .Some(Details { id: id_of(s, "Dinner with parents"), day: 3, menu: true }); return s }
+        "unsure" => {
+            delete_event(mut s, id_of(s, "Dinner with parents"), s.first())
+            s.edit.changes[0].unsure = "No connection to Google."
+            return s
+        }
         "deleted" => { delete_event(mut s, id_of(s, "Dinner with parents"), s.first()); return s }
         "details" => { s.details = .Some(Details { id: id_of(s, "Product sync"), day: 2 }); return s }
         "busy" | "details-long" | "details-all-day" | "panel" | "start" | "waiting" | "offline" | "unloaded" | "signed-out" | "settings" | "settings-removed" | "settings-empty" | "settings-many" | "unreadable" => ()
@@ -109,6 +114,7 @@ priv fn with_details(move events: Vec<Event>) -> Vec<Event> {
     for i in 0..events.len() {
         events[i].id = "${i}"
         events[i].own = !(events[i].title is "Product sync" | "Citron" | "Weekly planning" | "Standup")
+        events[i].creator = "sample@example.com"
         match events[i].title {
             "Product sync" => {
                 events[i].guests = [Guest { name: "Maya Patel", answer: .Yes }, Guest { name: "Daniel Kim", answer: .Yes }, Guest { name: "Nora de Vries", answer: .Yes }, Guest { name: "Jo Adams", answer: .Waiting }]
@@ -135,7 +141,7 @@ priv fn draft_scene(mut s: State, name: str) {
     s.edit.draft = .Some(Draft {
         id: "sample", day, start: 960, end: 990, from: "16:00", to: "16:30", email: "sample@example.com", calendar: "personal", title: "Coffee with Sam"
         more: name == "create-more", place: if name == "create-more" { "Corner café" } else { "" }
-        drop: match name { "create-calendars" => .Calendars, "create-days" => .Days, _ => .None }
+        real: if name == "create-clock" { (1020, 1050) } else { (960, 990) }, drop: match name { "create-calendars" => .Calendars, "create-days" => .Days, _ => .None }
         why: if name == "create-failed" { "Not saved. No connection to Google." } else { "" }
     })
     show_draft(mut s, .None)

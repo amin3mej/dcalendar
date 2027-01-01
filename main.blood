@@ -93,7 +93,8 @@ priv fn live() -> u8 needs { ui.WindowHost, ui.desktop.Host, Safe, http.Client, 
                 }
             }
             tell_time(mut s, mut zone)
-            if s.edit.leaving && !s.edit.busy() { r.request_quit() }
+            mind_the_clock(mut s)
+            close_when_saved(mut r, s)
             if next_job(mut s) is .Some(job) { let _ = saves.send(job) }
             if next_load(s, now_s()) is .Some(i) {
                 s.loading = true
@@ -215,6 +216,8 @@ priv fn shell(s: State, mut sh: ui.app.Shell<ui.app.Main, Msg>) {
     // Answers from the workers wait for the next tick.
     if !s.sample { sh.every("tick", std.time.millis(if busy || s.loading || s.sign_in is .Waiting || s.keys is .Reading { 100 } else { 2000 }), .Tick) }
 }
+
+pub fn close_when_saved(mut r: ui.app.Runner<ui.app.Main, Msg>, s: State) { if s.edit.leaving && !s.edit.busy() { r.request_quit() } }
 
 /// Blood has no command for this yet, so it sets the offset on the open window.
 priv fn scroll(mut r: ui.app.Runner<ui.app.Main, Msg>, mut s: State) {

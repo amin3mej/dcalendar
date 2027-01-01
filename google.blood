@@ -35,7 +35,7 @@ pub struct Event {
     /// In the all-day row: all-day events and everything of 24 hours or more.
     all_day: bool = false
     id: str = "", place: str = "", notes: str = "", guests: Vec<Guest> = []
-    etag: str = "", own: bool = false
+    etag: str = "", own: bool = false, creator: str = ""
 }
 
 @derive(Copy, Eq) pub enum Answer { Yes, No, Maybe, Waiting }
@@ -66,10 +66,12 @@ priv struct EventPage { items: Vec<EventItem> = [], next_page_token: str = "" }
 
 @derive(std.Json) @std.Json(rename_all: "camelCase")
 priv struct EventItem {
-    id: str = "", description: str = "", etag: str = "", recurring_event_id: str = "", organizer: Organizer = Organizer { me: true }
+    id: str = "", description: str = "", etag: str = "", recurring_event_id: str = "", organizer: Organizer = Organizer {}, creator: Creator = Creator {}
     status: str = "", summary: str = "", color_id: str = "", event_type: str = "", hangout_link: str = "", location: str = ""
     start: When = When {}, end: When = When {}, attendees: Vec<Attendee> = [], conference_data: Conference = Conference {}
 }
+
+@derive(std.Json) priv struct Creator { email: str = "" }
 
 @derive(std.Json, Copy) priv struct Organizer { @std.Json(rename: "self") me: bool = false }
 
@@ -260,7 +262,7 @@ priv fn event_of(item: EventItem, cal: u64, first: i64) -> Option<Event> needs {
         all_day: whole || to - from >= 1440
         id: item.id.clone(), place: item.location.trim(), notes: plain(item.description)
         guests: item.attendees.filter({ a => !a.resource }).map({ a => guest_of(a) })
-        etag: item.etag.clone()
+        etag: item.etag.clone(), creator: item.creator.email.clone()
         own: item.organizer.me && item.attendees.len() == 0 && item.recurring_event_id == "" && (item.event_type == "" || item.event_type == "default" || item.event_type == "focusTime")
     })
 }

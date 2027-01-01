@@ -404,7 +404,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
     let back = v.style(ui.Style { bg: .Some(rgb(GRID)) })
     let events = visible(s)
     v.stack("root", ui.Box { h: .Fill, style: back }) { mut v =>
-        if s.edit.draft is .None {
+        if s.edit.draft is .None && !s.settings {
             v.key(ui.KeyIn.Char { ch: 't' }, ui.Mods {}, .Today)
             v.key(ui.KeyIn.Left, ui.Mods {}, .Week(-1))
             v.key(ui.KeyIn.Right, ui.Mods {}, .Week(1))

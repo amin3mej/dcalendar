@@ -2,20 +2,21 @@ namespace dcalendar
 
 @derive(Copy, Eq) pub enum Act { Create, Delete, Restore }
 
-pub struct Job { act: Act, login: Login, calendar: str, id: str, etag: str = "", body: str = "" }
+pub struct Job { act: Act, login: Login, calendar: str, id: str, etag: str = "", body: str = "", look: bool = false, tried: str = "" }
 
-@derive(Eq) pub enum Outcome {
+pub enum Outcome {
     Saved { etag: str }
+    Found { event: Event }
+    Gone
     Changed
     NotAllowed
     Failed { why: str }
+    Unsure { why: str }
 }
-
-@derive(std.Json) priv struct Version { etag: str = "", status: str = "" }
 
 priv const WRITE_TIMEOUT: http.ClientTimeout = http.ClientTimeout { connect_ms: 10_000, headers_ms: 15_000, total_ms: 20_000, idle_ms: 15_000 }
 
-priv enum Heard { Ok { version: Version }, Status { code: u16 }, Lost { p: Problem } }
+priv enum Heard { Ok { item: EventItem }, Status { code: u16 }, Lost { p: Problem } }
 
 pub fn why(p: Problem) -> str {
     match p {
@@ -33,69 +34,86 @@ priv fn request(method: http.Method, job: Job, token: str, etag: str, body: str)
         .Post => "${events}?sendUpdates=none"
         _ => "${events}/${part(job.id)}?sendUpdates=none"
     }
+    if method is .Delete | .Patch | .Put && etag == "" { return .Status { code: 412 } }
     let request = http.ClientRequest.new(method, url).with_timeout(WRITE_TIMEOUT).with_bearer(token) catch { _ => fail .SignedOut }
     if etag != "" { request = request.with_header("If-Match", etag) catch { _ => fail .Google { why: UNREADABLE } } }
     if body != "" { request = request.with_json_body(body) }
-    let .Ok(reply) = try http.Client.execute(request) else { return .Lost { p: .Offline } }
+    let reply = match try http.Client.execute(request) {
+        .Ok(r) => r.clone()
+        .Err(e) => { if never_left(e) { fail .Offline }; return .Lost { p: .Offline } }
+    }
     if reply.status == 401 { fail .SignedOut }
-    if reply.status >= 500 { return .Lost { p: refused(reply.status) } }
+    if reply.status >= 500 || reply.status == 408 { return .Lost { p: refused(reply.status) } }
     if !reply.is_ok() { return .Status { code: reply.status } }
-    if reply.bytes().len() == 0 { return .Ok { version: Version {} } }
-    .Ok { version: std.json.decode_bytes<Version>(reply.bytes()) catch { std.json.Bad { .. } => return .Lost { p: .Google { why: UNREADABLE } } } }
+    if reply.bytes().len() == 0 { return .Ok { item: EventItem {} } }
+    .Ok { item: std.json.decode_bytes<EventItem>(reply.bytes()) catch { std.json.Bad { .. } => return .Lost { p: .Google { why: UNREADABLE } } } }
 }
 
-priv fn there(job: Job, token: str) -> Option<Version> needs { http.Client } fails { Problem } {
-    match request(.Get, job, token, "", "")? {
-        .Ok { version } => if version.status == "cancelled" { .None } else { .Some(version.clone()) }
-        .Status { code } => if code == 404 || code == 410 { .None } else { fail refused(code) }
-        .Lost { p } => fail p.clone()
-    }
+priv fn never_left(e: http.ClientError) -> bool {
+    e is .Request { kind, .. } && kind is .Dns { .. } | .Connect { .. } | .Timeout { phase: .Connect }
 }
 
-priv fn create(job: Job, token: str) -> Outcome needs { http.Client } fails { Problem } {
-    let lost = match request(.Post, job, token, "", job.body)? {
-        .Ok { version } => return .Saved { etag: version.etag.clone() }
-        .Status { code } => if code == 409 { false } else { fail refused(code) }
-        .Lost => true
-    }
-    let .Some(now) = there(job, token)? else { fail if lost { .Offline } else { refused(409) } }
-    match request(.Put, job, token, now.etag, job.body)? {
-        .Ok { version } => .Saved { etag: version.etag.clone() }
-        .Status { code } => if code == 412 { .Changed } else { fail refused(code) }
-        .Lost { p } => fail p.clone()
-    }
+priv fn absolute(item: EventItem) -> Option<Event> needs { std.sys.Clock } {
+    let text = if item.start.date != "" { item.start.date.clone() } else { item.start.date_time.clone() }
+    if text.len() < 10 { return .None }
+    let first = std.time.days_from_civil(std.time.parse_date(text[0..10]) ?? return .None) - 3
+    let e = event_of(item, 0, first)?
+    .Some(Event { day: e.day + first, ..e })
 }
 
-priv fn delete(job: Job, token: str) -> Outcome needs { http.Client } fails { Problem } {
-    if job.etag == "" { return .Changed }
-    let refusal = match request(.Delete, job, token, job.etag, "")? {
-        .Ok { .. } => return .Saved { etag: "" }
-        .Status { code } => code
-        .Lost => 0
+priv fn look(job: Job, token: str, reason: str) -> Outcome needs { http.Client, std.sys.Clock } {
+    let heard = try request(.Get, job, token, "", "")
+    let item = match heard {
+        .Ok(.Ok { item }) => item.clone()
+        .Ok(.Status { code }) => if code == 404 || code == 410 { EventItem { status: "missing" } } else { return .Unsure { why: why(refused(code)) } }
+        .Ok(.Lost { p }) => return .Unsure { why: why(p) }
+        .Err(p) => return .Unsure { why: why(p) }
     }
-    if there(job, token)? is .None { return .Saved { etag: "" } }
-    match refusal {
-        0 => fail .Offline
-        412 => .Changed
-        _ => fail refused(refusal)
+    let gone = item.status == "missing" || item.status == "cancelled"
+    let same = item.etag != "" && item.etag == job.etag
+    match job.act {
+        .Create => if item.status == "missing" { .Failed { why: reason.clone() } } else if gone { .Changed } else if absolute(item) is .Some(event) { .Found { event } } else { .Changed }
+        .Delete => if gone { .Gone } else if same { .Failed { why: reason.clone() } } else { .Changed }
+        .Restore => if same { .Failed { why: reason.clone() } } else if gone { .Changed } else if absolute(item) is .Some(event) { .Found { event } } else { .Changed }
     }
 }
 
-priv fn restore(job: Job, token: str) -> Outcome needs { http.Client } fails { Problem } {
-    let gone = match request(.Get, job, token, "", "")? {
-        .Ok { version } => version.clone()
-        .Status { code } => fail if code == 404 || code == 410 { .Google { why: "Google no longer has this event." } } else { refused(code) }
-        .Lost { p } => fail p.clone()
+priv fn create(job: Job, token: str) -> Outcome needs { http.Client, std.sys.Clock } fails { Problem } {
+    if job.tried != "" && job.tried != job.calendar {
+        match look(Job { calendar: job.tried.clone(), ..job.clone() }, token, "") {
+            .Failed { .. } => ()
+            .Unsure { why } => return .Failed { why: why.clone() }
+            _ => return .Failed { why: "The event is already in the calendar that you chose first." }
+        }
     }
-    if gone.status != "cancelled" { return .Saved { etag: gone.etag.clone() } }
-    match request(.Patch, job, token, gone.etag, r#"{"status":"confirmed"}"#)? {
-        .Ok { version } => .Saved { etag: version.etag.clone() }
-        .Status { code } => if code == 412 { .Changed } else { fail refused(code) }
-        .Lost => if there(job, token)? is .Some(now) { .Saved { etag: now.etag.clone() } } else { fail .Offline }
+    match request(.Post, job, token, "", job.body)? {
+        .Ok { item } => if item.etag != "" { .Saved { etag: item.etag.clone() } } else { look(job, token, UNREADABLE) }
+        .Status { code } => if code == 409 { look(job, token, why(refused(code))) } else { fail refused(code) }
+        .Lost { p } => look(job, token, why(p))
     }
 }
 
-priv fn send(job: Job, token: Token) -> Outcome needs { http.Client } fails { Problem } {
+priv fn delete(job: Job, token: str) -> Outcome needs { http.Client, std.sys.Clock } fails { Problem } {
+    match request(.Delete, job, token, job.etag, "")? {
+        .Ok { .. } => {
+            let .Ok(.Ok { item }) = try request(.Get, job, token, "", "") else { return .Saved { etag: "" } }
+            .Saved { etag: if item.status == "cancelled" { item.etag.clone() } else { "" } }
+        }
+        .Status { code } => match code { 404 | 410 => .Gone, 412 => .Changed, _ => fail refused(code) }
+        .Lost { p } => look(job, token, why(p))
+    }
+}
+
+priv fn restore(job: Job, token: str) -> Outcome needs { http.Client, std.sys.Clock } fails { Problem } {
+    match request(.Patch, job, token, job.etag, r#"{"status":"confirmed"}"#)? {
+        .Ok { item } => if item.etag != "" { .Saved { etag: item.etag.clone() } } else { look(job, token, UNREADABLE) }
+        .Status { code } => match code { 404 | 410 => .Failed { why: "Google no longer has this event." }, 412 => .Changed, _ => fail refused(code) }
+        .Lost { p } => look(job, token, why(p))
+    }
+}
+
+priv fn send(job: Job, token: Token) -> Outcome needs { http.Client, std.sys.Clock } fails { Problem } {
+    if job.look { return look(job, token.value, "") }
     if !token.writes { return .NotAllowed }
     match job.act {
         .Create => create(job, token.value)?
@@ -116,6 +134,6 @@ pub fn write(client: Client, job: Job, mut token: Option<Token>) -> Outcome need
     } catch { p => .Err(p) }
     match move got {
         .Ok(outcome) => outcome
-        .Err(p) => .Failed { why: why(p) }
+        .Err(p) => if job.look { .Unsure { why: why(p) } } else { .Failed { why: why(p) } }
     }
 }

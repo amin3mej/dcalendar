@@ -44,6 +44,7 @@ pub fn Desk.save(mut d: Desk) needs { ui.WindowHost, http.Client, std.sys.Clock,
         saves.release()
         news.release()
     }
+    close_when_saved(mut d.r, d.s)
     d.settle()
 }
 
@@ -97,12 +98,25 @@ pub fn Desk.replace(mut d: Desk, field: str, text: str) needs { ui.WindowHost, s
     d.write_text(text)
 }
 
+pub fn Desk.pick(mut d: Desk, calendar: str) needs { ui.WindowHost, std.test.Asserts } {
+    d.click("Calendar: Me")
+    let choices = d.all(calendar)
+    assert choices.len() == 2
+    let list = if choices[0].y > choices[1].y { 0u64 } else { 1 }
+    d.drag(choices[list].x + 9.0, choices[list].y + 9.0, choices[list].y + 9.0)
+}
+
+pub fn Desk.turns(mut d: Desk) -> bool needs { ui.WindowHost } {
+    d.r.wake_now()
+    d.r.next(mut d.s, shell, |_, s, mut v| { draw(s, mut v) }, on)
+}
+
 pub fn Desk.undo_key(mut d: Desk) needs { ui.WindowHost } {
     d.post(ui.engine.EV_KEY, 1, 122, 0)
     d.settle()
 }
 
-priv const GYM: str = r#"{"id":"gym","status":"confirmed","summary":"Gym","colorId":"5","attachments":[{"title":"plan"}],"start":{"dateTime":"2027-01-05T17:00:00Z"},"end":{"dateTime":"2027-01-05T18:00:00Z"},"organizer":{"self":true}}"#
+priv const GYM: str = r#"{"id":"gym","status":"confirmed","summary":"Gym","colorId":"5","attachments":[{"title":"plan"}],"start":{"dateTime":"2027-01-05T17:00:00Z"},"end":{"dateTime":"2027-01-05T18:00:00Z"},"organizer":{"self":true},"creator":{"email":"me@example.com"}}"#
 
 priv const ME: str = "me@example.com"
 priv const HERE: str = "me%40example.com/events"
@@ -261,12 +275,12 @@ test "events with guests, repeated events, other people's events and read-only c
         provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { FakeGoogle } {
             let at = r#""start":{"dateTime":"2027-01-05T17:00:00Z"},"end":{"dateTime":"2027-01-05T18:00:00Z"}"#
             Fake.calendars(r#"{"id":"me@example.com","summary":"Me","selected":true,"accessRole":"owner"},{"id":"holidays","summary":"Holidays","selected":true,"accessRole":"reader"}"#)
-            Fake.add(ME, "{\"id\":\"guests\",\"summary\":\"Guests\",\"attendees\":[{\"email\":\"sam@example.com\"}],${at}}")
-            Fake.add(ME, "{\"id\":\"weekly\",\"summary\":\"Weekly\",\"recurringEventId\":\"w\",${at}}")
-            Fake.add(ME, "{\"id\":\"theirs\",\"summary\":\"Theirs\",\"organizer\":{\"email\":\"sam@example.com\"},${at}}")
-            Fake.add(ME, "{\"id\":\"mail\",\"summary\":\"Mail\",\"eventType\":\"fromGmail\",${at}}")
+            Fake.add(ME, "{\"id\":\"guests\",\"organizer\":{\"self\":true},\"creator\":{\"email\":\"me@example.com\"},\"summary\":\"Guests\",\"attendees\":[{\"email\":\"sam@example.com\"}],${at}}")
+            Fake.add(ME, "{\"id\":\"weekly\",\"organizer\":{\"self\":true},\"creator\":{\"email\":\"me@example.com\"},\"summary\":\"Weekly\",\"recurringEventId\":\"w\",${at}}")
+            Fake.add(ME, "{\"id\":\"theirs\",\"summary\":\"Theirs\",\"organizer\":{\"email\":\"sam@example.com\"},\"creator\":{\"email\":\"sam@example.com\"},${at}}")
+            Fake.add(ME, "{\"id\":\"mail\",\"organizer\":{\"self\":true},\"creator\":{\"email\":\"me@example.com\"},\"summary\":\"Mail\",\"eventType\":\"fromGmail\",${at}}")
             Fake.add("holidays", "{\"id\":\"day\",\"summary\":\"Holiday\",${at}}")
-            Fake.add(ME, "{\"id\":\"mine\",\"summary\":\"Mine\",${at}}")
+            Fake.add(ME, "{\"id\":\"mine\",\"organizer\":{\"self\":true},\"creator\":{\"email\":\"me@example.com\"},\"summary\":\"Mine\",${at}}")
             let d = start()
             defer d.r.close()
             for name in ["Guests", "Weekly", "Theirs", "Mail", "Holiday"] {
@@ -291,7 +305,7 @@ test "without a connection the form comes back with its text, and trying again m
             let d = start()
             defer d.r.close()
             d.coffee()
-            Fake.trouble([.NoConnection, .NoConnection])
+            Fake.trouble([.NoConnection])
             d.save()
             assert !d.says("Coffee with Sam, 16:00–16:30") && d.shows("Not saved. No connection to Google.")
             assert d.s.edit.draft is .Some(x) && x.title == "Coffee with Sam"
@@ -312,7 +326,7 @@ test "when only the answer gets lost, there is still one event, one deletion and
             Fake.trouble([.LostAnswer])
             d.coffee()
             d.save()
-            sent("create", [coffee(), "PUT ${HERE}/5eed1?sendUpdates=none [\"v1\"] ${body("5eed1", "Coffee with Sam", "2027-01-07T15:00:00Z", "2027-01-07T15:30:00Z")}"])
+            sent("create", [coffee()])
             d.load()
             assert d.all("Coffee with Sam, 16:00–16:30").len() == 1 && d.s.edit.draft is .None
             Fake.trouble([.LostAnswer])
@@ -325,7 +339,7 @@ test "when only the answer gets lost, there is still one event, one deletion and
             d.click("More")
             d.click("Delete")
             d.save()
-            Fake.trouble([.Status { code: 0 }, .LostAnswer])
+            Fake.trouble([.LostAnswer])
             d.click("Undo")
             d.save()
             assert !cancelled("gym") && d.shows("Gym, 18:00–19:00") && !d.says("is not back")
@@ -398,7 +412,7 @@ test "an older answer that arrives late does not bring back a deleted event or h
 test "an event over Sunday night leaves and returns in both weeks" {
     provide { std.sys.Host, ui.WindowHost } {
         provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { FakeGoogle } {
-            Fake.add(ME, r#"{"id":"train","summary":"Night train","start":{"dateTime":"2027-01-10T21:00:00Z"},"end":{"dateTime":"2027-01-11T05:00:00Z"}}"#)
+            Fake.add(ME, r#"{"id":"train","organizer":{"self":true},"creator":{"email":"me@example.com"},"summary":"Night train","start":{"dateTime":"2027-01-10T21:00:00Z"},"end":{"dateTime":"2027-01-11T05:00:00Z"}}"#)
             let d = start()
             defer d.r.close()
             d.click("Month")
@@ -488,11 +502,7 @@ test "the round handles change the start and the end, and another calendar can b
             d.drag(low[0].x + 5.0, low[0].y + 5.0, 9000.0)
             assert d.s.edit.draft is .Some(x) && x.end - x.start == 1425
             d.replace("End", "17:45")
-            d.click("Calendar: Me")
-            let choices = d.all("Family")
-            assert choices.len() == 2
-            let list = if choices[0].y > choices[1].y { 0u64 } else { 1 }
-            d.drag(choices[list].x + 9.0, choices[list].y + 9.0, choices[list].y + 9.0)
+            d.pick("Family")
             d.click("Create")
             d.save()
             sent("family", ["POST family/events?sendUpdates=none [no version] ${body("5eed1", "Dinner", "2027-01-07T14:30:00Z", "2027-01-07T16:45:00Z")}"])
@@ -531,7 +541,7 @@ test "quitting waits for a change that is being saved, and stays open when it fa
             d.post(ui.engine.EV_QUIT, ui.QUIT_APP.to_u64(), 0, 0)
             d.settle()
             assert d.s.edit.leaving && d.says("Saving your last change before closing")
-            Fake.trouble([.NoConnection, .NoConnection])
+            Fake.trouble([.NoConnection])
             d.save()
             assert !d.s.edit.leaving && d.s.edit.draft is .Some(x) && x.title == "Coffee with Sam"
         } }
@@ -557,7 +567,7 @@ test "times in the hour that a clock change skips or repeats are sent as real ti
     }
 }
 
-priv fn trial_says(name: str, calendar_stays: bool, trouble: Vec<Trouble>) -> str needs { http.Client, http.ClientStubCtrl, Fake, std.sys.Clock, std.sys.Stdio } {
+priv fn trial_says(name: str, calendar_stays: bool, trouble: Vec<Trouble>) -> str needs { http.Client, Fake, std.sys.Clock, std.sys.Stdio } {
     Fake.permission(SCOPE_TEST)
     Fake.keep_calendar(calendar_stays)
     Fake.trouble(trouble)
@@ -572,6 +582,7 @@ test "the program for the test calendar touches only that calendar, and its last
             assert trial_says("b", true, []).ends_with(LEFT)
             assert trial_says("c", false, [.Status { code: 0 }, .Status { code: 0 }, .Status { code: 403 }]).starts_with("Finished. Some steps failed.")
             assert trial_says("d", false, [.NoConnection]).contains("The test did not start. No connection to Google. If you see")
+            assert trial_says("g", false, [.LostAnswer]).contains("If you see a calendar “Dcalendar test” at Google")
             Fake.permission("${SCOPE_TEST} ${SCOPE_EVENTS}")
             assert trial_all(Client { id: "c", secret: "s" }, "code", Attempt { port: 1, state: "s", verifier: "v" }, "e").contains("can do more than the test needs")
         } }

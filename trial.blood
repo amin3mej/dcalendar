@@ -17,7 +17,7 @@ priv fn page_text(path: str, token: str) -> str needs { http.Client } fails { Pr
     std.text.from_utf8_lossy(plain_call(.Get, path, token, "")?.bytes())
 }
 
-priv fn saved_etag(got: Outcome) -> str { if got is .Saved { etag } { etag.clone() } else { "" } }
+priv fn saved_etag(got: Outcome) -> str { match got { .Saved { etag } => etag.clone(), .Found { event } => event.etag.clone(), _ => "" } }
 
 pub fn trial_steps(client: Client, calendar: str, seed: str, mut token: Option<Token>) -> bool needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Problem } {
     let value = (token ?? return false).value.clone()
@@ -37,19 +37,22 @@ pub fn trial_steps(client: Client, calendar: str, seed: str, mut token: Option<T
     let held = page_text("${at}/${job.id}", value)?
     good = tell("title, place and notes are right", held.contains("Test one") && held.contains("Room 4") && held.contains("&lt;")) && good
 
+    let who = request(.Get, job, value, "", "")?
+    good = tell("Google says who made the event", who is .Ok { item } && item.creator.email != "" && item.organizer.me) && good
+
     let stale = write(client, Job { act: .Delete, etag: "\"0\"", body: "", ..job.clone() }, mut token)
     good = tell("deleting an old version is refused", stale is .Changed) && good
     let refusal = request(.Patch, job, value, "\"0\"", r#"{"summary":"Wrong"}"#)?
     good = tell("a partial change to an old version is refused", refusal is .Status { code } && code == 412) && good
     let partial = request(.Patch, job, value, again, r#"{"summary":"Test two"}"#)?
-    let next = if partial is .Ok { version } { version.etag.clone() } else { "" }
+    let next = if partial is .Ok { item } { item.etag.clone() } else { "" }
     good = tell("a partial change to the newest version is saved", next != "") && good
 
     let gone = write(client, Job { act: .Delete, etag: next, body: "", ..job.clone() }, mut token)
-    good = tell("delete", gone is .Saved { .. }) && good
+    good = tell("delete, and Google gives the version that Undo needs", saved_etag(gone) != "") && good
     let listed = page_text("${at}?singleEvents=true", value)?
     good = tell("a deleted event is no longer in the list", !listed.contains("${seed}1")) && good
-    let back = write(client, Job { act: .Restore, body: "", ..job.clone() }, mut token)
+    let back = write(client, Job { act: .Restore, etag: saved_etag(gone), body: "", ..job.clone() }, mut token)
     let whole = page_text("${at}/${job.id}", value)?
     good = tell("Undo brings back the same event", back is .Saved { .. } && whole.contains("confirmed")) && good
     good = tell("with its title, place and notes", whole.contains("Test two") && whole.contains("Room 4") && whole.contains("&lt;")) && good
@@ -66,7 +69,7 @@ pub fn trial_steps(client: Client, calendar: str, seed: str, mut token: Option<T
         ("empty the place", "{\"location\":\"\"}", "Test two")
     ] {
         let before = request(.Get, held_one, value, "", "")?
-        let newest = if before is .Ok { version } { version.etag.clone() } else { "" }
+        let newest = if before is .Ok { item } { item.etag.clone() } else { "" }
         let done = request(.Patch, held_one, value, newest, change)?
         let after = page_text("${at}/${job.id}", value)?
         good = tell(name, newest != "" && done is .Ok { .. } && after.contains(want)) && good
@@ -86,6 +89,7 @@ pub fn trial_all(client: Client, code: str, attempt: Attempt, seed: str) -> str 
     if reply.scope != SCOPE_TEST { return "The test did not start, because this login can do more than the test needs. Nothing is left at Google." }
     let made: Result<str, Problem> = try { .Ok(read<CalendarItem>(plain_call(.Post, "/calendars", reply.access_token, r#"{"summary":"Dcalendar test"}"#)?.bytes())?.id) } catch { p => .Err(p) }
     let calendar = match made { .Ok(id) => id.clone(), .Err(p) => return "The test did not start. ${why(p)} If you see a calendar “Dcalendar test” at Google: ${LEFT}" }
+    std.sys.Stdio.eprintln("The test calendar is made. If this program stops before it says “Finished”: ${LEFT}")
     let token = Option.Some(Token { value: reply.access_token.clone(), until_s: now_s() + reply.expires_in - 60 })
     let steps = try trial_steps(client, calendar, seed, mut token)
     let result = match steps { .Ok(true) => "Everything worked.", .Ok(false) => "Some steps failed. The details are with the agent.", .Err(p) => "The test stopped in the middle. ${why(p)}" }

@@ -104,6 +104,7 @@ priv fn place(at: ui.Rect, width: f32, h: f32, win_w: f32, win_h: f32) -> (Side,
 pub fn details(s: State, mut v: ui.View<Msg>) {
     let .Some(d) = s.details else { return }
     let (e, calendar) = if d.id == DRAFT { (draft_in(s, d.monday(s)) ?? return, Calendar { id: "", name: "", color: PLAIN }) } else { event_of_key(s, d.monday(s), d.id) ?? return }
+    let mine = s.accounts.any({ a => may_change(a, calendar, e) })
     let wide = d.width()
     let ready = d.content_h > 0.0 && d.anchor.w > 0.0
     let win_w = v.width()
@@ -125,9 +126,9 @@ pub fn details(s: State, mut v: ui.View<Msg>) {
                 v.describe_dialog()
                 v.describe_label(e.title)
                 v.scroll("scroll", ui.Box { h: .Fill }) { mut v =>
-                    v.col("content", ui.Box { pad: ui.Insets.all(PAD) }) { mut v => if d.id == DRAFT { form(s, mut v) } else { content(d.monday(s), e, calendar, c, d.copied == e.link, mut v) } }
+                    v.col("content", ui.Box { pad: ui.Insets.all(PAD) }) { mut v => if d.id == DRAFT { form(s, mut v) } else { content(d.monday(s), e, calendar, c, d.copied == e.link, mine, mut v) } }
                 }
-                corner(d, e.own && calendar.writable, mut v)
+                corner(d, mine, mut v)
             }
         }
         arrow(side, x, y, wide, h, d.anchor, mut v)
@@ -196,14 +197,14 @@ priv fn corner(d: Details, own: bool, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn content(monday: i64, e: Event, calendar: Calendar, c: Ink, copied: bool, mut v: ui.View<Msg>) {
+priv fn content(monday: i64, e: Event, calendar: Calendar, c: Ink, copied: bool, mine: bool, mut v: ui.View<Msg>) {
     let title = v.style(font(20.0, ui.FACE_BOLD, TEXT))
     let quiet = v.style(font(13.0, ui.FACE_MEDIUM, TEXT_2))
     let words = v.style(font(13.5, ui.FACE_REGULAR, TEXT))
     let paragraph = v.style(ui.Style { font: ui.Font { line_height: 18.0, ..ui.Font.sized(13.5, ui.FACE_REGULAR) }, color: .Some(rgb(TEXT)) })
     let time = v.style(font(13.5, ui.FACE_TABULAR_MONO, TEXT))
     let square = v.style(ui.Style { radius: 3.5, bg: .Some(rgb(ink(calendar.color, false).bar)) })
-    v.col("title", ui.Box { pad: ui.Insets { left: 0.0, top: 0.0, right: if e.own && calendar.writable { 68.0 } else { 34.0 }, bottom: 0.0 } }) { mut v => v.text("t", e.title, title) }
+    v.col("title", ui.Box { pad: ui.Insets { left: 0.0, top: 0.0, right: if mine { 68.0 } else { 34.0 }, bottom: 0.0 } }) { mut v => v.text("t", e.title, title) }
     v.row("calendar", ui.Box { h: fixed(28.0), align: .Center, gap: 7.0 }) { mut v =>
         v.rect("color", ui.Box { w: fixed(11.5), h: fixed(11.5), style: square })
         v.text("name", fitted(calendar.name, 13.0, ui.FACE_MEDIUM, 300.0, mut v), quiet)

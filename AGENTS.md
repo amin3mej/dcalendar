@@ -11,7 +11,7 @@ A simple calendar for one person, written in [Blood](https://github.com/anomalyc
 ```sh
 export PATH="$HOME/.blood/bin:$PATH"
 scripts/check          # types, lint, tests, build, and a picture of the real app
-.build/dcalendar             # the sample week; `--sample busy|panel|settings|settings-empty|settings-many|settings-removed|start|waiting|offline|unloaded|unreadable|signed-out|mini|month|month-full|month-details|month-long|month-long-offline|month-panel|month-part|month-loading|month-offline|month-signed-out|create|create-more|create-month|create-calendars|create-days|create-failed|delete|deleted` shows other states
+.build/dcalendar             # the sample week; `--sample busy|panel|settings|settings-empty|settings-many|settings-removed|start|waiting|offline|unloaded|unreadable|signed-out|mini|month|month-full|month-details|month-long|month-long-offline|month-panel|month-part|month-loading|month-offline|month-signed-out|create|create-more|create-month|create-calendars|create-days|create-failed|create-clock|delete|deleted|unsure` shows other states
 scripts/check-lock     # proves that a build outside /Applications never asks for the real logins
 scripts/try-google     # tests the real Google with a test calendar. It opens the browser, so ask the owner first
 scripts/app            # build .build/Dcalendar.app, with the icon and the number in the Dock
@@ -26,7 +26,7 @@ scripts/app            # build .build/Dcalendar.app, with the icon and the numbe
 - `panel.blood`: accounts and calendars at the left, and the line for problems
 - `settings.blood`: the Settings panel: add and remove Google accounts, show and hide calendars
 - `google.blood`: reads calendars and events
-- `write.blood`: every request that changes a calendar
+- `write.blood`: every request that changes a calendar. It changes only the exact version that the owner saw. After a lost answer it only reads, and never writes over what Google has
 - `change.blood`: a change on its way to Google, Undo, and what the app says when it fails
 - `create.blood`: the form for a new event
 - `trial.blood` and `trial/`: the test program for a real Google test calendar. It opens the browser, so ask the owner first. It has its own login, which is never saved

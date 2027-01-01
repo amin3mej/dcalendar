@@ -348,6 +348,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         }
         .Remove(i) => {
             let gone = s.accounts.remove(i) catch { std.NotFound {} => return }
+            forget_account(mut s, gone.login.email)
             s.removed.push((i, move gone))
             s.asks.push(.SaveKeys)
         }

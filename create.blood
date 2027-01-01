@@ -12,11 +12,11 @@ pub struct Draft {
     title: str = "", place: str = "", notes: str = "", whole: bool = false
     from: str = "", to: str = ""
     more: bool = false, drop: Drop = .None, pulling: bool = false, base: i64 = 0
-    why: str = ""
+    why: str = "", tried: str = "", real: (i64, i64)
 }
 
 @derive(Eq) pub enum Step {
-    New, Day(i64), Focus, Save, Close, Open, More, Whole, Undo, Retry, Quit, Dots, Delete
+    New, Day(i64), Focus, Save, Close, Open, More, Whole, Undo, Retry, Check, Quit, Dots, Delete
     Pull { day: i64, kind: ui.DragKind, from: i64, to: i64 }
     Stretch { top: bool, kind: ui.DragKind, by: i64 }
     Title(str), Place(str), Notes(str), From(str), To(str)
@@ -27,8 +27,8 @@ pub fn Draft.name(d: Draft) -> str { if d.title.trim() == "" { "New event" } els
 
 priv fn Draft.event(d: Draft) -> Event {
     Event {
-        day: d.day, start: if d.whole { 0 } else { d.start }, end: if d.whole { 1440 } else { d.end }, title: d.name(), cal: 0
-        all_day: d.whole || d.end - d.start >= 1440, id: d.id.clone(), place: d.place.trim(), notes: d.notes.trim(), own: true
+        day: d.day, start: if d.whole { 0 } else { d.real.0 }, end: if d.whole { 1440 } else { d.real.1 }, title: d.name(), cal: 0
+        all_day: d.whole || d.end - d.start >= 1440, id: d.id.clone(), place: d.place.trim(), notes: d.notes.trim(), own: true, creator: d.email.clone()
     }
 }
 
@@ -71,7 +71,7 @@ priv fn home(s: State) -> Option<(str, str)> {
 }
 
 priv fn Draft.at(move d: Draft, day: i64, start: i64, end: i64) -> Draft {
-    Draft { day, start, end, from: clock(start), to: clock(end), ..d }
+    Draft { day, start, end, real: (start, end), from: clock(start), to: clock(end), ..d }
 }
 
 priv fn title_id() -> ui.Id { details_id().child("scroll").child("content").child("title") }
@@ -96,13 +96,13 @@ priv fn begin(mut s: State, day: i64, start: i64, end: i64, whole: bool) -> bool
         return false
     }
     s.edit.drafts += 1
-    s.edit.draft = .Some(Draft { id: "${s.edit.seed}${s.edit.drafts}", day, start, end, email, calendar, whole }.at(day, start, end))
+    s.edit.draft = .Some(Draft { id: "${s.edit.seed}${s.edit.drafts}", day, start, end, email, calendar, whole, real: (start, end) }.at(day, start, end))
     true
 }
 
 pub fn move_draft(mut s: State, day: i64, before: Option<Details>) {
     let .Some(d) = s.edit.draft.clone() else { return }
-    s.edit.draft = .Some(Draft { day, drop: .None, ..d })
+    s.edit.draft = .Some(Draft { day, drop: .None, real: (d.start, d.end), ..d })
     show_draft(mut s, before)
 }
 
@@ -178,13 +178,18 @@ pub fn edit_step(mut s: State, move step: Step, move before: Option<Details>, mu
         .Open => if s.edit.draft is .None { reopen(mut s) } else { s.details = before }
         .Undo => undo_change(mut s)
         .Retry => retry_change(mut s)
+        .Check => { s.details = before; check_again(mut s) }
         .Quit => { s.details = before; s.edit.leaving = true }
         .Dots => if before is .Some(d) { s.details = .Some(Details { menu: !d.menu, ..d.clone() }) }
         .Delete => if before is .Some(d) { delete_event(mut s, d.id, d.monday(s)) }
         _ => {
             s.details = before
             if step == .Drop(.Days) && s.edit.draft is .Some(d) { s.mini = month_of(s, d.day) }
-            if s.edit.draft.clone() is .Some(d) { s.edit.draft = .Some(d.changed(step)) }
+            if s.edit.draft.clone() is .Some(d) {
+                let next = d.clone().changed(step)
+                if next.start != d.start || next.end != d.end { next.real = (next.start, next.end) }
+                s.edit.draft = .Some(next)
+            }
         }
     }
 }
@@ -309,6 +314,8 @@ pub fn form(s: State, mut v: ui.View<Msg>) {
             }
         }
     }
+    let shifted = !d.whole && d.real != (d.start, d.end)
+    if shifted { v.col("shifted", ui.Box { h: .Hug, pad: ui.Insets { left: 0.0, top: 10.0, right: 0.0, bottom: 0.0 } }) { mut v => v.text("t", "The clock changes that night. The event is at ${clock(d.real.0)}–${clock(d.real.1)}.", v.style(font(13.0, ui.FACE_REGULAR, TEXT))) } }
     if d.why != "" {
         v.col("why", ui.Box { h: .Hug, pad: ui.Insets { left: 0.0, top: 10.0, right: 0.0, bottom: 0.0 } }) { mut v =>
             v.text("t", d.why, v.style(ui.Style { font: ui.Font { line_height: 18.0, ..ui.Font.sized(13.0, ui.FACE_REGULAR) }, color: .Some(rgb(TEXT)) }))
