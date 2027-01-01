@@ -87,6 +87,27 @@ test "creating the same event again after setting it aside cannot double it, and
     }
 }
 
+test "an event that is created again after setting it aside is not called not saved while the first request can still arrive" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = start()
+            defer d.r.close()
+            d.coffee()
+            Fake.trouble([.LateArrival])
+            d.save()
+            d.click("Set aside")
+            d.coffee()
+            Fake.trouble([.Status { code: 403 }])
+            d.save()
+            assert d.says("It is not clear if “Coffee with Sam” is saved.") && !d.says("Not saved") && d.s.edit.draft is .None
+            Fake.arrive()
+            d.click("Try again")
+            d.save()
+            assert Fake.all() == ["me@example.com 5eed1 confirmed Coffee with Sam"] && d.says("“Coffee with Sam” is saved.")
+        } }
+    }
+}
+
 test "not found is never the answer to an open question" {
     provide { std.sys.Host, ui.WindowHost } {
         provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {

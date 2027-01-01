@@ -129,7 +129,8 @@ priv fn save_draft(mut s: State, d: Draft) -> str {
     s.edit.last_email = d.email.clone()
     s.edit.last_calendar = d.calendar.clone()
     let event = same_id(mut s, d.event(), d.email, d.calendar)
-    create_event(mut s, Change { act: .Create, email: d.email.clone(), calendar: d.calendar.clone(), event, draft: .Some(Draft { why: "", ..d.clone() }) })
+    let lost = s.edit.aside.any({ a => a.0.event.id == event.id })
+    create_event(mut s, Change { act: .Create, email: d.email.clone(), calendar: d.calendar.clone(), event, lost, draft: .Some(Draft { why: "", ..d.clone() }) })
     ""
 }
 
