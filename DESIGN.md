@@ -65,6 +65,7 @@ More colors of the Mac app. The light ones were measured in the light designs or
 | Event details | `#2A2B31` | `#FBFBFC` |
 | Settings and its cards | `#2A2B31`, `#1D1E22` | `#F0F0F3`, `#FFFFFF` |
 | Checkbox that is off | `#35363D` | `#C9CCD4` |
+| Key labels while Command is held | `#DFDFE9` | `#4B4E58` |
 | Links | `#7FB2FF` | `#225FDB` |
 | Accepted | `#6FCFA0` | `#26755C` |
 
@@ -91,7 +92,7 @@ Red is only for now and today. Never use it as a button color.
 - **Event without guests:** saved at once, with Undo.
 - **Event with guests:** nothing is sent until "Send to 4 guests" is pressed. Until then the old time still counts. This comes from the iPhone design and also applies on Mac.
 - **Details and create:** a popover that points to its event on Mac, a bottom sheet on iPhone.
-- **Shortcuts (Mac):** hold Command to see them. D, W, M for views, T for today, arrows for previous and next, C to create, / to search, G for the mini month, Command-J to join, Command-Z to undo, Command-comma for settings.
+- **Shortcuts (Mac):** hold Command to see them. D, W, M for views, T for today, arrows for previous and next, / to search, G for the mini month, Command-J to join, Command-Z to undo, Command-comma for settings.
 - **Hover** never opens anything and never moves anything.
 - **Top bar (Mac):** only search stands at the right. The + in the images is gone: a new event starts in the calendar itself.
 - **Search (Mac):** a panel below the search button, 400 pt wide, in the style of the event details. The button or `/` opens it; Escape, the X or a click outside closes it. Coming events stand first, the nearest on top, then past ones, the newest on top. A repeated event shows only its nearest date in each part. Up and Down choose, Return or a click jumps to the event in the open week or month and opens its details.

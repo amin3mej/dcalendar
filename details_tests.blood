@@ -294,7 +294,7 @@ priv layer FakeClipboard(works: bool): Clipboard needs { Pasteboard } {
 }
 
 priv fn Screen.do_copies(mut it: Screen) needs { Clipboard } {
-    for ask in std.mem.take(mut it.s.asks) { if ask is .Copy { link } { let _ = copy_link(mut it.s, link) } }
+    for ask in std.mem.take(mut it.s.asks) { if ask is .Copy { link } { let _ = copy_link(mut it.s, link, 0) } }
     it.show()
 }
 

@@ -451,15 +451,15 @@ test "a copied link signs in from any browser on this Mac, asks for the same as 
             o.click(copy())
             o.waits_for(c, WAITING)
             let link = Pasteboard.text()
-            assert o.says("Copied") && !o.says("Copy link") && ui.desktop.MemoryDesktopCtrl.opened_urls().len() == 0
+            assert o.says("Copied") && !o.says("Copy sign-in link") && ui.desktop.MemoryDesktopCtrl.opened_urls().len() == 0
             assert browser(link, "0&code=x").contains("404 Not Found") && o.s.sign_in is .Waiting
             assert browser(link, "&code=x").contains("Done.")
             o.waits_for(c, "third@example.com")
-            assert o.s.accounts.len() == 3 && o.s.sign_in is .Idle && o.says("Copy link") && stops(link)
+            assert o.s.accounts.len() == 3 && o.s.sign_in is .Idle && o.says("Copy sign-in link") && stops(link)
             o.click(add())
             o.waits_for(c, "Finish the sign-in in your browser.")
             let opened = o.opened(c)
-            assert Pasteboard.text() == link && o.says("Copy link")
+            assert Pasteboard.text() == link && o.says("Copy sign-in link")
             assert link.starts_with("https://accounts.google.com/") && same_for_all(opened) == same_for_all(link)
         }
     }
@@ -478,7 +478,7 @@ test "a copied link stops after Cancel and when a new one is copied" {
             assert second != first && stops(first)
             o.click(notice_button())
             o.pump(c)
-            assert o.s.sign_in is .Idle && o.says("Copy link") && stops(second)
+            assert o.s.sign_in is .Idle && o.says("Copy sign-in link") && stops(second)
         }
     }
 }
@@ -530,7 +530,7 @@ test "Copied shows for two seconds, and the link then still signs in" {
             assert o.says("Copied")
             Stage.skip(1_000_000_000)
             o.pump(c)
-            assert !o.says("Copied") && o.says("Copy link") && o.says(WAITING)
+            assert !o.says("Copied") && o.says("Copy sign-in link") && o.says(WAITING)
             assert browser(Pasteboard.text(), "&code=x").contains("Done.")
             o.waits_for(c, "third@example.com")
         }
