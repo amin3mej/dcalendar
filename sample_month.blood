@@ -13,6 +13,7 @@ priv fn put(mut s: State, week: i64, more: Vec<Event>) {
     let all = s.accounts[0].weeks.get(first) ?? []
     for e in more { all.push(e.clone()) }
     s.accounts[0].weeks.insert(first, with_details(move all))
+    s.accounts[0].loaded.insert(first, s.minute() - 68)
 }
 
 priv fn january(mut s: State) {

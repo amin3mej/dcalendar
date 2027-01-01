@@ -191,7 +191,7 @@ test "after a crash the next run deletes only what the tests made, and two runs 
         a.launch([])
         a.settle()
         a.must(a.asked.len() == asked, "the second run waits")
-        let _ = try std.sys.write_text("${a.folder}/test/events", "${first[0]}\ndamaged\nsam%40example.com mine")
+        let _ = try std.sys.write_text("${a.folder}/test/events", "${first[0]}\ndamaged\nsam%40example.com mine\nme%40example.com mine")
         if move crashes is .Some(child) { child.abort() }
         let (code, said) = a.ends()
         a.must(code.contains("0") && said.contains("Another run is busy. Waiting for it."), "the second run works after the crash: ${code} ${said}")
