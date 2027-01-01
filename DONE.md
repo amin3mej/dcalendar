@@ -5,7 +5,7 @@
 ## What must be true before a merge
 1. The app builds without new warnings, and all tests pass.
 2. The agent tried the changed part with sample data. What only the live app can show is on a short list for the owner to try.
-3. For a visible change, a screenshot of the real app was compared with the chosen design, in dark and light mode. It uses the sample week (January 4 to 10, 2027, now = Wednesday 10:20), so both pictures show the same thing. Until light mode is built, compare only dark mode and say so in the report.
+3. For a visible change, a screenshot of the real app was compared with the chosen design, in dark and light mode. It uses the sample week (January 4 to 10, 2027, now = Wednesday 10:20), so both pictures show the same thing.
 4. Every difference from the design is fixed or listed with a reason.
 5. GPT-6.3 Astra reviewed the change in a separate thread, also when Astra wrote it. At most two reviews per task, and another model only after the owner says yes. A finding is a claim to check, not an order. Real problems are fixed, except edge cases that the owner leaves open.
 6. Tests are end-to-end, or integration where that is not possible. No unit tests.
