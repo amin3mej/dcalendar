@@ -59,7 +59,7 @@ pub struct State {
     keys: Keys = .Ready
     update: Update = .No
     chosen: str = ""
-    checking: bool = false, checked_ns: u64 = 0
+    checking: bool = false, checked_ns: u64 = 0, unreached: bool = false
     version: str = ""
     news: Vec<Note> = [], updated_from: str = "", whats_new: Option<str> = .None, long_news: bool = false
     saving: u64 = 0
@@ -323,7 +323,7 @@ pub fn notice(s: State) -> Option<(str, str, Msg)> {
         }
     }
     if loading { return .Some(("Loading this ${word}…", "", .Tick)) }
-    if s.checked_ns > 0 && s.update is .No { .Some(("Dcalendar ${s.version} is the newest version.", "", .Tick)) } else { .None }
+    if s.checked_ns > 0 && s.update is .No { .Some((if s.unreached { "Dcalendar could not look for a new version. Try again later." } else { "Dcalendar ${s.version} is the newest version." }, "", .Tick)) } else { .None }
 }
 
 priv fn update_notice(s: State) -> Option<(str, str, Msg)> {
