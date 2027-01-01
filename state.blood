@@ -97,9 +97,11 @@ pub fn visible_in(s: State, first: i64) -> Vec<Event> {
         let .Some(events) = a.weeks.get_view(first) else { continue }
         for e in events {
             let c = a.calendars[e.cal]
-            if c.shown { out.push(Event { color: .Some(e.color ?? c.color), id: event_key(a, c, e), ..e.clone() }) }
+            if c.shown { out.push(Event { color: .Some(e.color ?? c.color), id: event_key(a, c, e), simple: may_change(a, c, e), ..e.clone() }) }
         }
     }
+    hands_on(s, mut out, first)
+    in_doubt(s, mut out, first)
     if draft_in(s, first) is .Some(e) { out.push(e.clone()) }
     out
 }
@@ -122,7 +124,7 @@ pub fn free_min(s: State, events: Vec<Event>) -> Option<i64> {
     let next: Option<i64> = .None
     for e in events {
         let left = e.day * 1440 + e.start - now
-        if e.id == DRAFT || e.all_day || e.past(now) || left + s.now_min >= 1440 { continue }
+        if e.id == DRAFT || e.id == GHOST || e.id == HELD || e.all_day || e.past(now) || left + s.now_min >= 1440 { continue }
         if left <= 0 { return .None }
         if next is .Some(n) && n <= left { continue }
         next = .Some(left)
@@ -221,7 +223,7 @@ pub fn arrived(mut s: State, id: u64, first: i64, now_s: i64, move got: Result<L
     s.loading = false
     let stale = std.mem.replace(mut s.edit.stale, false)
     let .Some(i) = s.accounts.find_index({ a => a.id == id }) else { return }
-    if stale { s.accounts[i].asked_s = 0; return }
+    if stale || s.edit.hold is .Some(_) { s.accounts[i].asked_s = 0; return }
     s.accounts[i].asked_s = now_s
     let unloaded = s.accounts[i].calendars.len() == 0 && s.accounts[i].weeks.len() == 0
     match move got {
@@ -258,12 +260,14 @@ pub fn arrived(mut s: State, id: u64, first: i64, now_s: i64, move got: Result<L
     if unloaded && s.search is .Some(q) && q.waiting.contains(id) { search_again(mut s) }
 }
 
-pub fn in_place(mut s: State, place: str) {
+pub fn in_place(mut s: State, place: str) needs { std.sys.Clock } {
     if place == "" || s.place == place { return }
     let started = s.place == ""
     s.place = place.clone()
     if started { return }
     s.edit.last = .None
+    s.edit.hold = .None
+    renew_drafts(mut s, { old => .Some(in_zone(old.event)) })
     if s.edit.now.clone() is .Some(c) { s.edit.now = .Some(Change { hidden: true, ..c }) }
     for i in 0..s.accounts.len() {
         let id = new_id(mut s)
@@ -362,6 +366,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     if msg is .Details { id, .. } && id == DRAFT { return }
     let before = s.details.clone()
     if msg != .Tick { s.details = .None }
+    if !(msg is .Tick | .Edit(.Hold { .. } | .Drag { .. })) { s.edit.hold = .None }
     let search = if msg == .Tick { Option<Search>.None } else { s.search.take() }
     if search is .Some(q) && q.waiting.len() > 0 { s.asks.push(.Find) }
     if !again && !(msg is .Tick | .Undo | .Settings | .Cancel | .Keys | .Remove(_) | .WhatsNew) { s.removed.clear() }
@@ -371,7 +376,11 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Today => { s.week = 0; s.month = 0; s.to_morning = true; s.keep_mini() }
         .Week(n) => s.step(n)
         .View(view) => s.look_at(view)
-        .Day(day) => { s.jump(day); move_draft(mut s, day, before) }
+        .Day(day) => {
+            if s.edit.draft is .Some(d) && d.old is .Some(_) && d.drop is .None { leave_draft(mut s) }
+            s.jump(day)
+            move_draft(mut s, day, before)
+        }
         .WeekOf(day) => { s.look_at(.Week); s.jump(day) }
         .Mini(n) => { s.mini += n; if s.edit.draft is .Some(_) { s.details = before } }
         .Edit(step) => edit_step(mut s, step, before, mut cmds)
@@ -413,7 +422,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Restart => if s.update is .Ready { version } { s.chosen = version.clone(); cmds.quit() }
         .KeepOld => s.update = .No
         .WhatsNew => s.whats_new = if s.whats_new is .None { .Some(ALL_NEWS) } else { .None }
-        .Details { id, day } => if !(before is .Some(d) && d.id == id) { s.details = .Some(Details { id, day }) }
+        .Details { id, day } => s.details = open_details(before, id, day)
         .CloseDetails | .JoinOnce { .. } => ()
         .Search => if search is .None { open_search(mut s, mut cmds) }
         .Pick(i) => open_hit(mut s, search, i)

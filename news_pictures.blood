@@ -101,7 +101,7 @@ priv fn create_picture(mut v: ui.View<Msg>) {
             v.row("title", ui.Box { h: fixed(36.0), align: .Center, pad: ui.Insets.xy(9.0, 0.0), style: v.style(ui.Style { radius: 9.0, bg: .Some(rgb(GRID)), border_w: 2.0, border: .Some(rgb(LINK)) }) }) { mut v => v.text("t", "Coffee with Sam", v.style(font(16.0, ui.FACE_SEMIBOLD, TEXT))) }
             v.spacer("g", fixed(1.0), fixed(10.0))
             v.row("when", ui.Box { h: fixed(20.0), align: .Center }) { mut v =>
-                v.text("day", "Thu 7 Jan", words)
+                v.text("day", short_day(std.time.Date { year: 2027, month: 1, day: 7 }), words)
                 v.space()
                 v.text("time", "13:30–15:00", words)
             }

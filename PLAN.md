@@ -1,10 +1,10 @@
 # Plan
 
 ## Where we are
-The Mac week view works, light or dark as the Mac is, with real Google calendars, from more than one account. The month view and the mini month work too. Settings adds and removes accounts and remembers which calendars you show. Search finds events in every account. Keys work in the week and in the month, and holding Command shows them. You can create and delete events, with Undo. Day is drawn but does nothing yet.
+The Mac week view works, light or dark as the Mac is, with real Google calendars, from more than one account. The month view and the mini month work too. Settings adds and removes accounts and remembers which calendars you show. Search finds events in every account. Keys work in the week and in the month, and holding Command shows them. You can create, move, edit and delete simple events, with Undo. Day is drawn but does nothing yet.
 
 ## Next
-1. Move, change the length and edit, with Undo. Then guests and repeated events, and "Repeats" and the reminder in the details. Until then these events are read-only.
+1. Guests and repeated events, and "Repeats" and the reminder in the details. Until then these events are read-only.
 2. iPhone.
 
 ## Known limits
@@ -21,7 +21,10 @@ The Mac week view works, light or dark as the Mac is, with real Google calendars
 - The app saves one change at a time. While it is not clear if a change arrived, it writes nothing else until you try again or set it aside.
 - When an answer from Google gets lost, there is no Undo for that change.
 - Quitting with a half-typed event loses its text.
-- Notes for a new event are one line. Editing adds more lines.
+- Notes are one line in the form. Notes with more lines or with formatting can only be changed in Google Calendar.
+- An event cannot change to another calendar. Google documents no check of the version for that.
+- Dragging works in the week, not in the month. For another week, use Edit.
+- For an event of a day or longer, the form does not show the last day, and a new end time stays on that last day. To make it shorter than a day, use Google Calendar.
 - While you drag in the grid, it does not scroll by itself.
 - Changing "this and all following" events of a repeated event is left out. Google needs two separate changes for it.
 - Tinted and clear Dock icons show as light or dark. Draw them when the owner uses that style.
