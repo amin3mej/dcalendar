@@ -557,7 +557,7 @@ test "times in the hour that a clock change skips or repeats are sent as real ti
     }
 }
 
-test "the program for the test calendar passes against the fake Google and cleans up after nothing else" {
+test "the program for the test calendar passes against the fake Google and touches only that calendar" {
     provide { std.sys.Host } {
         provide { Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { FakeGoogle } {
             let token = Option.Some(Token { value: "t", until_s: 9_000_000_000 })
