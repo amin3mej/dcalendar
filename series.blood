@@ -112,7 +112,7 @@ priv fn changed_alone(c: Change, m: Master, token: str) -> Option<Alone> needs {
             if !is_simple(raw[i]) { out.strange = true }
             if from == was && to - from == long && details.len() == 0 { continue }
             out.own.push(was)
-            out.seen.push("${was}-${e.etag} ")
+            out.seen.push(if c.act is .Answer { "${was} ${own_answer(e)}\n" } else { "${was} ${from} ${to} ${std.text.join(details.map({ k => "${k}=${if raw[i].get_view(k) is .Some(v) { v.encode() } else { "" }}" }), " ")}\n" })
             if loses(c, details, from != was, to - from != long, answered) { out.lost += 1 }
         }
         next = page.next_page_token.clone()
@@ -194,7 +194,7 @@ pub fn later_rules(lines: Vec<str>, by: i64, days: i64, last: i64, zone: str) ->
 }
 
 priv fn prepared(c: Change, m: Master, moved_alone: bool, all: Alone) -> Verdict {
-    let seen = "${m.item.etag} ${all.seen}"
+    let seen = "dates: ${all.seen}"
     let etag = m.item.etag.clone()
     let old = c.old ?? c.event
     let e = c.event
