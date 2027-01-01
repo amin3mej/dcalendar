@@ -7,7 +7,7 @@ priv fn status(a: Account) -> str {
         .SignedOut => "Signed out by Google"
         .Offline => "No connection to Google"
         .Google { why } => why.clone()
-        .None => if a.calendars.len() == 0 { "Loading…" } else if a.calendars.len() == 1 { "1 calendar" } else { "${a.calendars.len()} calendars" }
+        .None => if a.calendars.len() == 0 { "Loading…" } else if a.nameless { "Sign in again to see names of guests" } else if a.calendars.len() == 1 { "1 calendar" } else { "${a.calendars.len()} calendars" }
     }
 }
 
@@ -32,7 +32,7 @@ priv fn account(s: State, i: u64, mut v: ui.View<Msg>) {
                 v.text("email", fitted(a.login.email, 13.5, ui.FACE_SEMIBOLD, WIDE - 240.0, mut v), email)
                 v.text("status", fitted(status(a), 12.0, ui.FACE_REGULAR, WIDE - 240.0, mut v), small)
             }
-            if a.problem is .SignedOut { button("again", "Sign in", "Sign in to ${a.login.email}", .SignIn, mut v) }
+            if a.problem is .SignedOut || a.nameless { button("again", "Sign in", "Sign in to ${a.login.email}", .SignIn, mut v) }
             button("remove", "Remove", "Remove ${a.login.email}", .Remove(i), mut v)
         }
         calendars(s, i, WIDE - 120.0, mut v)

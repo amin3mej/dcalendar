@@ -72,10 +72,12 @@ pub fn search_input(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) -> bool {
 
 pub fn question(s: State) -> Query {
     let today = std.time.days_from_civil(s.today)
-    let .Some(q) = s.search else { return Query { number: 0, text: "", today, accounts: [] } }
+    let .Some(q) = s.search else { return Query { number: 0, words: [], today, accounts: [] } }
     let accounts: Vec<Asked> = []
     for a in s.accounts { if q.waiting.contains(a.id) && a.calendars.len() > 0 { accounts.push(Asked { id: a.id, login: a.login.clone(), calendars: a.calendars.filter({ c => c.shown }) }) } }
-    Query { number: q.number, text: q.text.trim(), today, accounts }
+    let words: Vec<str> = [q.text.trim()]
+    if q.text.trim() != "" { for address in addresses_of(s, q.text) { words.push(address.clone()) } }
+    Query { number: q.number, words, today, accounts }
 }
 
 priv fn trouble(mut q: Search, email: str, problem: Problem) {
@@ -108,13 +110,14 @@ priv fn loaded_hits(s: State, text: str) -> Vec<Hit> {
     let seen: Map<str, bool> = Map.new()
     let words = std.text.split_whitespace(std.text.lower(text))
     let today = std.time.days_from_civil(s.today)
-    for a in s.accounts {
+    for home in 0..s.accounts.len() {
+        let a = s.accounts[home]
         for monday in a.weeks.keys() {
             let .Some(events) = a.weeks.get_view(monday) else { continue }
             for e in events {
                 let c = a.calendars[e.cal]
                 if !c.shown || monday + e.day >= today + DAYS_AHEAD || (monday + e.day - today + DAYS_BACK) * 1440 + e.end <= 0 { continue }
-                let all = std.text.lower("${e.title}\n${e.place}\n${e.notes}\n${std.text.join(e.guests.map({ g => g.name.clone() }), "\n")}")
+                let all = std.text.lower("${e.title}\n${e.place}\n${e.notes}\n${guest_words(s, home, e.guests)}")
                 let key = event_key(a, c, e)
                 if words.any({ w => !all.contains(w) }) || seen.contains(key) { continue }
                 seen.insert(key.clone(), true)
@@ -131,7 +134,7 @@ priv fn take_in(s: State, mut q: Search, more: Vec<Hit>) {
     let fresh: Map<str, bool> = Map.new()
     for h in more { fresh.insert(h.key.clone(), true) }
     q.all.retain({ h => !fresh.contains(h.key) })
-    for h in more { q.all.push(h.clone()) }
+    for h in more { if fresh.remove(h.key) is .Some(_) { q.all.push(h.clone()) } }
     let next = q.all.filter({ h => !over(h, now) })
     let past = q.all.filter({ h => over(h, now) })
     next.sort_by { (a: Hit, b: Hit) -> std.Ordering => begins(a).cmp(begins(b)) }

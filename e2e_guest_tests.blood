@@ -1,0 +1,113 @@
+namespace dcalendar
+
+priv fn person(name: str, address: str) -> str { "{\"names\":[{\"displayName\":\"Old name\"},{\"displayName\":\"${name}\",\"metadata\":{\"primary\":true}}],\"emailAddresses\":[{\"value\":\"${address}\"}]}" }
+
+priv fn App.meeting(mut a: App, guests: str) { a.events("ana /work/ timeMin=2027-01-03", [item("Planning", "2027-01-06T11:00:00+01:00", "2027-01-06T12:00:00+01:00", ",\"id\":\"plan\",\"attendees\":[${guests}]")]) }
+
+priv fn App.opens_planning(mut a: App) needs { std.sys.Host } {
+    a.sees("Planning, 11:00–12:00")
+    a.tell("Planning, 11:00–12:00")
+    a.sees("guest")
+}
+
+priv fn App.has(a: App, text: str) -> bool needs { std.sys.Host } { a.read("screen").lines().any({ l => l.starts_with("${text}|") }) }
+
+test "guests get their names from every account in the background, and a name from a stranger always shows its address" {
+    provide { std.sys.Host } {
+        let a = App.new("2027-01-06T09:20:00Z")?
+        a.signed_in_as(["ana", "ben"])
+        a.account("ana", WORK)
+        a.account("ben", r#"{"items":[{"id":"club","summary":"Club","selected":true}]}"#)
+        a.meeting(r#"{"self":true,"email":"ana@example.com","responseStatus":"accepted"},{"email":"Maya@Example.com"},{"email":"evil@example.net","displayName":"Maya Patel\nmaya@example.com"},{"email":"jo@example.com"},{"email":"tim@example.com"},{"email":"kit@example.com"},{"email":"lee@example.com","displayName":"Lee Wong"},{"email":"nobody@example.com"},{"displayName":"Ghost"}"#)
+        a.on("ana /people/me/connections? sources=READ_SOURCE_TYPE_CONTACT pageToken= ", 200, "{\"connections\":[${person("Maya Patel", "maya@example.com")}],\"nextPageToken\":\"two\"}")
+        a.on("ana /people/me/connections? pageToken=two", 200, "{\"connections\":[${person("Lee Wong", "lee@example.com")},{\"names\":[]}]}")
+        a.on("ana /people:listDirectoryPeople?", 200, "{\"people\":[${person("Jo Adams", "jo@example.com")}]}")
+        a.on("ana /otherContacts?", 200, "{\"otherContacts\":[${person("Tim Written", "tim@example.com")},${person("Wrong Maya", "maya@example.com")}]}")
+        a.on("ben /people/me/connections?", 200, "{\"connections\":[${person("Kit Other", "kit@example.com")},${person("Wrong Jo", "jo@example.com")}]}")
+        a.on("ben /people:listDirectoryPeople?", 400, "{}")
+        a.hold = "ana /people/me/connections?"
+        a.start()
+        a.holds()
+        a.opens_planning()
+        a.sees("40 min free")
+        a.must(a.has("Maya@Example.com") && a.has("You") && a.has("jo@example.com"), "the calendar does not wait for the names")
+        a.release()
+        for name in ["Maya Patel, Maya@Example.com", "Jo Adams, jo@example.com", "Tim Written, tim@example.com", "Kit Other, kit@example.com", "Lee Wong, lee@example.com"] { a.sees(name) }
+        a.must(a.has("nobody@example.com") && !a.shows("Wrong") && !a.shows("Old name"), "the account of the event goes first")
+        a.must(!a.has("Maya@Example.com") && !a.has("jo@example.com") && !a.has("lee@example.com"), "a proven contact needs no address")
+        a.must(a.has("Maya Patel maya@examp…") && a.has("evil@example.net") && a.has("tim@example.com") && a.has("No address"), "a name that somebody else wrote stands above its real address")
+        a.must(a.has("MP") && a.has("KO"), "the initials follow the name")
+        a.tell("Maya Patel, Maya@Example.com")
+        a.sees("Maya@Example.com")
+        a.must(a.has("Maya@Example.com"), "the mouse on a contact shows the address")
+        a.must(!a.read("logins").contains("Maya") && !a.read("logins").contains("scope"), "no contact is saved")
+        a.done()
+    }
+}
+
+test "search finds guests by the names in the contacts, also in weeks that are not loaded" {
+    provide { std.sys.Host } {
+        let a = App.new("2027-01-06T09:20:00Z")?
+        a.signed_in_as(["ana"])
+        a.account("ana", WORK)
+        a.meeting(r#"{"email":"maya@example.com"}"#)
+        a.on("ana /people/me/connections?", 200, "{\"connections\":[${person("Maya Patel", "maya@example.com")}]}")
+        let old = item("Old lunch", "2025-11-04T12:00:00+01:00", "2025-11-04T13:00:00+01:00", ",\"id\":\"lunch\"")
+        a.events("ana /work/ q=patel", [old.clone()])
+        a.events("ana /work/ q=maya%40example.com", [old])
+        a.start()
+        a.opens_planning()
+        a.sees("Maya Patel")
+        a.tell("escape")
+        a.tell("type /")
+        a.sees("Finds titles")
+        a.tell("type patel")
+        a.sees("Planning, Wed, Jan 6")
+        a.sees("Old lunch, Tue, Nov 4, 2025")
+        a.loses("Searching…")
+        a.must(a.boxes("Old lunch, Tue").len() == 1, "an event that is found twice shows once")
+        a.must(a.asked_times("/work/ q=maya%40example.com") == 1 && a.asked_times("/work/ q=patel") == 1, "Google is asked once for the word and once for the address")
+        a.done()
+    }
+}
+
+test "an old login keeps working without names, and one sign-in brings them, also when a part is refused" {
+    provide { std.sys.Host } {
+        let a = App.new("2027-01-06T09:20:00Z")?
+        a.signed_in_as(["ana"])
+        a.account("ana", WORK)
+        a.on("refresh_token=ana", 200, "{\"access_token\":\"ana\",\"expires_in\":3600,\"scope\":\"${SCOPE_CALENDARS} https://www.googleapis.com/auth/calendar.events.readonly\"}")
+        a.meeting(r#"{"email":"maya@example.com"}"#)
+        let saved = a.read("logins")
+        a.start()
+        a.opens_planning()
+        a.must(a.has("maya@example.com") && !a.shows("Sign in"), "the address shows as before, without a message")
+        a.tell("escape")
+        a.tell("Settings")
+        a.sees("Sign in again to see names of guests")
+        a.must(a.asked_times("people.googleapis.com") == 0 && a.read("logins") == saved, "Google is not asked for names and the login is untouched")
+        for refused in [true, false] {
+            let name = if refused { "part" } else { "new" }
+            let scope = if refused { "${SCOPE_EVENTS} ${SCOPE_CALENDARS}" } else { ALL_SCOPES }
+            a.account(name, WORK)
+            a.on("refresh_token=${name}", 200, "{\"access_token\":\"${name}\",\"expires_in\":3600,\"scope\":\"${scope}\"}")
+            a.events("${name} /work/ timeMin=2027-01-03", [item("Planning", "2027-01-06T11:00:00+01:00", "2027-01-06T12:00:00+01:00", ",\"id\":\"plan\",\"attendees\":[{\"email\":\"maya@example.com\"}]")])
+            a.on("${name} /people/me/connections?", 200, "{\"connections\":[${person("Maya Patel", "maya@example.com")}]}")
+            a.accept_sign_in(name, scope)
+            a.write("visited", "")
+            a.tell("Sign in to ana@example.com")
+            a.gives("visited", "state=")
+            let _ = a.browser("code=good", true)
+            a.gives("logins", "\"refresh\":\"${name}\"")
+            if refused {
+                a.settle()
+                a.sees("Sign in again to see names of guests")
+                a.must(!a.shows("Google had") && !a.shows("signed you out"), "a refused permission is no error")
+            } else { a.loses("Sign in again to see names of guests") }
+        }
+        a.tell("Close settings")
+        a.opens_planning()
+        a.sees("Maya Patel, maya@example.com")
+        a.done()
+    }
+}

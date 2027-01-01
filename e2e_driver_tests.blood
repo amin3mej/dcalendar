@@ -5,6 +5,8 @@ pub const QUIET_NS: u64 = 400_000_000
 
 pub const WORK: str = r##"{"items":[{"id":"work","summary":"Work","backgroundColor":"#9fe1e7","selected":true},{"id":"home","summary":"Home","selected":true},{"id":"old","summary":"Old","hidden":true}]}"##
 
+pub const ALL_SCOPES: str = "${SCOPE_CALENDARS} ${SCOPE_EVENTS} ${SCOPE_CONTACTS} ${SCOPE_OTHERS} ${SCOPE_DIRECTORY}"
+
 pub struct Route { ask: str, status: u16, body: str }
 
 pub linear struct App {
@@ -78,7 +80,7 @@ pub fn App.must(mut a: App, ok: bool, why: str) needs { std.sys.Host } {
 pub fn App.on(mut a: App, ask: str, status: u16, body: str) { a.routes.push(Route { ask: ask.clone(), status, body: body.clone() }) }
 
 pub fn App.account(mut a: App, name: str, calendars: str) {
-    a.on("refresh_token=${name}", 200, "{\"access_token\":\"${name}\",\"expires_in\":3600}")
+    a.on("refresh_token=${name}", 200, "{\"access_token\":\"${name}\",\"expires_in\":3600,\"scope\":\"${ALL_SCOPES}\"}")
     a.on("${name} /calendarList?", 200, calendars)
     a.on("${name} /events?", 200, "{}")
 }

@@ -8,6 +8,7 @@ priv enum News {
     Keys { got: Result<Vec<Login>, Keys> }
     Saved { ok: bool }
     Written { got: Verdict }
+    Named { email: str, got: Result<Names, Problem> }
     Found { number: u64, id: u64, got: Result<Hits, Problem> }
 }
 
@@ -67,12 +68,14 @@ priv fn live(args: Vec<str>, fakes: bool) -> u8 needs { ui.WindowHost, ui.deskto
     let keys = std.sync.Channel.new<KeyJob>(0)
     let saves = std.sync.Channel.new<Job>(0)
     let queries = std.sync.Channel.new<Query>(0)
+    let people = std.sync.Channel.new<Login>(0)
     let news = std.sync.Channel.new<News>(0)
     let ready = std.sync.Channel.new<str>(0)
     let code: u8 = scope {
         let loader = fork { load_worker(file, loads, news) }
         let saver = fork { save_worker(file, saves, news) }
         let finder = fork { search_worker(file, queries, news) }
+        let namer = fork { names_worker(file, people, news) }
         let signer = fork { sign_worker(file, signs, news) }
         let keeper = fork { key_worker(keys, news) }
         let updater = fork { watch_updates(ready) }
@@ -95,6 +98,7 @@ priv fn live(args: Vec<str>, fakes: bool) -> u8 needs { ui.WindowHost, ui.deskto
                     .Keys { got } => keys_read(mut s, got)
                     .Saved { ok } => { s.saving -= 1; s.keys = if ok { .Ready } else { .Unsaved } }
                     .Written { got } => { s.saving -= 1; google_answered(mut s, move got) }
+                    .Named { email, got } => names_arrived(mut s, email, now_s(), move got)
                     .Found { number, id, got } => found(mut s, number, id, move got)
                 }
             }
@@ -128,6 +132,11 @@ priv fn live(args: Vec<str>, fakes: bool) -> u8 needs { ui.WindowHost, ui.deskto
                 s.accounts[i].asked_weeks = weeks
                 let _ = loads.send(Load { id: s.accounts[i].id, login: s.accounts[i].login.clone(), first, weeks })
             }
+            if next_names(s, now_s()) is .Some(i) {
+                s.naming = true
+                s.accounts[i].names_due_s = now_s() + NAMES_AGE_S
+                let _ = people.send(s.accounts[i].login.clone())
+            }
             r.invalidate(ui.app.MAIN)
             follow(mut r, mut s)
             scroll(mut r, mut s)
@@ -136,11 +145,13 @@ priv fn live(args: Vec<str>, fakes: bool) -> u8 needs { ui.WindowHost, ui.deskto
         let failed = r.has_open_error(ui.app.MAIN)
         loads.close()
         queries.close()
+        people.close()
         signs.close()
         keys.close()
         saves.close()
         loader.cancel()
         finder.cancel()
+        namer.cancel()
         signer.cancel()
         updater.cancel()
         keeper.join_ok()
@@ -149,6 +160,7 @@ priv fn live(args: Vec<str>, fakes: bool) -> u8 needs { ui.WindowHost, ui.deskto
     }
     loads.release()
     queries.release()
+    people.release()
     signs.release()
     keys.release()
     saves.release()
@@ -190,6 +202,14 @@ priv fn load_worker(file: str, loads: std.sync.Channel<Load>, news: std.sync.Cha
         let got: Result<Loaded, Problem> = try { .Ok(load(read_client(file)?, job.login, job.first, mut token, job.weeks)?) } catch { p => .Err(p) }
         tokens.insert(job.id, token)
         let _ = news.send(.Loaded { id: job.id, first: job.first, got })
+    }
+}
+
+priv fn names_worker(file: str, people: std.sync.Channel<Login>, news: std.sync.Channel<News>) needs { http.Client, std.sys.Clock, std.sys.Fs } {
+    while true {
+        let login = people.recv() catch { std.sync.ChannelClosed {} => return }
+        let got: Result<Names, Problem> = try { .Ok(load_names(read_client(file)?, login)?) } catch { p => .Err(p) }
+        let _ = news.send(.Named { email: login.email.clone(), got })
     }
 }
 
