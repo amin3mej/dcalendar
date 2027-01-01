@@ -1,4 +1,3 @@
-/// The sample week from the design: January 4 to 10, 2027, seen on Wednesday at 10:20. Tests and pictures use only this.
 namespace dcalendar
 
 priv const CALL: str = "https://meet.example.com/sample"
@@ -19,7 +18,6 @@ priv const EVENTS: [Event; 13] = [
     Event { day: 4, start: 0, end: 1440, title: "Lena’s birthday", cal: 2, kind: .Birthday, all_day: true },
 ]
 
-/// Harder cases that the design does not show: overlaps, a night, several days, many colors.
 priv const BUSY: [Event; 13] = [
     Event { day: 2, start: 675, end: 705, title: "Call with the bank", cal: 1, link: CALL },
     Event { day: 2, start: 690, end: 780, title: "Team lunch", cal: 2 },
@@ -49,7 +47,6 @@ pub fn sample() -> State {
     s
 }
 
-/// Pictures of the parts that are not in the design. `--sample` takes one of these names.
 pub fn scene(name: str) -> State {
     if month_scene(name) is .Some(month) { return month.clone() }
     let s = sample()

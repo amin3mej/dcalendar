@@ -127,8 +127,8 @@ priv fn arrow(side: Side, x: f32, y: f32, h: f32, at: ui.Rect, light: bool, mut 
         .Below => (std.f32.clamp(at.x + at.w / 2.0, x + reach, x + WIDTH - reach), y)
     }
     if side is .Below && y < at.y + at.h { return }
-    let fill = seen(rgb(POPOVER), light)
-    let edge = seen(rgb(EDGE), light)
+    let fill = in_mode(rgb(POPOVER), light)
+    let edge = in_mode(rgb(EDGE), light)
     v.col("arrow", ui.Box { pad: ui.Insets { left: cx - ARROW, top: cy - ARROW, right: 0.0, bottom: 0.0 } }) { mut v =>
         v.canvas_static("shape", ui.Size { w: 2.0 * ARROW, h: 2.0 * ARROW }) { mut c =>
             let (tip, a, b) = match side {

@@ -31,6 +31,10 @@ scripts/app            # build .build/Dcalendar.app, with the icon and the numbe
 - `look.m`: tells whether the Mac is light or dark, and wakes the window when that changes
 - `sample.blood`: the sample week from the design, and harder cases
 - `sample_month.blood`: the sample month from the design, and harder cases
+- `fake.blood`: the fake Google, logins, files, clock and browser behind `.build/dcalendar --headless-daemon --sample fake-google <folder> <port>`. It opens no window and cannot reach real data. Always keep `--sample` in it: an older build without the fakes then shows the sample week, not the real one
+- `e2e_tests.blood`: starts the built app with those fakes, and clicks and reads it from outside
+- `scripts/rules.blood`: fails on comments, long files and colors outside `theme.blood`
+- `scripts/toolchain`: installs the pinned Blood for CI. A new version needs its hashes there
 - `icon/`: the icon in Swift. `draw.swift` draws it, `dock.swift` is the plug-in that shows today's number in the Dock
 
 ## How we work
@@ -51,7 +55,7 @@ scripts/app            # build .build/Dcalendar.app, with the icon and the numbe
 - Never switch off a check or a rule to make it pass. Ask the owner.
 - Pictures and commits use sample data only. Never real events, names or accounts, and never a login, a token or the Google client file.
 - No comments of any kind in code: no `//`, `///`, `#`, `<!-- -->` or `shortcut:`. Only a shebang is allowed. This wins over the `ponytail` skill. Known limits go in the list in [PLAN.md](PLAN.md).
-- Only `/Applications/Dcalendar.app` uses the real calendar and logins. Every other build shows the sample week, whatever options it gets.
+- Only `/Applications/Dcalendar.app` uses the real calendar and logins. Every other build shows the sample week or the fakes of the tests, whatever options it gets.
 - No color outside `theme.blood`. No file over 800 lines.
 - A visible change and its new comparison with the design belong in the same branch.
 - Blood is pinned in `workspace.blood`. It is pre-alpha and breaks between versions, so upgrade it only as its own task.

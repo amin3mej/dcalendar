@@ -62,7 +62,7 @@ priv fn color(name: str) -> Option<dcalendar.Paint> {
 }
 
 priv fn luminance(p: dcalendar.Paint, light: bool) -> f64 {
-    let c = dcalendar.seen(dcalendar.rgb(p), light)
+    let c = dcalendar.in_mode(dcalendar.rgb(p), light)
     0.2126 * c.r.to_f64() + 0.7152 * c.g.to_f64() + 0.0722 * c.b.to_f64()
 }
 

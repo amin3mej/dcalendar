@@ -1,4 +1,3 @@
-/// Every color in the app. Values come from DESIGN.md.
 namespace dcalendar
 
 @derive(Copy) pub struct Paint { dark: u32, light: u32 }
@@ -31,18 +30,14 @@ pub const LINK: Paint = Paint { dark: 0x7FB2FF, light: 0x225FDB }
 pub const ACCEPTED: Paint = Paint { dark: 0x6FCFA0, light: 0x26755C }
 pub const SHADE: Paint = Paint { dark: 0x000000, light: 0x000000 }
 
-/// How one calendar's events look. `strong` fills the Join button.
 @derive(Copy)
 pub struct Ink { bar: Paint, fill: Paint, title: Paint, time: Paint, strong: Paint, check: Paint }
 
-/// The colors of one event, from the color Google gives it. Keeps the hue and follows the OKLCH table in DESIGN.md.
 pub fn ink(hex: u32, past: bool) -> Ink {
     let (l0, c0, h) = to_oklch(hex)
     let l = std.f64.clamp(l0, 0.72, 0.81)
     let c = std.num.min(c0, 0.14)
-    // Gray stays gray: text takes the hue only as far as the color itself has one.
     let tint = std.num.min(c0 / 0.1, 1.0)
-    // Dark yellow and orange turn muddy sooner than other hues.
     let fill = std.num.min(c * 0.42, if h > 0.5 && h < 1.95 { 0.04 } else { 0.055 })
     let at = (l - 0.72) / 0.09
     let vivid = std.num.min(c0 * 1.35, 0.17)
@@ -59,7 +54,6 @@ pub fn ink(hex: u32, past: bool) -> Ink {
 
 priv fn paint(h: f64, dark: (f64, f64), light: (f64, f64)) -> Paint { Paint { dark: from_oklch(dark.0, dark.1, h), light: from_oklch(light.0, light.1, h) } }
 
-/// Lightness, chroma and hue in radians.
 priv fn to_oklch(hex: u32) -> (f64, f64, f64) {
     let r = linear(hex >> 16)
     let g = linear(hex >> 8)
@@ -72,7 +66,6 @@ priv fn to_oklch(hex: u32) -> (f64, f64, f64) {
     (0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, std.f64.hypot(a, bb), std.f64.atan2(bb, a))
 }
 
-/// Lowers the chroma until the screen can show the color.
 priv fn from_oklch(l: f64, c: f64, h: f64) -> u32 {
     let chroma = c
     loop {
@@ -104,8 +97,7 @@ priv fn encoded(v: f64) -> u32 {
     std.f64.round(e * 255.0).to_u32()
 }
 
-/// Google's API still answers with the calendar colors of its old design. These are the ones its own calendar shows today.
-pub fn google_color(hex: u32) -> u32 {
+pub fn todays_google_color(hex: u32) -> u32 {
     match hex {
         0xAC725E => 0x795548, 0xD06B64 => 0xE67C73, 0xF83A22 => 0xD50000, 0xFA573C => 0xF4511E
         0xFF7537 => 0xEF6C00, 0xFFAD46 => 0xF09300, 0x42D692 => 0x009688, 0x16A765 => 0x0B8043
@@ -117,7 +109,6 @@ pub fn google_color(hex: u32) -> u32 {
     }
 }
 
-/// The eleven colors that a single event can have, by Google's `colorId`.
 pub fn event_color(id: str) -> Option<u32> {
     match id {
         "1" => .Some(0x7986CB), "2" => .Some(0x33B679), "3" => .Some(0x8E24AA), "4" => .Some(0xE67C73)
@@ -127,18 +118,17 @@ pub fn event_color(id: str) -> Option<u32> {
     }
 }
 
-/// For a calendar without a readable color.
 pub const PLAIN: u32 = 0x616161
 
 priv const BOTH: f32 = -1.0
 
 pub fn rgb(p: Paint) -> ui.Color { ui.Color { r: p.dark.to_f32(), g: p.light.to_f32(), b: BOTH, a: 1.0 } }
 
-pub fn seen(c: ui.Color, light: bool) -> ui.Color {
+pub fn in_mode(c: ui.Color, light: bool) -> ui.Color {
     if c.b == BOTH { ui.Color.from_rgb((if light { c.g } else { c.r }).to_u32(), c.a) } else { c }
 }
 
-priv fn pick(c: Option<ui.Color>, light: bool) -> Option<ui.Color> { if c is .Some(x) { .Some(seen(x, light)) } else { .None } }
+priv fn pick(c: Option<ui.Color>, light: bool) -> Option<ui.Color> { if c is .Some(x) { .Some(in_mode(x, light)) } else { .None } }
 
 pub fn choose_colors(light: bool, mut v: ui.View<Msg>) {
     for i in 0..v.decl.styles.len() {
@@ -153,6 +143,6 @@ pub fn choose_colors(light: bool, mut v: ui.View<Msg>) {
         }
     }
     for i in 0..v.decl.icons.len() {
-        if v.decl.icons[i].spec.tint is .Color { color } { v.decl.icons[i].spec.tint = .Color { color: seen(color, light) } }
+        if v.decl.icons[i].spec.tint is .Color { color } { v.decl.icons[i].spec.tint = .Color { color: in_mode(color, light) } }
     }
 }

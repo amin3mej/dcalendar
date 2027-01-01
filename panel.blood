@@ -1,4 +1,3 @@
-/// The list of accounts and calendars at the left, and the one line for everything that is not normal.
 namespace dcalendar
 
 pub const PANEL: f32 = 224.0
