@@ -36,6 +36,7 @@ priv fn request(method: http.Method, job: Job, token: str, etag: str, body: str)
         .Post => "${events}?sendUpdates=none"
         _ => "${events}/${part(job.id)}?sendUpdates=none"
     }
+    if job.calendar is "" | "." | ".." || job.id is "" | "." | ".." { return .Status { code: 404 } }
     if method is .Patch && etag == "" { return .Status { code: 412 } }
     let request = http.ClientRequest.new(method, url).with_timeout(WRITE_TIMEOUT).with_bearer(token) catch { _ => fail .SignedOut }
     if etag != "" { request = request.with_header("If-Match", etag) catch { _ => fail .Google { why: UNREADABLE } } }

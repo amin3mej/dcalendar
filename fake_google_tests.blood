@@ -4,14 +4,13 @@ namespace dcalendar
 
 priv struct Row { calendar: str, id: str, version: u64, doc: std.json.Value }
 
-priv struct World { calendars: str, rows: Vec<Row>, troubles: Vec<Trouble>, log: Vec<str>, versions: u64, scope: str, keep: bool = false, late: Vec<http.ClientRequest> = [] }
+priv struct World { calendars: str, rows: Vec<Row>, troubles: Vec<Trouble>, log: Vec<str>, versions: u64, scope: str, made: u64 = 0, late: Vec<http.ClientRequest> = [] }
 
 priv shareable service Fake {
     fn add(calendar: str, doc: str)
     fn calendars(list: str)
     fn permission(scope: str)
     fn trouble(next: Vec<Trouble>)
-    fn keep_calendar(keep: bool)
     fn arrive()
     fn all() -> Vec<str>
     fn can_still_change() -> Vec<str>
@@ -46,18 +45,26 @@ priv fn Row.text(r: Row) -> str {
     merged(r.doc, extra, false).encode()
 }
 
-priv fn World.answer(mut w: World, req: http.ClientRequest) -> (u16, str) {
+pub fn World.answer(mut w: World, req: http.ClientRequest) -> (u16, str) {
     let address = std.url.parse(req.url) ?? return (400, "{}")
     let path = address.path
-    if req.url.contains("/token") { return (200, "{\"access_token\":\"t\",\"expires_in\":3600,\"scope\":\"${w.scope}\"}") }
+    let form = match req.body { .Text { data } => data.clone(), _ => "" }
+    if form.contains("refresh_token=not-a-login") { return (400, r#"{"error":"invalid_grant"}"#) }
+    if req.url.contains("/token") { return (200, "{\"access_token\":\"t\",\"expires_in\":3600,\"scope\":\"${w.scope}\"${if form.contains("authorization_code") { ",\"refresh_token\":\"r\"" } else { "" }}}") }
     if path.ends_with("/calendarList") { return (200, "{\"items\":[${w.calendars}]}") }
-    if path.ends_with("/v3/calendars") { return (200, r#"{"id":"test"}"#) }
+    if path.ends_with("/calendarList/primary") { return (200, r#"{"id":"me@example.com"}"#) }
     let parts = path.split("/")
-    if parts.len() == 5 { return if w.keep { (500, "") } else { (204, "") } }
-    let calendar = std.text.from_utf8_lossy(std.enc.percent_decode_bytes(std.bytes.of_str(parts[4])) ?? [])
+    let calendar = if parts.len() < 5 { "" } else { std.text.from_utf8_lossy(std.enc.percent_decode_bytes(std.bytes.of_str(parts[4])) ?? []) }
     let id = if parts.len() > 6 { parts[6].clone() } else { "" }
     let body = match req.body { .Json { data } => data.clone(), _ => "{}" }
     let doc = std.json.Value.parse(body) ?? return (400, "{}")
+    if parts.len() == 4 && req.method is .Post {
+        w.made += 1
+        let whole = "{\"id\":\"made${w.made}@group.calendar.google.com\",\"summary\":\"${field_of(doc, "summary")}\",\"selected\":true,\"accessRole\":\"owner\"}"
+        w.calendars = "${w.calendars},${whole}"
+        return (200, whole)
+    }
+    if parts.len() == 5 { return if req.method is .Get && w.calendars.contains("\"id\":\"${calendar}\"") { (200, "{\"id\":\"${calendar}\"}") } else { (404, "{}") } }
     if req.method is .Get && id == "" {
         let items = w.rows.filter({ r => r.calendar == calendar && field_of(r.doc, "status") != "cancelled" }).map({ r => r.text() })
         return (200, "{\"items\":[${std.text.join(items, ",")}]}")
@@ -82,7 +89,7 @@ priv fn World.answer(mut w: World, req: http.ClientRequest) -> (u16, str) {
     if req.method is .Get { return (200, w.rows[i].text()) }
     let gone = field_of(w.rows[i].doc, "status") == "cancelled"
     if req.method is .Delete && gone { return (410, "{}") }
-    if req.headers.get("If-Match") != .Some("\"v${w.rows[i].version}\"") { return (412, "{}") }
+    if !(req.method is .Delete && req.headers.get("If-Match") is .None) && req.headers.get("If-Match") != .Some("\"v${w.rows[i].version}\"") { return (412, "{}") }
     w.versions += 1
     w.rows[i].version = w.versions
     if req.method is .Delete {
@@ -96,7 +103,7 @@ priv fn World.answer(mut w: World, req: http.ClientRequest) -> (u16, str) {
 priv fn new_world() -> std.sync.Shared<std.sync.Mutex<World>> {
     std.sync.Shared.new_mutex<World>(World {
         calendars: r##"{"id":"me@example.com","summary":"My work","backgroundColor":"#9fe1e7","selected":true,"accessRole":"owner"}"##
-        rows: [], troubles: [], log: [], versions: 0, scope: "${SCOPE_CALENDARS} ${SCOPE_EVENTS}"
+        rows: [], troubles: [], log: [], versions: 0, scope: SCOPE_CALENDAR
     })
 }
 
@@ -132,7 +139,6 @@ priv layer FakeWorld: Fake {
     fn all() -> Vec<str> {
         std.sync.Shared.with_mutex<World, Vec<str>>(world, |mut w: World| -> Vec<str> { w.rows.map({ r => "${r.calendar} ${r.id} ${field_of(r.doc, "status")} ${field_of(r.doc, "summary")}" }) })
     }
-    fn keep_calendar(keep: bool) { std.sync.Shared.with_mutex<World, ()>(world, |mut w: World| { w.keep = keep }) }
     fn touch(id: str) {
         std.sync.Shared.with_mutex<World, ()>(world, |mut w: World| {
             w.versions += 1
