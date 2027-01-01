@@ -19,7 +19,7 @@ test "first start: the card leads through the sign-in, and other messages keep t
         let (button, line) = (a.box("Sign in with Google"), a.box("Dcalendar 0.10.0 is ready."))
         a.must(button.y + button.h + 24.0 < line.y, "the card and the line do not cover each other in the smallest window")
         a.tell("Month")
-        a.sees("Open week 1")
+        a.sees("Next month")
         a.must(a.shows(CONNECT), "the month offers the sign-in too")
         a.tell("Search")
         a.sees("Search events")
