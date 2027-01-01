@@ -1,6 +1,6 @@
 namespace dcalendar
 
-priv struct Player { d: Desk, dice: u64, made: u64 = 0, gone: Vec<str> = [], theirs: Vec<str> = [], free: Vec<str> = [], old: Vec<News> = [], story: str = "", starts: u64 = 0, set_aside: Vec<str> = [] }
+priv struct Player { d: Desk, dice: u64, made: u64 = 0, gone: Vec<str> = [], theirs: Vec<str> = [], free: Vec<str> = [], old: Vec<News> = [], story: str = "", starts: u64 = 0 }
 
 pub fn Player.roll(mut p: Player, sides: u64) -> u64 {
     p.dice = (p.dice * 1103515245 + 12345) % 2147483648
@@ -154,8 +154,15 @@ pub fn Player.question(mut p: Player) needs { ui.WindowHost } {
     if p.roll(4) == 0 {
         p.told("aside-${c.event.title}")
         p.free.push(c.event.title.clone())
-        p.set_aside.push(c.event.title.clone())
         let _ = p.d.r.send(mut p.d.s, ui.app.MAIN, .Edit(.Aside), on)
+        p.d.settle()
+        if c.act is .Create && p.d.s.edit.draft is .None && p.roll(2) == 0 {
+            p.told("same-again")
+            let (day, minute) = (c.event.day - p.d.s.first(), c.event.start)
+            p.d.pull(day, minute + 2, minute + 2)
+            p.d.write_text(c.event.title)
+            p.d.type_key(ui.engine.HOST_KEY_ENTER)
+        }
     } else {
         p.told("retry-${c.event.title}")
         let _ = p.d.r.send(mut p.d.s, ui.app.MAIN, .Edit(.Retry), on)
@@ -176,7 +183,7 @@ pub fn Player.check(mut p: Player) needs { Fake, std.test.Asserts } {
     for i in 1..=p.made {
         let title = "E${i}."
         let mine = rows.filter({ r => r.ends_with(" ${title}") })
-        std.test.assert_eq("${p.story}: ${title} is there once", mine.len() < 2 || p.set_aside.contains(title), true)
+        std.test.assert_eq("${p.story}: ${title} is there once", mine.len() < 2, true)
         let dead = mine.any({ r => r.contains(" cancelled ") })
         if dead { std.test.assert_eq("${p.story}: ${title} was deleted by somebody", p.gone.contains(title) || p.theirs.contains(title), true) }
         if p.theirs.contains(title) { std.test.assert_eq("${p.story}: ${title} stays deleted", dead, true) }
@@ -190,6 +197,7 @@ pub fn Player.finish(mut p: Player) needs { ui.WindowHost, http.Client, std.sys.
     p.d.s.loading = false
     p.d.s.edit.stale = false
     if p.d.s.accounts.len() == 0 { p.sign_in() }
+    p.d.load()
     for _ in 0..3 {
         p.d.save()
         p.start_again()

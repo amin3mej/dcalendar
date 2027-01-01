@@ -122,7 +122,7 @@ pub fn Desk.undo_key(mut d: Desk) needs { ui.WindowHost } {
     d.settle()
 }
 
-priv const GYM: str = r#"{"id":"gym","status":"confirmed","summary":"Gym","colorId":"5","attachments":[{"title":"plan"}],"start":{"dateTime":"2027-01-05T17:00:00Z"},"end":{"dateTime":"2027-01-05T18:00:00Z"},"organizer":{"self":true},"creator":{"email":"me@example.com"}}"#
+priv const GYM: str = r#"{"id":"gym","status":"confirmed","summary":"Gym","colorId":"5","transparency":"transparent","start":{"dateTime":"2027-01-05T17:00:00Z"},"end":{"dateTime":"2027-01-05T18:00:00Z"},"eventType":"default","organizer":{"self":true},"creator":{"email":"me@example.com"}}"#
 
 priv const CANCEL: str = r#"{"status":"cancelled"}"#
 priv const ME: str = "me@example.com"
@@ -196,21 +196,41 @@ test "dragging down or up makes a longer event in steps of 15 minutes" {
     }
 }
 
-test "the plus button starts at the next half hour, and letters in the title are not shortcuts" {
+test "a drag from 13:30 to 15:00 gives exactly that, in both directions, and the form opens beside it" {
     provide { std.sys.Host, ui.WindowHost } {
         provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
             let d = start()
             defer d.r.close()
-            d.click("New event")
-            assert d.s.edit.draft is .Some(x) && x.start == 630 && x.day == d.s.first() + 2
+            for (from, to) in [(810i64, 900i64), (900, 810)] {
+                d.pull(3, from, to)
+                assert d.s.edit.draft is .Some(x) && x.from == "13:30" && x.to == "15:00"
+                let assert .Some(form) = d.rect(details_id())
+                let event = d.all("New event, 1 h 30 min")
+                assert event.len() == 1 && form.x >= event[0].x + event[0].w && form.x < event[0].x + event[0].w + 20.0
+                assert form.y < event[0].y + event[0].h && form.y + form.h > event[0].y
+                d.type_key(ui.engine.HOST_KEY_ESCAPE)
+            }
+            d.pull(3, 815, 815)
+            assert d.s.edit.draft is .Some(x) && x.from == "13:30" && x.to == "14:00"
+        } }
+    }
+}
+
+test "letters in the title are not shortcuts, and C does nothing" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = start()
+            defer d.r.close()
+            d.type_key(99)
+            assert d.s.edit.draft is .None
+            d.pull(3, 965, 965)
             d.write_text("cut")
             d.type_key(ui.engine.HOST_KEY_LEFT)
             d.write_text("z")
             assert d.s.week == 0 && d.s.edit.draft is .Some(x) && x.title == "cuzt"
             d.type_key(ui.engine.HOST_KEY_ESCAPE)
             assert d.s.edit.draft is .None && d.s.details is .None && !d.says("is not saved")
-            d.type_key(99)
-            assert d.s.edit.draft is .Some(_)
+            d.pull(3, 965, 965)
             d.type_key(ui.engine.HOST_KEY_ENTER)
             assert d.shows("Give the event a title first.")
             d.save()
@@ -271,7 +291,7 @@ test "Delete asks nothing, and Undo brings back the same event with everything t
             assert d.shows("Gym, 18:00–19:00")
             d.save()
             sent("undo", ["PATCH ${HERE}/gym?sendUpdates=none [\"v2\"] {\"status\":\"confirmed\"}"])
-            assert !cancelled("gym") && Fake.shows("gym").contains(r#""attachments":[{"title":"plan"}]"#) && Fake.shows("gym").contains(r#""colorId":"5""#)
+            assert !cancelled("gym") && Fake.shows("gym").contains(r#""transparency":"transparent""#) && Fake.shows("gym").contains(r#""colorId":"5""#)
             d.load()
             assert d.all("Gym, 18:00–19:00").len() == 1
         } }
@@ -283,12 +303,12 @@ test "events with guests, repeated events, other people's events and read-only c
         provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
             let at = r#""start":{"dateTime":"2027-01-05T17:00:00Z"},"end":{"dateTime":"2027-01-05T18:00:00Z"}"#
             Fake.calendars(r#"{"id":"me@example.com","summary":"Me","selected":true,"accessRole":"owner"},{"id":"holidays","summary":"Holidays","selected":true,"accessRole":"reader"}"#)
-            Fake.add(ME, "{\"id\":\"guests\",\"status\":\"confirmed\",\"organizer\":{\"self\":true},\"creator\":{\"email\":\"me@example.com\"},\"summary\":\"Guests\",\"attendees\":[{\"email\":\"sam@example.com\"}],${at}}")
-            Fake.add(ME, "{\"id\":\"weekly\",\"status\":\"confirmed\",\"organizer\":{\"self\":true},\"creator\":{\"email\":\"me@example.com\"},\"summary\":\"Weekly\",\"recurringEventId\":\"w\",${at}}")
+            Fake.add(ME, "{\"id\":\"guests\",\"status\":\"confirmed\",\"eventType\":\"default\",\"organizer\":{\"self\":true},\"creator\":{\"email\":\"me@example.com\"},\"summary\":\"Guests\",\"attendees\":[{\"email\":\"sam@example.com\"}],${at}}")
+            Fake.add(ME, "{\"id\":\"weekly\",\"status\":\"confirmed\",\"eventType\":\"default\",\"organizer\":{\"self\":true},\"creator\":{\"email\":\"me@example.com\"},\"summary\":\"Weekly\",\"recurringEventId\":\"w\",${at}}")
             Fake.add(ME, "{\"id\":\"theirs\",\"status\":\"confirmed\",\"summary\":\"Theirs\",\"organizer\":{\"email\":\"sam@example.com\"},\"creator\":{\"email\":\"sam@example.com\"},${at}}")
-            Fake.add(ME, "{\"id\":\"mail\",\"status\":\"confirmed\",\"organizer\":{\"self\":true},\"creator\":{\"email\":\"me@example.com\"},\"summary\":\"Mail\",\"eventType\":\"fromGmail\",${at}}")
+            Fake.add(ME, "{\"id\":\"mail\",\"status\":\"confirmed\",\"eventType\":\"default\",\"organizer\":{\"self\":true},\"creator\":{\"email\":\"me@example.com\"},\"summary\":\"Mail\",\"locked\":true,${at}}")
             Fake.add("holidays", "{\"id\":\"day\",\"summary\":\"Holiday\",${at}}")
-            Fake.add(ME, "{\"id\":\"mine\",\"status\":\"confirmed\",\"organizer\":{\"self\":true},\"creator\":{\"email\":\"me@example.com\"},\"summary\":\"Mine\",${at}}")
+            Fake.add(ME, "{\"id\":\"mine\",\"status\":\"confirmed\",\"eventType\":\"default\",\"organizer\":{\"self\":true},\"creator\":{\"email\":\"me@example.com\"},\"summary\":\"Mine\",${at}}")
             let d = start()
             defer d.r.close()
             for name in ["Guests", "Weekly", "Theirs", "Mail", "Holiday"] {
@@ -410,7 +430,7 @@ test "an older answer that arrives late is thrown away, and the app asks Google 
 test "an event over Sunday night leaves and returns in both weeks" {
     provide { std.sys.Host, ui.WindowHost } {
         provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
-            Fake.add(ME, r#"{"id":"train","status":"confirmed","organizer":{"self":true},"creator":{"email":"me@example.com"},"summary":"Night train","start":{"dateTime":"2027-01-10T21:00:00Z"},"end":{"dateTime":"2027-01-11T05:00:00Z"}}"#)
+            Fake.add(ME, r#"{"id":"train","status":"confirmed","eventType":"default","organizer":{"self":true},"creator":{"email":"me@example.com"},"summary":"Night train","start":{"dateTime":"2027-01-10T21:00:00Z"},"end":{"dateTime":"2027-01-11T05:00:00Z"}}"#)
             let d = start()
             defer d.r.close()
             d.click("Month")
@@ -446,7 +466,6 @@ test "a click on an empty day of the month creates a timed event there" {
             d.replace("Start", "14:15")
             d.drag(next[0].x + 30.0, next[0].y + 70.0, next[0].y + 70.0)
             assert d.shows("Day: Thu, Jan 28")
-            d.click("New event")
             d.click("Title")
             d.type_key(ui.engine.HOST_KEY_ENTER)
             assert d.shows("Dentist, 14:15–14:45") && d.s.view is .Month
@@ -502,7 +521,7 @@ test "the round handles change the start and the end, and another calendar can b
             d.click("Create")
             d.save()
             sent("family", ["POST family/events?sendUpdates=none [no version] ${body("5eed1", "Dinner", "2027-01-07T14:30:00Z", "2027-01-07T16:45:00Z")}"])
-            d.click("New event")
+            d.pull(4, 965, 965)
             assert d.shows("Calendar: Family")
         } }
     }
@@ -551,7 +570,7 @@ test "times in the hour that a clock change skips or repeats are sent as real ti
                 let d = start_on(date)
                 defer d.r.close()
                 d.s.edit.seed = "${from.replace(":", "")}${to.replace(":", "")}"
-                d.type_key(99)
+                d.pull(6, 615, 615)
                 d.write_text("X")
                 d.replace("Start", from)
                 d.replace("End", to)

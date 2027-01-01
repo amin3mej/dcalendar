@@ -26,7 +26,7 @@ priv fn Hold.to(h: Hold, first: i64, days: i64, minutes: i64) -> Event {
 
 pub fn hold(mut s: State, key: str, day: u64, edge: Edge, before: Option<Details>) {
     leave_draft(mut s)
-    let from = own_event(s, key, s.first()) ?? return
+    let from = changeable(s, key, s.first()) ?? return
     s.edit.hold = .Some(Hold { from: from.clone(), event: from.event.clone(), edge, day, before: before.clone() })
 }
 
@@ -74,19 +74,22 @@ pub fn hands_on(s: State, mut all: Vec<Event>, first: i64) {
     }
 }
 
+priv fn dashes(long: f32, across: bool, color: Paint, mut v: ui.View<Msg>) {
+    let ink = v.style(ui.Style { bg: .Some(rgb(color)) })
+    let count = (long / 7.0).to_u64()
+    let one = if across { ui.Box { w: fixed(4.0), h: fixed(1.0), style: ink } } else { ui.Box { w: fixed(1.0), h: fixed(4.0), style: ink } }
+    if across { v.row("dashes", ui.Box { w: fixed(long), h: fixed(1.0), gap: 3.0 }) { mut v => for i in 0..count { v.row_ix(i, one) { _v => () } } } }
+    else { v.col("dashes", ui.Box { w: fixed(1.0), h: fixed(long), gap: 3.0 }) { mut v => for i in 0..count { v.row_ix(i, one) { _v => () } } } }
+}
+
 pub fn ghost(e: Event, w: f32, h: f32, mut v: ui.View<Msg>) {
     let c = ink(e.color ?? PLAIN, true)
     let title = v.style(font(13.2, ui.FACE_SEMIBOLD, c.time))
     let time = v.style(font(12.5, ui.FACE_TABULAR_MONO, c.time))
-    let line = ui.canvas.StrokeStyle { width: 1.0, ink: rgb(c.time), dash_period: 6.0, dash_duty: 0.55 }
     v.stack("card", ui.Box { h: fixed(h) }) { mut v =>
         v.describe_label("${e.title}, the old place")
-        v.canvas_static("edge", ui.Size { w, h }) { mut g =>
-            let (l, t, r, b) = (0.5f32, 0.5f32, w - 0.5, h - 0.5)
-            g.line(ui.canvas.Pt { x: l, y: t }, ui.canvas.Pt { x: r, y: t }, line)
-            g.line(ui.canvas.Pt { x: r, y: t }, ui.canvas.Pt { x: r, y: b }, line)
-            g.line(ui.canvas.Pt { x: r, y: b }, ui.canvas.Pt { x: l, y: b }, line)
-            g.line(ui.canvas.Pt { x: l, y: b }, ui.canvas.Pt { x: l, y: t }, line)
+        for (key, left, top, long, across) in [("top", 0.0f32, 0.0f32, w, true), ("bottom", 0.0, h - 1.0, w, true), ("left", 0.0, 0.0, h, false), ("right", w - 1.0, 0.0, h, false)] {
+            v.col(key, ui.Box { h: .Hug, pad: ui.Insets { left, top, right: 0.0, bottom: 0.0 } }) { mut v => dashes(long, across, c.time, mut v) }
         }
         if h >= 20.0 {
             v.col("text", ui.Box { gap: 3.0, pad: ui.Insets { left: 12.0, top: if h < 40.0 { 4.0 } else { 7.0 }, right: 8.0, bottom: 0.0 } }) { mut v =>
@@ -114,7 +117,6 @@ pub fn guides(s: State, day_w: f32, mut v: ui.View<Msg>) {
     let c = ink(color, false)
     let chip = v.style(ui.Style { radius: 6.0, bg: .Some(rgb(c.fill)) })
     let words = v.style(font(12.0, ui.FACE_TABULAR_MONO, c.title))
-    let dash = ui.canvas.StrokeStyle { width: 1.0, ink: rgb(c.time), dash_period: 6.0, dash_duty: 0.5 }
     for (key, minute, day) in [("guide-start", e.start, e.day), ("guide-end", e.end % 1440, e.day + (e.end - 1) / 1440)] {
         if day < 0 || day > 6 { continue }
         let at = if minute == 0 && key == "guide-end" { 1440 } else { minute }
@@ -122,7 +124,7 @@ pub fn guides(s: State, day_w: f32, mut v: ui.View<Msg>) {
             v.row("chip", ui.Box { w: fixed(50.0), h: fixed(18.0), align: .Center, justify: .Center, style: chip }) { mut v => v.text("t", clock(at), words) }
             v.spacer("g", fixed(3.0), fixed(1.0))
             let long = day.to_f32() * day_w + GUTTER - 67.0
-            v.canvas_static("dash", ui.Size { w: long, h: 2.0 }) { mut g => g.line(ui.canvas.Pt { x: 0.0, y: 1.0 }, ui.canvas.Pt { x: long, y: 1.0 }, dash) }
+            v.row("dash", ui.Box { w: fixed(long), h: fixed(1.0) }) { mut v => dashes(long, true, c.time, mut v) }
             v.rect("solid", ui.Box { w: fixed(day_w), h: fixed(1.5), style: v.style(ui.Style { bg: .Some(rgb(c.strong)) }) })
         }
     }

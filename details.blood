@@ -107,7 +107,7 @@ priv fn place(at: ui.Rect, width: f32, h: f32, win_w: f32, win_h: f32) -> (Side,
 pub fn details(s: State, mut v: ui.View<Msg>) {
     let .Some(d) = s.details else { return }
     let (e, calendar) = if d.id == DRAFT { (draft_in(s, d.monday(s)) ?? return, Calendar { id: "", name: "", color: PLAIN }) } else { event_of_key(s, d.monday(s), d.id) ?? return }
-    let mine = s.accounts.any({ a => may_change(a, calendar, e) })
+    let mine = changeable(s, d.id, d.monday(s)) is .Some(_)
     let wide = d.width()
     let ready = d.content_h > 0.0 && d.anchor.w > 0.0
     let win_w = v.width()

@@ -17,6 +17,7 @@ priv shareable service Fake {
     fn can_still_change() -> Vec<str>
     fn touch(id: str)
     fn change(id: str, doc: str)
+    fn forget(id: str)
     fn shows(id: str) -> str
     fn sent() -> Vec<str>
     fn answer(req: http.ClientRequest) -> Result<(u16, str), bool>
@@ -73,7 +74,7 @@ priv fn World.answer(mut w: World, req: http.ClientRequest) -> (u16, str) {
         let new = field_of(doc, "id")
         if w.rows.any({ r => r.calendar == calendar && r.id == new }) { return (409, "{}") }
         w.versions += 1
-        let whose = std.json.Value.parse("{\"creator\":{\"email\":\"me@example.com\"},\"organizer\":{\"self\":true},\"status\":\"confirmed\"}") ?? return (500, "")
+        let whose = std.json.Value.parse("{\"creator\":{\"email\":\"me@example.com\"},\"eventType\":\"default\",\"organizer\":{\"self\":true},\"status\":\"confirmed\"}") ?? return (500, "")
         w.rows.push(Row { calendar, id: new, version: w.versions, doc: merged(whose, doc, false) })
         return (200, w.rows[w.rows.len() - 1].text())
     }
@@ -138,6 +139,7 @@ priv layer FakeWorld: Fake {
             for r in mut w.rows { if r.id == id { r.version = w.versions } }
         })
     }
+    fn forget(id: str) { std.sync.Shared.with_mutex<World, ()>(world, |mut w: World| { w.rows.retain({ r => r.id != id }) }) }
     fn change(id: str, doc: str) {
         std.sync.Shared.with_mutex<World, ()>(world, |mut w: World| {
             let parsed = std.json.Value.parse(doc) ?? return

@@ -96,11 +96,7 @@ priv fn toolbar(s: State, mut v: ui.View<Msg>) {
                 v.describe_label("Search")
                 symbol(mut v, "i", "magnifyingglass", 20.0, 16.0, TEXT)
             }
-            v.row("add", ui.Box { w: fixed(26.0), h: fixed(26.0), align: .Center, justify: .Center, style: tap }) { mut v =>
-                v.on_click(.Edit(.New))
-                v.describe_label("New event")
-                symbol(mut v, "i", "plus", 20.0, 17.0, TEXT)
-            }
+            symbol(mut v, "add", "plus", 20.0, 17.0, TEXT)
             v.row("settings", ui.Box { w: fixed(26.0), h: fixed(26.0), align: .Center, justify: .Center, style: tap }) { mut v =>
                 v.on_click(.Settings)
                 v.describe_label("Settings")
@@ -196,7 +192,7 @@ priv fn all_day(s: State, events: Vec<Event>, mut v: ui.View<Msg>) {
             v.row_ix(which[k], ui.Box { pad: ui.Insets { left: GUTTER + first.to_f32() * day_w + 3.5, top: 3.0 + places[k].0.to_f32() * 26.0, right: 0.0, bottom: 0.0 } }) { mut v =>
                 v.row("event", ui.Box { w: fixed(w), h: fixed(24.0), align: .Center, gap: 7.0, style: card }) { mut v =>
                     v.on_click(.Details { id: e.id.clone(), day: 0 })
-                    if e.own && e.id != HELD { grip(e.id, 0, .All, day_w, mut v) }
+                    if e.simple && e.id != HELD { grip(e.id, 0, .All, day_w, mut v) }
                     v.describe_label(e.title)
                     if birthday { symbol(mut v, "i", "birthday.cake", 14.0, 12.0, c.title) }
                     v.text("t", name, title)
@@ -370,7 +366,7 @@ priv fn grid(s: State, events: Vec<Event>, mut v: ui.View<Msg>) {
                                 let card = w - if lane + 1 < count { 2.0 } else { 0.0 }
                                 v.col("lane", ui.Box { w: fixed(card), pad: ui.Insets.xy(0.0, reach) }) { mut v =>
                                     v.on_click(.Details { id: events[which[k]].id.clone(), day: d.to_u64() })
-                                    if events[which[k]].own && events[which[k]].id != DRAFT { grip(events[which[k]].id, d.to_u64(), .All, day_w, mut v) }
+                                    if events[which[k]].simple && events[which[k]].id != DRAFT { grip(events[which[k]].id, d.to_u64(), .All, day_w, mut v) }
                                     event(events[which[k]], card, at - top, end - start, s.now(), today, count > 1, mut v)
                                 }
                             }
@@ -378,7 +374,7 @@ priv fn grid(s: State, events: Vec<Event>, mut v: ui.View<Msg>) {
                         for k in 0..which.len() {
                             let e = events[which[k]]
                             let .Some(p) = part_of(e, d) else { continue }
-                            if !e.own || e.id == DRAFT || p.1 - p.0 < 15 { continue }
+                            if !e.simple || e.id == DRAFT || p.1 - p.0 < 15 { continue }
                             let (lane, count) = places[k]
                             let w = (day_w - 9.0) / count.to_f32()
                             for (n, edge, y, on) in [(0u64, Edge.Start, y_of(p.0), e.day == d && p.1 - p.0 >= 30), (1, Edge.End, y_of(p.1) - 5.0, p.1 < 1440 || e.start + (e.day - d) * 1440 + e.end - e.start == 1440)] {
@@ -429,7 +425,6 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
             v.key(ui.KeyIn.Char { ch: 't' }, ui.Mods {}, .Today)
             v.key(ui.KeyIn.Left, ui.Mods {}, .Week(-1))
             v.key(ui.KeyIn.Right, ui.Mods {}, .Week(1))
-            v.key(ui.KeyIn.Char { ch: 'c' }, ui.Mods {}, .Edit(.New))
             v.key(ui.KeyIn.Char { ch: 'z' }, ui.Mods { cmd: true }, if s.removed.len() > 0 { .Undo } else { .Edit(.Undo) })
             v.key(ui.KeyIn.Char { ch: '/' }, ui.Mods {}, .Search)
             v.key(ui.KeyIn.Char { ch: '/' }, ui.Mods { shift: true }, .Search)

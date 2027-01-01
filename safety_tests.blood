@@ -55,7 +55,7 @@ test "a question can be set aside with a clear text, and then the app writes aga
             Fake.trouble([.LateArrival])
             d.save()
             d.click("Set aside")
-            assert d.says("“Coffee with Sam” may be in your calendar or not. Look in Google Calendar before you create it again.") && !d.says("Coffee with Sam, ")
+            assert d.says("“Coffee with Sam” can still appear in Google Calendar for a while. If you create it again, it could be there twice.") && !d.says("Coffee with Sam, ")
             Fake.arrive()
             d.load()
             assert d.shows("Coffee with Sam, 16:00–16:30")
@@ -89,10 +89,10 @@ test "only events that you made yourself can be deleted on a shared calendar" {
         provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
             let at = r#""start":{"dateTime":"2027-01-05T17:00:00Z"},"end":{"dateTime":"2027-01-05T18:00:00Z"}"#
             Fake.calendars(r#"{"id":"family","summary":"Family","selected":true,"accessRole":"writer"}"#)
-            Fake.add("family", "{\"id\":\"a\",\"summary\":\"Made by Sam\",\"status\":\"confirmed\",\"organizer\":{\"self\":true},\"creator\":{\"email\":\"sam@example.com\"},${at}}")
-            Fake.add("family", "{\"id\":\"b\",\"summary\":\"Made by nobody\",\"status\":\"confirmed\",\"organizer\":{\"self\":true},${at}}")
+            Fake.add("family", "{\"id\":\"a\",\"summary\":\"Made by Sam\",\"status\":\"confirmed\",\"eventType\":\"default\",\"organizer\":{\"self\":true},\"creator\":{\"email\":\"sam@example.com\"},${at}}")
+            Fake.add("family", "{\"id\":\"b\",\"summary\":\"Made by nobody\",\"status\":\"confirmed\",\"eventType\":\"default\",\"organizer\":{\"self\":true},${at}}")
             Fake.add("family", "{\"id\":\"c\",\"status\":\"confirmed\",\"summary\":\"No organizer\",\"creator\":{\"email\":\"me@example.com\"},${at}}")
-            Fake.add("family", "{\"id\":\"d\",\"summary\":\"Made by me\",\"status\":\"confirmed\",\"organizer\":{\"self\":true},\"creator\":{\"email\":\"me@example.com\"},${at}}")
+            Fake.add("family", "{\"id\":\"d\",\"summary\":\"Made by me\",\"status\":\"confirmed\",\"eventType\":\"default\",\"organizer\":{\"self\":true},\"creator\":{\"email\":\"me@example.com\"},${at}}")
             let d = start()
             defer d.r.close()
             for name in ["Made by Sam", "Made by nobody", "No organizer"] {
@@ -102,25 +102,6 @@ test "only events that you made yourself can be deleted on a shared calendar" {
             }
             d.click("Made by me, 18:00–19:00")
             assert d.shows("More")
-        } }
-    }
-}
-
-test "an event that is only planned stays planned after delete and Undo, and one without a status is read-only" {
-    provide { std.sys.Host, ui.WindowHost } {
-        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
-            Fake.add(ME, GYM.replace("confirmed", "tentative"))
-            Fake.add(ME, r#"{"id":"bare","summary":"Bare","start":{"dateTime":"2027-01-06T17:00:00Z"},"end":{"dateTime":"2027-01-06T18:00:00Z"},"organizer":{"self":true},"creator":{"email":"me@example.com"}}"#)
-            let d = start()
-            defer d.r.close()
-            d.click("Bare, 18:00–19:00")
-            assert d.shows("Close") && !d.shows("More")
-            d.type_key(ui.engine.HOST_KEY_ESCAPE)
-            d.delete("Gym, 18:00–19:00")
-            d.save()
-            d.click("Undo")
-            d.save()
-            assert Fake.all()[0] == "me@example.com gym tentative Gym" && d.shows("Gym, 18:00–19:00")
         } }
     }
 }
@@ -163,7 +144,7 @@ test "when Google has another version, the app shows that one, or says that it c
             d.delete("Gym with Sam, 18:00–19:00")
             Fake.trouble([.Status { code: 0 }, .NoConnection])
             d.save()
-            assert d.says("The version from Google could not be loaded yet.") && !d.says("You see the version") && !cancelled("gym")
+            assert d.says("The version from Google is not shown yet.") && !d.says("You see the version") && !cancelled("gym")
         } }
     }
 }
@@ -188,7 +169,7 @@ test "an open question about a removed account leaves room for the account's own
             d.click("Next week")
             assert d.says("Its account was removed.") && !d.shows("Try again")
             d.click("Set aside")
-            assert d.says("may be in your calendar or not") && d.s.edit.now is .None
+            assert d.says("can still appear in Google Calendar") && d.s.edit.now is .None
             d.click("Next week")
             d.s.edit.now_s = 99
             d.save()
@@ -257,7 +238,7 @@ test "a time that does not exist is shown at its real place before and after sav
         provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
             let d = start_on(std.time.Date { year: 2027, month: 3, day: 28 })
             defer d.r.close()
-            d.type_key(99)
+            d.pull(6, 615, 615)
             d.write_text("X")
             d.replace("Start", "02:30")
             d.replace("End", "03:00")

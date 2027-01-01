@@ -37,14 +37,14 @@ pub fn trial_steps(client: Client, calendar: str, seed: str, mut token: Option<T
     good = tell("title, place and notes are right", held.contains("Test one") && held.contains("Room 4") && held.contains("&lt;")) && good
 
     let who = request(.Get, job, value, "", "")?
-    good = tell("Google says who made the event", who is .Ok { item } && item.creator.email != "" && item.organizer.me) && good
+    good = tell("Google says who made the event, and the app knows every field of it", who is .Ok { item, simple } && item.creator.email != "" && simple) && good
 
     let stale = write(client, Job { act: .Delete, etag: "\"0\"", body: "", ..job.clone() }, mut token)
     good = tell("deleting an old version is refused, and the newest one is read", stale is .Now { .. }) && good
     let refusal = request(.Patch, job, value, "\"0\"", r#"{"summary":"Wrong"}"#)?
     good = tell("a partial change to an old version is refused", refusal is .Status { code } && code == 412) && good
     let partial = request(.Patch, job, value, again, r#"{"summary":"Test two"}"#)?
-    let next = if partial is .Ok { item } { item.etag.clone() } else { "" }
+    let next = if partial is .Ok { item, .. } { item.etag.clone() } else { "" }
     good = tell("a partial change to the newest version is saved", next != "") && good
 
     let gone = write(client, Job { act: .Delete, etag: next.clone(), body: "", ..job.clone() }, mut token)
@@ -72,7 +72,7 @@ pub fn trial_steps(client: Client, calendar: str, seed: str, mut token: Option<T
         ("empty the place", "{\"location\":\"\"}", "Test two")
     ] {
         let before = request(.Get, held_one, value, "", "")?
-        let newest = if before is .Ok { item } { item.etag.clone() } else { "" }
+        let newest = if before is .Ok { item, .. } { item.etag.clone() } else { "" }
         let done = request(.Patch, held_one, value, newest, change)?
         let after = page_text("${at}/${job.id}", value)?
         good = tell(name, newest != "" && done is .Ok { .. } && after.contains(want)) && good
@@ -81,7 +81,7 @@ pub fn trial_steps(client: Client, calendar: str, seed: str, mut token: Option<T
 
     let plain = request(.Delete, Job { act: .Delete, id: "${seed}2", ..job.clone() }, value, saved_etag(all_day), "")?
     let rest = request(.Get, Job { id: "${seed}2", ..job.clone() }, value, "", "")?
-    let _ = tell("for information: a plain DELETE also leaves a cancelled event", plain is .Ok { .. } && rest is .Ok { item } && item.status == "cancelled")
+    let _ = tell("for information: a plain DELETE also leaves a cancelled event", plain is .Ok { .. } && rest is .Ok { item, .. } && item.status == "cancelled")
     good
 }
 

@@ -88,7 +88,7 @@ pub fn visible_in(s: State, first: i64) -> Vec<Event> {
         let .Some(events) = a.weeks.get_view(first) else { continue }
         for e in events {
             let c = a.calendars[e.cal]
-            if c.shown { out.push(Event { color: .Some(e.color ?? c.color), id: event_key(a, c, e), own: may_change(a, c, e), ..e.clone() }) }
+            if c.shown { out.push(Event { color: .Some(e.color ?? c.color), id: event_key(a, c, e), simple: may_change(a, c, e), ..e.clone() }) }
         }
     }
     hands_on(s, mut out, first)
@@ -248,6 +248,8 @@ pub fn in_place(mut s: State, place: str) {
     let started = s.place == ""
     s.place = place.clone()
     if started { return }
+    s.edit.last = .None
+    if s.edit.now.clone() is .Some(c) { s.edit.now = .Some(Change { hidden: true, ..c }) }
     for i in 0..s.accounts.len() {
         let id = new_id(mut s)
         forget_weeks(mut s.accounts[i], id)

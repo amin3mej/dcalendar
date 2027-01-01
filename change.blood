@@ -2,8 +2,8 @@ namespace dcalendar
 
 pub struct Change {
     act: Act, email: str, calendar: str, event: Event
-    draft: Option<Draft> = .None, old: Option<Event> = .None, dest: str = ""
-    undoes: bool = false, sent: bool = false, lost: bool = false, unsure: str = ""
+    draft: Option<Draft> = .None, old: Option<Event> = .None
+    undoes: bool = false, sent: bool = false, lost: bool = false, unsure: str = "", body: str = "", hidden: bool = false
 }
 
 @derive(Copy, Eq) pub enum Offer { Nothing, Undo, SignIn }
@@ -16,7 +16,8 @@ pub struct Edits {
     now: Option<Change> = .None
     last: Option<Change> = .None
     said: Option<Said> = .None
-    hold: Option<Hold> = .None, stale: bool = false
+    hold: Option<Hold> = .None, aside: Vec<(Change, i64)> = []
+    stale: bool = false
     last_email: str = "", last_calendar: str = ""
     seed: str = "", drafts: u64 = 0, now_s: i64 = 0
     leaving: bool = false, focus: bool = false
@@ -31,7 +32,7 @@ pub fn Edits.blocked(e: Edits) -> str {
     if c.unsure == "" { "“${c.event.title}” is still being saved. Try again in a moment." } else { "First answer the question about “${c.event.title}” at the bottom." }
 }
 
-pub fn may_change(a: Account, c: Calendar, e: Event) -> bool { e.own && c.writable && e.creator != "" && e.creator == a.login.email }
+pub fn may_change(a: Account, c: Calendar, e: Event) -> bool { e.simple && c.writable && e.creator != "" && e.creator == a.login.email }
 
 pub fn touches(e: Event, monday: i64) -> bool {
     let from = (e.day - monday) * 1440 + e.start
@@ -39,32 +40,29 @@ pub fn touches(e: Event, monday: i64) -> bool {
     from < 7 * 1440 && (to > 0 || (to == 0 && from == 0))
 }
 
-priv fn settle(mut s: State, c: Change, place: str, shown: Option<Event>) {
+priv fn settle(mut s: State, c: Change, shown: Option<Event>) {
     let .Some(i) = s.accounts.find_index({ a => a.login.email == c.email }) else { return }
-    let calendars = s.accounts[i].calendars.map({ k => k.id.clone() })
+    let .Some(cal) = s.accounts[i].calendars.find_index({ k => k.id == c.calendar }) else { return }
     s.accounts[i].weeks.for_each_mut({ monday, mut events =>
-        events.retain({ e => e.id != c.event.id || (calendars[e.cal] != c.calendar && calendars[e.cal] != c.dest) })
-        if calendars.find_index({ id => id == place }) is .Some(cal) && shown is .Some(e) && touches(e, monday) { events.push(Event { cal, day: e.day - monday, ..e.clone() }) }
+        events.retain({ e => e.cal != cal || e.id != c.event.id })
+        if shown is .Some(e) && touches(e, monday) { events.push(Event { cal, day: e.day - monday, ..e.clone() }) }
     })
 }
 
-priv fn Change.home(c: Change) -> str { if c.act is .Move { c.dest.clone() } else { c.calendar.clone() } }
-
-priv fn show_result(mut s: State, c: Change) { settle(mut s, c, c.home(), if c.act is .Delete { .None } else { .Some(c.event.clone()) }) }
+priv fn show_result(mut s: State, c: Change) { settle(mut s, c, if c.act is .Delete { .None } else { .Some(c.event.clone()) }) }
 
 priv fn put_back(mut s: State, c: Change) {
-    settle(mut s, c, c.calendar, match c.act { .Create | .Restore => .None, .Update => c.old.clone(), .Delete | .Move => .Some(c.event.clone()) })
+    settle(mut s, c, match c.act { .Create | .Restore => .None, .Update => c.old.clone(), .Delete => .Some(c.event.clone()) })
 }
 
-pub fn reapply(mut s: State) { if s.edit.now.clone() is .Some(c) { show_result(mut s, c) } }
+pub fn reapply(mut s: State) { if s.edit.now.clone() is .Some(c) && !c.hidden { show_result(mut s, c) } }
 
 priv fn back(c: Change) -> Change {
-    let plain = Change { undoes: true, sent: false, draft: .None, ..c.clone() }
+    let plain = Change { undoes: true, sent: false, draft: .None, body: "", ..c.clone() }
     match c.act {
         .Create | .Restore => Change { act: .Delete, ..plain }
         .Delete => Change { act: .Restore, ..plain }
         .Update => Change { event: Event { etag: c.event.etag.clone(), ..(c.old ?? c.event).clone() }, old: .Some(c.event.clone()), ..plain }
-        .Move => Change { calendar: c.dest.clone(), dest: c.calendar.clone(), ..plain }
     }
 }
 
@@ -76,12 +74,18 @@ priv fn begin_change(mut s: State, move c: Change) {
 }
 
 pub fn Edits.say(mut e: Edits, move text: str, offer: Offer = .Nothing, lasts: bool = false) {
-    e.said = .Some(Said { text, offer, until: if lasts { 0 } else { e.now_s + 10 } })
+    if !(offer is .Undo) { e.last = .None }
+    e.said = .Some(Said { text, offer, until: if lasts && !(offer is .Undo) { 0 } else { e.now_s + 10 } })
+}
+
+pub fn let_undo_end(mut s: State) {
+    let .Some(said) = s.edit.said else { s.edit.last = .None; return }
+    if said.until != 0 && s.edit.now_s >= said.until { s.edit.said = .None; s.edit.last = .None }
 }
 
 pub fn save_change(mut s: State, move c: Change) { if s.edit.now is .None { begin_change(mut s, move c) } }
 
-pub fn own_event(s: State, key: str, monday: i64) -> Option<Change> {
+pub fn changeable(s: State, key: str, monday: i64) -> Option<Change> {
     for a in s.accounts {
         let .Some(events) = a.weeks.get_view(monday) else { continue }
         for e in events {
@@ -93,9 +97,12 @@ pub fn own_event(s: State, key: str, monday: i64) -> Option<Change> {
     .None
 }
 
-pub fn delete_event(mut s: State, key: str, monday: i64) { if own_event(s, key, monday) is .Some(c) { save_change(mut s, c.clone()) } }
+pub fn delete_event(mut s: State, key: str, monday: i64) { if s.edit.now is .None && changeable(s, key, monday) is .Some(c) { begin_change(mut s, c.clone()) } }
 
-pub fn undo_change(mut s: State) { if s.edit.now is .None && s.edit.last.clone() is .Some(c) { begin_change(mut s, c) } }
+pub fn undo_change(mut s: State) {
+    let_undo_end(mut s)
+    if s.edit.now is .None && s.edit.last.clone() is .Some(c) { begin_change(mut s, c) }
+}
 
 pub fn try_again(mut s: State) { if s.edit.now.clone() is .Some(c) && c.unsure != "" { s.edit.now = .Some(Change { unsure: "", sent: false, ..c }) } }
 
@@ -103,14 +110,30 @@ pub fn set_aside(mut s: State) {
     let .Some(c) = s.edit.now.clone() else { return }
     if c.unsure == "" { return }
     s.edit.now = .None
+    if c.act is .Create { s.edit.aside.push((c.clone(), s.edit.now_s + 3600)) }
     put_back(mut s, c)
     ask_again(mut s, c.email)
     s.edit.say(match c.act {
-        .Create => "“${c.event.title}” may be in your calendar or not. Look in Google Calendar before you create it again."
+        .Create => "“${c.event.title}” can still appear in Google Calendar for a while. If you create it again, it could be there twice."
         .Delete => "“${c.event.title}” may be deleted or not. Look in Google Calendar."
         .Restore => "“${c.event.title}” may be back or not. Look in Google Calendar."
-        .Update | .Move => "“${c.event.title}” may be changed or not. Look in Google Calendar."
+        .Update => "“${c.event.title}” may be changed or not. Look in Google Calendar."
     }, .Nothing, true)
+}
+
+pub fn same_id(mut s: State, move e: Event, email: str, calendar: str) -> Event {
+    let now = s.edit.now_s
+    s.edit.aside.retain({ a => a.1 > now })
+    for (c, _) in s.edit.aside {
+        let same_time = e.all_day == c.event.all_day && e.day == c.event.day && c.draft is .Some(d) && (e.all_day || (d.real.0 == e.start && d.real.1 == e.end))
+        if c.email == email && c.calendar == calendar && c.event.title == e.title && same_time { return Event { id: c.event.id.clone(), ..e } }
+    }
+    e
+}
+
+priv fn may_write(s: State, c: Change) -> bool {
+    for a in s.accounts { if a.login.email == c.email { for k in a.calendars { if k.id == c.calendar { return if c.act is .Create { k.writable } else { may_change(a, k, c.event) } } } } }
+    false
 }
 
 pub fn forget_account(mut s: State, email: str) {
@@ -193,9 +216,12 @@ pub fn mind_the_clock(mut s: State) needs { std.sys.Clock } {
 pub fn next_job(mut s: State) -> Option<Job> needs { std.sys.Clock } {
     let c = s.edit.now.clone()?
     if c.sent || c.unsure != "" { return .None }
-    if c.act is .Create | .Update && !c.event.whole && c.event.began == "" {
-        let (start, end) = real(c.event.day, c.event.start, c.event.end)
-        c.event = Event { start, end, ..c.event.clone() }
+    if c.act is .Create | .Update && c.body == "" {
+        if !c.event.whole && c.event.began == "" {
+            let (start, end) = real(c.event.day, c.event.start, c.event.end)
+            c.event = Event { start, end, ..c.event.clone() }
+        }
+        c.body = event_json(c.event, c.old, s.place)
     }
     c.sent = true
     s.edit.now = .Some(c.clone())
@@ -204,7 +230,11 @@ pub fn next_job(mut s: State) -> Option<Job> needs { std.sys.Clock } {
         google_answered(mut s, .Refused { why: "Its account was removed." })
         return .None
     }
-    .Some(Job { act: c.act, login: s.accounts[a].login.clone(), calendar: c.calendar.clone(), id: c.event.id.clone(), etag: if c.act is .Create { "" } else { c.event.etag.clone() }, body: if c.act is .Create | .Update { event_json(c.event, c.old, s.place) } else { "" }, dest: c.dest.clone(), planned: c.event.planned })
+    if !may_write(s, c) {
+        google_answered(mut s, .Refused { why: "It may not be changed here." })
+        return .None
+    }
+    .Some(Job { act: c.act, login: s.accounts[a].login.clone(), calendar: c.calendar.clone(), id: c.event.id.clone(), etag: if c.act is .Create { "" } else { c.event.etag.clone() }, body: c.body.clone(), lost: c.lost })
 }
 
 priv const SIGN_IN_MORE: str = "Sign in once more, so that Dcalendar may change events."
@@ -231,48 +261,49 @@ pub fn google_answered(mut s: State, move got: Verdict) {
     }
     s.edit.now = .None
     if s.loading { s.edit.stale = true }
+    if !(got is .Refused { .. } | .NotAllowed) { s.edit.aside.retain({ a => a.0.event.id != c.event.id }) }
     let name = "“${c.event.title}”"
     if got is .Saved { etag, began, ended } {
         let event = Event { etag: etag.clone(), ..c.event.clone() }
         if began != "" { event = Event { began: began.clone(), ended: ended.clone(), ..event } }
         let done = Change { event, ..c.clone() }
-        show_result(mut s, done)
-        if !c.undoes && !c.lost { s.edit.last = .Some(back(done)) }
+        if c.hidden { ask_again(mut s, c.email) } else { show_result(mut s, done) }
+        let here = s.accounts.any({ a => a.login.email == c.email })
+        let next: Option<Change> = if here && !c.hidden && !c.undoes && !c.lost { .Some(back(done)) } else { .None }
         let words = match c.act {
             .Create => "Created ${name}."
             .Delete => "Deleted ${name}."
             .Restore => "${name} is back."
             .Update => if c.undoes { "${name} is as it was." } else if c.old is .Some(old) && !same_times(old, c.event) && !c.event.whole { "${name} is now on ${short_day(std.time.civil_from_days(c.event.day))}, ${clock(c.event.start)}–${clock(c.event.end)}." } else { "Changed ${name}." }
-            .Move => "${name} is in the other calendar now."
         }
-        s.edit.say(words, if s.edit.last is .Some(_) { .Undo } else { .Nothing })
+        s.edit.say(words, if next is .Some(_) { .Undo } else { .Nothing })
+        s.edit.last = next
         return
     }
     s.edit.leaving = false
     ask_again(mut s, c.email)
     match got {
-        .Now { event, calendar } => {
-            settle(mut s, c, calendar, .Some(event.clone()))
+        .Now { event } => {
+            settle(mut s, c, .Some(event.clone()))
             s.edit.say(match c.act {
                 .Create => if same_event(event, c.event) { "${name} is saved." } else { "“${event.title}” is saved. Google has other details than you typed. You see the ones from Google." }
                 .Delete => "${name} changed in Google, so it was not deleted. You see the version from Google."
                 .Restore => "“${event.title}” is in your calendar. You see the version from Google."
                 .Update => if same_event(event, c.event) { "${name} is changed." } else { "${name} changed in Google, so your change was not saved. You see the version from Google." }
-                .Move => if calendar == c.dest { "${name} is in the other calendar now." } else { "${name} changed in Google, so it stays in its calendar. You see the version from Google." }
             }, .Nothing, true)
         }
         .Gone => {
-            settle(mut s, c, c.calendar, .None)
+            settle(mut s, c, .None)
             s.edit.say(match c.act {
                 .Create => "${name} was saved, but Google says that it is deleted now."
                 .Delete => "Google says that ${name} is deleted. Dcalendar cannot undo that. Look in the trash of Google Calendar."
                 .Restore => "${name} is not back, because Google has another version of it. Look in the trash of Google Calendar."
-                .Update | .Move => "Google says that ${name} is deleted, so it was not changed."
+                .Update => "Google says that ${name} is deleted, so it was not changed."
             }, .Nothing, true)
         }
         .Stale => {
             put_back(mut s, c)
-            s.edit.say("${name} changed in Google, so it was not ${if c.act is .Delete { "deleted" } else { "changed" }}. The version from Google could not be loaded yet.", .Nothing, true)
+            s.edit.say("${name} changed in Google, so it was not ${if c.act is .Delete { "deleted" } else { "changed" }}. The version from Google is not shown yet.", .Nothing, true)
         }
         .Refused { .. } | .NotAllowed => {
             put_back(mut s, c)
@@ -281,9 +312,9 @@ pub fn google_answered(mut s: State, move got: Verdict) {
                 s.edit.unsaved.push(Draft { why: "Not saved. ${reason}", ..d.clone() })
                 if s.edit.draft is .None && s.details is .None && !s.settings { reopen(mut s) }
             }
-            if c.undoes { s.edit.last = .Some(Change { sent: false, ..c.clone() }) }
             if c.draft is .None || got is .NotAllowed {
-                s.edit.say("${name} ${match c.act { .Create => "is not saved", .Delete => "is not deleted", .Restore => "is not back", .Update => "is not changed", .Move => "stays in its calendar" }}. ${reason}", if got is .NotAllowed { .SignIn } else if c.undoes { .Undo } else { .Nothing }, true)
+                s.edit.say("${name} ${match c.act { .Create => "is not saved", .Delete => "is not deleted", .Restore => "is not back", .Update => "is not changed" }}. ${reason}", if got is .NotAllowed { .SignIn } else if c.undoes { .Undo } else { .Nothing }, true)
+                if c.undoes && !(got is .NotAllowed) { s.edit.last = .Some(Change { sent: false, ..c.clone() }) }
             }
         }
         .Saved { .. } | .Unsure { .. } => ()
@@ -300,8 +331,8 @@ pub fn edit_line(s: State) -> Option<(str, str, Msg)> {
     if s.edit.leaving { return .Some(("Saving your last change before closing…", "", .Tick)) }
     if s.edit.now is .Some(c) {
         let name = "“${c.event.title}”"
-        if c.unsure == "" { return .Some((match c.act { .Create => "Saving ${name}…", .Delete => "Deleting ${name}…", .Restore => "Bringing back ${name}…", .Update | .Move => "Saving ${name}…" }, "", .Tick)) }
-        let text = "It is not clear if ${name} is ${match c.act { .Create => "saved", .Delete => "deleted", .Restore => "back", .Update => "changed", .Move => "in the other calendar" }}."
+        if c.unsure == "" { return .Some((match c.act { .Create => "Saving ${name}…", .Delete => "Deleting ${name}…", .Restore => "Bringing back ${name}…", .Update => "Saving ${name}…" }, "", .Tick)) }
+        let text = "It is not clear if ${name} is ${match c.act { .Create => "saved", .Delete => "deleted", .Restore => "back", .Update => "changed" }}."
         let .Some(i) = s.accounts.find_index({ a => a.login.email == c.email }) else { return .Some(("${text} Its account was removed.", "", .Tick)) }
         if s.accounts[i].problem is .SignedOut { return .Some(("${text} ${c.unsure}", "Sign in", .SignIn)) }
         return .Some(("${text} ${c.unsure}", "Try again", .Edit(.Retry)))

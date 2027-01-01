@@ -1,6 +1,6 @@
 namespace dcalendar
 
-pub fn Desk.carry(mut d: Desk, event: str, days: i64, minutes: i64) needs { ui.WindowHost, std.test.Asserts } {
+pub fn Desk.carry(mut d: Desk, event: str, days: i64, minutes: i64) -> (f32, f32) needs { ui.WindowHost, std.test.Asserts } {
     let spot = d.all(event)
     std.test.assert_eq("something to drag: ${event}", spot.len() > 0, true)
     let (x, y) = (spot[0].x + spot[0].w / 2.0, spot[0].y + spot[0].h / 2.0)
@@ -11,12 +11,13 @@ pub fn Desk.carry(mut d: Desk, event: str, days: i64, minutes: i64) needs { ui.W
     d.post(ui.engine.EV_MOVE, 0, ((x + to.0) * 8.0).to_i64(), ((y + to.1) * 8.0).to_i64())
     d.post(ui.engine.EV_MOVE, 0, (to.0 * 16.0).to_i64(), (to.1 * 16.0).to_i64())
     d.settle()
+    to
 }
 
 pub fn Desk.titles(d: Desk) -> Vec<str> { visible(d.s).map({ e => "${e.title} ${e.day}" }) }
 
-pub fn Desk.drop(mut d: Desk) needs { ui.WindowHost } {
-    d.post(ui.engine.EV_UP, 0, 0, 0)
+pub fn Desk.drop(mut d: Desk, at: (f32, f32)) needs { ui.WindowHost } {
+    d.post(ui.engine.EV_UP, 0, (at.0 * 16.0).to_i64(), (at.1 * 16.0).to_i64())
     d.settle()
 }
 
@@ -28,9 +29,9 @@ test "dragging an event shows the new time and the old place, and saves only the
             Fake.add(ME, GYM)
             let d = start()
             defer d.r.close()
-            d.carry("Gym, 18:00–19:00", 2, -127)
+            let at = d.carry("Gym, 18:00–19:00", 2, -127)
             assert d.shows("Gym, 16:00–17:00") && d.shows("Gym, the old place") && d.s.edit.now is .None
-            d.drop()
+            d.drop(at)
             assert d.shows("Gym, 16:00–17:00") && !d.shows("Gym, the old place") && d.shows("Saving “Gym”…")
             d.save()
             sent("move", ["PATCH ${AT} [\"v1\"] {\"start\":{\"dateTime\":\"2027-01-07T15:00:00Z\"},\"end\":{\"dateTime\":\"2027-01-07T16:00:00Z\"}}"])
@@ -39,7 +40,7 @@ test "dragging an event shows the new time and the old place, and saves only the
             d.save()
             sent("undo with the old values", ["PATCH ${AT} [\"v2\"] {\"start\":{\"dateTime\":\"2027-01-05T17:00:00Z\"},\"end\":{\"dateTime\":\"2027-01-05T18:00:00Z\"}}"])
             d.load()
-            assert d.all("Gym, 18:00–19:00").len() == 1 && Fake.shows("gym").contains(r#""attachments":[{"title":"plan"}]"#)
+            assert d.all("Gym, 18:00–19:00").len() == 1 && Fake.shows("gym").contains(r#""transparency":"transparent""#)
         } }
     }
 }
@@ -53,15 +54,15 @@ test "a click still opens the details, and a drag back to the old place saves no
             d.click("Gym, 18:00–19:00")
             assert d.shows("Edit") && d.shows("More")
             d.type_key(ui.engine.HOST_KEY_ESCAPE)
-            d.carry("Gym, 18:00–19:00", 0, 3)
-            d.drop()
+            let at = d.carry("Gym, 18:00–19:00", 0, 3)
+            d.drop(at)
             assert d.shows("Edit")
             d.type_key(ui.engine.HOST_KEY_ESCAPE)
-            d.carry("Gym, 18:00–19:00", 1, 60)
+            let at = d.carry("Gym, 18:00–19:00", 1, 60)
             let (x, y) = (column(1), d.grid_top() + y_of(1110))
             d.post(ui.engine.EV_MOVE, 0, (x * 16.0).to_i64(), (y * 16.0).to_i64())
             d.settle()
-            d.drop()
+            d.drop((x, y))
             d.save()
             sent("nothing", [])
             assert d.shows("Gym, 18:00–19:00") && !d.shows("Gym, the old place")
@@ -75,9 +76,9 @@ test "dragging the lower edge changes the length" {
             Fake.add(ME, GYM)
             let d = start()
             defer d.r.close()
-            d.carry("End of Gym", 0, 48)
+            let at = d.carry("End of Gym", 0, 48)
             assert d.shows("Gym, 18:00–19:45") && !d.shows("Gym, the old place")
-            d.drop()
+            d.drop(at)
             d.save()
             sent("longer", ["PATCH ${AT} [\"v1\"] {\"start\":{\"dateTime\":\"2027-01-05T17:00:00Z\"},\"end\":{\"dateTime\":\"2027-01-05T18:45:00Z\"}}"])
         } }
@@ -90,8 +91,8 @@ test "events that are not yours to change cannot be dragged" {
             Fake.add(ME, GYM.replace(r#""creator":{"email":"me@example.com"}"#, r#""creator":{"email":"sam@example.com"}"#))
             let d = start()
             defer d.r.close()
-            d.carry("Gym, 18:00–19:00", 1, 0)
-            d.drop()
+            let at = d.carry("Gym, 18:00–19:00", 1, 0)
+            d.drop(at)
             d.save()
             sent("nothing", [])
             assert d.shows("Gym, 18:00–19:00") && !d.shows("End of Gym")
@@ -179,8 +180,8 @@ test "a lost answer to a move ends in a question, and trying again moves it once
             Fake.add(ME, GYM)
             let d = start()
             defer d.r.close()
-            d.carry("Gym, 18:00–19:00", 1, 0)
-            d.drop()
+            let at = d.carry("Gym, 18:00–19:00", 1, 0)
+            d.drop(at)
             Fake.trouble([.LateArrival])
             d.save()
             assert d.says("It is not clear if “Gym” is changed.") && d.shows("Gym, 18:00–19:00")
@@ -190,29 +191,6 @@ test "a lost answer to a move ends in a question, and trying again moves it once
             assert d.shows("“Gym” is changed.") && !d.shows("Undo")
             d.load()
             assert d.titles() == ["Gym 2"]
-        } }
-    }
-}
-
-test "an event goes to another calendar with Google's own move, and back with Undo" {
-    provide { std.sys.Host, ui.WindowHost } {
-        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
-            Fake.calendars(r#"{"id":"me@example.com","summary":"Me","selected":true,"accessRole":"owner"},{"id":"family","summary":"Family","selected":true,"accessRole":"owner"}"#)
-            Fake.add(ME, GYM)
-            let d = start()
-            defer d.r.close()
-            d.click("Gym, 18:00–19:00")
-            d.click("Edit")
-            d.pick("Family")
-            d.click("Save")
-            d.save()
-            sent("move", ["POST me%40example.com/events/gym/move?destination=family&sendUpdates=none [\"v1\"] "])
-            assert Fake.all() == ["family gym confirmed Gym"] && d.all("Gym, 18:00–19:00").len() == 1
-            d.undo_key()
-            d.save()
-            assert Fake.all() == ["me@example.com gym confirmed Gym"] && d.all("Gym, 18:00–19:00").len() == 1
-            d.load()
-            assert d.all("Gym, 18:00–19:00").len() == 1
         } }
     }
 }
