@@ -320,7 +320,7 @@ test "the steps with the guest account work on the fake, and leave nothing behin
     provide { std.sys.Host } {
         let a = signed_in_trial()?
         let _ = try std.sys.Fs.make_dir_all("${a.folder}/guest")
-        let _ = try std.sys.write_text("${a.folder}/guest/logins", r#"[{"email":"guest@example.com","refresh":"g","picks":[]}]"#)
+        let _ = try std.sys.write_text("${a.folder}/guest/logins", r#"[{"email":"e@example.com","refresh":"g","picks":[]}]"#)
         let (code, said) = a.runs()
         a.must(code.contains("0") && said.contains("ok     the app: the guest answers Maybe with a note") && !said.contains("FAILED"), "every step works: ${code} ${said}")
         a.leaks_nothing(said)
