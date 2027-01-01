@@ -41,9 +41,11 @@ pub fn App.google_down(mut a: App) needs { std.sys.Host } {
     if a.google.take() is .Some(fd) { std.sys.Net.close_quiet(move fd) }
 }
 
-pub fn App.start(mut a: App) needs { std.sys.Host } {
+pub fn App.start(mut a: App) needs { std.sys.Host } { a.start_with("") }
+
+pub fn App.start_with(mut a: App, flag: str) needs { std.sys.Host } {
     let command = std.sys.command("/usr/bin/env")
-    command.args = ["TZ=Europe/Amsterdam", ".build/dcalendar", "--headless-daemon", "--sample", "fake-google", a.folder.clone(), "${a.port}"]
+    command.args = ["TZ=Europe/Amsterdam", ".build/dcalendar", "--headless-daemon", "--sample", "fake-google", a.folder.clone(), "${a.port}", flag.clone()]
     let started = try std.sys.spawn_io(command, std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Inherit, own_group: false, reset_sigpipe: true })
     let .Ok(child) = move started else { return }
     if std.mem.replace(mut a.program, .Some(move child)) is .Some(old) { old.abort() }

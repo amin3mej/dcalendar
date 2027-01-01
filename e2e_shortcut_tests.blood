@@ -18,6 +18,7 @@ priv fn keyboard(events: Vec<str>) -> App needs { std.sys.Host } fails { std.sys
     a.events("ana /work/ timeMin=2027-01-10", [item("Offsite", "2027-01-12T09:00:00+01:00", "2027-01-12T10:00:00+01:00", "${MEET}Offsite\"")])
     a.events("ana /home/ timeMin=2027-01-10", [item("Yoga", "2027-01-13T09:00:00+01:00", "2027-01-13T10:00:00+01:00", "")])
     a.events("ben /club/ timeMin=2027-01-10", [item("Match", "2027-01-14T19:00:00+01:00", "2027-01-14T20:00:00+01:00", "")])
+    a.write("whats-new.txt", "0.9.0 Something new.")
     a.start()
     a.sees("Dentist, 09:00–10:00")
     a.sees("Training, 19:00–20:00")
@@ -123,8 +124,10 @@ test "the labels show while Command is held, and go when it is released or anoth
 priv fn App.keeps_still(mut a: App, keys: Vec<str>, event: str, signs: Vec<str>) needs { std.sys.Host } {
     a.write("visited", "")
     for key in keys {
-        for (open, sign) in [("type /", "Close search"), ("Settings", "Close settings"), (event.clone(), "Copy link")] {
+        for (open, sign) in [("type /", "Close search"), ("Settings", "Close settings"), ("Dcalendar 0.9.0", "New in 0.9.0"), (event.clone(), "Copy link")] {
             if key == "type /" && open == "type /" { continue }
+            let news = open == "Dcalendar 0.9.0"
+            if news { a.tell("Settings") }
             a.tell(open)
             a.sees(sign)
             a.tell(key)
@@ -133,13 +136,14 @@ priv fn App.keeps_still(mut a: App, keys: Vec<str>, event: str, signs: Vec<str>)
             if open == "type /" && key.starts_with("type ") { a.must(a.read("screen").contains("/${key[5..6]}|"), "${why} is text") }
             a.tell("escape")
             a.loses(sign)
+            if news { a.tell("escape"); a.loses("Close settings") }
             for s in signs { a.must(a.shows(s), "${why} changes nothing, “${s}” stays") }
             a.must(!a.shows("Later months") && a.read("visited") == "", "${why} opens no panel and no call")
         }
     }
 }
 
-test "no key acts while the owner types, or behind search, Settings or the details" {
+test "no key acts while the owner types, or behind search, Settings, the news or the details" {
     provide { std.sys.Host } {
         let a = keyboard([meeting("Sync", "11:00", "12:00")])?
         a.keeps_still(["command j"], "Sync, 11:00–12:00", ["Sync, 11:00–12:00", "Dentist, 09:00–10:00", "Next week"])
@@ -160,11 +164,11 @@ priv fn leaves_another_week_alone(keys: Vec<str>) needs { std.sys.Host } fails {
     a.done()
 }
 
-test "G and / leave another week alone behind search, Settings and the details" {
+test "G and / leave another week alone behind search, Settings, the news and the details" {
     provide { std.sys.Host } { leaves_another_week_alone(["type g", "type G", "type /"])? }
 }
 
-test "T and M leave another week alone behind search, Settings and the details" {
+test "T and M leave another week alone behind search, Settings, the news and the details" {
     provide { std.sys.Host } { leaves_another_week_alone(["type t", "type m"])? }
 }
 
@@ -185,11 +189,11 @@ test "Command-comma opens Settings over search and the details, also while the o
     }
 }
 
-test "the arrow keys leave another week alone behind search, Settings and the details" {
+test "the arrow keys leave another week alone behind search, Settings, the news and the details" {
     provide { std.sys.Host } { leaves_another_week_alone(["left", "right"])? }
 }
 
-test "the keys of the calendars leave another week alone behind search, Settings and the details" {
+test "the keys of the calendars leave another week alone behind search, Settings, the news and the details" {
     provide { std.sys.Host } { leaves_another_week_alone(["option command 1", "option command 2", "option command 3"])? }
 }
 

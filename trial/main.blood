@@ -12,27 +12,30 @@ pub fn main() -> u8 {
     }
 }
 
-priv fn run(folder: str, args: Vec<str>) -> u8 needs { ui.WindowHost, std.tasks.Tasks, std.sys.Fs, std.sys.Stdio, dcalendar.Updates } {
+priv fn run(folder: str, args: Vec<str>) -> u8 needs { ui.WindowHost, std.tasks.Tasks, std.sys.Fs, std.sys.Stdio, std.sys.Clock, dcalendar.Updates } {
     let s = dcalendar.sample()
     s.version = dcalendar.Updates.version()
     s.update = dcalendar.update_state(args)
     let ready = std.sync.Channel.new<str>(0)
+    let checks = std.sync.Channel.new<bool>(0)
     let code: u8 = scope {
-        let updater = fork { dcalendar.watch_updates(ready) }
+        let updater = fork { dcalendar.watch_updates(ready, checks) }
         let r = ui.app.Runner.open<ui.app.Main, dcalendar.Msg>()
         defer r.close()
         let told = ""
         while r.next(mut s, shell, |_, s, mut v| { dcalendar.draw(s, mut v) }, dcalendar.on) {
-            dcalendar.take_update(mut s, ready)
+            dcalendar.take_update(mut s, ready, std.sys.Clock.now())
             let line = "UpdateTrial ${s.version} runs. ${if dcalendar.notice(s) is .Some(n) { n.0.clone() } else { "" }}"
             if line != told { std.sys.Stdio.eprintln(line); told = move line }
             if s.update is .Ready && (std.sys.Fs.exists("${folder}/go") ?? false) { let _ = r.send(mut s, ui.app.MAIN, .Restart, dcalendar.on) }
             r.invalidate(ui.app.MAIN)
         }
+        checks.close()
         updater.cancel()
         if r.has_open_error(ui.app.MAIN) { 2 } else { 0 }
     }
     ready.release()
+    checks.release()
     if s.chosen != "" { dcalendar.Updates.replace(s.chosen) }
     code
 }

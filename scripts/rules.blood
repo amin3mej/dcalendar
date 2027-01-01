@@ -118,7 +118,7 @@ pub fn main() -> u8 {
         let found: u64 = 0
         let files = std.os.args()
         for path in files {
-            if path.ends_with(".md") || path.ends_with(".png") || path.ends_with("package.lock") { continue }
+            if path.ends_with(".md") || path.ends_with(".txt") || path.ends_with(".png") || path.ends_with("package.lock") { continue }
             let read: Option<str> = try std.sys.Fs.read_text(path)
             let all = if read is .Some(text) { problems(path, text) } else { ["${path}:1: cannot be read"].to_vec() }
             for p in all { std.sys.Stdio.eprintln(p); found += 1 }
