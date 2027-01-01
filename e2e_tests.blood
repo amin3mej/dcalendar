@@ -633,6 +633,7 @@ test "summer time: events keep their time, and loaded weeks stay without a conne
         a.tell("right")
         a.sees("Summer, 10:00–11:00")
         a.sees("CEST")
+        a.sees("Mar – Apr")
         a.google_down()
         a.tell("left")
         a.sees("These events may be old.")
