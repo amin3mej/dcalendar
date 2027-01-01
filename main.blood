@@ -66,7 +66,7 @@ priv fn live(fakes: bool) -> u8 needs { ui.WindowHost, ui.desktop.Host, Safe, ht
         let outside = Outside {}
         tell_time(mut s, mut zone)
         while r.next(mut s, shell, |_, s, mut v| { draw(s, mut v) }, on) {
-            while news.try_recv() is .Ok(item) {
+            while outside.step is .Idle && news.try_recv() is .Ok(item) {
                 match move item {
                     .Visit { attempt, url } => if attempt == s.attempt && (try ui.desktop.open_url(url)) is .Err(_) {
                         let _ = signs.send(0)

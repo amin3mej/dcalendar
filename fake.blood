@@ -88,9 +88,9 @@ priv fn seen(scene: ui.Scene<Msg>) -> Vec<Seen> {
     out
 }
 
-priv const TURNS_TO_HANDLE_AND_DRAW: u64 = 3
+@derive(Copy, Eq) pub enum Step { Idle, Drawn, Posted, Handled, Shown }
 
-pub struct Outside { told: str = "", turns: u64 = 0 }
+pub struct Outside { told: str = "", step: Step = .Idle }
 
 pub fn from_outside(mut r: ui.app.Runner<ui.app.Main, Msg>, mut o: Outside) needs { ui.WindowHost, std.sys.Fs, std.sys.Clock } {
     std.time.sleep(std.time.millis(10))
@@ -104,13 +104,13 @@ pub fn from_outside(mut r: ui.app.Runner<ui.app.Main, Msg>, mut o: Outside) need
 
     let text = std.text.join(all.filter({ n => n.name != "" }).map({ n => "${n.name}|${n.state}|${n.x}|${n.y}|${n.w}|${n.h}" }), "\n")
     if text != o.told && (try std.sys.Fs.write("screen", std.bytes.of_str(text))).is_ok() { o.told = text }
-    if o.turns > 0 {
-        o.turns -= 1
-        if o.turns == 0 { std.sys.Fs.remove("order") catch { std.sys.IoError { .. } => r.request_quit() } }
-        return
-    }
+    let next = match o.step { .Idle => Step.Drawn, .Drawn => Step.Posted, .Posted => Step.Handled, .Handled => Step.Shown, .Shown => Step.Idle }
+    if o.step is .Shown { std.sys.Fs.remove("order") catch { std.sys.IoError { .. } => r.request_quit() } }
+    if o.step is .Posted | .Handled | .Shown { o.step = next; return }
 
     let order = std.sys.Fs.read_text("order") ?? return
+    if o.step is .Idle { o.step = next; return }
+    o.step = .Idle
     let key = match order { "left" => ui.engine.HOST_KEY_LEFT, "right" => ui.engine.HOST_KEY_RIGHT, "t" => 116, _ => 0 }
     if order == "quit" {
         r.request_quit()
@@ -124,5 +124,5 @@ pub fn from_outside(mut r: ui.app.Runner<ui.app.Main, Msg>, mut o: Outside) need
         let y = ((all[i].y + all[i].h / 2.0) * 16.0).to_i64()
         for kind in [3u64, 4u64, 5u64] { let _ = ui.WindowHost.post_event(host, kind, 0, x, y) }
     }
-    o.turns = TURNS_TO_HANDLE_AND_DRAW
+    o.step = next
 }
