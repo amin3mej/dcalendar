@@ -200,17 +200,18 @@ priv fn hit_row(s: State, q: Search, i: u64, mut v: ui.View<Msg>) {
     let h = q.hits[i]
     let past = i >= q.ahead
     let back = v.style(ui.Style { radius: 8.0, bg: if i == q.at { .Some(rgb(HOVER)) } else { .None }, hover_bg: .Some(rgb(HOVER)), pressed_bg: .Some(rgb(HOVER)) })
-    let bar = v.style(ui.Style { radius: 1.5, bg: .Some(rgb(ink_of(h.event, past, GRID).bar)) })
+    let c = ink_of(h.event, past, GRID)
+    let bar = v.style(if h.event.waits() { outline(h.event, c, ui.Style { radius: 2.0 }) } else { ui.Style { radius: 1.5, bg: .Some(rgb(c.bar)) } })
     let quiet = v.style(font(12.0, ui.FACE_REGULAR, SOFT))
     let date = std.time.civil_from_days(h.day)
     let year = if date.year == s.today.year { "" } else { ", ${date.year}" }
     let (_, hours) = when(h.day - h.event.day, h.event)
-    let line = "${short_day(date)}${year} · ${hours}${if h.event.declined { " · Declined" } else { "" }} · ${h.calendar}"
+    let line = "${short_day(date)}${year} · ${hours}${if answer_words(h.event) == "" { "" } else { " · ${answer_words(h.event)}" }} · ${h.calendar}"
     let room = SEARCH_W - 62.0 - if h.event.series != "" { 22.0 } else { 0.0 }
     v.row_ix(i, ui.Box { h: fixed(SEARCH_ROW), align: .Center, gap: 10.0, pad: ui.Insets.xy(10.0, 0.0), style: back }) { mut v =>
         v.on_click(.Pick(i))
         v.describe_label("${h.event.title}, ${line}")
-        v.rect("bar", ui.Box { w: fixed(3.0), h: fixed(28.0), style: bar })
+        v.rect("bar", ui.Box { w: fixed(if h.event.waits() { 5.0 } else { 3.0 }), h: fixed(28.0), style: bar })
         v.col("words", ui.Box { h: .Hug, gap: 2.0 }) { mut v =>
             name_of(h.event, "title", fitted(h.event.title, 13.5, ui.FACE_SEMIBOLD, room, mut v), 13.5, ui.FACE_SEMIBOLD, if h.event.declined { SOFT } else if past { TEXT_2 } else { TEXT }, mut v)
             v.text("line", fitted(line, 12.0, ui.FACE_REGULAR, room, mut v), quiet)

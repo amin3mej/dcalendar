@@ -186,6 +186,7 @@ Pictures: `events-answers`, `events-answers-week-dark`, `events-answers-week-lig
 | Not answered | no tint, 1 wide outline in the bar color | ring of 8, 1.5 wide | bar as an outline, "Not answered" |
 | Declined | no box, past bar color, title `HOUR`, medium, struck through, on one line | past dot, title struck through | past bar, struck through, "Declined" |
 
+- The outline, the ring and the half dot use the `check` color of the event. It is the bar color, a little stronger in light mode, so that a thin line stays easy to see. An open event under 15 minutes has a box of 12, or the outline would run through its title. A whole day with Maybe has the bar in pieces at its left end.
 - A declined event has no Join and no reminder, is never the next event, and does not count as busy. Open and Maybe keep Join.
 - Where Blood cannot strike text through, draw a 1 high rect as wide as the measured title.
 - Details: Yes, Maybe, No below the calendar, 30 high. A click answers at once. A note is written first and goes with the answer to the organizer.
