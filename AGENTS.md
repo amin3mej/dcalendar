@@ -11,7 +11,7 @@ A simple calendar for one person, written in [Blood](https://github.com/anomalyc
 ```sh
 export PATH="$HOME/.blood/bin:$PATH"
 scripts/check          # types, lint, tests, build, and a picture of the real app
-.build/dcalendar             # the sample week; `--sample busy|panel|settings|settings-empty|settings-many|settings-copied|settings-nameless|details-guests|settings-removed|start|waiting|offline|unloaded|unreadable|signed-out|mini|month|month-full|month-details|month-long|month-long-offline|month-panel|month-part|month-loading|month-offline|month-signed-out|search|search-month|search-many|search-open|search-none|search-part|search-offline|create|create-more|create-month|create-calendars|create-days|create-failed|create-clock|delete|deleted|unsure` shows other states. It follows the Mac; `--headless-render FILE` makes a dark picture, and a light one with `--light`
+.build/dcalendar             # the sample week; `--sample busy|panel|settings|settings-empty|settings-many|settings-copied|settings-nameless|details-guests|settings-removed|start|waiting|offline|unloaded|unreadable|signed-out|mini|month|month-full|month-details|month-long|month-long-offline|month-panel|month-part|month-loading|month-offline|month-signed-out|search|search-month|search-many|search-open|search-none|search-part|search-offline|update|update-failed|keys|keys-month|keys-panel|create|create-more|create-month|create-calendars|create-days|create-failed|create-clock|delete|deleted|unsure` shows other states. It follows the Mac; `--headless-render FILE` makes a dark picture, and a light one with `--light`
 scripts/check-lock     # proves that a build outside /Applications never asks for the real logins
 scripts/try-google     # tests the real Google with a test calendar. It opens the browser, so ask the owner first
 scripts/app            # build .build/Dcalendar.app, with the icon and the number in the Dock
@@ -30,6 +30,7 @@ scripts/check-release  # proves `scripts/release` with a local copy of the repos
 - `people.blood`: the names of guests: asks Google for contacts, and decides which name shows and if it is proven
 - `search.blood`: the search panel, its results and the jump to an event
 - `search_google.blood`: asks Google for matching events
+- `shortcuts.blood`: every key of the week and the month, when they work, and the labels that show while Command is held
 - `settings.blood`: the Settings panel: add and remove Google accounts, show and hide calendars
 - `google.blood`: reads calendars and events
 - `write.blood`: every request that changes a calendar. It changes only the exact version that the owner saw. After a lost answer it reads, and then repeats only the very same request
@@ -41,12 +42,12 @@ scripts/check-release  # proves `scripts/release` with a local copy of the repos
 - `update.blood`: takes a new version, and goes back to the old one when it does not start
 - `trial/`: the small program that `scripts/check-update` updates. It has no Keychain code
 - `theme.blood`: every color, dark and light, and how a Google color becomes one of ours
-- `look.m`: tells whether the Mac is light or dark, and wakes the window when that changes
+- `look.m`: tells whether the Mac is light or dark, and wakes the window when that changes. It also tells whether Command is held
 - `sample.blood`: the sample week from the design, and harder cases
 - `sample_month.blood`: the sample month from the design, and harder cases
 - `sample_search.blood`: the search panel with sample events
 - `fake.blood`: the fake Google, logins, files, clock and browser behind `.build/dcalendar --headless-daemon --sample fake-google <folder> <port>`. It opens no window and cannot reach real data. Always keep `--sample` in it: an older build without the fakes then shows the sample week, not the real one
-- `e2e_tests.blood`: starts the built app with those fakes, and clicks and reads it from outside. `e2e_search_tests.blood` does the same for search, `e2e_guest_tests.blood` for the names of guests. `e2e_driver_tests.blood` has the fake Google and the clicks for all of them
+- `e2e_tests.blood`: starts the built app with those fakes, and clicks and reads it from outside. `e2e_search_tests.blood` does the same for search, `e2e_shortcut_tests.blood` for the keys, `e2e_guest_tests.blood` for the names of guests. `e2e_driver_tests.blood` has the fake Google and the clicks for all
 - `scripts/rules.blood`: fails on comments, long files and colors outside `theme.blood`
 - `scripts/contrast.blood`: fails on text and icons that are hard to read on their background, in dark or light. New pairs go in its list
 - `scripts/toolchain`: installs the pinned Blood for CI. A new version needs its hashes there

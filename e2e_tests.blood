@@ -591,7 +591,7 @@ test "create and Undo in the built app, where a new version waits, and every cha
         a.sees("Created “Coffee”.")
         a.must(!a.shows("is ready"), "an event that can be undone hides the new version")
         a.sees("Coffee, 10:30–11:00")
-        a.tell("command-z")
+        a.tell("command z")
         a.sees("Deleted “Coffee”.")
         a.loses("Coffee, 10:30–11:00")
         a.write("now", "2027-01-06T09:20:11Z")
