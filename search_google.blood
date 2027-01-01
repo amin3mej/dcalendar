@@ -11,7 +11,7 @@ pub struct Hits { found: Vec<Hit> = [], failed: Vec<str> = [], more: bool = fals
 
 pub struct Asked { id: u64, login: Login, calendars: Vec<Calendar> }
 
-pub struct Query { number: u64, text: str, today: i64, accounts: Vec<Asked> }
+pub struct Query { number: u64, words: Vec<str>, today: i64, accounts: Vec<Asked> }
 
 priv fn hit_of(item: EventItem, login: Login, c: Calendar) -> Option<Hit> needs { std.sys.Clock } {
     let written = if item.start.date != "" { item.start.date.clone() } else { item.start.date_time.split("T")[0].clone() }
@@ -27,26 +27,26 @@ priv fn search_calendars(token: str, query: Query, a: Asked) -> Hits needs { htt
     let from = std.time.format_date(std.time.civil_from_days(query.today - DAYS_BACK))
     let to = std.time.format_date(std.time.civil_from_days(query.today + DAYS_AHEAD))
     let hits = Hits {}
-    let open: Vec<(u64, str)> = []
-    for i in 0..a.calendars.len() { open.push((i, "")) }
+    let open: Vec<(u64, str, str)> = []
+    for word in query.words { for i in 0..a.calendars.len() { open.push((i, word.clone(), "")) } }
     for _ in 0..ROUNDS {
         if open.len() == 0 { break }
         let asks: Vec<http.ClientRequest> = []
-        for (i, next) in open {
-            asks.push(get("${API}/calendars/${part(a.calendars[i].id)}/events?q=${part(query.text)}&singleEvents=true&orderBy=startTime&maxResults=2500&maxAttendees=1&timeMin=${from}T00:00:00Z&timeMax=${to}T00:00:00Z&fields=${part(PARTS)}&pageToken=${part(next)}", token)?)
+        for (i, word, next) in open {
+            asks.push(get("${API}/calendars/${part(a.calendars[i].id)}/events?q=${part(word)}&singleEvents=true&orderBy=startTime&maxResults=2500&maxAttendees=1&timeMin=${from}T00:00:00Z&timeMax=${to}T00:00:00Z&fields=${part(PARTS)}&pageToken=${part(next)}", token)?)
         }
         let replies = http.Client.execute_all(asks, 6)
-        let more: Vec<(u64, str)> = []
+        let more: Vec<(u64, str, str)> = []
         let at: u64 = 0
         for reply in move replies {
-            let (i, _) = open[at].clone()
+            let (i, word, _) = open[at].clone()
             at += 1
             match try page_of(move reply) {
                 .Ok(got) => {
                     for item in got.items { if hit_of(item, a.login, a.calendars[i]) is .Some(hit) { hits.found.push(hit.clone()) } }
-                    if got.next_page_token != "" { more.push((i, got.next_page_token.clone())) }
+                    if got.next_page_token != "" { more.push((i, word, got.next_page_token.clone())) }
                 }
-                .Err(.Google { .. }) => hits.failed.push(a.calendars[i].name.clone())
+                .Err(.Google { .. }) => if !hits.failed.contains(a.calendars[i].name) { hits.failed.push(a.calendars[i].name.clone()) }
                 .Err(p) => fail p
             }
         }

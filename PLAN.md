@@ -25,6 +25,12 @@ The Mac week view works, light or dark as the Mac is, with real Google calendars
 - While you drag in the grid, it does not scroll by itself.
 - Changing "this and all following" events of a repeated event is left out. Google needs two separate changes for it.
 - Tinted and clear Dock icons show as light or dark. Draw them when the owner uses that style.
+- The names of guests stay in memory and load again every hour and after each start. Nothing of them is saved.
+- The app reads at most 10,000 people from each list: your contacts, other contacts and the directory. In a larger company some names are missing. Ask Google for single addresses then.
+- An account that refused the contacts keeps a quiet "Sign in again to see names of guests" in Settings.
+- Search asks Google for the addresses of people whose name matches, if they are five or fewer. With more, it finds them by name only in loaded weeks.
+- Search asks every account for people from the contacts of all accounts, because the owner wants that. So the address of a private contact also goes to Google with the login of the work account.
+- When an admin blocks the contacts, Google refuses the whole sign-in on its own page and tells the app nothing. After Cancel, the line offers a sign-in without names.
 - Search looks two years back and one year ahead. It asks Google once for each shown calendar after a pause of 0.3 seconds in typing.
 - Google does not document how it matches parts of words. Parts of words are only sure to match in weeks that are already loaded. Try it with a real calendar before changing this.
 - Search shows at most 50 coming and 50 past events.
@@ -64,7 +70,10 @@ No timers or automatic replies until the owner says so.
 - Google only allows "In production" with a public home page, a privacy page and their domain on the Branding page. Ours are https://calendar.djawadi.dev/ and https://calendar.djawadi.dev/privacy. Keep them true when the app changes what it does with Google data.
 - The two pages live in `site/public`. Cloudflare hosts them as the Worker `dcalendar-site`, which only has static files and is free. To publish a change, run `npx wrangler deploy` in `site`. It asks for a Cloudflare login the first time.
 - Logins made in "Testing" can still end after 7 days. Sign in once more with each account to replace them.
-- "Data access" in the project lists no permissions, on purpose. Google asks for a verification when a sensitive permission is added there, and sign-in works without the list. The owner is the only user, so the "not verified" warning is fine. The empty list does not mean that the app has no access: it asks for its two read permissions at sign-in. Writing will need a new consent from each account.
+- "Data access" in the project lists no permissions, on purpose. Google asks for a verification when a sensitive permission is added there, and sign-in works without the list. The owner is the only user, so the "not verified" warning is fine. The empty list does not mean that the app has no access: at sign-in it asks for the list of calendars, for changing events, and for the three read permissions for names. A login from before needs one new sign-in, which gives all of them.
+- Names of guests come from the People API, which is switched on in the project since 2027-01-01. Google names no price for it, and the project has no billing account. It has the same terms as the Calendar API and allows 60 reads a minute for each user (Google Cloud console, "Quotas"). The app reads with `contacts.readonly` (own contacts), `contacts.other.readonly` (people the owner wrote with) and `directory.readonly` (the company of a work account). No single permission gives all three, and none of them can write.
+- None of the three is on Google's list of restricted permissions. They stay out of "Data access" too: after the switch, the console still says that no verification is required.
+- A company's admin decides if other apps may read the directory ("External Directory Sharing"). When it is off, names come from the contacts only.
 - "Personal" projects allow only the account that created them, and this cannot be changed later. They do not fit several accounts.
 - A work account may need its admin to allow the app.
 - Always set `sendUpdates` when an event changes. It decides whether guests get an email.
