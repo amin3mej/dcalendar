@@ -360,6 +360,92 @@ test "Undo while Edit is open leaves the typed text on the version that Undo mad
     }
 }
 
+test "while Google's answer is missing, the event itself looks neither saved nor gone, in the week and in the month" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, GYM)
+            let d = start()
+            defer d.r.close()
+            d.delete("Gym, 18:00–19:00")
+            assert !d.says("not clear") && !d.says("Gym, 18:00–19:00")
+            Fake.trouble([.LateArrival])
+            d.save()
+            assert d.shows("Gym, 18:00–19:00, not clear") && d.shows("18:00–19:00 · not clear")
+            d.load()
+            assert d.all("Gym, 18:00–19:00, not clear").len() == 1
+            d.click("Gym, 18:00–19:00, not clear")
+            assert d.shows("Close") && !d.shows("More")
+            d.type_key(ui.engine.HOST_KEY_ESCAPE)
+            d.click("Month")
+            d.load()
+            assert d.shows("Gym, 18:00–19:00, not clear")
+            d.click("Week")
+            d.click("Set aside")
+            assert d.shows("Gym, 18:00–19:00") && !d.says("Gym, 18:00–19:00, not clear")
+            d.drop(d.carry("Gym, 18:00–19:00", 2, -120))
+            assert d.shows("Gym, 16:00–17:00") && !d.says(", not clear")
+            Fake.trouble([.LostAnswer, .NoConnection])
+            d.save()
+            assert d.shows("Gym, 16:00–17:00, not clear") && d.shows("Gym, the old place")
+            d.click("Try again")
+            d.save()
+            assert d.shows("Gym, 16:00–17:00") && !d.says(", not clear") && !d.shows("Gym, the old place")
+        } }
+    }
+}
+
+test "a kept edit never replaces what somebody else wrote, also after you drag the event" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, GYM)
+            let d = start()
+            defer d.r.close()
+            d.click("Gym, 18:00–19:00")
+            d.click("Edit")
+            d.replace("Title", "Swim")
+            d.pull(3, 700, 700)
+            assert d.s.edit.unsaved.len() == 1
+            Fake.change("gym", r#"{"summary":"Gym with Maya","description":"Hall 2"}"#)
+            d.load()
+            d.drop(d.carry("Gym with Maya, 18:00–19:00", 1, -360))
+            d.save()
+            d.s.edit.now_s += 20
+            let_undo_end(mut d.s)
+            d.settle()
+            d.click("Open")
+            let _ = Fake.sent()
+            d.click("Save")
+            d.save()
+            assert Fake.shows("gym").contains("Gym with Maya") && d.says("This event changed in Google. Save puts your changes into the new version.")
+            assert d.s.edit.draft is .Some(x) && x.title == "Swim" && x.notes == "Hall 2" && x.from == "12:00"
+        } }
+    }
+}
+
+test "Escape while you pull a half-typed event to another time puts back the time and keeps the text" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = start()
+            defer d.r.close()
+            d.pull(3, 965, 965)
+            d.write_text("Coffee with Sam")
+            let (x, y) = (column(1), d.grid_top() + y_of(700))
+            d.post(ui.engine.EV_MOVE, 0, (x * 16.0).to_i64(), (y * 16.0).to_i64())
+            d.post(ui.engine.EV_DOWN, 0, (x * 16.0).to_i64(), (y * 16.0).to_i64())
+            d.settle()
+            d.post(ui.engine.EV_MOVE, 0, (x * 16.0).to_i64(), ((y + 60.0) * 16.0).to_i64())
+            d.settle()
+            assert d.s.edit.draft is .Some(a) && a.day == d.s.first() + 1
+            d.type_key(ui.engine.HOST_KEY_ESCAPE)
+            d.drop((x, y + 90.0))
+            assert d.s.edit.draft is .Some(b) && b.title == "Coffee with Sam" && b.day == d.s.first() + 3 && b.start == 960 && b.end == 990 && d.shows("Create")
+            d.type_key(ui.engine.HOST_KEY_ENTER)
+            d.save()
+            sent("the first time", [coffee()])
+        } }
+    }
+}
+
 priv layer NewYork: std.sys.Clock {
     fn now() -> u64 { 0 }
     fn wall() -> std.time.Timestamp { std.time.Timestamp { ns: 0 } }

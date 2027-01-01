@@ -187,7 +187,7 @@ priv fn all_day(s: State, events: Vec<Event>, mut v: ui.View<Msg>) {
             let e = events[which[k]]
             let (first, last) = spans[k]
             let c = ink(e.color ?? PLAIN, e.past(s.now()))
-            let card = if e.id == GHOST { ui.StyleId.none() } else { v.style(ui.Style { radius: 6.0, bg: .Some(rgb(c.fill)), pad: ui.Insets.xy(11.0, 0.0), clip_children: true }) }
+            let card = if e.id == GHOST || !(e.doubt is .None) { ui.StyleId.none() } else { v.style(ui.Style { radius: 6.0, bg: .Some(rgb(c.fill)), pad: ui.Insets.xy(11.0, 0.0), clip_children: true }) }
             let title = v.style(font(13.0, ui.FACE_MEDIUM, c.title))
             let w = (last - first).to_f32() * day_w - 8.5
             let birthday = e.kind is .Birthday
@@ -197,6 +197,7 @@ priv fn all_day(s: State, events: Vec<Event>, mut v: ui.View<Msg>) {
                     v.on_click(.Details { id: e.id.clone(), day: 0 })
                     if e.simple && e.id != HELD { grip(e.id, 0, .All, day_w, mut v) }
                     if e.id == GHOST { ghost(e, w, 24.0, mut v); return }
+                    if !(e.doubt is .None) { unclear(e, w, 24.0, mut v); return }
                     v.describe_label(e.title)
                     if birthday { symbol(mut v, "i", "birthday.cake", 14.0, 12.0, c.title) }
                     v.text("t", name, title)
@@ -214,6 +215,7 @@ pub fn part_of(e: Event, d: i64) -> Option<(i64, i64)> {
 }
 
 priv fn event(e: Event, w: f32, drop: f32, len: i64, now: i64, today: bool, tight: bool, mut v: ui.View<Msg>) {
+    if !(e.doubt is .None) { unclear(e, w, std.num.max(y_of(len) - 1.0, 12.0), mut v); return }
     let past = e.past(now)
     let c = ink(e.color ?? PLAIN, past)
     if len < 15 { return tiny(e, c, w, drop, len, mut v) }

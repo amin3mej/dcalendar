@@ -22,6 +22,7 @@ The Mac week view works, light or dark as the Mac is, with real Google calendars
 - Notes are one line in the form. Notes with more lines or with formatting can only be changed in Google Calendar.
 - An event cannot change to another calendar. Google documents no check of the version for that.
 - Dragging works in the week, not in the month. For another week, use Edit.
+- For an event of a day or longer, the form does not show the last day, and a new end time stays on that last day. Drag the edge in the week to make it shorter.
 - While you drag in the grid, it does not scroll by itself.
 - Changing "this and all following" events of a repeated event is left out. Google needs two separate changes for it.
 - Tinted and clear Dock icons show as light or dark. Draw them when the owner uses that style.
@@ -52,6 +53,9 @@ The Mac week view works, light or dark as the Mac is, with real Google calendars
 - Updates are refused when Apple gives the developer certificate another name. An agent then installs once by hand.
 - A message that Google signed an account out comes before a new version, so the new version waits until the owner signs in again.
 - What is new waits for a quiet moment, so without a connection it opens only when Google answers again.
+- A release on GitHub with a wrong signature is never offered, but the app downloads it again every hour, about 12 MB, until a good one replaces it.
+- After the first version from GitHub is installed, the app refuses versions signed on a Mac. When downloads fail then, an agent puts the app from the GitHub release into the update folder, under its version number.
+- Versions from GitHub are not notarized by Apple. The app's own updates don't need it. A download with a browser, for a second Mac, does.
 - A later version cannot correct a line about an older one, because the lines are in the git tags.
 - On GitHub, a pull request that changes only documents skips the `app` check, and such a push to `main` starts no check.
 - `scripts/try-google` ends with 0 when every step worked, 1 when one failed, and 3 when it could not run: no connection, Google is down, or the test login ended. Only 1 is a mistake in the app.
