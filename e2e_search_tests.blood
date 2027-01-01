@@ -359,3 +359,20 @@ test "unusual characters reach Google as they were typed" {
         a.done()
     }
 }
+
+test "a restart for a new version does not wait for a search" {
+    provide { std.sys.Host } {
+        let a = library()?
+        a.opens()
+        a.write("offer", "0.10.0")
+        a.sees("Dcalendar 0.10.0 is ready.")
+        a.hold = "/home/ q=demo"
+        a.finds("demo")
+        a.holds()
+        a.write("order", "Restart")
+        a.hangs_up()
+        if a.read("replaced") == "" { a.write("order", "Restart") }
+        a.gives("replaced", "0.10.0")
+        a.done()
+    }
+}

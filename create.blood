@@ -63,7 +63,7 @@ priv fn choices(s: State) -> Vec<(str, Calendar)> {
     out
 }
 
-priv fn home(s: State) -> Option<(str, str)> {
+priv fn usual_calendar(s: State) -> Option<(str, str)> {
     let all = choices(s)
     for (email, c) in all { if s.edit.last_email == email && s.edit.last_calendar == c.id { return .Some((email.clone(), c.id.clone())) } }
     for (email, c) in all { if c.id == email { return .Some((email.clone(), c.id.clone())) } }
@@ -91,7 +91,7 @@ priv fn begin(mut s: State, day: i64, start: i64, end: i64, whole: bool) -> bool
         s.edit.draft = .Some(Draft { whole, ..d.clone().at(day, start, end) })
         return true
     }
-    let .Some((email, calendar)) = home(s) else {
+    let .Some((email, calendar)) = usual_calendar(s) else {
         s.edit.say(if s.accounts.any({ a => a.calendars.len() > 0 }) { "None of the calendars you show can be changed." } else { "Your calendars are not loaded yet." })
         return false
     }

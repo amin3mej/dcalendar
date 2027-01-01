@@ -1,6 +1,5 @@
 Package {
     name: "dcalendar"
-    version: "0.3.0"
     entry: "dcalendar.main"
     caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio]
     test_caps: [.Tty]

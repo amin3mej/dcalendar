@@ -17,7 +17,7 @@ priv fn page_text(path: str, token: str) -> str needs { http.Client } fails { Pr
     std.text.from_utf8_lossy(plain_call(.Get, path, token, "")?.bytes())
 }
 
-priv fn saved_etag(got: Outcome) -> str { match got { .Saved { etag } => etag.clone(), .Now { event } => event.etag.clone(), _ => "" } }
+priv fn saved_etag(got: Verdict) -> str { match got { .Saved { etag } => etag.clone(), .Now { event } => event.etag.clone(), _ => "" } }
 
 pub fn trial_steps(client: Client, calendar: str, seed: str, mut token: Option<Token>) -> bool needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Problem } {
     let value = (token ?? return false).value.clone()

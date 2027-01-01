@@ -15,6 +15,9 @@ scripts/check          # types, lint, tests, build, and a picture of the real ap
 scripts/check-lock     # proves that a build outside /Applications never asks for the real logins
 scripts/try-google     # tests the real Google with a test calendar. It opens the browser, so ask the owner first
 scripts/app            # build .build/Dcalendar.app, with the icon and the number in the Dock
+scripts/release patch  # after a merge: build `main`, tag it, and offer it to the installed app; `minor` for a new feature
+scripts/check-update   # proves the updater with test copies and sample data, needs scripts/app first
+scripts/check-release  # proves `scripts/release` with a local copy of the repository, needs scripts/app first
 ```
 
 ## Map
@@ -34,6 +37,8 @@ scripts/app            # build .build/Dcalendar.app, with the icon and the numbe
 - `google_trial.blood` and `google_trial/`: the test program for a real Google test calendar. It opens the browser, so ask the owner first. It has its own login, which is never saved
 - `signin.blood`: Google sign-in in the browser
 - `keychain.blood`: the saved logins
+- `update.blood`: takes a new version, and goes back to the old one when it does not start
+- `trial/`: the small program that `scripts/check-update` updates. It has no Keychain code
 - `theme.blood`: every color, dark and light, and how a Google color becomes one of ours
 - `look.m`: tells whether the Mac is light or dark, and wakes the window when that changes
 - `sample.blood`: the sample week from the design, and harder cases
@@ -61,10 +66,14 @@ scripts/app            # build .build/Dcalendar.app, with the icon and the numbe
 - Every task is its own branch and pull request. Never push to `main`. Use the skills `file-pr`, `babysit-pr`, `leaving-pr-comments` and `takeover`.
 - Never start the live app, because macOS then asks the owner for a password. Use `--sample` and `--headless-render`. Do not take over the owner's screen, mouse or keyboard.
 - Run `scripts/check` once before you push. Do not repeat checks that passed.
+- A script deletes only what it made itself. Keep the answer of `mktemp` in its own line and check it before `cd` or a `trap`: in `/bin/sh`, `cd ""` stays in the checkout.
 - Never switch off a check or a rule to make it pass. Ask the owner.
 - Pictures and commits use sample data only. Never real events, names or accounts, and never a login, a token or the Google client file.
 - No comments of any kind in code: no `//`, `///`, `#`, `<!-- -->` or `shortcut:`. Only a shebang is allowed. This wins over the `ponytail` skill. Known limits go in the list in [PLAN.md](PLAN.md).
 - Only `/Applications/Dcalendar.app` uses the real calendar and logins. Every other build shows the sample week or the fakes of the tests, whatever options it gets.
+- The version number lives only in the git tags (`v0.2.0`). `scripts/release` raises it, so never write it in a file or a pull request.
+- The agent that merges runs `scripts/release` after the merge, from any checkout. It builds `main` from GitHub in a folder of its own. Nobody copies an app into /Applications by hand.
+- The app restarts only after a click on Restart, and that button hides while something is being saved or can be undone. Work that saves in a new way must raise `saving` in `state.blood`, like the logins do.
 - No color outside `theme.blood`. No file over 800 lines.
 - A visible change and its new comparison with the design belong in the same branch.
 - Blood is pinned in `workspace.blood`. It is pre-alpha and breaks between versions, so upgrade it only as its own task.

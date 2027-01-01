@@ -1,7 +1,9 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")/.."
-work=$(cd "$(mktemp -d)" && pwd -P)
+made=$(mktemp -d)
+[ -d "$made" ]
+work=$(cd "$made" && pwd -P)
 program=Contents/MacOS/Dcalendar
 running() { pgrep -f "^$work/$1.*/$program" || true; }
 trap 'for pid in $(running ""); do kill -9 "$pid"; done; rm -rf "$work"' EXIT
@@ -56,6 +58,7 @@ clang -w -dynamiclib "$work/fake.c" -framework Security -framework CoreFoundatio
 signer=$(git config dcalendar.identity || security find-identity -v -p codesigning | awk '/"Apple Development: / { print $2 }')
 ditto .build/Dcalendar.app "$work/source"
 plutil -remove NSDockTilePlugIn "$work/source/Contents/Info.plist"
+plutil -replace CFBundleIdentifier -string "dev.djawadi.dcalendar.test.$$" "$work/source/Contents/Info.plist"
 LC_ALL=C perl -pi -e 's/google-logins/sample-logins/g' "$work/source/$program"
 if LC_ALL=C grep -aq google-logins "$work/source/$program"; then echo "The test could reach the real logins." >&2; exit 1; fi
 codesign --force --sign "${signer:--}" "$work/source" 2>/dev/null
@@ -68,7 +71,7 @@ asks() {
     ln -s "$work/$name/Dcalendar.app" "$work/$name/link.app"
     log="$work/$name/log"
     : > "$log"; : > "$work/$name/said"
-    open -gn --stderr "$work/$name/said" --env DYLD_INSERT_LIBRARIES="$work/fake.dylib" --env FAKE_LOG="$log" ${fake:+--env "$fake"} "$work/$name/$start" "$@"
+    open -gn --stderr "$work/$name/said" --env HOME="$work/$name" --env DYLD_INSERT_LIBRARIES="$work/fake.dylib" --env FAKE_LOG="$log" ${fake:+--env "$fake"} "$work/$name/$start" "$@"
     n=0
     until grep -q '^asked' "$log" || grep -q 'shows sample data' "$work/$name/said"; do
         n=$((n + 1)); [ $n -lt 100 ] || { echo "$name: FAILED, no result after 20 seconds" >&2; exit 1; }

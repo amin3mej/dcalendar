@@ -37,6 +37,10 @@ The Mac week view works, light or dark as the Mac is, with real Google calendars
 - Blood keeps its Keychain service off workers, so `keychain.blood` declares the same C functions itself.
 - Blood cannot add an item to the macOS app menu, so Settings has only the gear and Command-comma.
 - Undo after removing an account ends at the next action. Give it more time if that is too short.
+- If the Mac turns off between the swap to a new version and its first window, and that version is broken too, an agent has to put the old one back. It is in `~/Library/Application Support/Dcalendar/Update/spare`.
+- The old version comes back only when the new one opens no window within 45 seconds. Other faults need a new release.
+- Updates are refused when Apple gives the developer certificate another name. An agent then installs once by hand.
+- A message that Google signed an account out comes before a new version, so the new version waits until the owner signs in again.
 
 ## The process
 Add the next stage only when the current one rarely needs correction.

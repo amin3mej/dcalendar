@@ -170,7 +170,7 @@ pub fn next_job(mut s: State) -> Option<Job> needs { std.sys.Clock } {
 
 priv const SIGN_IN_MORE: str = "Sign in once more, so that Dcalendar may change events."
 
-priv fn open_question(c: Change, got: Outcome) -> str {
+priv fn open_question(c: Change, got: Verdict) -> str {
     match got {
         .Unsure { why } => if why == "" { "No answer from Google." } else { why.clone() }
         .Refused { why } => if c.lost { why.clone() } else { "" }
@@ -180,7 +180,7 @@ priv fn open_question(c: Change, got: Outcome) -> str {
     }
 }
 
-pub fn google_answered(mut s: State, move got: Outcome) {
+pub fn google_answered(mut s: State, move got: Verdict) {
     let .Some(c) = s.edit.now.clone() else { return }
     if !c.sent || c.unsure != "" { return }
     if got is .Refused { why } && why == SIGNED_OUT { for a in mut s.accounts { if a.login.email == c.email { a.problem = .SignedOut } } }
