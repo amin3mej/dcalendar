@@ -17,6 +17,8 @@ int32_t dcalendar_look_light(void) {
     return [name isEqualToString:NSAppearanceNameAqua];
 }
 
+int32_t dcalendar_look_command(void) { return (NSEvent.modifierFlags & NSEventModifierFlagCommand) != 0; }
+
 void dcalendar_look_watch(uint64_t window) {
     static DcalendarLook *look;
     if (!look) {

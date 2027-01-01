@@ -1,12 +1,11 @@
 # Plan
 
 ## Where we are
-The Mac week view works, light or dark as the Mac is, with real Google calendars, from more than one account. The month view and the mini month work too. Settings adds and removes accounts and remembers which calendars you show. Search finds events in every account. Day and create are drawn but do nothing yet.
+The Mac week view works, light or dark as the Mac is, with real Google calendars, from more than one account. The month view and the mini month work too. Settings adds and removes accounts and remembers which calendars you show. Search finds events in every account. Keys work in the week and in the month, and holding Command shows them. Day and create are drawn but do nothing yet.
 
 ## Next
-1. Event details, create, edit, move, Undo. Edit also adds "Repeats" and the reminder to the details.
-2. All shortcuts.
-3. iPhone.
+1. Event details, create, edit, move, Undo, with the key Command-Z. Edit also adds "Repeats" and the reminder to the details.
+2. iPhone.
 
 ## Known limits
 - One account loads at a time. Give each its own worker if several accounts make a week feel slow.
@@ -27,6 +26,9 @@ The Mac week view works, light or dark as the Mac is, with real Google calendars
 - Blood only wraps text, so the app shortens a long title itself.
 - Blood keeps its Keychain service off workers, so `keychain.blood` declares the same C functions itself.
 - Blood cannot add an item to the macOS app menu, so Settings has only the gear and Command-comma.
+- Single letters do not work as keys with a keyboard layout without these letters. Add the other letters in `shortcuts.blood` if that gets in the way.
+- Only the first nine calendars, in the order of the panel, have a key.
+- A key that is held down repeats, because Blood does not tell the app about it. Only Command-J waits: two seconds without a press for the same call.
 - Undo after removing an account ends at the next action. Give it more time if that is too short.
 - If the Mac turns off between the swap to a new version and its first window, and that version is broken too, an agent has to put the old one back. It is in `~/Library/Application Support/Dcalendar/Update/spare`.
 - The old version comes back only when the new one opens no window within 45 seconds. Other faults need a new release.
