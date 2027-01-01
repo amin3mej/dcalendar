@@ -98,16 +98,16 @@ test "one sign-in is enough for many runs, and a run leaves only two empty test 
         let twice = a.browser("code=hidden-code", true)
         a.says_all(twice, ["Nothing was saved. This is already the other test account."])
         let _ = a.ends()
-        a.on("/calendarList/primary", 200, r#"{"id":"guest@example.com"}"#)
-        a.on("calendarList?", 200, r#"{"items":[{"id":"guest@example.com"}]}"#)
-        a.on("guest%40example.com/events?", 200, r#"{"items":[]}"#)
+        a.on("/calendarList/primary", 200, r#"{"id":"e@example.com"}"#)
+        a.on("calendarList?", 200, r#"{"items":[{"id":"e@example.com"}]}"#)
+        a.on("/e%40example.com/events?", 200, r#"{"items":[]}"#)
         a.write("visited", "")
         a.launch(["sign-in", "guest", "--the-owner-said-yes"])
         a.gives("visited", "state")
-        a.says_all(a.browser("code=hidden-code", true), ["Done. The login of the guest account is saved on this Mac.", "guest@example.com"])
+        a.says_all(a.browser("code=hidden-code", true), ["Done. The login of the guest account is saved on this Mac.", "e@example.com"])
         let _ = a.ends()
         let guest = std.sys.Fs.read_text("${a.folder}/guest/logins") ?? ""
-        a.must(guest.contains("guest@example.com") && !a.kept("logins").contains("guest"), "the second account has its own file")
+        a.must(guest.contains("\"e@example.com") && !a.kept("logins").contains("guest"), "the second account has its own file")
         a.routes.clear()
         a.write("visited", "")
         for _ in 0..2 {
@@ -119,7 +119,8 @@ test "one sign-in is enough for many runs, and a run leaves only two empty test 
         a.must(a.read("visited") == "", "a run opens no browser")
         a.must(a.asked.filter({ k => k.contains("POST /www.googleapis.com/calendar/v3/calendars HTTP") }).len() == 2, "the two test calendars are made once")
         a.must(a.kept("calendars") == std.text.join(MADE.to_vec(), "\n"), "the two calendars are noted")
-        a.must(a.wrote_to("me@example.com") == 0 && a.wrote_to("shared@example.com") == 0 && a.wrote_to(MADE[0]) > 20, "only the test calendar is changed")
+        a.must(a.wrote_to("shared@example.com") == 0 && a.wrote_to(MADE[0]) > 20, "no other calendar is changed")
+        a.must(!a.asked.any({ k => k.contains("/mine?") }), "no other event in the main calendar is touched")
         a.must(a.asked_times("revoke") == 0, "access is never revoked")
         if a.world.take() is .Some(w) {
             a.must(w.rows.filter({ r => field_of(r.doc, "status") == "confirmed" }).len() == 2, "only the events from before are still there")
@@ -189,10 +190,12 @@ test "after a crash the next run deletes only what the tests made, and two runs 
         a.launch([])
         a.settle()
         a.must(a.asked.len() == asked, "the second run waits")
+        let _ = try std.sys.write_text("${a.folder}/test/events", "${first[0]}\ndamaged\nsam%40example.com mine")
         if move crashes is .Some(child) { child.abort() }
         let (code, said) = a.ends()
         a.must(code.contains("0") && said.contains("Another run is busy. Waiting for it."), "the second run works after the crash: ${code} ${said}")
         let id = first[0].split(" ")[1]
+        a.must(said.contains("A damaged line in the list for cleaning up was skipped."), "a damaged line is named: ${said}")
         a.must(a.asked_times("DELETE /${id}?sendUpdates=none") == 1 && a.kept("events") == "", "the event of the crash is deleted")
         if a.world.take() is .Some(w) { a.must(w.rows.all({ r => field_of(r.doc, "status") == (if r.id == "mine" { "confirmed" } else { "cancelled" }) }), "only the events of the tests are deleted") }
         a.done()
@@ -202,7 +205,7 @@ test "after a crash the next run deletes only what the tests made, and two runs 
 test "a run tells a mistake from a run that was not possible, and never shows what Google said" {
     provide { std.sys.Host } {
         for (bad, want_code, want) in [
-            (route("grant_type=refresh_token", 400, "{\"error\":\"invalid_grant\"}"), "3", "Could not run: the test login ended.")
+            (route("grant_type=refresh_token", 400, "{\"error\":\"invalid_grant\"}"), "3", "Could not run: a test login ended.")
             (route("grant_type=refresh_token", 503, "hush"), "3", "Could not run: Google had a problem (503).")
             (route("PATCH cancelled", 403, "{\"error\":{\"message\":\"hush me@example.com\"}}"), "1", "FAILED delete by changing the status")
             (route("GET calendarList?", 500, "hush"), "1", "FAILED the step after the last one. Google had a problem (500).")
@@ -226,24 +229,34 @@ test "a run tells a mistake from a run that was not possible, and never shows wh
 test "the guard stops every request that is not for an event of the tests, before it leaves the Mac" {
     provide { std.sys.Host } {
         let folder = std.r#test.TempDir.new()?.keep()
-        note(folder, "calendars", MADE.to_vec())?
+        for (name, email) in [("test", "Me@example.com"), ("guest", "guest@example.com")] {
+            std.sys.Fs.create_dir_mode("${folder}/${name}", 448)?
+            std.sys.write_text("${folder}/${name}/logins", "[{\"email\":\"${email}\",\"refresh\":\"r\",\"picks\":[]}]")?
+        }
+        note("${folder}/test", "calendars", [MADE[0].clone(), MADE[1].clone(), "sam@example.com"])?
+        note("${folder}/test", "events", ["${part(MADE[0])} one"])?
         let ours = "${API}/calendars/${part(MADE[0])}/events"
-        let owner = "${API}/calendars/${part("me@example.com")}/events"
-        note(folder, "events", ["${part(MADE[0])} one"])?
+        let main = "${API}/calendars/${part("Me@example.com")}/events"
+        let guest = "${API}/calendars/${part("guest@example.com")}/events"
+        let sam = "${API}/calendars/${part("sam@example.com")}/events"
         let event = r#"{"id":"two","summary":"x"}"#
         let bad: Vec<(http.Method, str, str)> = [
-            (.Post, "${owner}?sendUpdates=none", event.clone())
+            (.Post, "${sam}?sendUpdates=none", event.clone())
             (.Post, "${API}/calendars/primary/events?sendUpdates=none", event.clone())
-            (.Patch, "${owner}/one?sendUpdates=none", r#"{"status":"cancelled"}"#)
-            (.Delete, "${owner}/one?sendUpdates=none", "")
+            (.Patch, "${sam}/one?sendUpdates=none", r#"{"status":"cancelled"}"#)
+            (.Delete, "${sam}/one?sendUpdates=none", "")
             (.Patch, "${ours}/mine?sendUpdates=none", r#"{"status":"cancelled"}"#)
-            (.Delete, "${ours}/mine?sendUpdates=none", "")
+            (.Delete, "${main}/mine?sendUpdates=none", "")
+            (.Patch, "${guest}/mine?sendUpdates=none", "{}")
+            (.Delete, "${main}/mine_one?sendUpdates=none", "")
             (.Post, ours.clone(), event.clone())
-            (.Post, "${ours}?sendUpdates=all", event.clone())
+            (.Post, "${ours}?sendUpdates=externalOnly", event.clone())
             (.Post, "${ours}?sendUpdates=none&sendUpdates=all", event.clone())
             (.Patch, "${ours}/one", "{}")
-            (.Post, "${ours}?sendUpdates=none", r#"{"id":"two","attendees":[{"email":"sam@example.com"}]}"#)
-            (.Patch, "${ours}/one?sendUpdates=none", r#"{"attendees":[]}"#)
+            (.Post, "${ours}?sendUpdates=all", r#"{"id":"two","attendees":[{"email":"sam@example.com"}]}"#)
+            (.Post, "${ours}?sendUpdates=none", r#"{"id":"two","attendees":[{"email":"guest@example.com"},{"email":"sam@example.com"}]}"#)
+            (.Patch, "${ours}/one?sendUpdates=none", r#"{"attendees":[{"displayName":"Sam"}]}"#)
+            (.Patch, "${ours}/one?sendUpdates=none", r#"{"attendees":"sam@example.com"}"#)
             (.Patch, "${ours}/one?sendUpdates=none", "not json")
             (.Put, "${ours}/one?sendUpdates=none", "{}")
             (.Post, "${ours}/one/move?destination=primary&sendUpdates=none", "")
@@ -270,17 +283,26 @@ test "the guard stops every request that is not for an event of the tests, befor
                 std.test.assert_eq("stopped together ${url}", many.all({ r => r.is_err() }), true)
             }
             std.test.assert_eq("nothing left the Mac", Fake.sent().len(), 0)
-            let good = http.ClientRequest.new(.Post, "${ours}?sendUpdates=none").with_json_body(event)
-            assert http.Client.execute(good)?.is_ok()
-            std.test.assert_eq("a good one leaves and is noted", (Fake.sent().len(), notes(folder, "events")?.len()), (1, 2))
-            std.sys.Fs.create_dir_mode("${folder}/no", 448)?
+            let good: Vec<(http.Method, str, str)> = [
+                (.Post, "${ours}?sendUpdates=none", event.clone())
+                (.Post, "${main}?conferenceDataVersion=1&sendUpdates=all", r#"{"id":"three","attendees":[{"email":"me@example.com"},{"email":"Guest@example.com"}]}"#)
+                (.Patch, "${guest}/three_20270106T100000Z?sendUpdates=all", r#"{"attendees":[{"email":"guest@example.com","responseStatus":"accepted"}]}"#)
+                (.Delete, "${guest}/three?sendUpdates=none", "")
+            ]
+            for (method, url, body) in good {
+                let req = http.ClientRequest.new(method, url)
+                if body != "" { req = req.with_json_body(body) }
+                let _ = try http.Client.execute(req)
+            }
+            std.test.assert_eq("what the tests need leaves", Fake.sent().len(), good.len())
+            std.test.assert_eq("new events are noted", notes("${folder}/test", "events")?, ["${part(MADE[0])} one", "${part(MADE[0])} two", "${part("Me@example.com")} three"])
         }
-        provide { FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()), GoogleInMemory, Guarded("${folder}/missing") } {
-            let lost = http.ClientRequest.new(.Post, "${API}/calendars").with_json_body(new_calendar(TEST_NAMES[0]))
-            assert http.Client.execute(lost)?.is_ok()
-            let event_without_note = http.ClientRequest.new(.Post, "${ours}?sendUpdates=none").with_json_body(event)
-            assert (try http.Client.execute(event_without_note)).is_err()
-            std.test.assert_eq("only the calendar was made", Fake.sent().len(), 1)
+        std.sys.Fs.remove("${folder}/test/events")?
+        std.sys.Fs.create_dir_mode("${folder}/test/events", 448)?
+        provide { FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()), GoogleInMemory, Guarded(folder) } {
+            let req = http.ClientRequest.new(.Post, "${ours}?sendUpdates=none").with_json_body(event)
+            assert (try http.Client.execute(req)).is_err()
+            std.test.assert_eq("no note, no event", Fake.sent().len(), 0)
         }
         std.sys.Fs.remove_tree(folder)?
     }

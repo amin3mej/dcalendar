@@ -10,7 +10,7 @@
 5. For now, a fresh Claude Opus thread that did not write the code reviewed the change. Astra is only for design. Small changes of the look that the owner asked for need no review; events, logins, sign-in and updates always get one. At most two reviews per task, and another model only after the owner says yes. A finding is a claim to check, not an order. Real problems are fixed, except edge cases that the owner leaves open.
 6. Tests are end-to-end, or integration where that is not possible. No unit tests.
 7. A fixed bug has a test that failed before the fix, at the highest level that can show it.
-8. Tests never touch the owner's real calendars. They use sample data or a separate test calendar without guests.
+8. Tests never touch the owner's own calendars. They use sample data or the two test accounts, and delete only what they made. Test events may have guests, but only these two accounts.
 
 ## Who decides
 - **Agents merge on their own:** bug fixes, and agreed features that follow the design. A feature is agreed when it is in GOALS.md or the owner said yes to it.

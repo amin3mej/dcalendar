@@ -65,6 +65,11 @@ pub layer FakeBrowser: ui.desktop.Host needs { ui.desktop.Host, std.sys.Fs } {
     ..
 }
 
+pub layer FolderBrowser(folder: str): ui.desktop.Host needs { ui.desktop.Host, std.sys.Fs } {
+    fn open_url(url: str) fails { ui.desktop.Error } { std.sys.Fs.write("${folder}/fake-visited", std.bytes.of_str(url)) catch { std.sys.IoError { .. } => fail .Unsupported } }
+    ..
+}
+
 pub layer FakeCommandKey: CommandKey needs { std.sys.Fs } {
     fn held() -> bool { said("command", "held") }
 }

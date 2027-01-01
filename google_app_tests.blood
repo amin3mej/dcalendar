@@ -3,7 +3,7 @@ namespace dcalendar
 priv fn App.opens_window(mut a: App) needs { std.sys.Host } {
     let command = std.sys.command("/usr/bin/env")
     command.args = ["TZ=Europe/Amsterdam", ".build/try-google"]
-    for arg in if a.real { ["app".clone(), a.folder.clone()].to_vec() } else { ["fake".clone(), a.folder.clone(), "${a.port}", "app".clone()].to_vec() } { command.args.push(arg.clone()) }
+    for arg in if a.real { ["app".clone(), a.folder.clone()].to_vec() } else { ["fake".clone(), a.folder.clone(), "${a.port}", "app".clone(), a.folder.clone()].to_vec() } { command.args.push(arg.clone()) }
     command.args.push("--headless-daemon")
     let started = try std.sys.spawn_io(command, std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Inherit, own_group: false, reset_sigpipe: true })
     let .Ok(child) = move started else { return }
@@ -113,7 +113,7 @@ test "the whole app creates, drags, edits, finds, deletes and brings back an eve
         let (code, said) = a.runs()
         a.must(code.contains("0"), "the test calendars are made: ${said}")
         a.uses_the_window("Window")
-        a.must(a.wrote_to("me@example.com") == 0 && a.asked_times("sendUpdates=all") == 0, "only the test calendar is changed")
+        a.must(!a.asked.any({ k => k.contains("/mine?") }) && a.asked_times("sendUpdates=all") == 0, "no other event is changed, and nobody gets a message")
         a.kill()
         let (code, said) = a.runs()
         a.must(code.contains("0") && a.kept("events") == "", "the next run cleans up after the window: ${said}")
@@ -122,15 +122,16 @@ test "the whole app creates, drags, edits, finds, deletes and brings back an eve
     }
 }
 
-test "the guard also stops the app itself: an event for the main calendar never leaves the Mac" {
+test "the guard also stops the app itself: an event for another calendar never leaves the Mac" {
     provide { std.sys.Host } {
         let a = signed_in_trial()?
+        if a.world.take() is .Some(w) { a.world = .Some(World { calendars: r#"{"id":"team@example.com","summary":"Team","selected":true,"accessRole":"writer"}"#, ..w }) }
         a.opens_window()
-        a.sees("Holidays")
+        a.sees("Team")
         a.sees("10:00")
         let (wednesday, ten) = (a.box("Wednesday"), a.box("10:00"))
         a.tell("at ${wednesday.x.to_i64()} ${(ten.y + 12.0).to_i64()}")
-        a.sees("Calendar: Me")
+        a.sees("Calendar: Team")
         a.tell("type Wrong place")
         a.tell("return")
         a.sees("It is not clear if “Wrong place” is saved.")
