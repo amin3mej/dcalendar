@@ -23,7 +23,10 @@ priv fn month_of(s: State, day: i64) -> i64 {
     (d.year - s.today.year).to_i64() * 12 + d.month.to_i64() - s.today.month.to_i64()
 }
 
-pub fn State.shown_month(s: State) -> i64 { if s.view is .Month { s.month } else if s.week == 0 { 0 } else { month_of(s, s.first() + 3) } }
+pub fn State.shown_month(s: State) -> i64 {
+    let (first, weeks) = month_grid(month_start(s, s.month))
+    if s.view is .Month || (s.first() >= first && s.first() < first + weeks * 7) { s.month } else if s.week == 0 { 0 } else { month_of(s, s.first() + 3) }
+}
 
 pub fn State.keep_mini(mut s: State) {
     let shown = s.shown_month()
@@ -34,6 +37,17 @@ pub fn State.jump(mut s: State, day: i64) {
     s.week = std.i64.div_floor(day - std.time.days_from_civil(s.today) + s.weekday(), 7)
     s.month = month_of(s, day)
     s.keep_mini()
+}
+
+pub fn State.new_day(mut s: State, today: std.time.Date) {
+    if s.today == today { return }
+    let (this_week, this_month) = (s.week == 0, s.month == 0)
+    let (monday, month, page) = (s.first(), std.time.days_from_civil(month_start(s, s.month)), std.time.days_from_civil(month_start(s, s.mini)))
+    s.today = today
+    s.week += (monday - s.first()) / 7
+    s.month = month_of(s, month)
+    s.mini = month_of(s, page)
+    if if s.view is .Month { this_month && (this_week || s.month != 0) } else { this_week } { s.jump(std.time.days_from_civil(today)) }
 }
 
 pub fn State.step(mut s: State, n: i64) {

@@ -368,3 +368,84 @@ test "the line with a problem covers no event of the month, in the smallest wind
         }
     }
 }
+
+priv layer FirstOfFebruary: std.sys.Clock {
+    fn now() -> u64 { 0 }
+    fn wall() -> std.time.Timestamp { std.time.parse_rfc3339("2027-02-01T08:00:00Z") ?? std.time.Timestamp { ns: 0 } }
+    fn sleep(_d: std.time.Duration) { () }
+    fn zone_offset(_t: std.time.Timestamp) -> i64 fails { std.sys.IoError } { 3600 }
+}
+
+priv fn last_of_january() -> State { State { today: std.time.Date { year: 2027, month: 1, day: 31 }, now_min: 1439, ..sample() } }
+
+priv fn Desk.midnight(mut d: Desk) needs { ui.WindowHost, std.sys.Fs, std.sys.Process } {
+    let zone: Option<(str, i64)> = .None
+    provide { FirstOfFebruary } { tell_time(mut d.s, mut zone) }
+    d.settle()
+}
+
+test "Month goes back to the chosen month while the week still belongs to it" {
+    provide { std.sys.Host, ui.WindowHost } {
+        let d = desk(month_scene("mini") ?? return, false)
+        defer d.r.close()
+        d.click("Month")
+        for _ in 0..4 { d.click("Next month") }
+        assert d.shows("May") && d.shows("Open week 17")
+        d.click("Week")
+        assert d.shows("Apr – May")
+        d.click("Month")
+        assert d.shows("Open week 22") && !d.shows("Open week 13")
+        d.click("Week")
+        d.click("Previous week")
+        d.click("Month")
+        assert d.shows("Open week 13") && !d.shows("Open week 22")
+        d.click("Week")
+        d.click("May 1, 2027")
+        d.click("Month")
+        assert d.shows("Open week 22")
+    }
+}
+
+test "at midnight the shown month moves on, and a chosen week or month stays" {
+    provide { std.sys.Host, ui.WindowHost } {
+        let d = desk(last_of_january(), false)
+        defer d.r.close()
+        d.click("Mini month and calendars")
+        d.click("Month")
+        d.click("January 6, 2027")
+        d.midnight()
+        assert d.shows("Open week 8") && !d.shows("Open week 53")
+        d.click("Week")
+        assert d.shows("February") && d.says("09:00") && d.s.week == 0
+
+        let chosen = desk(last_of_january(), false)
+        defer chosen.r.close()
+        chosen.click("Mini month and calendars")
+        chosen.click("February 17, 2027")
+        chosen.midnight()
+        assert chosen.shows("17") && chosen.s.week == 2
+        chosen.click("Month")
+        chosen.click("Next month")
+        assert chosen.shows("Open week 9") && chosen.shows("Open week 13")
+        chosen.s.new_day(std.time.Date { year: 2027, month: 1, day: 31 })
+        chosen.midnight()
+        assert chosen.shows("Open week 9") && chosen.shows("Open week 13")
+    }
+}
+
+test "switching between Week and Month closes the details, and an event opens them again" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for small in [false, true] {
+            let d = desk(month_scene("month") ?? return, small)
+            defer d.r.close()
+            d.opens(d.all("Product sync, 11:00–12:00")[0], ["Wednesday, January 6", "4 guests"])
+            d.click("Week")
+            assert d.s.details is .None && d.shows("Previous week") && !d.shows("Close")
+            d.opens(d.all("Product sync, 11:00–12:00")[0], ["Wednesday, January 6", "4 guests"])
+            d.click("Month")
+            assert d.s.details is .None && d.shows("Previous month") && !d.shows("Close")
+            let demos = d.all("Demo, 15:00–16:00")
+            d.opens(demos[demos.len() - 1], ["Friday, January 29", "15:00–16:00"])
+        }
+    }
+}

@@ -162,7 +162,7 @@ priv fn read_client(file: str) -> Client needs { std.sys.Fs } fails { Problem } 
 priv fn tell_time(mut s: State, mut zone: Option<(str, i64)>) needs { std.sys.Clock, std.sys.Process, std.sys.Fs } {
     let t = std.sys.Clock.wall()
     let at = std.time.local(t) ?? std.time.utc(t)
-    s.today = at.date
+    s.new_day(at.date)
     s.now_min = at.time.hour.to_i64() * 60 + at.time.minute.to_i64()
     let noon = s.first() * 86400 + 43200
     in_place(mut s, std.sys.Fs.read_link("/etc/localtime") ?? "")

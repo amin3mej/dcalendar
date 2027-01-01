@@ -12,6 +12,7 @@ The Mac week view works in dark mode with real Google calendars, from more than 
 - One account loads at a time. Give each its own worker if several accounts make a week feel slow.
 - Every all-day row is shown. Fold them if weeks with many all-day events get in the way.
 - A month day with more events than fit shows how many are left out. A click opens that week. Add a list of the day if that is too slow.
+- Loaded weeks stay in memory until the app quits, with their notes and guests. Keep only the newest ones if the app gets too large after long browsing.
 - Google is asked once for a whole month, with one request for each calendar. Ask for the months before and after in advance if moving feels slow.
 - Tinted and clear Dock icons show as light or dark. Draw them when the owner uses that style.
 - Blood has no function for the name of a time zone, so `date` gives it.
