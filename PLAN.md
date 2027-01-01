@@ -55,7 +55,7 @@ The Mac week view works, light or dark as the Mac is, with real Google calendars
 - A later version cannot correct a line about an older one, because the lines are in the git tags.
 - On GitHub, a pull request that changes only documents skips the `app` check, and such a push to `main` starts no check.
 - `scripts/try-google` ends with 0 when every step worked, 1 when one failed, and 3 when it could not run: no connection, Google is down, or the test login ended. Only 1 is a mistake in the app.
-- The login of a test account is in a file that any program of the same Mac user can read. Google ends it after six months without a run. Then it needs a new sign-in.
+- The logins of the two test accounts are in files that any program of the same Mac user can read. Google ends them after six months without a run. Then they need a new sign-in.
 - The sign-in for a test account refuses every account with events in the last or next year. It cannot know an unused account of the owner, so its page shows the address.
 - When the answer to making a test calendar gets lost, an empty calendar "Dcalendar test" stays in the test account, and the next run makes another one.
 
