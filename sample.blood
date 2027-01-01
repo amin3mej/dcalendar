@@ -55,7 +55,7 @@ pub fn scene(name: str) -> State {
     let s = sample()
     match name {
         "details" => { s.details = .Some(Details { id: id_of(s, "Product sync"), day: 2 }); return s }
-        "busy" | "details-long" | "details-all-day" | "panel" | "start" | "waiting" | "offline" | "unloaded" | "signed-out" | "settings" | "settings-removed" | "settings-empty" | "settings-many" | "unreadable" => ()
+        "busy" | "details-long" | "details-all-day" | "panel" | "start" | "waiting" | "offline" | "unloaded" | "signed-out" | "settings" | "settings-removed" | "settings-empty" | "settings-many" | "unreadable" | "update" | "update-failed" => ()
         _ => return s
     }
     let first = s.first()
@@ -91,6 +91,8 @@ pub fn scene(name: str) -> State {
         "waiting" => { s.sample = false; s.accounts.clear(); s.sign_in = .Waiting }
         "offline" => { s.sample = false; s.accounts[0].problem = .Offline }
         "unloaded" => { s.sample = false; s.accounts[0].problem = .Offline; s.accounts[0].weeks.clear() }
+        "update" => s.update = .Ready { version: "0.3.0" }
+        "update-failed" => s.update = .Failed
         "signed-out" => { s.sample = false; s.accounts[0].problem = .SignedOut }
         _ => ()
     }

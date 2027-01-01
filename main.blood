@@ -22,39 +22,57 @@ pub fn main() -> u8 {
         let args = std.os.args()
         // Pictures always use the sample week, so real events can never end up in one.
         let flag = args.find_index({ a => a == "--sample" })
-        if flag is .Some(i) { return show(scene(args.get_cloned(i + 1) ?? "")) }
-        if args.contains("--headless-render") || !is_installed() { return show(sample()) }
-        live()
+        let home = installed(args)
+        if flag is .Some(i) { return show(scene(args.get_cloned(i + 1) ?? ""), home, args) }
+        if args.contains("--headless-render") || !is_installed() { return show(sample(), home, args) }
+        live(home, args)
     }
 }
 
 /// The sample week: no clock, no network, no Keychain.
-priv fn show(move s: State) -> u8 needs { ui.WindowHost, std.sys.Stdio } {
-    let r = ui.app.Runner.open<ui.app.Main, Msg>()
-    defer r.close()
-    let told = false
-    while r.next(mut s, shell, |_, s, mut v| { draw(s, mut v) }, on) {
-        s.asks.clear()
-        if !told { told = true; std.sys.Stdio.eprintln("Dcalendar shows sample data.") }
-        follow(mut r, mut s)
-        scroll(mut r, mut s)
+priv fn show(move s: State, home: Option<Home>, args: Vec<str>) -> u8 needs { ui.WindowHost, std.tasks.Tasks, std.sys.Process, std.sys.Fs, std.sys.Stdio } {
+    if home is .Some(h) { s.version = h.version.clone() }
+    let flagged = update_state(args)
+    if flagged != .No { s.update = flagged }
+    let ready = std.sync.Channel.new<str>(0)
+    let code: u8 = scope {
+        let updater = fork { watch_updates(home, ready) }
+        let r = ui.app.Runner.open<ui.app.Main, Msg>()
+        defer r.close()
+        let told = ""
+        while r.next(mut s, shell, |_, s, mut v| { draw(s, mut v) }, on) {
+            s.asks.clear()
+            take_update(mut s, home, ready)
+            let line = "Dcalendar ${s.version} shows sample data. ${if notice(s) is .Some(n) { n.0.clone() } else { "" }}"
+            if line != told { std.sys.Stdio.eprintln(line); told = move line }
+            if s.update is .Ready && args.contains("--press-restart") { let _ = r.send(mut s, ui.app.MAIN, .Restart, on) }
+            r.invalidate(ui.app.MAIN)
+            follow(mut r, mut s)
+            scroll(mut r, mut s)
+        }
+        updater.cancel()
+        if r.has_open_error(ui.app.MAIN) { 2 } else { 0 }
     }
-    if r.has_open_error(ui.app.MAIN) { 2 } else { 0 }
+    ready.release()
+    if s.restart { restart(home) }
+    code
 }
 
-priv fn live() -> u8 needs { ui.WindowHost, ui.desktop.Host, Safe, http.Client, std.tasks.Tasks, std.sys.Net, std.sys.Random, std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Process } {
+priv fn live(home: Option<Home>, args: Vec<str>) -> u8 needs { ui.WindowHost, ui.desktop.Host, Safe, http.Client, std.tasks.Tasks, std.sys.Net, std.sys.Random, std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } {
     let file = "${std.sys.Env.var("HOME") ?? ""}/Library/Application Support/Dcalendar/google-client.json"
-    let s = State { keys: .Reading, asks: [.ReadKeys] }
+    let s = State { keys: .Reading, asks: [.ReadKeys], update: update_state(args), version: if home is .Some(h) { h.version.clone() } else { "" } }
     let loads = std.sync.Channel.new<Load>(0)
     // The number of a sign-in to start, or 0 to stop the running one.
     let signs = std.sync.Channel.new<u64>(0)
     let keys = std.sync.Channel.new<KeyJob>(0)
     let news = std.sync.Channel.new<News>(0)
+    let ready = std.sync.Channel.new<str>(0)
     let code: u8 = scope {
         let loader = fork { load_worker(file, loads, news) }
         let signer = fork { sign_worker(file, signs, news) }
         // macOS can show a question for the Keychain, so it must not hold up the window.
         let keeper = fork { key_worker(keys, news) }
+        let updater = fork { watch_updates(home, ready) }
         let r = ui.app.Runner.open<ui.app.Main, Msg>()
         defer r.close()
         let zone: Option<(str, i64)> = .None
@@ -70,7 +88,7 @@ priv fn live() -> u8 needs { ui.WindowHost, ui.desktop.Host, Safe, http.Client, 
                     .SignedIn { attempt, got } => signed_in(mut s, attempt, move got)
                     .Loaded { id, first, got } => arrived(mut s, id, first, now_s(), move got)
                     .Keys { got } => keys_read(mut s, got)
-                    .Saved { ok } => s.keys = if ok { .Ready } else { .Unsaved }
+                    .Saved { ok } => { s.saving -= 1; s.keys = if ok { .Ready } else { .Unsaved } }
                 }
             }
             for ask in std.mem.take(mut s.asks) {
@@ -78,7 +96,7 @@ priv fn live() -> u8 needs { ui.WindowHost, ui.desktop.Host, Safe, http.Client, 
                     .SignIn { attempt } => signs.send(attempt).is_ok()
                     .Cancel => signs.send(0).is_ok()
                     .ReadKeys => keys.send(.Read).is_ok()
-                    .SaveKeys => keys.send(.Save { logins: s.accounts.map({ a => a.login.clone() }) }).is_ok()
+                    .SaveKeys => { s.saving += 1; keys.send(.Save { logins: s.accounts.map({ a => a.login.clone() }) }).is_ok() }
                     .Copy { link } => provide { MacClipboard(r.window_handle(ui.app.MAIN)) } { copy_link(mut s, link) }
                     .Open { link } => {
                         let ok = (try ui.desktop.open_url(link)).is_ok()
@@ -87,6 +105,7 @@ priv fn live() -> u8 needs { ui.WindowHost, ui.desktop.Host, Safe, http.Client, 
                     }
                 }
             }
+            take_update(mut s, home, ready)
             tell_time(mut s, mut zone)
             if next_load(s, now_s()) is .Some(i) {
                 s.loading = true
@@ -105,6 +124,7 @@ priv fn live() -> u8 needs { ui.WindowHost, ui.desktop.Host, Safe, http.Client, 
         keys.close()
         loader.cancel()
         signer.cancel()
+        updater.cancel()
         // Not cancelled: a login that is being saved must arrive.
         keeper.join_ok()
         if failed { 2 } else { 0 }
@@ -113,6 +133,8 @@ priv fn live() -> u8 needs { ui.WindowHost, ui.desktop.Host, Safe, http.Client, 
     signs.release()
     keys.release()
     news.release()
+    ready.release()
+    if s.restart { restart(home) }
     code
 }
 
@@ -182,7 +204,7 @@ priv fn shell(s: State, mut sh: ui.app.Shell<ui.app.Main, Msg>) {
     })
     sh.traffic_light_inset(ui.TrafficLightInset { start: 21.0, top: 24.0 })
     // Answers from the workers wait for the next tick.
-    if !s.sample { sh.every("tick", std.time.millis(if s.loading || s.sign_in is .Waiting || s.keys is .Reading { 100 } else { 2000 }), .Tick) }
+    sh.every("tick", std.time.millis(if s.loading || s.sign_in is .Waiting || s.keys is .Reading { 100 } else { 2000 }), .Tick)
 }
 
 /// Blood has no command for this yet, so it sets the offset on the open window.

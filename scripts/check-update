@@ -1,0 +1,128 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+source=.build/Dcalendar.app
+signer=$(git config dcalendar.identity || security find-identity -v -p codesigning | awk '/"Apple Development: / { print $2 }')
+work=$(cd "$(mktemp -d)" && pwd -P)
+support="$HOME/Library/Application Support"
+here=$(pwd)
+
+copy() {
+    ditto "$source" "$1"
+    plutil -replace CFBundleIdentifier -string "$id" "$1/Contents/Info.plist"
+    plutil -replace CFBundleName -string "Dcalendar Test" "$1/Contents/Info.plist"
+    plutil -replace CFBundleShortVersionString -string "$2" "$1/Contents/Info.plist"
+    plutil -remove NSDockTilePlugIn "$1/Contents/Info.plist"
+    LC_ALL=C perl -pi -e 's/google-logins/sample-logins/g' "$1/Contents/MacOS/Dcalendar"
+    if LC_ALL=C grep -aq google-logins "$1/Contents/MacOS/Dcalendar"; then echo "A test copy could reach the real logins." >&2; exit 1; fi
+    LC_ALL=C grep -aq sample-logins "$1/Contents/MacOS/Dcalendar"
+}
+sign() { codesign --force --sign "$signer" "$1" 2>/dev/null; }
+version() { plutil -extract CFBundleShortVersionString raw "$1/Contents/Info.plist"; }
+running() { pgrep -f "^$app/Contents/MacOS/Dcalendar" || true; }
+stop() { for pid in $(running); do kill -9 "$pid" 2>/dev/null || true; done; }
+says() { grep -q "$1" "$said"; }
+then_says() { grep -q "$1" "$updates/said" 2>/dev/null; }
+wait_for() { n=0; until "$@"; do n=$((n + 1)); [ $n -lt 600 ] || { echo "$case: FAILED, waited too long for: $*" >&2; exit 1; }; sleep 0.5; done; }
+is_version() { [ "$(version "$app")" = "$1" ]; }
+expect() { "$@" || { echo "$case: FAILED, not true: $*" >&2; exit 1; }; }
+whole() { codesign --verify --deep --strict "$1"; }
+now() { perl -MTime::HiRes=time -e 'printf "%.1f", time'; }
+since() { perl -e 'printf "%.1f", $ARGV[1] - $ARGV[0]' "$1" "$(now)"; }
+alone() { [ "$(running | wc -l)" -eq 1 ] && [ "$(running)" != "$1" ]; }
+
+run_case() {
+    case=$1
+    id=dev.djawadi.dcalendar.test.$$.$1
+    name="Dcalendar Test $1"
+    app="$work/$name.app"
+    updates="$support/$name/Update"
+    [ ! -e "$support/$name" ] || { echo "$1: $support/$name exists already"; exit 1; }
+    mkdir -p "$updates"
+    trap 'stop; rm -rf "$support/$name"; defaults delete "$id" >/dev/null 2>&1 || true' EXIT
+    copy "$app" 0.9.0
+    sign "$app"
+    new="$work/new $1"
+    copy "$new" 0.10.0
+    case $1 in
+        adhoc) codesign --force --sign - "$new" 2>/dev/null ;;
+        forged) codesign --force --sign - -r="$(codesign -d -r- "$app" 2>/dev/null)" "$new" 2>/dev/null ;;
+        older) copy "$new" 0.8.12; sign "$new" ;;
+        equal) copy "$new" 0.9.0; sign "$new" ;;
+        changed) sign "$new"; printf x >> "$new/Contents/Resources/Assets.car" ;;
+        crash|hang) cp "$work/$1" "$new/Contents/MacOS/Dcalendar"; sign "$new" ;;
+        *) sign "$new" ;;
+    esac
+    [ "$1" = good ] || ditto "$new" "$updates/new"
+    said="$work/said $1"
+    : > "$said"
+    case $1 in
+        locked) open -gn --stderr "$said" "$app" ;;
+        *) open -gn --stderr "$said" "$app" --args --sample --press-restart ;;
+    esac
+    wait_for says "Dcalendar 0.9.0 shows sample data"
+    old=$(running)
+    case $1 in
+        locked)
+            wait_for says "Dcalendar 0.10.0 is ready"
+            echo "locked: without --sample a copy still shows only the sample week" ;;
+        adhoc|forged|older|equal|changed)
+            wait_for says "did not take the update"
+            sleep 3
+            if says "is ready"; then echo "$1: FAILED, a bad update was offered"; exit 1; fi
+            expect is_version 0.9.0
+            expect [ "$(running)" = "$old" ]
+            echo "$1: refused, 0.9.0 still runs" ;;
+        good)
+            codesign --force --sign - "$new" 2>/dev/null
+            if "$here/scripts/stage" "$new" "$app" 2>/dev/null; then echo "good: FAILED, a bad build was published"; exit 1; fi
+            sign "$new"
+            "$here/scripts/stage" "$new" "$app" >/dev/null
+            wait_for says "Dcalendar 0.10.0 is ready"
+            clicked=$(now)
+            wait_for then_says "Dcalendar 0.10.0 shows sample data"
+            open=$(since "$clicked")
+            wait_for alone "$old"
+            expect eval 'ps -o command= -p "$(running)" | grep -q -- "--update-check --sample --press-restart$"'
+            expect is_version 0.10.0
+            expect whole "$app"
+            echo "good: found while running, 0.10.0 was open $open s after Restart" ;;
+        cut-before|cut-after)
+            n=0; until says "Dcalendar 0.10.0 is ready"; do n=$((n + 1)); [ $n -lt 20000 ] || exit 1; done
+            [ "$1" = cut-before ] || { n=0; until is_version 0.10.0; do n=$((n + 1)); [ $n -lt 5000 ] || exit 1; done; }
+            kill -9 "$old"
+            sleep 2
+            stop
+            left=$(version "$app")
+            [ "$1" = cut-before ] && want=0.9.0 || want=0.10.0
+            expect [ "$left" = $want ]
+            expect whole "$app"
+            expect whole "$updates/new"
+            open -gn --stderr "$work/again $1" "$app" --args --sample
+            wait_for grep -q "Dcalendar $left shows sample data" "$work/again $1"
+            echo "$1: stopped in the middle, $left is whole and starts" ;;
+        crash|hang)
+            wait_for says "Dcalendar 0.10.0 is ready"
+            clicked=$(now)
+            wait_for then_says "Dcalendar 0.9.0 shows sample data. The new version did not start"
+            back=$(since "$clicked")
+            wait_for alone "$old"
+            expect is_version 0.9.0
+            expect whole "$app"
+            wait_for then_says "did not take the update 0.10.0"
+            echo "$1: 0.9.0 came back and said so $back s after Restart" ;;
+    esac
+}
+
+printf '#include <string.h>\n#include <stdlib.h>\n#include <unistd.h>\nint main(int n, char **a) { for (int i = 1; i < n; i++) if (!strcmp(a[i], "--headless-render")) return 0; if (HANG) for (;;) pause(); abort(); }\n' > "$work/broken.c"
+clang -DHANG=0 "$work/broken.c" -o "$work/crash"
+clang -DHANG=1 "$work/broken.c" -o "$work/hang"
+
+jobs=
+for name in ${*:-locked good changed adhoc forged older equal crash hang cut-before cut-after}; do
+    (run_case $name) & jobs="$jobs $!"
+done
+failed=0
+for job in $jobs; do wait "$job" || failed=1; done
+rm -rf "$work"
+[ $failed = 0 ] || { echo "An update case failed." >&2; exit 1; }

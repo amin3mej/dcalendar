@@ -2,7 +2,7 @@
 namespace dcalendar
 
 @derive(Eq) pub enum Msg {
-    Today, Week(i64), Show { account: u64, cal: u64 }, Panel, Settings, SignIn, Cancel, Reload, Keys, Remove(u64), Undo, Join { link: str }
+    Today, Week(i64), Show { account: u64, cal: u64 }, Panel, Settings, SignIn, Cancel, Reload, Keys, Remove(u64), Undo, Join { link: str }, Restart, KeepOld
     View(View), Day(i64), WeekOf(i64), Mini(i64)
     Details { id: str, day: u64 }, CloseDetails, Copy { link: str }
     /// Only wakes the main loop.
@@ -18,6 +18,8 @@ namespace dcalendar
 
 /// The saved logins. Nothing is saved before they were read, or a refused read would end in losing them.
 @derive(Copy, Eq) pub enum Keys { Ready, Reading, Refused, Unreadable, Unsaved }
+
+@derive(Eq) pub enum Update { No, Starting, Ready { version: str }, Failed }
 
 pub struct Account {
     /// New for every sign-in, so a late answer to an older login is not mistaken for this one.
@@ -54,6 +56,10 @@ pub struct State {
     /// A call link the browser did not open.
     unopened: str = ""
     keys: Keys = .Ready
+    update: Update = .No
+    restart: bool = false
+    version: str = ""
+    saving: u64 = 0
     /// The last number given to a sign-in or an account.
     ids: u64 = 0
     /// The sign-in that is running. Answers to others are ignored.
@@ -268,7 +274,7 @@ priv fn forget_weeks(mut a: Account, id: u64) {
 
 /// The one line at the bottom for everything that is not normal: text, button and what the button does.
 pub fn notice(s: State) -> Option<(str, str, Msg)> {
-    if s.sample { return .None }
+    if s.sample { return update_notice(s) }
     // First, because it is the only way to stop a sign-in.
     if s.sign_in is .Waiting { return .Some(("Finish the sign-in in your browser.", "Cancel", .Cancel)) }
     match s.keys {
@@ -284,6 +290,7 @@ pub fn notice(s: State) -> Option<(str, str, Msg)> {
         .Failed { why } => return .Some((why.clone(), "Try again", .SignIn))
         .Idle | .Waiting => ()
     }
+    if !s.accounts.any({ a => a.problem is .SignedOut }) && update_notice(s) is .Some(n) { return .Some(n) }
     if s.accounts.len() == 0 { return .Some(("Your calendars are not connected yet.", "Sign in with Google", .SignIn)) }
     let loading = false
     let (first, weeks) = s.span()
@@ -303,7 +310,16 @@ pub fn notice(s: State) -> Option<(str, str, Msg)> {
     if loading { .Some(("Loading this ${word}…", "", .Tick)) } else { .None }
 }
 
-pub fn on(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {
+priv fn update_notice(s: State) -> Option<(str, str, Msg)> {
+    match s.update {
+        .Ready { version } => if s.saving > 0 || s.asks.contains(.SaveKeys) { .None } else { .Some(("Dcalendar ${version} is ready.", "Restart", .Restart)) }
+        .Failed => .Some(("The new version did not start. You still have the old one.", "OK", .KeepOld))
+        .No | .Starting => .None
+    }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    if msg is .Restart && !(notice(s) is .Some(n) && n.2 == .Restart) { return }
     if msg is .SignIn && (s.sign_in is .Waiting || !(s.keys is .Ready | .Unsaved)) { return }
     if msg != .Tick { s.unopened = "" }
     let before = s.details.clone()
@@ -351,6 +367,8 @@ pub fn on(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {
             s.asks.push(.SaveKeys)
         }
         .Join { link } => s.asks.push(.Open { link })
+        .Restart => { s.restart = true; cmds.quit() }
+        .KeepOld => s.update = .No
         .Details { id, day } => if !(before is .Some(d) && d.id == id) { s.details = .Some(Details { id, day }) }
         .CloseDetails => ()
         .Copy { link } => { s.details = before; s.asks.push(.Copy { link }) }

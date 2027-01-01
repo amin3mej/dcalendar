@@ -1,0 +1,24 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+bump=${1:-}
+installed=${2:-/Applications/Dcalendar.app}
+case $bump in patch|minor) ;; *) echo "Usage: scripts/release patch (fixes) | minor (a new feature)" >&2; exit 1 ;; esac
+git fetch -q --tags origin main
+if [ -n "$(git status --porcelain)" ] || [ "$(git rev-parse HEAD)" != "$(git rev-parse origin/main)" ]; then
+    echo "Release only from a clean checkout of origin/main." >&2
+    exit 1
+fi
+done=$(git tag --points-at HEAD -l 'v*')
+[ -z "$done" ] || { echo "This commit is already released as $done." >&2; exit 1; }
+last=$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -1)
+IFS=. read -r major minor patch <<END
+$(echo "${last:-v0.1.0}" | tr -d v)
+END
+if [ "$bump" = minor ]; then minor=$((minor + 1)); patch=0; else patch=$((patch + 1)); fi
+VERSION=$major.$minor.$patch
+export VERSION
+scripts/app
+git tag -a "v$VERSION" -m "Dcalendar $VERSION" -m "$(git log --first-parent --merges --format='- %b' ${last:+"$last.."}HEAD)"
+git push -q origin "v$VERSION" || { git tag -d "v$VERSION"; echo "Another release took $VERSION. Run this again." >&2; exit 1; }
+scripts/stage .build/Dcalendar.app "$installed"

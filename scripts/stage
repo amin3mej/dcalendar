@@ -1,0 +1,19 @@
+#!/bin/sh
+set -eu
+new=$1
+installed=$2
+updates="$HOME/Library/Application Support/$(basename "$installed" .app)/Update"
+signer=$(codesign -d -r- "$installed" 2>/dev/null | sed -n 's/^designated => //p')
+mkdir -p "$updates"
+rm -rf "$updates/incoming"
+trap 'rm -rf "$updates/incoming"' EXIT
+ditto "$new" "$updates/incoming"
+if [ -z "$signer" ] || [ "$(codesign -d -r- "$updates/incoming" 2>/dev/null | sed -n 's/^designated => //p')" != "$signer" ]; then
+    echo "$new is not signed like $installed." >&2
+    exit 1
+fi
+codesign --verify --deep --strict -R "=$signer" "$updates/incoming"
+sync
+rm -rf "$updates/new"
+mv "$updates/incoming" "$updates/new"
+echo "Version $(plutil -extract CFBundleShortVersionString raw "$updates/new/Contents/Info.plist") is ready for $installed."
