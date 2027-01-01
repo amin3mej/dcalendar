@@ -17,7 +17,7 @@ app() {
     [ -x .build/rules ] || blood build scripts/rules.blood -o .build/rules
     scripts/app
     scripts/try-google build
-    BLOOD_NO_VERDICT_CACHE=1 blood test
+    BLOOD_NO_VERDICT_CACHE=1 blood test --timeout 120
     rm -f .build/week-dark.png .build/week-light.png
     .build/dcalendar --sample --headless-render .build/week-dark.png --frames 60
     .build/dcalendar --sample --headless-render .build/week-light.png --light --frames 60

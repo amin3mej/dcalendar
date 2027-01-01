@@ -73,9 +73,13 @@ pub layer FileClipboard: Clipboard needs { std.sys.Fs } {
     fn write(text: str) -> bool { (try std.sys.Fs.write("clipboard", std.bytes.of_str(text))).is_ok() }
 }
 
-pub layer FakeUpdates: Updates needs { std.sys.Fs } {
+pub layer FakeUpdates: Updates needs { std.sys.Fs, std.sys.Clock } {
     fn version() -> str { std.sys.Fs.read_text("version") ?? "0.9.0" }
     fn newest() -> str { std.sys.Fs.read_text("offer") ?? "" }
+    fn fetch() -> Found {
+        while said("github", "slow") { std.time.sleep(std.time.millis(5)) }
+        if said("github", "down") { .Unreached } else { .Nothing }
+    }
     fn acceptable(version: str) -> bool { (try std.sys.Fs.write("judged", std.bytes.of_str(version))).is_ok() }
     fn confirm(_token: str) { }
     fn replace(version: str) { let _ = (try std.sys.Fs.write("replaced", std.bytes.of_str(version))).is_ok() }
