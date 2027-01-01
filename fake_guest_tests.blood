@@ -1,6 +1,6 @@
 namespace dcalendar
 
-priv const GUEST: str = "guest@example.com"
+priv const GUEST: str = "e@example.com"
 
 priv fn seen_from(doc: std.json.Value, calendar: str, home: str) -> std.json.Value {
     let people = list_of(doc, "attendees").map({ a => merged(a, std.json.Value.parse("{\"self\":${field_of(a, "email") == calendar}}") ?? a.clone(), false).encode() })
