@@ -318,6 +318,44 @@ test "Settings without an account offers to add one" {
 
 priv const CLIENT: str = r#"{"installed":{"client_id":"this-app","client_secret":"hush"}}"#
 
+priv const WAITING: str = "Waiting for your sign-in with the link, in a browser on this Mac. The link works for 5 minutes."
+
+@derive(Copy)
+priv struct Play { ahead: u64, held: bool }
+
+priv shareable service Stage {
+    fn ahead() -> u64
+    fn skip(ns: u64)
+    fn held() -> bool
+    fn hold(held: bool)
+}
+
+priv layer MemoryStage: Stage {
+    let state: std.sync.Shared<std.sync.Mutex<Play>> = std.sync.Shared.new_mutex<Play>(Play { ahead: 0, held: false })
+    fn ahead() -> u64 { std.sync.Shared.with_mutex<Play, u64>(state, |mut p: Play| -> u64 { p.ahead }) }
+    fn skip(ns: u64) { std.sync.Shared.with_mutex<Play, ()>(state, |mut p: Play| { p.ahead += ns }) }
+    fn held() -> bool { std.sync.Shared.with_mutex<Play, bool>(state, |mut p: Play| -> bool { p.held }) }
+    fn hold(held: bool) { std.sync.Shared.with_mutex<Play, ()>(state, |mut p: Play| { p.held = held }) }
+}
+
+priv layer LateClock: std.sys.Clock needs { std.sys.Clock, Stage } {
+    fn now() -> u64 { std.sys.Clock.now() + Stage.ahead() }
+    ..
+}
+
+priv layer SlowGoogle: http.Client needs { http.Client, Stage, std.sys.Clock } {
+    fn open(req: http.ClientRequest) -> http.OpenedResponse fails { http.ClientError } {
+        for _ in 0..500 { if Stage.held() { std.time.sleep(std.time.millis(10)) } }
+        http.Client.open(req)?
+    }
+    ..
+}
+
+priv fn google_accepts() needs { http.ClientStubCtrl } {
+    http.ClientStubCtrl.on_post("/token", 200, "{\"access_token\":\"t\",\"expires_in\":3600,\"refresh_token\":\"r\",\"scope\":\"${SCOPE_EVENTS} ${SCOPE_CALENDARS}\"}")
+    http.ClientStubCtrl.on_get("/calendar/v3/users/me/calendarList/primary", 200, r#"{"id":"third@example.com"}"#)
+}
+
 priv layer RefusedClipboard: Clipboard needs { Pasteboard } {
     fn write(text: str) -> bool {
         Pasteboard.put(text)
@@ -343,33 +381,36 @@ priv fn with_app(steps: (mut Open, Lines) -> ()) needs { std.test.Asserts, http.
     c.news.release()
 }
 
-priv fn Open.pump(mut o: Open, c: Lines) needs { Clipboard, ui.desktop.Host } {
-    for ask in std.mem.take(mut o.s.asks) {
-        let _ = match ask {
-            .SignIn { attempt } => c.signs.send(attempt).is_ok()
-            .Cancel => c.signs.send(0).is_ok()
-            _ => true
-        }
-    }
+priv fn Open.pump(mut o: Open, c: Lines) needs { Clipboard, ui.desktop.Host, std.sys.Clock, Safe } {
     while c.news.try_recv() is .Ok(item) {
         match move item {
             .Visit { attempt, url } => visit(mut o.s, attempt, url, c.signs)
+            .Answered { attempt } => answered(mut o.s, attempt)
             .SignedIn { attempt, got } => signed_in(mut o.s, attempt, move got)
             _ => ()
         }
     }
+    for ask in std.mem.take(mut o.s.asks) {
+        let _ = match ask {
+            .SignIn { attempt } => c.signs.send(attempt).is_ok()
+            .Cancel => c.signs.send(0).is_ok()
+            .SaveKeys => save_logins(o.s.accounts.map({ a => a.login.clone() }))
+            _ => true
+        }
+    }
+    forget_copied(mut o.s, std.sys.Clock.now())
     o.show()
 }
 
 priv fn Open.says(o: Open, text: str) -> bool { (std.text.from_utf8_slice(o.scene.a11y.curr.name_bytes()) ?? "").contains(text) }
 
-priv fn Open.waits_for(mut o: Open, c: Lines, text: str) needs { Clipboard, ui.desktop.Host, std.sys.Clock, std.test.Asserts } {
+priv fn Open.waits_for(mut o: Open, c: Lines, text: str) needs { Clipboard, ui.desktop.Host, std.sys.Clock, Safe, std.test.Asserts } {
     let start = std.sys.Clock.now()
     while !o.says(text) && std.sys.Clock.now() - start < 5_000_000_000 { o.pump(c); std.time.sleep(std.time.millis(10)) }
     assert o.says(text)
 }
 
-priv fn Open.opened(mut o: Open, c: Lines) -> str needs { Clipboard, ui.desktop.Host, ui.desktop.MemoryDesktopCtrl, std.sys.Clock, std.test.Asserts } {
+priv fn Open.opened(mut o: Open, c: Lines) -> str needs { Clipboard, ui.desktop.Host, ui.desktop.MemoryDesktopCtrl, std.sys.Clock, Safe, std.test.Asserts } {
     let start = std.sys.Clock.now()
     while ui.desktop.MemoryDesktopCtrl.opened_urls().len() == 0 && std.sys.Clock.now() - start < 5_000_000_000 { o.pump(c); std.time.sleep(std.time.millis(10)) }
     let all = ui.desktop.MemoryDesktopCtrl.opened_urls()
@@ -405,12 +446,11 @@ priv fn copy() -> ui.Id { sheet().child("accounts").child("copy") }
 priv fn add() -> ui.Id { sheet().child("accounts").child("add") }
 
 test "a copied link signs in from any browser on this Mac, asks for the same as Add account, and works once" {
-    provide { std.sys.Net.Live, std.sys.Random.Live, std.sys.Clock.Live, std.tasks.PoolTasks, std.sys.MemFs, ui.desktop.Host.Memory, MemoryPasteboard, FakeClipboard(true), http.Client.Stub(http.ClientStubConfig.empty()) } {
-        http.ClientStubCtrl.on_post("/token", 200, "{\"access_token\":\"t\",\"expires_in\":3600,\"refresh_token\":\"r\",\"scope\":\"${SCOPE_EVENTS} ${SCOPE_CALENDARS}\"}")
-        http.ClientStubCtrl.on_get("/calendar/v3/users/me/calendarList/primary", 200, r#"{"id":"third@example.com"}"#)
+    provide { std.sys.Net.Live, std.sys.Random.Live, std.sys.Clock.Live, std.tasks.PoolTasks, std.sys.MemFs, ui.desktop.Host.Memory, MemoryDrawer, FakeSafe, MemoryPasteboard, FakeClipboard(true), http.Client.Stub(http.ClientStubConfig.empty()) } {
+        google_accepts()
         with_app { mut o, c =>
             o.click(copy())
-            o.waits_for(c, "Link copied. Open it in a browser on this Mac and finish within 5 minutes.")
+            o.waits_for(c, WAITING)
             let link = Pasteboard.text()
             assert o.says("Copied") && !o.says("Copy link") && ui.desktop.MemoryDesktopCtrl.opened_urls().len() == 0
             assert browser(link, "0&code=x").contains("404 Not Found") && o.s.sign_in is .Waiting
@@ -427,14 +467,14 @@ test "a copied link signs in from any browser on this Mac, asks for the same as 
 }
 
 test "a copied link stops after Cancel and when a new one is copied" {
-    provide { std.sys.Net.Live, std.sys.Random.Live, std.sys.Clock.Live, std.tasks.PoolTasks, std.sys.MemFs, ui.desktop.Host.Memory, MemoryPasteboard, FakeClipboard(true), http.Client.Stub(http.ClientStubConfig.empty()) } {
+    provide { std.sys.Net.Live, std.sys.Random.Live, std.sys.Clock.Live, std.tasks.PoolTasks, std.sys.MemFs, ui.desktop.Host.Memory, MemoryDrawer, FakeSafe, MemoryPasteboard, FakeClipboard(true), http.Client.Stub(http.ClientStubConfig.empty()) } {
         with_app { mut o, c =>
             o.click(copy())
-            o.waits_for(c, "Link copied.")
+            o.waits_for(c, WAITING)
             let first = Pasteboard.text()
             o.click(copy())
             assert o.says("Copying the sign-in link…")
-            o.waits_for(c, "Link copied.")
+            o.waits_for(c, WAITING)
             let second = Pasteboard.text()
             assert second != first && stops(first)
             o.click(notice_button())
@@ -445,7 +485,7 @@ test "a copied link stops after Cancel and when a new one is copied" {
 }
 
 test "a refused copy says so, does not wait, and Try again copies instead of opening the browser" {
-    provide { std.sys.Net.Live, std.sys.Random.Live, std.sys.Clock.Live, std.tasks.PoolTasks, std.sys.MemFs, ui.desktop.Host.Memory, MemoryPasteboard, http.Client.Stub(http.ClientStubConfig.empty()) } {
+    provide { std.sys.Net.Live, std.sys.Random.Live, std.sys.Clock.Live, std.tasks.PoolTasks, std.sys.MemFs, ui.desktop.Host.Memory, MemoryDrawer, FakeSafe, MemoryPasteboard, http.Client.Stub(http.ClientStubConfig.empty()) } {
         with_app { mut o, c =>
             provide { RefusedClipboard } {
                 o.click(copy())
@@ -454,12 +494,12 @@ test "a refused copy says so, does not wait, and Try again copies instead of ope
             assert !o.says("Copied") && !(o.s.sign_in is .Waiting) && stops(Pasteboard.text())
             provide { FakeClipboard(true) } {
                 o.click(notice_button())
-                o.waits_for(c, "Link copied.")
+                o.waits_for(c, WAITING)
                 let _ = browser(Pasteboard.text(), "&error=access_denied")
                 o.waits_for(c, "Google did not give access.")
                 assert !o.says("Copied")
                 o.click(notice_button())
-                o.waits_for(c, "Link copied.")
+                o.waits_for(c, WAITING)
             }
             assert ui.desktop.MemoryDesktopCtrl.opened_urls().len() == 0
         }
@@ -467,14 +507,96 @@ test "a refused copy says so, does not wait, and Try again copies instead of ope
 }
 
 test "Copy link takes over from a browser that is already open" {
-    provide { std.sys.Net.Live, std.sys.Random.Live, std.sys.Clock.Live, std.tasks.PoolTasks, std.sys.MemFs, ui.desktop.Host.Memory, MemoryPasteboard, FakeClipboard(true), http.Client.Stub(http.ClientStubConfig.empty()) } {
+    provide { std.sys.Net.Live, std.sys.Random.Live, std.sys.Clock.Live, std.tasks.PoolTasks, std.sys.MemFs, ui.desktop.Host.Memory, MemoryDrawer, FakeSafe, MemoryPasteboard, FakeClipboard(true), http.Client.Stub(http.ClientStubConfig.empty()) } {
         with_app { mut o, c =>
             o.click(add())
             let opened = o.opened(c)
             o.click(copy())
-            o.waits_for(c, "Link copied.")
+            o.waits_for(c, WAITING)
             assert stops(opened) && ui.desktop.MemoryDesktopCtrl.opened_urls().len() == 1
             assert browser(Pasteboard.text(), "&error=access_denied").contains("Google did not give access.")
+        }
+    }
+}
+
+test "Copied shows for two seconds, and the link then still signs in" {
+    provide { std.sys.Net.Live, std.sys.Random.Live, std.sys.Clock.Live, MemoryStage, LateClock, std.tasks.PoolTasks, std.sys.MemFs, ui.desktop.Host.Memory, MemoryDrawer, FakeSafe, MemoryPasteboard, FakeClipboard(true), http.Client.Stub(http.ClientStubConfig.empty()) } {
+        google_accepts()
+        with_app { mut o, c =>
+            o.click(copy())
+            o.waits_for(c, WAITING)
+            assert o.says("Copied")
+            Stage.skip(1_000_000_000)
+            o.pump(c)
+            assert o.says("Copied")
+            Stage.skip(1_000_000_000)
+            o.pump(c)
+            assert !o.says("Copied") && o.says("Copy link") && o.says(WAITING)
+            assert browser(Pasteboard.text(), "&code=x").contains("Done.")
+            o.waits_for(c, "third@example.com")
+        }
+    }
+}
+
+test "while Google finishes the sign-in, the used link is no longer offered" {
+    provide { std.sys.Net.Live, std.sys.Random.Live, std.sys.Clock.Live, MemoryStage, LateClock, std.tasks.PoolTasks, std.sys.MemFs, ui.desktop.Host.Memory, MemoryDrawer, FakeSafe, MemoryPasteboard, FakeClipboard(true), http.Client.Stub(http.ClientStubConfig.empty()), SlowGoogle } {
+        google_accepts()
+        with_app { mut o, c =>
+            o.click(copy())
+            o.waits_for(c, WAITING)
+            let link = Pasteboard.text()
+            Stage.hold(true)
+            assert browser(link, "&code=x").contains("Done.")
+            o.waits_for(c, "Finishing the sign-in…")
+            assert !o.says(WAITING) && !o.says("Copied")
+            o.click(copy())
+            o.click(add())
+            o.pump(c)
+            assert o.says("Finishing the sign-in…") && Pasteboard.text() == link
+            Stage.hold(false)
+            o.waits_for(c, "third@example.com")
+            assert !o.says("Finishing the sign-in…") && ui.desktop.MemoryDesktopCtrl.opened_urls().len() == 0
+        }
+    }
+}
+
+test "a link that nobody used in time stops, and Try again copies a new one" {
+    provide { std.sys.Net.Live, std.sys.Random.Live, std.sys.Clock.Live, MemoryStage, LateClock, std.tasks.PoolTasks, std.sys.MemFs, ui.desktop.Host.Memory, MemoryDrawer, FakeSafe, MemoryPasteboard, FakeClipboard(true), http.Client.Stub(http.ClientStubConfig.empty()) } {
+        with_app { mut o, c =>
+            o.click(copy())
+            o.waits_for(c, WAITING)
+            let link = Pasteboard.text()
+            assert browser(link, "0&code=x").contains("404 Not Found")
+            Stage.skip(290_000_000_000)
+            assert browser(link, "0&code=x").contains("404 Not Found")
+            Stage.skip(10_000_000_000)
+            o.waits_for(c, "The sign-in took too long.")
+            assert stops(link) && !o.says("Copied") && !o.says(WAITING)
+            o.click(notice_button())
+            o.waits_for(c, WAITING)
+            assert Pasteboard.text() != link && ui.desktop.MemoryDesktopCtrl.opened_urls().len() == 0
+        }
+    }
+}
+
+test "Remove while a link waits keeps the link, and Undo stays after another copy and the sign-in" {
+    provide { std.sys.Net.Live, std.sys.Random.Live, std.sys.Clock.Live, MemoryStage, LateClock, std.tasks.PoolTasks, std.sys.MemFs, ui.desktop.Host.Memory, MemoryDrawer, FakeSafe, MemoryPasteboard, FakeClipboard(true), http.Client.Stub(http.ClientStubConfig.empty()) } {
+        google_accepts()
+        with_app { mut o, c =>
+            o.click(copy())
+            o.waits_for(c, WAITING)
+            let first = Pasteboard.text()
+            o.click(remove_of(1))
+            o.pump(c)
+            assert o.says(WAITING) && browser(first, "0&code=x").contains("404 Not Found")
+            o.click(copy())
+            o.waits_for(c, WAITING)
+            assert browser(Pasteboard.text(), "&code=x").contains("Done.")
+            o.waits_for(c, "third@example.com")
+            assert launch().emails() == ["sample@example.com", "third@example.com"] && o.says("Removed second@example.com.")
+            o.click(notice_button())
+            o.pump(c)
+            assert launch().emails() == ["sample@example.com", "second@example.com", "third@example.com"]
         }
     }
 }

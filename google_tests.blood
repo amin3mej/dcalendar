@@ -171,9 +171,9 @@ test "a token that Google ended early is renewed once" {
 
 test "Cancel works while no browser has come" {
     provide { std.sys.Net.Live, std.sys.Random.Live, std.sys.Clock.Live, http.Client.Stub(http.ClientStubConfig.empty()) } {
-        assert (try run_sign_in(Client { id: "c", secret: "s" }, { _url => () }, { => true })) is .Err(.None)
+        assert (try run_sign_in(Client { id: "c", secret: "s" }, { _url => () }, { => () }, { => true })) is .Err(.None)
         let start = std.sys.Clock.now()
-        let got = try run_sign_in(Client { id: "c", secret: "s" }, { _url => () }, { => std.sys.Clock.now() - start > 200_000_000 })
+        let got = try run_sign_in(Client { id: "c", secret: "s" }, { _url => () }, { => () }, { => std.sys.Clock.now() - start > 200_000_000 })
         assert got is .Err(.None)
     }
 }
