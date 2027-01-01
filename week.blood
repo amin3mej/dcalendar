@@ -246,7 +246,7 @@ priv fn event(e: Event, w: f32, drop: f32, len: i64, now: i64, today: bool, tigh
             v.col("text", ui.Box { h: .Fill, gap: 3.0, pad: ui.Insets { left: 0.0, top: if join > 0.0 && !tight { 9.0 } else { 7.0 }, right: 0.0, bottom: 0.0 } }) { mut v =>
                 name_of(e, "title", if tight || h < 70.0 || e.declined { fitted(e.title, 13.2, ui.FACE_SEMIBOLD, room - if e.kind is .Focus { 16.0 } else { 0.0 }, mut v) } else { e.title.clone() }, 13.2, ui.FACE_SEMIBOLD, c.title, mut v)
                 if below { join_button(e, c, join, 20.0, mut v) }
-                else if !tight { v.text("time", range.clone(), time) }
+                else if !tight && v.measure_text(range, ui.Font.sized(12.5, ui.FACE_TABULAR_MONO)) <= room { v.text("time", range.clone(), time) }
                 else if v.measure_text(clock(e.start), ui.Font.sized(12.5, ui.FACE_TABULAR_MONO)) <= room { v.text("time", clock(e.start), time) }
             }
             if e.kind is .Focus && !e.declined && !tight {
@@ -292,8 +292,10 @@ priv fn now_line(s: State, events: Vec<Event>, mut v: ui.View<Msg>) {
     let dot = v.style(ui.Style { corners: .Circle, bg: .Some(rgb(NOW)) })
     let time = v.style(font(13.0, ui.FACE_SEMIBOLD, NOW_TEXT))
     let free = v.style(font(12.0, ui.FACE_REGULAR, TEXT_2))
-    let covered = events.any({ e => e.declined && !e.all_day && e.day * 1440 + e.start < s.now() + 30 && !e.past(s.now()) })
-    let left = if covered { Option<i64>.None } else { free_min(s, events) }
+    let soon = free_min(s, events)
+    let below: i64 = if soon is .Some(n) && n < 30 { 10 } else { 30 }
+    let covered = events.any({ e => e.declined && !e.all_day && e.day * 1440 + e.start < s.now() + below && !e.past(s.now()) })
+    let left = if covered { Option<i64>.None } else { soon }
     v.col("now", ui.Box { pad: ui.Insets { left: 0.0, top: y_of(s.now_min) - 9.0, right: 0.0, bottom: 0.0 } }) { mut v =>
         v.row("line", ui.Box { h: fixed(18.0), align: .Center }) { mut v =>
             v.margin_x(-3.5, 0.0)

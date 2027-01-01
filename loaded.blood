@@ -20,8 +20,7 @@ pub fn Account.loaded_at(a: Account, first: i64, weeks: i64) -> Option<i64> {
 
 pub fn day_words(s: State, day: i64) -> str {
     let d = std.time.civil_from_days(day)
-    let number: u8 = d.day
-    "${std.time.weekday_long(std.time.weekday(d))} ${number} ${std.time.month_long(d.month)}${if d.year == s.today.year { "" } else { " ${d.year}" }}"
+    if d.year == s.today.year { long_day(d) } else { "${long_day(d)}, ${d.year}" }
 }
 
 pub fn since(s: State, minute: i64) -> str {

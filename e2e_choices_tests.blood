@@ -8,7 +8,7 @@ priv fn with_choices(saved: str) -> App needs { std.sys.Host } fails { std.sys.I
     let a = App.new("2027-01-06T09:20:00Z")?
     a.signed_in_as(["ana"])
     a.account("ana", WORK)
-    let week: Vec<str> = [standup(), item("Sales call", "2027-01-06T10:50:00+01:00", "2027-01-06T11:00:00+01:00", "${NO},\"id\":\"sales\""), r#"{"id":"fair","summary":"Trade fair","start":{"date":"2027-01-07"},"end":{"date":"2027-01-08"},"attendees":[{"self":true,"responseStatus":"declined"}]}"#]
+    let week: Vec<str> = [standup(), item("Same hour", "2027-01-06T11:00:00+01:00", "2027-01-06T12:00:00+01:00", "${NO},\"id\":\"same\""), item("Sales call", "2027-01-06T10:50:00+01:00", "2027-01-06T11:00:00+01:00", "${NO},\"id\":\"sales\""), r#"{"id":"fair","summary":"Trade fair","start":{"date":"2027-01-07"},"end":{"date":"2027-01-08"},"attendees":[{"self":true,"responseStatus":"declined"}]}"#]
     a.events("ana /work/ timeMin=2027-01-03", week)
     a.events("ana /work/ timeMin=2026-12-27", week)
     a.events("ana /work/ q=call", [item("Old call", "2026-11-04T10:00:00+01:00", "2026-11-04T11:00:00+01:00", "${NO},\"id\":\"old\""), item("Spring call", "2027-03-03T10:00:00+01:00", "2027-03-03T11:00:00+01:00", ",\"id\":\"spring\""), weekly(1, NO), weekly(8, "")])
@@ -75,6 +75,8 @@ test "the free time is never written over a declined event" {
     provide { std.sys.Host } {
         let a = with_choices("")?
         a.sees("40 min free")
+        a.write("now", "2027-01-06T09:35:00Z")
+        a.sees("25 min free")
         for now in ["2027-01-06T09:25:00Z", "2027-01-06T09:52:00Z"] {
             a.write("now", now)
             a.loses("min free")
@@ -129,9 +131,9 @@ test "the first account is added in Settings, and its page shows its calendars" 
     provide { std.sys.Host } {
         let a = App.new("2027-01-06T09:20:00Z")?
         a.account("ana", WORK)
-        a.accept_sign_in("ana", "${SCOPE_EVENTS} ${SCOPE_CALENDARS}")
+        a.accept_sign_in("ana", ALL_SCOPES)
         a.start()
-        a.sees("Your calendars are not connected yet.")
+        a.sees("Connect your Google Calendar")
         a.tell("Settings")
         a.tell("Add your first Google account")
         a.gives("visited", "state=")

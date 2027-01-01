@@ -8,6 +8,7 @@ pub fn empty_scene(name: str) -> Option<State> {
             s.week = 4
             let first = s.first()
             s.accounts[0].weeks.insert(first, [])
+            s.accounts[0].stamp(first, 2, true, s.minute())
             if name == "empty" { s.accounts[0].weeks.insert(first + 7, [Event { day: 1, start: 720, end: 780, title: "Team lunch", cal: 0, id: "lunch" }]) }
         }
         "hidden" => for j in 0..s.accounts[0].calendars.len() { s.accounts[0].calendars[j].shown = false }

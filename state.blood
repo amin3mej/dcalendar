@@ -94,16 +94,16 @@ pub fn Event.past(e: Event, now: i64) -> bool { e.day * 1440 + e.end <= now }
 
 pub fn visible(s: State) -> Vec<Event> { visible_in(s, s.first()) }
 
-pub fn visible_in(s: State, first: i64) -> Vec<Event> {
+pub fn visible_in(s: State, first: i64, ahead: bool = false) -> Vec<Event> {
     let out: Vec<Event> = []
     for a in s.accounts {
-        let .Some(events) = a.weeks.get_view(first) else { continue }
+        let .Some(events) = (if ahead { a.soon } else { a.weeks }).get_view(first) else { continue }
         for e in events {
             let c = a.calendars[e.cal]
             if c.shown && s.allows(e) { out.push(Event { color: .Some(e.color ?? c.color), id: event_key(a, c, e), ..e.clone() }) }
         }
     }
-    if draft_in(s, first) is .Some(e) { out.push(e.clone()) }
+    if !ahead && draft_in(s, first) is .Some(e) { out.push(e.clone()) }
     out
 }
 

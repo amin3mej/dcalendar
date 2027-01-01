@@ -1,18 +1,25 @@
 namespace dcalendar
 
+priv const FRESH_MIN: i64 = 20
+
 priv fn all_hidden(s: State) -> bool {
     s.accounts.any({ a => a.calendars.len() > 0 }) && !s.accounts.any({ a => (a.calendars.len() == 0 && a.weeks.len() == 0) || a.calendars.any({ c => c.shown }) })
 }
 
 priv fn is_whole(s: State, monday: i64) -> bool {
-    s.accounts.len() > 0 && !s.accounts.any({ a => !(a.problem is .None) || !a.weeks.contains(monday) || a.partial.contains(monday) })
+    s.accounts.len() > 0 && s.edit.now is .None && !s.accounts.any({ a => !(a.problem is .None) || a.partial.contains(monday) || !(a.loaded_at(monday, 1) is .Some(at) && s.minute() - at <= FRESH_MIN) })
+}
+
+priv fn is_coming(s: State, monday: i64) -> bool {
+    s.accounts.len() > 0 && s.edit.now is .None && s.accounts.all({ a => is_current(a, s.edit.now_s) && a.soon.contains(monday) })
 }
 
 priv fn next_event(s: State) -> Option<Event> {
-    let monday = s.first() + 7
-    while is_whole(s, monday) {
+    let monday = s.first() + std.num.max(1, -s.week) * 7
+    while is_whole(s, monday) || is_coming(s, monday) {
         let next: Option<Event> = .None
-        for e in visible_in(s, monday) {
+        for e in visible_in(s, monday, !is_whole(s, monday)) {
+            if e.declined || (monday + e.day) * 1440 + e.start < s.minute() { continue }
             if next is .Some(n) && (n.day - monday) * 1440 + n.start <= e.day * 1440 + e.start { continue }
             next = .Some(Event { day: monday + e.day, ..e.clone() })
         }
@@ -60,7 +67,10 @@ pub fn old_events(s: State, a: Account) -> str {
     let (first, weeks) = s.span()
     let oldest = a.loaded_at(first, weeks) ?? return "These events may be old."
     if a.problem is .SignedOut { return "Its events are from ${since(s, oldest)}." }
-    for b in s.accounts { if b.problem is .Offline && b.loaded_at(first, weeks) is .Some(at) { oldest = std.num.min(oldest, at) } }
+    for b in s.accounts {
+        let .Some(at) = b.loaded_at(first, weeks) else { return "A part of this ${if s.view is .Month { "month" } else { "week" }} is not loaded." }
+        if b.problem is .Offline { oldest = std.num.min(oldest, at) }
+    }
     "These events are from ${since(s, oldest)}."
 }
 
@@ -77,7 +87,7 @@ priv fn first_words(s: State) -> (str, str, str, Msg) {
             .Copied | .Link => "Open the copied link in a browser on this Mac. It works for ${WAIT_NS / 60_000_000_000} minutes."
         }, "Cancel", .Cancel)
         .Finishing => ("Finishing the sign-in…", "Google has answered. This takes a moment.", "Cancel", .Cancel)
-        .Failed { why } => ("The sign-in did not finish", "${why} Nothing was saved.", "Try again", if s.way is .Browser { .SignIn } else { .CopySignIn })
+        .Failed { why } => ("The sign-in did not finish", "${why} Nothing was saved.", "Try again", .SignIn)
     }
 }
 
@@ -85,22 +95,19 @@ pub fn first_start(s: State, mut v: ui.View<Msg>) {
     let (title, text, button, msg) = first_words(s)
     let stop = msg is .Cancel
     let card = v.style(ui.Style { shadow_blur: 50.0, shadow_dy: 18.0, shadow_alpha: if s.light { 0.18 } else { 0.4 }, pad: ui.Insets { left: 29.0, top: 29.0, right: 29.0, bottom: 25.0 }, ..sheet_style(POPOVER) })
-    let back = v.style(ui.Style { corners: .Capsule, bg: .Some(rgb(if stop { CONTROL } else { LINK })) })
+    let back = v.style(ui.Style { corners: .Capsule, bg: .Some(rgb(if stop { CONTROL } else { ACTION })) })
     v.col("connect", ui.Box { h: .Fill, align: .Center, justify: .Center, pad: ui.Insets { left: 0.0, top: 145.0, right: 0.0, bottom: 0.0 } }) { mut v =>
         v.col("card", ui.Box { w: fixed(400.0), h: .Hug, style: card }) { mut v =>
             v.describe_live_polite()
             v.col("title", line_box(0.0, 26.0)) { mut v => v.text("t", title, v.style(words(20.0, 26.0, ui.FACE_SEMIBOLD, TEXT))) }
             v.col("text", line_box(6.0, 20.0)) { mut v => v.text("t", text, v.style(words(14.0, 20.0, ui.FACE_REGULAR, TEXT_2))) }
             v.spacer("g", fixed(1.0), fixed(22.0))
-            v.row("buttons", ui.Box { h: fixed(32.0), align: .Center, gap: 18.0 }) { mut v =>
+            v.row("buttons", ui.Box { h: fixed(32.0), align: .Center, gap: 13.0 }) { mut v =>
                 v.row("main", ui.Box { w: .Hug, h: fixed(32.0), align: .Center, pad: ui.Insets.xy(16.0, 0.0), style: back }) { mut v =>
                     v.on_click(msg.clone())
-                    v.text("t", button, v.style(font(13.5, if stop { ui.FACE_MEDIUM } else { ui.FACE_SEMIBOLD }, if stop { TEXT } else { GRID })))
+                    v.text("t", button, v.style(font(13.5, if stop { ui.FACE_MEDIUM } else { ui.FACE_SEMIBOLD }, if stop { TEXT } else { ON_ACTION })))
                 }
-                if !(s.sign_in is .Finishing) {
-                    let link = if s.sign_in is .Waiting && s.way is .Copied { "Copied" } else { "Copy sign-in link" }
-                    text_link("copy", link, link, 13.5, .CopySignIn, mut v)
-                }
+                if !(s.sign_in is .Finishing) { copy_sign_in(s, "copy", mut v) }
             }
         }
     }
