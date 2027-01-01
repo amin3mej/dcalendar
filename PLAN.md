@@ -1,7 +1,7 @@
 # Plan
 
 ## Where we are
-The Mac week view works in dark mode with real Google calendars, from more than one account. Day, Month, search and create are drawn but do nothing yet.
+The Mac week view works in dark mode with real Google calendars, from more than one account. Settings adds and removes accounts and remembers which calendars you show. Day, Month, search and create are drawn but do nothing yet.
 
 ## Next
 1. Event details, create, edit, move, Undo.
@@ -17,6 +17,8 @@ The Mac week view works in dark mode with real Google calendars, from more than 
 - Web addresses in the notes of an event are text: they cannot be clicked or copied.
 - Blood only wraps text, so the app shortens a long title itself.
 - Blood keeps its Keychain service off workers, so `keychain.blood` declares the same C functions itself.
+- Blood cannot add an item to the macOS app menu, so Settings has only the gear and Command-comma.
+- Undo after removing an account ends at the next action. Give it more time if that is too short.
 
 ## The process
 Add the next stage only when the current one rarely needs correction.

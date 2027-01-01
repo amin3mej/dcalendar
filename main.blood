@@ -5,7 +5,7 @@ priv enum News {
     Visit { attempt: u64, url: str }
     SignedIn { attempt: u64, got: Result<Login, Problem> }
     Loaded { id: u64, first: i64, got: Result<Loaded, Problem> }
-    Keys { logins: Option<Vec<Login>> }
+    Keys { got: Result<Vec<Login>, Keys> }
     Saved { ok: bool }
 }
 
@@ -16,7 +16,7 @@ priv enum KeyJob { Read, Save { logins: Vec<Login> } }
 pub fn main() -> u8 {
     provide {
         std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, ui.WindowHost
-        ui.desktop.DesktopSys, ui.desktop.Host.Live, Keychain
+        ui.desktop.DesktopSys, ui.desktop.Host.Live, Keychain, MacSafe
         crypto.awslc.Sys, crypto.awslc.Live, tls.awslc.Sys, tls.awslc.Live, http.DnsLookup, http.Client.Live
     } {
         let args = std.os.args()
@@ -40,7 +40,7 @@ priv fn show(move s: State) -> u8 needs { ui.WindowHost } {
     if r.has_open_error(ui.app.MAIN) { 2 } else { 0 }
 }
 
-priv fn live() -> u8 needs { ui.WindowHost, ui.desktop.Host, Keychain, http.Client, std.tasks.Tasks, std.sys.Net, std.sys.Random, std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Process } {
+priv fn live() -> u8 needs { ui.WindowHost, ui.desktop.Host, Safe, http.Client, std.tasks.Tasks, std.sys.Net, std.sys.Random, std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Process } {
     let file = "${std.sys.Env.var("HOME") ?? ""}/Library/Application Support/Dcalendar/google-client.json"
     let s = State { keys: .Reading, asks: [.ReadKeys] }
     let loads = std.sync.Channel.new<Load>(0)
@@ -67,7 +67,7 @@ priv fn live() -> u8 needs { ui.WindowHost, ui.desktop.Host, Keychain, http.Clie
                     }
                     .SignedIn { attempt, got } => signed_in(mut s, attempt, move got)
                     .Loaded { id, first, got } => arrived(mut s, id, first, now_s(), move got)
-                    .Keys { logins } => keys_read(mut s, logins)
+                    .Keys { got } => keys_read(mut s, got)
                     .Saved { ok } => s.keys = if ok { .Ready } else { .Unsaved }
                 }
             }
@@ -133,11 +133,11 @@ priv fn sign_worker(file: str, signs: std.sync.Channel<u64>, news: std.sync.Chan
     }
 }
 
-priv fn key_worker(keys: std.sync.Channel<KeyJob>, news: std.sync.Channel<News>) needs { Keychain } {
+priv fn key_worker(keys: std.sync.Channel<KeyJob>, news: std.sync.Channel<News>) needs { Safe } {
     while true {
         let job = keys.recv() catch { std.sync.ChannelClosed {} => return }
         let _ = match job {
-            .Read => news.send(.Keys { logins: read_logins() })
+            .Read => news.send(.Keys { got: read_logins() })
             .Save { logins } => news.send(.Saved { ok: save_logins(logins) })
         }
     }

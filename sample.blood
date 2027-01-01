@@ -54,7 +54,7 @@ pub fn scene(name: str) -> State {
     let s = sample()
     match name {
         "details" => { s.details = .Some(Details { id: id_of(s, "Product sync"), day: 2 }); return s }
-        "busy" | "details-long" | "details-all-day" | "panel" | "start" | "waiting" | "offline" | "unloaded" | "signed-out" => ()
+        "busy" | "details-long" | "details-all-day" | "panel" | "start" | "waiting" | "offline" | "unloaded" | "signed-out" | "settings" | "settings-removed" | "settings-empty" | "settings-many" | "unreadable" => ()
         _ => return s
     }
     let first = s.first()
@@ -62,16 +62,31 @@ pub fn scene(name: str) -> State {
     for e in BUSY { events.push(e.clone()) }
     s.accounts[0].weeks.insert(first, with_details(move events))
     match name {
-        "panel" => {
-            s.panel = true
+        "panel" | "settings" | "settings-removed" => {
+            s.panel = name == "panel"
+            s.settings = !s.panel
             s.now_min = 640
             let b = Account { id: 2, login: Login { email: "second@example.com", refresh: "" }, calendars: [Calendar { id: "club", name: "Running club of the whole neighborhood", color: 0xF6BF26 }, Calendar { id: "holidays", name: "Holidays", color: 0x616161, shown: false }] }
             b.weeks.insert(first, [])
+            if name == "settings-removed" { s.sample = false; s.removed.push((1, move b)); return s }
             s.accounts.push(move b)
         }
         "details-long" => s.details = .Some(Details { id: id_of(s, "Citron"), day: 6 })
         "details-all-day" => s.details = .Some(Details { id: id_of(s, "Conference in Berlin"), day: 0 })
+        "settings-empty" => { s.sample = false; s.accounts.clear(); s.settings = true }
+        "settings-many" => {
+            s.sample = false
+            s.settings = true
+            for i in 2..7u64 {
+                let a = Account { id: i, login: Login { email: "a.very.long.address.for.account.number.${i}@department.example.com", refresh: "" } }
+                for j in 0..8u64 { a.calendars.push(Calendar { id: "${j}", name: "Calendar ${j} with a name that is much too long for one line in the settings", color: PLAIN }) }
+                a.weeks.insert(first, [])
+                s.accounts.push(move a)
+            }
+            s.accounts[1].problem = .SignedOut
+        }
         "start" => { s.sample = false; s.accounts.clear() }
+        "unreadable" => { s.sample = false; s.accounts.clear(); s.keys = .Unreadable }
         "waiting" => { s.sample = false; s.accounts.clear(); s.sign_in = .Waiting }
         "offline" => { s.sample = false; s.accounts[0].problem = .Offline }
         "unloaded" => { s.sample = false; s.accounts[0].problem = .Offline; s.accounts[0].weeks.clear() }

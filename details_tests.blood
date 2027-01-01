@@ -31,7 +31,7 @@ priv fn Screen.show(mut it: Screen) {
     for _ in 0..6 {
         it.scene.invalidate()
         let _ = it.scene.step_with(it.s, mut it.shell, ui.OutlineText {}, draw)
-        let _ = follow_event(it.scene, mut it.s)
+        if !follow_event(it.scene, mut it.s) { return }
     }
 }
 
@@ -164,42 +164,46 @@ priv fn Screen.fits(it: Screen, card: ui.Id, w: f32, h: f32) -> bool {
     p.x >= 0.0 && p.y >= 0.0 && p.x + p.w <= w && p.y + p.h <= h && p.h > 80.0 && (beside || p.y >= e.y + e.h)
 }
 
-test "the details stay inside the window, next to events at every edge" {
-    for (w, h) in [(1384.0f32, 852.0f32), (1180.0, 480.0)] {
-        for panel_open in [false, true] {
-            for more in ["", long_notes()] {
-                let events = ""
-                for date in ["04", "05", "06", "07", "08", "09", "10"] {
-                    events.push(google_event("early${date}", "2027-01-${date}T00:00", "2027-01-${date}T00:05", more))
-                    events.push(",")
-                    events.push(google_event("late${date}", "2027-01-${date}T23:55", "2027-01-${date}T23:59", more))
-                    events.push(",")
-                }
-                events.push(google_days("week", "2027-01-04", "2027-01-11"))
-                events.push(",")
-                events.push(google_days("sunday", "2027-01-10", "2027-01-11"))
-                let it = with_google(w, h, events)
-                it.s.panel = panel_open
-                it.show()
-                for day in 0..7u64 {
-                    it.scroll_to(0.0)
-                    it.click_on(timed_card(day, day * 2))
-                    assert it.fits(timed_card(day, day * 2), w, h)
-                    it.escape()
-                    it.scroll_to(HOUR_H * 24.0)
-                    it.click_on(timed_card(day, day * 2 + 1))
-                    assert it.fits(timed_card(day, day * 2 + 1), w, h)
-                    it.escape()
-                }
-                for ix in [14u64, 15u64] {
-                    it.click_on(all_day_card(ix))
-                    assert it.fits(all_day_card(ix), w, h)
-                    it.escape()
-                }
-            }
+priv fn check_edges(w: f32, h: f32, panel_open: bool) needs { std.test.Asserts } {
+    for more in ["", long_notes()] {
+        let events = ""
+        for date in ["04", "05", "06", "07", "08", "09", "10"] {
+            events.push(google_event("early${date}", "2027-01-${date}T00:00", "2027-01-${date}T00:05", more))
+            events.push(",")
+            events.push(google_event("late${date}", "2027-01-${date}T23:55", "2027-01-${date}T23:59", more))
+            events.push(",")
+        }
+        events.push(google_days("week", "2027-01-04", "2027-01-11"))
+        events.push(",")
+        events.push(google_days("sunday", "2027-01-10", "2027-01-11"))
+        let it = with_google(w, h, events)
+        it.s.panel = panel_open
+        it.show()
+        for day in 0..7u64 {
+            it.scroll_to(0.0)
+            it.click_on(timed_card(day, day * 2))
+            assert it.fits(timed_card(day, day * 2), w, h)
+            it.escape()
+            it.scroll_to(HOUR_H * 24.0)
+            it.click_on(timed_card(day, day * 2 + 1))
+            assert it.fits(timed_card(day, day * 2 + 1), w, h)
+            it.escape()
+        }
+        for ix in [14u64, 15u64] {
+            it.click_on(all_day_card(ix))
+            assert it.fits(all_day_card(ix), w, h)
+            it.escape()
         }
     }
 }
+
+test "the details stay inside the normal window, next to events at every edge" { check_edges(1384.0, 852.0, false) }
+
+test "the details stay inside the normal window with the calendar list open, next to events at every edge" { check_edges(1384.0, 852.0, true) }
+
+test "the details stay inside the smallest window, next to events at every edge" { check_edges(1180.0, 480.0, false) }
+
+test "the details stay inside the smallest window with the calendar list open, next to events at every edge" { check_edges(1180.0, 480.0, true) }
 
 test "events that overlap open their own details" {
     let it = with_google(1180.0, 480.0, "${google_event("a", "2027-01-06T10:00", "2027-01-06T11:00", "")},${google_event("b", "2027-01-06T10:15", "2027-01-06T10:45", "")},${google_event("c", "2027-01-06T10:30", "2027-01-06T12:00", "")}")
@@ -251,4 +255,21 @@ test "the details close when Google no longer has the event, and stay when it ha
     arrived(mut it.s, 1, first, 0, .Ok(Loaded { calendars, events: [] }))
     it.show()
     assert it.popover() is .None
+}
+
+test "the details and Settings are never open together" {
+    let it = with_google(1384.0, 852.0, google_event("a", "2027-01-04T11:00", "2027-01-04T12:00", ""))
+    let settings_id = ui.key("root").child("settings")
+    it.click_on(timed_card(0, 0))
+    assert it.popover() is .Some(_)
+    it.send(.Key { key: .Char { ch: ',' }, mods: ui.Mods { cmd: true } })
+    it.show()
+    assert it.popover() is .None && it.scene.rect_of(settings_id) is .Some(_)
+    it.click_on(timed_card(0, 0))
+    assert it.popover() is .None && it.scene.rect_of(settings_id) is .None
+    it.click_on(timed_card(0, 0))
+    it.click_on(ui.key("root").child("app").child("toolbar").child("tools").child("settings"))
+    assert it.popover() is .None && it.scene.rect_of(settings_id) is .Some(_)
+    it.escape()
+    assert it.popover() is .None && it.scene.rect_of(settings_id) is .None
 }
