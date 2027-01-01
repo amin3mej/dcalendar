@@ -94,7 +94,7 @@ priv fn live(args: Vec<str>, fakes: bool) -> u8 needs { ui.WindowHost, ui.deskto
                     .Loaded { id, first, got } => arrived(mut s, id, first, now_s(), move got)
                     .Keys { got } => keys_read(mut s, got)
                     .Saved { ok } => { s.saving -= 1; s.keys = if ok { .Ready } else { .Unsaved } }
-                    .Written { got } => google_answered(mut s, move got)
+                    .Written { got } => { s.saving -= 1; google_answered(mut s, move got) }
                     .Found { number, id, got } => found(mut s, number, id, move got)
                 }
             }
@@ -120,7 +120,7 @@ priv fn live(args: Vec<str>, fakes: bool) -> u8 needs { ui.WindowHost, ui.deskto
             tell_time(mut s, mut zone)
             mind_the_clock(mut s)
             close_when_saved(mut r, s)
-            if next_job(mut s) is .Some(job) { let _ = saves.send(job) }
+            if next_job(mut s) is .Some(job) { s.saving += 1; let _ = saves.send(job) }
             if next_load(s, now_s()) is .Some(i) {
                 s.loading = true
                 let (first, weeks) = s.span()

@@ -145,7 +145,8 @@ pub fn from_outside(mut r: ui.app.Runner<ui.app.Main, Msg>, mut o: Outside) need
         std.sys.Fs.remove("order") catch { std.sys.IoError { .. } => return }
         return
     }
-    if order == "smallest window" { let _ = ui.WindowHost.post_event(host, 2, 0, 1180 * 16, 480 * 16) }
+    if order == "command-z" { let _ = ui.WindowHost.post_event(host, 7, 1, 122, 0) }
+    else if order == "smallest window" { let _ = ui.WindowHost.post_event(host, 2, 0, 1180 * 16, 480 * 16) }
     else if keys.len() > 0 { for key in keys { let _ = ui.WindowHost.post_event(host, 7, 0, key.to_i64(), 0) } }
     else {
         let i = all.find_index({ n => n.name == order && n.w > 0.0 }) ?? return
