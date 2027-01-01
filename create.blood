@@ -272,7 +272,7 @@ pub fn form(s: State, mut v: ui.View<Msg>) {
         }
     }
     v.spacer("g1", fixed(1.0), fixed(9.0))
-    let big = v.style(ui.Style { radius: 9.0, border_w: 2.0, border: .Some(rgb(LINK)), color: .Some(rgb(TEXT)), pad: ui.Insets.xy(8.0, 0.0) })
+    let big = v.style(ui.Style { radius: 9.0, bg: .Some(rgb(GRID)), border_w: 2.0, border: .Some(rgb(LINK)), color: .Some(rgb(TEXT)), pad: ui.Insets.xy(8.0, 0.0) })
     v.field("title", "Title", d.title, ui.FieldSpec { h: fixed(39.0), font: .Some(ui.Font.sized(19.0, ui.FACE_SEMIBOLD)), style: big }, { move t => step(.Title(t)) })
     v.spacer("g2", fixed(1.0), fixed(11.0))
     let date = std.time.civil_from_days(d.day)
