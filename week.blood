@@ -187,7 +187,7 @@ priv fn all_day(s: State, events: Vec<Event>, mut v: ui.View<Msg>) {
             let e = events[which[k]]
             let (first, last) = spans[k]
             let c = ink(e.color ?? PLAIN, e.past(s.now()))
-            let card = v.style(ui.Style { radius: 6.0, bg: .Some(rgb(c.fill)), pad: ui.Insets.xy(11.0, 0.0), clip_children: true })
+            let card = if e.id == GHOST { ui.StyleId.none() } else { v.style(ui.Style { radius: 6.0, bg: .Some(rgb(c.fill)), pad: ui.Insets.xy(11.0, 0.0), clip_children: true }) }
             let title = v.style(font(13.0, ui.FACE_MEDIUM, c.title))
             let w = (last - first).to_f32() * day_w - 8.5
             let birthday = e.kind is .Birthday
@@ -196,6 +196,7 @@ priv fn all_day(s: State, events: Vec<Event>, mut v: ui.View<Msg>) {
                 v.row("event", ui.Box { w: fixed(w), h: fixed(24.0), align: .Center, gap: 7.0, style: card }) { mut v =>
                     v.on_click(.Details { id: e.id.clone(), day: 0 })
                     if e.simple && e.id != HELD { grip(e.id, 0, .All, day_w, mut v) }
+                    if e.id == GHOST { ghost(e, w, 24.0, mut v); return }
                     v.describe_label(e.title)
                     if birthday { symbol(mut v, "i", "birthday.cake", 14.0, 12.0, c.title) }
                     v.text("t", name, title)
@@ -385,6 +386,7 @@ priv fn grid(s: State, events: Vec<Event>, mut v: ui.View<Msg>) {
                                 }
                             }
                         }
+                        let held: Option<Hold> = if s.edit.hold is .Some(h) && h.day == d.to_u64() && !(h.edge is .All) { .Some(h.clone()) } else { .None }
                         for k in 0..which.len() {
                             let e = events[which[k]]
                             if e.waits is .Some(_) && part_of(e, d) is .Some(p) {
@@ -397,14 +399,12 @@ priv fn grid(s: State, events: Vec<Event>, mut v: ui.View<Msg>) {
                             let w = (day_w - 9.0) / count.to_f32()
                             for (n, edge, y, on) in [(0u64, Edge.Start, y_of(p.0), e.day == d && p.1 - p.0 >= 30), (1, Edge.End, y_of(p.1) - 5.0, p.1 < 1440 || e.start + (e.day - d) * 1440 + e.end - e.start == 1440)] {
                                 if !on { continue }
-                                v.col_ix(100_000 + which[k] * 2 + n, ui.Box { pad: ui.Insets { left: 4.0 + lane.to_f32() * w, top: y, right: 0.0, bottom: 0.0 } }) { mut v =>
-                                    v.row("edge", ui.Box { w: fixed(w - 2.0), h: fixed(5.0) }) { mut v =>
-                                        v.cursor(.ResizeNS)
-                                        v.describe_label(if edge is .Start { "Start of ${e.title}" } else { "End of ${e.title}" })
-                                        grip(e.id, d.to_u64(), edge, day_w, mut v)
-                                    }
-                                }
+                                if held is .Some(h) && key_of(h.from) == e.id && h.edge == edge { held = .None }
+                                edge_line(100_000 + which[k] * 2 + n, e, edge, d.to_u64(), 4.0 + lane.to_f32() * w, y, w - 2.0, day_w, mut v)
                             }
+                        }
+                        if held is .Some(h) && events.find_index({ e => e.id == key_of(h.from) }) is .Some(i) {
+                            edge_line(100_000 + i * 2 + if h.edge is .Start { 0 } else { 1 }, events[i], h.edge, h.day, 4.0, 0.0, day_w - 9.0, day_w, mut v)
                         }
                         for i in 0..events.len() {
                             let e = events[i]
@@ -431,6 +431,16 @@ priv fn grid(s: State, events: Vec<Event>, mut v: ui.View<Msg>) {
                     }
                 }
             }
+        }
+    }
+}
+
+priv fn edge_line(ix: u64, e: Event, edge: Edge, day: u64, left: f32, top: f32, w: f32, day_w: f32, mut v: ui.View<Msg>) {
+    v.col_ix(ix, ui.Box { pad: ui.Insets { left, top, right: 0.0, bottom: 0.0 } }) { mut v =>
+        v.row("edge", ui.Box { w: fixed(w), h: fixed(5.0) }) { mut v =>
+            v.cursor(.ResizeNS)
+            v.describe_label(if edge is .Start { "Start of ${e.title}" } else { "End of ${e.title}" })
+            grip(e.id, day, edge, day_w, mut v)
         }
     }
 }

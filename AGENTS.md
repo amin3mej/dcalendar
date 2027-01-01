@@ -11,7 +11,7 @@ A simple calendar for one person, written in [Blood](https://github.com/anomalyc
 ```sh
 export PATH="$HOME/.blood/bin:$PATH"
 scripts/check          # types, lint, tests, build, and a picture of the real app
-.build/dcalendar             # the sample week; `--sample busy|panel|settings|settings-empty|settings-many|settings-copied|settings-nameless|details-guests|invitation|invitation-note|invitation-answered|settings-removed|start|waiting|offline|unloaded|unreadable|signed-out|mini|month|month-full|month-details|month-long|month-long-offline|month-panel|month-part|month-loading|month-offline|month-signed-out|search|search-month|search-many|search-open|search-none|search-part|search-offline|update|update-failed|update-newest|keys|keys-month|keys-panel|create|create-more|create-month|create-calendars|create-days|create-failed|create-clock|create-old-login|edit|move|delete|deleted|unsure|whats-new|whats-new-many|whats-new-one|whats-new-bar|whats-new-create|settings-version` shows other states. It follows the Mac; `--headless-render FILE` makes a dark picture, and a light one with `--light`
+.build/dcalendar             # the sample week; `--sample busy|panel|settings|settings-empty|settings-many|settings-copied|settings-nameless|details-guests|invitation|invitation-note|invitation-answered|settings-removed|start|waiting|offline|unloaded|unreadable|signed-out|mini|month|month-full|month-details|month-long|month-long-offline|month-panel|month-part|month-loading|month-offline|month-signed-out|search|search-month|search-many|search-open|search-none|search-part|search-offline|update|update-failed|update-newest|keys|keys-month|keys-panel|create|create-more|create-month|create-calendars|create-days|create-failed|create-clock|create-old-login|edit|edit-month|move|delete|deleted|unsure|whats-new|whats-new-many|whats-new-one|whats-new-bar|whats-new-create|settings-version` shows other states. It follows the Mac; `--headless-render FILE` makes a dark picture, and a light one with `--light`
 scripts/check-lock     # proves that a build outside /Applications never asks for the real logins
 scripts/try-google     # tests the real Google with the two saved test accounts. No question and no browser needed
 scripts/app            # build .build/Dcalendar.app, with the icon and the number in the Dock
@@ -42,6 +42,7 @@ scripts/check-release  # proves `scripts/release` with a local copy of the repos
 - `create.blood`: the form for a new event, also used to edit one
 - `move.blood`: dragging an event to another time or length
 - `google_trial.blood` and `google_trial/`: the test program for the real Google. Only its `sign-in` opens the browser, so ask the owner first. `google_guard.blood` stops every request that is not for the tests, and keeps the test logins in a file outside the repository
+- `google_trial_guests.blood`: the steps of that program with both test accounts: one invites, the other answers. `fake_guest_tests.blood` is the same for the fake Google
 - `signin.blood`: Google sign-in in the browser
 - `keychain.blood`: the saved logins
 - `update.blood`: takes a new version, and goes back to the old one when it does not start
@@ -86,6 +87,8 @@ scripts/check-release  # proves `scripts/release` with a local copy of the repos
 - The version number lives only in the git tags (`v0.2.0`). `scripts/release` raises it, so never write it in a file or a pull request.
 - Every pull request text has a line of its own that starts with `What's new: ` and says in simple English what the owner can now see or do. Use more such lines for more news, and `What's new: nothing` when the owner can't notice the change. `scripts/release` stops without it, and the app shows the lines after the update.
 - A pull request with a big new feature may bring a picture for its news: a function in `news_pictures.blood`, found by the exact text of the line. Nobody has to. When the text does not match, or a newer version has other news, the app shows no picture.
+- A release can also come from GitHub, with `.github/workflows/release.yml`. `gh workflow run release.yml -f bump=patch` builds, checks and signs the newest `main` and publishes nothing. With `-f publish=true` it also makes the tag and the release, and the app finds it within an hour. Start the first published one only when the owner is awake, because macOS may ask for their password.
+- Once the owner's app is a version from GitHub, release only that way: the app then refuses versions signed on a Mac, and `scripts/release` stops before it makes a tag.
 - The agent that merges runs `scripts/release` after the merge, from any checkout. It builds `main` from GitHub in a folder of its own. Nobody copies an app into /Applications by hand.
 - The app restarts only after a click on Restart, and that button hides while something is being saved or can be undone. Work that saves in a new way must raise `saving` in `state.blood`, like the logins do.
 - No color outside `theme.blood`. No file over 800 lines.

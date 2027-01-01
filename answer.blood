@@ -29,7 +29,7 @@ pub fn reply_step(mut s: State, move step: ReplyStep, before: Option<Details>, m
         .Note(text) => s.details = .Some(Details { note: .Some(text.clone()), ..d.clone() })
         .Say(answer) => {
             let note = (d.note ?? c.event.note).trim()
-            if s.edit.now is .Some(_) || holds_up(mut s) { return }
+            if s.edit.now is .Some(_) || s.edit.question is .Some(_) { s.edit.refuse(); return }
             s.details = .Some(Details { note: .None, ..d.clone() })
             if c.event.mine == .Some(answer) && note == c.event.note { return }
             save_change(mut s, Change { event: c.event.with_answer(answer, note), old: .Some(c.event.clone()), ..c.clone() })
@@ -85,7 +85,7 @@ pub fn send_answer(job: Job, token: str) -> Verdict needs { http.Client, std.sys
     for _ in 0..3u64 {
         let (item, simple) = match request(.Get, job, token, "", "")? {
             .Ok { item, simple } => (item.clone(), simple)
-            .Status { code } => return if code is 404 | 410 { .Gone } else { .Refused { why: why(refused(code)) } }
+            .Status { code, reason } => return if code is 404 | 410 { .Gone } else { no(code, reason) }
             .Lost { p } => return .Refused { why: why(p) }
         }
         if item.status == "cancelled" { return .Gone }
@@ -95,7 +95,7 @@ pub fn send_answer(job: Job, token: str) -> Verdict needs { http.Client, std.sys
         if !same_times(now, want) { return .Now { event: now } }
         match request(.Patch, job, token, item.etag, answer_json(item.attendees[i], want))? {
             .Ok { item: saved } => if holds_answer(saved, want) { return .Saved { etag: saved.etag.clone() } } else { return .Unsure { why: "Google did not show it." } }
-            .Status { code } => if code != 412 && code != 409 { return .Refused { why: why(refused(code)) } }
+            .Status { code, reason } => if code != 412 && code != 409 { return no(code, reason) }
             .Lost { p } => {
                 let again = try request(.Get, job, token, "", "")
                 if again is .Ok(.Ok { item: seen, .. }) && holds_answer(seen, want) { return .Saved { etag: seen.etag.clone() } }

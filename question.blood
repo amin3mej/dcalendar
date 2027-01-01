@@ -7,7 +7,7 @@ namespace dcalendar
 pub struct Waits { word: str, was_end: i64 }
 
 pub fn must_ask(mut s: State, c: Change) -> bool {
-    if s.edit.question is .Some(_) { s.edit.flash = s.edit.now_s + 2; return true }
+    if s.edit.question is .Some(_) { s.edit.refuse(); return true }
     if c.event.series == "" || !(c.scope is .Unasked) { return false }
     s.edit.said = .None
     s.edit.last = .None
@@ -17,13 +17,13 @@ pub fn must_ask(mut s: State, c: Change) -> bool {
 
 pub fn holds_up(mut s: State) -> bool {
     if s.edit.question is .None { return false }
-    s.edit.flash = s.edit.now_s + 2
+    s.edit.refuse()
     true
 }
 
 pub fn decide(mut s: State, d: Decision) {
     let c = s.edit.question.take() ?? return
-    s.edit.flash = 0
+    s.edit.nudged_s = 0
     match d {
         .Cancel => if c.draft is .Some(text) { s.edit.unsaved.push(text.clone()); if s.edit.draft is .None && s.details is .None { reopen(mut s) } }
         .One => save_change(mut s, Change { scope: .One, ..c })
@@ -111,7 +111,7 @@ pub fn struck(key: str, text: str, size: f32, face: u8, color: Paint, mut v: ui.
 pub fn question_bar(s: State, c: Change, mut v: ui.View<Msg>) {
     let words = v.style(font(13.5, ui.FACE_MEDIUM, TEXT))
     let quiet = v.style(font(13.5, ui.FACE_MEDIUM, TEXT_2))
-    let bar = v.style(ui.Style { overlay: s.settings || s.whats_new is .Some(_), border_w: if s.edit.flash > s.edit.now_s { 2.0 } else { 1.0 }, border: .Some(rgb(if s.edit.flash > s.edit.now_s { LINK } else { EDGE })), ..pill(v, 6.0) })
+    let bar = v.style(ui.Style { overlay: s.settings || s.whats_new is .Some(_), border_w: if s.edit.nudged() { 2.0 } else { 1.0 }, border: .Some(rgb(if s.edit.nudged() { LINK } else { EDGE })), ..pill(v, 6.0) })
     let tap = v.style(ui.Style { corners: .Capsule, bg: .Some(rgb(SELECTED)), hover_bg: .Some(rgb(TRACK)), pressed_bg: .Some(rgb(TRACK)) })
     let bare = v.style(ui.Style { corners: .Capsule, hover_bg: .Some(rgb(TRACK)), pressed_bg: .Some(rgb(TRACK)) })
     let color = PLAIN

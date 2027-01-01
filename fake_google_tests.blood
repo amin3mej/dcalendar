@@ -98,8 +98,10 @@ pub fn World.answer(mut w: World, req: http.ClientRequest) -> (u16, str) {
         if w.rows.any({ r => r.calendar == calendar && r.id == new }) { return (409, "{}") }
         w.versions += 1
         let whose = std.json.Value.parse("{\"creator\":{\"email\":\"me@example.com\"},\"eventType\":\"default\",\"organizer\":{\"self\":true},\"status\":\"confirmed\"}") ?? return (500, "")
-        w.rows.push(Row { calendar, id: new, version: w.versions, doc: merged(whose, doc, false) })
-        return (200, w.rows[w.rows.len() - 1].text())
+        w.rows.push(Row { calendar: calendar.clone(), id: new.clone(), version: w.versions, doc: merged(whose, doc, false) })
+        w.tell_guests(calendar, new, false)
+        let made = w.rows.find_index({ r => r.calendar == calendar && r.id == new }) ?? return (500, "")
+        return (200, w.rows[made].text())
     }
     if path.ends_with("/instances") { return (200, "{\"items\":[${std.text.join(w.dates(calendar, id).map({ r => r.text() }), ",")}]}") }
     if id.contains("_") && !w.rows.any({ r => r.calendar == calendar && r.id == id }) { for r in w.dates(calendar, id.split("_")[0]) { if r.id == id { w.rows.push(r.clone()) } } }
@@ -112,12 +114,14 @@ pub fn World.answer(mut w: World, req: http.ClientRequest) -> (u16, str) {
     w.rows[i].version = w.versions
     if req.method is .Delete {
         w.rows[i].doc = merged(w.rows[i].doc, std.json.Value.parse(r#"{"status":"cancelled"}"#) ?? return (500, ""), false)
+        w.tell_guests(calendar, id, false)
         return (204, "")
     }
     w.change_dates(calendar, id, gone, doc)
     let doc = with_offsets(doc)
     let i = w.rows.find_index({ r => r.calendar == calendar && r.id == id }) ?? return (500, "")
     w.rows[i].doc = merged(w.rows[i].doc, if doc.get_view("attendeesOmitted") is .Some(_) { one_answer(w.rows[i].doc, doc) } else { doc }, req.method is .Put)
+    w.tell_guests(calendar, id, doc.get_view("start") is .Some(_))
     (200, w.rows[i].text())
 }
 

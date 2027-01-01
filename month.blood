@@ -75,10 +75,11 @@ priv fn at(left: f32, top: f32) -> ui.Box { ui.Box { pad: ui.Insets { left, top,
 
 priv fn bar(e: Event, day: u64, past: bool, w: f32, h: f32, mut v: ui.View<Msg>) {
     let c = ink(e.color ?? PLAIN, past)
-    let card = v.style(ui.Style { radius: 6.0, bg: .Some(rgb(c.fill)), pad: ui.Insets.xy(9.5, 0.0), clip_children: true })
+    let card = if e.id == GHOST { ui.StyleId.none() } else { v.style(ui.Style { radius: 6.0, bg: .Some(rgb(c.fill)), pad: ui.Insets.xy(9.5, 0.0), clip_children: true }) }
     let title = v.style(font(12.5, ui.FACE_MEDIUM, c.title))
     let birthday = e.kind is .Birthday
     v.row("event", ui.Box { w: fixed(w), h: fixed(h), align: .Center, gap: 6.0, style: card }) { mut v =>
+        if e.id == GHOST { ghost(e, w, h, mut v); return }
         v.on_click(.Details { id: e.id.clone(), day })
         v.describe_label(e.title)
         if birthday { symbol(mut v, "i", "birthday.cake", 14.0, 12.0, c.title) }
@@ -92,7 +93,8 @@ priv fn month_line(e: Event, day: u64, from: i64, to: i64, goes_on: bool, past: 
     let time = v.style(font(11.5, ui.FACE_TABULAR_MONO, SOFT))
     let title = v.style(font(12.0, ui.FACE_MEDIUM, if past { HOUR } else { TEXT }))
     let call = e.link != "" && w > 150.0
-    v.row("event", ui.Box { w: fixed(w - 7.0), h: fixed(h), align: .Center, pad: ui.Insets { left: 7.5, top: 0.0, right: if call { 7.0 } else { 4.0 }, bottom: 0.0 } }) { mut v =>
+    v.row("event", ui.Box { w: fixed(w - 7.0), h: fixed(h), align: .Center, pad: if e.id == GHOST { ui.Insets {} } else { ui.Insets { left: 7.5, top: 0.0, right: if call { 7.0 } else { 4.0 }, bottom: 0.0 } } }) { mut v =>
+        if e.id == GHOST { ghost(e, w - 7.0, h, mut v); return }
         v.on_click(.Details { id: e.id.clone(), day })
         v.describe_label("${e.title}, ${clock(e.start)}–${clock(e.end)}")
         v.rect("dot", ui.Box { w: fixed(7.0), h: fixed(7.0), style: dot })
