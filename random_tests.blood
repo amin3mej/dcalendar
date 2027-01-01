@@ -1,6 +1,6 @@
 namespace dcalendar
 
-priv struct Player { d: Desk, dice: u64, made: u64 = 0, gone: Vec<str> = [], theirs: Vec<str> = [], free: Vec<str> = [], old: Vec<News> = [], story: str = "", starts: u64 = 0 }
+priv struct Player { d: Desk, dice: u64, made: u64 = 0, gone: Vec<str> = [], theirs: Vec<str> = [], free: Vec<str> = [], twice: Vec<str> = [], old: Vec<News> = [], story: str = "", starts: u64 = 0 }
 
 pub fn Player.roll(mut p: Player, sides: u64) -> u64 {
     p.dice = (p.dice * 1103515245 + 12345) % 2147483648
@@ -48,6 +48,7 @@ pub fn Player.form(mut p: Player) needs { ui.WindowHost } {
     if p.d.s.details is .Some(open) && open.id != DRAFT { p.d.type_key(ui.engine.HOST_KEY_ESCAPE) }
     let .Some(draft) = p.d.s.edit.draft.clone() else { return }
     if p.d.s.edit.now is .Some(_) { return }
+    if draft.why.contains("Create makes") { p.twice.push(draft.title.clone()) }
     match p.roll(4) {
         0 => { p.told("again"); p.d.type_key(ui.engine.HOST_KEY_ENTER) }
         1 => {
@@ -107,7 +108,7 @@ pub fn Player.words_are_true(mut p: Player) needs { Fake, std.test.Asserts } {
     let rows = Fake.all()
     for i in 1..=p.made {
         let title = "E${i}."
-        if !text.contains("“${title}”") { continue }
+        if !text.contains("“${title}”") || p.twice.contains(title) { continue }
         let live = rows.any({ r => r.contains(" confirmed ") && r.ends_with(" ${title}") })
         let want: Option<bool> = if text == "Created “${title}”." || text == "“${title}” is back." || text.starts_with("“${title}” is saved.") || text.contains("changed in Google, so it was not deleted") || text.contains("is in your calendar") { .Some(true) }
             else if text == "Deleted “${title}”." || text.starts_with("Google says that “${title}” is deleted") || text.starts_with("“${title}” is not back, because") { .Some(false) }
@@ -156,7 +157,7 @@ pub fn Player.question(mut p: Player) needs { ui.WindowHost } {
         p.free.push(c.event.title.clone())
         let _ = p.d.r.send(mut p.d.s, ui.app.MAIN, .Edit(.Aside), on)
         p.d.settle()
-        if c.act is .Create && p.d.s.edit.draft is .None && p.roll(2) == 0 {
+        if !(c.act is .Delete) && p.d.s.edit.draft is .None && p.roll(2) == 0 {
             p.told("same-again")
             let (day, minute) = (c.event.day - p.d.s.first(), c.event.start)
             p.d.pull(day, minute + 2, minute + 2)
@@ -183,7 +184,7 @@ pub fn Player.check(mut p: Player) needs { Fake, std.test.Asserts } {
     for i in 1..=p.made {
         let title = "E${i}."
         let mine = rows.filter({ r => r.ends_with(" ${title}") })
-        std.test.assert_eq("${p.story}: ${title} is there once", mine.len() < 2, true)
+        std.test.assert_eq("${p.story}: ${title} is there once", mine.len() < 2 || p.twice.contains(title), true)
         let dead = mine.any({ r => r.contains(" cancelled ") })
         if dead { std.test.assert_eq("${p.story}: ${title} was deleted by somebody", p.gone.contains(title) || p.theirs.contains(title), true) }
         if p.theirs.contains(title) { std.test.assert_eq("${p.story}: ${title} stays deleted", dead, true) }
@@ -215,7 +216,7 @@ pub fn Player.finish(mut p: Player) needs { ui.WindowHost, http.Client, std.sys.
         let title = "E${i}."
         let live = rows.any({ r => r.contains(" confirmed ") && r.ends_with(" ${title}") })
         let seen = visible(p.d.s).filter({ e => e.title == title && e.id != DRAFT }).len()
-        std.test.assert_eq("${p.story}: the screen shows ${title} as Google has it", seen, if live { 1 } else { 0 })
+        std.test.assert_eq("${p.story}: the screen shows ${title} as Google has it", seen, rows.filter({ r => r.contains(" confirmed ") && r.ends_with(" ${title}") }).len())
         std.test.assert_eq("${p.story}: ${title} is not lost. Google has ${std.text.join(rows, ", ")}. The app says ${(edit_line(p.d.s) ?? ("nothing", "", Msg.Tick)).0} and keeps ${std.text.join(kept, ", ")}", live || p.gone.contains(title) || p.theirs.contains(title) || p.free.contains(title) || kept.contains(title), true)
     }
 }

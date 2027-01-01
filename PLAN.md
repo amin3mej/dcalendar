@@ -15,7 +15,7 @@ The Mac week view works, light or dark as the Mac is, with real Google calendars
 - Google is asked once for a whole month, with one request for each calendar. Ask for the months before and after in advance if moving feels slow.
 - Undo is for the last change only, for 10 seconds.
 - Only simple events can be changed for now: one time, confirmed, without guests and without a call, made by you, and with no detail that the app does not know. Everything else is read-only.
-- When you set a question aside, the event can still arrive at Google later. After the app restarts, it no longer knows about the question.
+- When you set a question aside, the event can still arrive at Google later. For one hour the app knows it, and the same event typed again is not doubled. After a restart it has forgotten the question: then the same event typed again can be there twice.
 - The app saves one change at a time. While it is not clear if a change arrived, it writes nothing else until you try again or set it aside.
 - When an answer from Google gets lost, there is no Undo for that change.
 - Quitting with a half-typed event loses its text.

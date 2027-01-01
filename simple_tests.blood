@@ -206,7 +206,7 @@ test "Command-comma over a half-made event keeps its text, and the key of Undo s
             d.write_text("Coffee with Sam")
             d.post(ui.engine.EV_KEY, 1, 44, 0)
             d.settle()
-            assert d.s.settings && d.says("“Coffee with Sam” is not saved.")
+            assert d.s.settings && d.says("Your text for “Coffee with Sam” is not saved.")
             d.type_key(ui.engine.HOST_KEY_ESCAPE)
             d.click("Open")
             assert d.s.edit.draft is .Some(x) && x.title == "Coffee with Sam" && x.from == "13:30" && x.to == "15:00" && d.shows("Create")

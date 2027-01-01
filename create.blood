@@ -25,7 +25,7 @@ pub struct Draft {
 
 pub fn Draft.name(d: Draft) -> str { if d.title.trim() == "" { "New event" } else { d.title.trim() } }
 
-priv fn Draft.event(d: Draft) -> Event {
+pub fn Draft.event(d: Draft) -> Event {
     Event {
         day: d.day, start: if d.whole { 0 } else { d.real.0 }, end: if d.whole { 1440 } else { d.real.1 }, title: d.name(), cal: 0
         all_day: d.whole || d.end - d.start >= 1440, id: d.id.clone(), place: d.place.trim(), notes: d.notes.trim(), simple: true, creator: d.email.clone()
@@ -86,6 +86,11 @@ priv fn show_draft(mut s: State, before: Option<Details>) {
     if fresh || before is .None { s.edit.focus = true }
 }
 
+pub fn new_draft_id(mut s: State) -> str {
+    s.edit.drafts += 1
+    "${s.edit.seed}${s.edit.drafts}"
+}
+
 priv fn begin(mut s: State, day: i64, start: i64, end: i64, whole: bool) -> bool {
     if s.edit.draft is .Some(d) {
         s.edit.draft = .Some(Draft { whole, ..d.clone().at(day, start, end) })
@@ -95,8 +100,7 @@ priv fn begin(mut s: State, day: i64, start: i64, end: i64, whole: bool) -> bool
         s.edit.say(if s.accounts.any({ a => a.calendars.len() > 0 }) { "None of the calendars you show can be changed." } else { "Your calendars are not loaded yet." })
         return false
     }
-    s.edit.drafts += 1
-    s.edit.draft = .Some(Draft { id: "${s.edit.seed}${s.edit.drafts}", day, start, end, email, calendar, whole, real: (start, end) }.at(day, start, end))
+    s.edit.draft = .Some(Draft { id: new_draft_id(mut s), day, start, end, email, calendar, whole, real: (start, end) }.at(day, start, end))
     true
 }
 
@@ -128,9 +132,11 @@ priv fn save_draft(mut s: State, d: Draft) -> str {
     s.edit.draft = .None
     s.edit.last_email = d.email.clone()
     s.edit.last_calendar = d.calendar.clone()
-    let event = same_id(mut s, d.event(), d.email, d.calendar)
-    let lost = s.edit.aside.any({ a => a.0.event.id == event.id })
-    create_event(mut s, Change { act: .Create, email: d.email.clone(), calendar: d.calendar.clone(), event, lost, draft: .Some(Draft { why: "", ..d.clone() }) })
+    let fresh = Change { act: .Create, email: d.email.clone(), calendar: d.calendar.clone(), event: d.event(), draft: .Some(Draft { why: "", ..d.clone() }) }
+    create_event(mut s, match set_aside_before(mut s, fresh.event, d.email, d.calendar) {
+        .Some(c) => if c.act is .Create { Change { event: Event { id: c.event.id.clone(), ..fresh.event.clone() }, again: true, lost: true, ..fresh } } else { Change { draft: fresh.draft.clone(), unsure: "", sent: false, again: true, lost: true, ..c } }
+        .None => fresh
+    })
     ""
 }
 

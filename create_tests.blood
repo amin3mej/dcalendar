@@ -537,7 +537,7 @@ test "typed text survives a click somewhere else" {
             d.write_text("Coffee with Sam")
             d.click("Settings")
             d.type_key(ui.engine.HOST_KEY_ESCAPE)
-            assert d.says("“Coffee with Sam” is not saved.")
+            assert d.says("Your text for “Coffee with Sam” is not saved.")
             d.click("Open")
             assert d.s.edit.draft is .Some(x) && x.title == "Coffee with Sam" && d.shows("Create")
             d.pull(4, 965, 965)
