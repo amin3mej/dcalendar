@@ -5,6 +5,7 @@ A simple calendar for one person, written in [Blood](https://github.com/anomalyc
 - [GOALS.md](GOALS.md): what belongs in the app
 - [DESIGN.md](DESIGN.md): how it looks and behaves, with the chosen screens in `design/`
 - [DONE.md](DONE.md): what must be true before a merge
+- [PLAN.md](PLAN.md): what comes next
 
 ## Commands
 ```sh
