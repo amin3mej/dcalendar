@@ -1,8 +1,9 @@
 namespace dcalendar
 
-priv const SCENES: [str; 28] = [
+priv const SCENES: [str; 35] = [
     "week", "busy", "panel", "settings", "settings-empty", "settings-many", "settings-copied", "settings-removed", "start", "waiting", "offline", "unloaded", "unreadable", "signed-out", "mini"
     "details", "details-long", "details-all-day", "month", "month-full", "month-details", "month-long", "month-long-offline", "month-panel", "month-part", "month-loading", "month-offline", "month-signed-out"
+    "search", "search-month", "search-many", "search-open", "search-none", "search-part", "search-offline"
 ]
 
 priv fn Desk.turn(mut d: Desk) needs { ui.WindowHost, Look } {
@@ -87,11 +88,11 @@ priv fn readable(light: bool, from: u64, to: u64) needs { ui.WindowHost, std.tes
 
 test "all text is readable in light mode, first half" { provide { std.sys.Host, ui.WindowHost } { readable(true, 0, 14) } }
 
-test "all text is readable in light mode, second half" { provide { std.sys.Host, ui.WindowHost } { readable(true, 14, 28) } }
+test "all text is readable in light mode, second half" { provide { std.sys.Host, ui.WindowHost } { readable(true, 14, 35) } }
 
 test "all text is readable in dark mode, first half" { provide { std.sys.Host, ui.WindowHost } { readable(false, 0, 14) } }
 
-test "all text is readable in dark mode, second half" { provide { std.sys.Host, ui.WindowHost } { readable(false, 14, 28) } }
+test "all text is readable in dark mode, second half" { provide { std.sys.Host, ui.WindowHost } { readable(false, 14, 35) } }
 
 priv struct Drawn { node: u32, icon: bool, state: str, ink: ui.Color, ground: ui.Color }
 

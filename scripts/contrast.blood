@@ -44,11 +44,11 @@ pub const WORDS_ON: [(str, str); 14] = [
     ("OPEN", "OPEN_ICON")
     ("TRACK", "TEXT TEXT_2 HOUR LINK")
     ("SELECTED", "TEXT")
-    ("HOVER", "TEXT SOFT")
+    ("HOVER", "TEXT TEXT_2 SOFT")
     ("CHOSEN", "TEXT")
     ("SIDE", "TEXT TEXT_2 HOUR SOFT")
     ("SIDE_WEEK", "TEXT SOFT")
-    ("POPOVER", "TEXT TEXT_2 HOUR LINK ACCEPTED")
+    ("POPOVER", "TEXT TEXT_2 HOUR SOFT LINK ACCEPTED")
 ]
 
 pub const ICONS_ON: [(str, str); 3] = [

@@ -4,12 +4,13 @@ namespace dcalendar
     Today, Week(i64), Show { account: u64, cal: u64 }, Panel, Settings, SignIn, CopySignIn, Cancel, Reload, Keys, Remove(u64), Undo, Join { link: str }
     View(View), Day(i64), WeekOf(i64), Mini(i64)
     Details { id: str, day: u64 }, CloseDetails, Copy { link: str }
+    Search, Type(str), Look(u64), Step(i64), Pick(u64)
     Tick
 }
 
 @derive(Copy, Eq) pub enum View { Week, Month }
 
-@derive(Eq) pub enum Ask { SignIn { attempt: u64 }, Cancel, ReadKeys, SaveKeys, Open { link: str }, Copy { link: str } }
+@derive(Eq) pub enum Ask { SignIn { attempt: u64 }, Cancel, ReadKeys, SaveKeys, Open { link: str }, Copy { link: str }, Find }
 
 @derive(Eq) pub enum SignIn { Idle, Waiting, Finishing, Failed { why: str } }
 
@@ -41,6 +42,7 @@ pub struct State {
     accounts: Vec<Account> = []
     panel: bool = false
     details: Option<Details> = .None
+    search: Option<Search> = .None
     settings: bool = false
     removed: Vec<(u64, Account)> = []
     sign_in: SignIn = .Idle
@@ -53,6 +55,7 @@ pub struct State {
     loading: bool = false
     asks: Vec<Ask> = []
     to_morning: bool = true
+    from_minute: Option<i64> = .None
 }
 
 pub fn clock(minute: i64) -> str {
@@ -163,6 +166,7 @@ pub fn keys_read(mut s: State, got: Result<Vec<Login>, Keys>) {
         .Ok(all) => {
             s.keys = .Ready
             for l in all { s.accounts.push(Account { id: new_id(mut s), login: l.clone() }) }
+            search_again(mut s)
         }
         .Err(why) => s.keys = why
     }
@@ -183,6 +187,7 @@ pub fn signed_in(mut s: State, attempt: u64, move got: Result<Login, Problem>) {
                 s.accounts[i].asked_s = 0
             } else { s.accounts.push(Account { id, login }) }
             s.asks.push(.SaveKeys)
+            search_again(mut s)
         }
         .Err(.Google { why }) => s.sign_in = .Failed { why }
         .Err(_) => s.sign_in = .Failed { why: "No connection to Google." }
@@ -193,6 +198,7 @@ pub fn arrived(mut s: State, id: u64, first: i64, now_s: i64, move got: Result<L
     s.loading = false
     let .Some(i) = s.accounts.find_index({ a => a.id == id }) else { return }
     s.accounts[i].asked_s = now_s
+    let unloaded = s.accounts[i].calendars.len() == 0 && s.accounts[i].weeks.len() == 0
     match move got {
         .Err(p) => s.accounts[i].problem = move p
         .Ok(loaded) => {
@@ -221,6 +227,7 @@ pub fn arrived(mut s: State, id: u64, first: i64, now_s: i64, move got: Result<L
             for events in move later { s.accounts[i].weeks.insert(monday, events); monday += 7 }
         }
     }
+    if unloaded && s.search is .Some(q) && q.waiting.contains(id) { search_again(mut s) }
 }
 
 pub fn in_place(mut s: State, place: str) {
@@ -236,6 +243,7 @@ pub fn in_place(mut s: State, place: str) {
         let id = new_id(mut s)
         forget_weeks(mut s.removed[i].1, id)
     }
+    search_again(mut s)
 }
 
 priv fn forget_weeks(mut a: Account, id: u64) {
@@ -288,13 +296,16 @@ pub fn notice(s: State) -> Option<(str, str, Msg)> {
     if loading { .Some(("Loading this ${word}…", "", .Tick)) } else { .None }
 }
 
-pub fn on(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    if search_input(mut s, msg, mut cmds) { return }
     if msg is .SignIn && s.sign_in is .Waiting { return }
     if (msg is .SignIn | .CopySignIn) && (s.sign_in is .Finishing || !(s.keys is .Ready | .Unsaved)) { return }
     let again = msg is .CopySignIn && s.sign_in is .Waiting
     if msg != .Tick { s.unopened = "" }
     let before = s.details.clone()
     if msg != .Tick { s.details = .None }
+    let search = if msg == .Tick { Option<Search>.None } else { s.search.take() }
+    if search is .Some(q) && q.waiting.len() > 0 { s.asks.push(.Find) }
     if !again && !(msg is .Tick | .Undo | .Settings | .Cancel | .Keys | .Remove(_)) { s.removed.clear() }
     let way: Way = if msg is .CopySignIn { .Copying } else { .Browser }
     match move msg {
@@ -343,6 +354,9 @@ pub fn on(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {
         .Join { link } => s.asks.push(.Open { link })
         .Details { id, day } => if !(before is .Some(d) && d.id == id) { s.details = .Some(Details { id, day }) }
         .CloseDetails => ()
+        .Search => if search is .None { open_search(mut s, mut cmds) }
+        .Pick(i) => open_hit(mut s, search, i)
+        .Type(_) | .Look(_) | .Step(_) => ()
         .Copy { link } => { s.details = before; s.asks.push(.Copy { link }) }
         .Tick => ()
     }

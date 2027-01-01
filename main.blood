@@ -7,6 +7,7 @@ priv enum News {
     Loaded { id: u64, first: i64, got: Result<Loaded, Problem> }
     Keys { got: Result<Vec<Login>, Keys> }
     Saved { ok: bool }
+    Found { number: u64, id: u64, got: Result<Hits, Problem> }
 }
 
 priv struct Load { id: u64, login: Login, first: i64, weeks: i64 }
@@ -45,6 +46,7 @@ priv fn show(move s: State) -> u8 needs { ui.WindowHost, std.sys.Stdio, Look } {
     look(r, mut s)
     while r.next(mut s, shell, |_, s, mut v| { draw(s, mut v) }, on) {
         look(r, mut s)
+        if s.asks.contains(.Find) { sample_answer(mut s) }
         s.asks.clear()
         if !told { told = true; std.sys.Stdio.eprintln("Dcalendar shows sample data.") }
         follow(mut r, mut s)
@@ -59,9 +61,11 @@ priv fn live(fakes: bool) -> u8 needs { ui.WindowHost, ui.desktop.Host, Look, Sa
     let loads = std.sync.Channel.new<Load>(0)
     let signs = std.sync.Channel.new<u64>(0)
     let keys = std.sync.Channel.new<KeyJob>(0)
+    let queries = std.sync.Channel.new<Query>(0)
     let news = std.sync.Channel.new<News>(0)
     let code: u8 = scope {
         let loader = fork { load_worker(file, loads, news) }
+        let finder = fork { search_worker(file, queries, news) }
         let signer = fork { sign_worker(file, signs, news) }
         let keeper = fork { key_worker(keys, news) }
         let r = ui.app.Runner.open<ui.app.Main, Msg>()
@@ -82,6 +86,7 @@ priv fn live(fakes: bool) -> u8 needs { ui.WindowHost, ui.desktop.Host, Look, Sa
                     .Loaded { id, first, got } => arrived(mut s, id, first, now_s(), move got)
                     .Keys { got } => keys_read(mut s, got)
                     .Saved { ok } => s.keys = if ok { .Ready } else { .Unsaved }
+                    .Found { number, id, got } => found(mut s, number, id, move got)
                 }
             }
             for ask in std.mem.take(mut s.asks) {
@@ -90,6 +95,7 @@ priv fn live(fakes: bool) -> u8 needs { ui.WindowHost, ui.desktop.Host, Look, Sa
                     .Cancel => signs.send(0).is_ok()
                     .ReadKeys => keys.send(.Read).is_ok()
                     .SaveKeys => keys.send(.Save { logins: s.accounts.map({ a => a.login.clone() }) }).is_ok()
+                    .Find => queries.send(question(s)).is_ok()
                     .Copy { link } => if fakes { provide { FileClipboard } { copy_link(mut s, link) } } else {
                         provide { MacClipboard(r.window_handle(ui.app.MAIN)) } { copy_link(mut s, link) }
                     }
@@ -116,14 +122,17 @@ priv fn live(fakes: bool) -> u8 needs { ui.WindowHost, ui.desktop.Host, Look, Sa
         }
         let failed = r.has_open_error(ui.app.MAIN)
         loads.close()
+        queries.close()
         signs.close()
         keys.close()
         loader.cancel()
+        finder.cancel()
         signer.cancel()
         keeper.join_ok()
         if failed { 2 } else { 0 }
     }
     loads.release()
+    queries.release()
     signs.release()
     keys.release()
     news.release()
@@ -216,19 +225,26 @@ priv fn shell(s: State, mut sh: ui.app.Shell<ui.app.Main, Msg>) {
         theme: if s.light { .Light } else { .Dark }
     })
     sh.traffic_light_inset(ui.TrafficLightInset { start: 21.0, top: 24.0 })
-    if !s.sample { sh.every("tick", std.time.millis(if s.loading || s.sign_in is .Waiting | .Finishing || s.keys is .Reading { 100 } else { 2000 }), .Tick) }
+    if !s.sample { sh.every("tick", std.time.millis(if s.loading || s.sign_in is .Waiting | .Finishing || s.keys is .Reading || (s.search is .Some(q) && q.waiting.len() > 0) { 100 } else { 2000 }), .Tick) }
 }
 
 priv fn scroll(mut r: ui.app.Runner<ui.app.Main, Msg>, mut s: State) {
-    if !s.to_morning { return }
-    s.to_morning = false
+    let moved = s.search is .Some(q) && q.moved
+    if !s.to_morning && !moved { return }
     let now = r.now_ns()
     let .Some(ix) = r.find_slot(ui.app.MAIN) else { return }
     let slot = r.take_slot(ix)
     if move slot is .Some(win) {
-        let _ = win.session.scene.set_host_scroll(grid_id(), MORNING, .Settled, now)
+        if s.to_morning {
+            let top = if s.from_minute is .Some(minute) { std.num.max(y_of(minute) - HOUR_H, 0.0) } else { MORNING }
+            let _ = win.session.scene.set_host_scroll(grid_id(), top, .Settled, now)
+        }
+        if s.search is .Some(q) && moved && win.session.scene.rect_of(search_list_id()) is .Some(list) { let _ = win.session.scene.set_host_scroll(search_list_id(), chosen_top(q, list.h), .Settled, now) }
         r.restore_slot(ix, move win)
     }
+    s.to_morning = false
+    s.from_minute = .None
+    if s.search is .Some(q) { s.search = .Some(Search { moved: false, ..q.clone() }) }
 }
 
 priv fn follow(mut r: ui.app.Runner<ui.app.Main, Msg>, mut s: State) {

@@ -92,6 +92,25 @@ priv fn seen(scene: ui.Scene<Msg>) -> Vec<Seen> {
 
 pub struct Outside { told: str = "", step: Step = .Idle }
 
+priv fn keys_of(order: str) -> Vec<i32> {
+    let keys: Vec<i32> = []
+    if order.starts_with("type ") {
+        let at: u64 = 5
+        while at < order.len() {
+            let letter = std.text.decode_char(order, at)
+            keys.push(letter.c.to_i32())
+            at += letter.len
+        }
+        return keys
+    }
+    let key = match order {
+        "left" => ui.engine.HOST_KEY_LEFT, "right" => ui.engine.HOST_KEY_RIGHT, "up" => ui.engine.HOST_KEY_UP, "down" => ui.engine.HOST_KEY_DOWN
+        "escape" => ui.engine.HOST_KEY_ESCAPE, "return" => ui.engine.HOST_KEY_ENTER, "erase" => ui.engine.HOST_KEY_BACKSPACE, "t" => 116, _ => 0
+    }
+    if key != 0 { keys.push(key) }
+    keys
+}
+
 pub fn from_outside(mut r: ui.app.Runner<ui.app.Main, Msg>, mut o: Outside) needs { ui.WindowHost, std.sys.Fs, std.sys.Clock } {
     std.time.sleep(std.time.millis(10))
     r.wake_now()
@@ -111,13 +130,14 @@ pub fn from_outside(mut r: ui.app.Runner<ui.app.Main, Msg>, mut o: Outside) need
     let order = std.sys.Fs.read_text("order") ?? return
     if o.step is .Idle { o.step = next; return }
     o.step = .Idle
-    let key = match order { "left" => ui.engine.HOST_KEY_LEFT, "right" => ui.engine.HOST_KEY_RIGHT, "t" => 116, _ => 0 }
+    let keys = keys_of(order)
     if order == "quit" {
         r.request_quit()
         std.sys.Fs.remove("order") catch { std.sys.IoError { .. } => return }
         return
     }
-    if key != 0 { let _ = ui.WindowHost.post_event(host, 7, 0, key.to_i64(), 0) }
+    if order == "smallest window" { let _ = ui.WindowHost.post_event(host, 2, 0, 1180 * 16, 480 * 16) }
+    else if keys.len() > 0 { for key in keys { let _ = ui.WindowHost.post_event(host, 7, 0, key.to_i64(), 0) } }
     else {
         let i = all.find_index({ n => n.name == order && n.w > 0.0 }) ?? return
         let x = ((all[i].x + all[i].w / 2.0) * 16.0).to_i64()
