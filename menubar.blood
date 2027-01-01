@@ -1,0 +1,44 @@
+namespace dcalendar
+
+priv const ANNOUNCE: i64 = 60
+priv const STARTED: i64 = 5
+
+@derive(Eq) pub enum Act { Join { link: str }, Open { key: str, day: i64, start: i64 }, Window }
+
+pub struct Bar { title: str = "", rows: Vec<str> = [], acts: Vec<Act> = [] }
+
+priv fn Bar.add(mut b: Bar, text: str, act: Act) {
+    b.rows.push("${b.acts.len()} ${text}")
+    b.acts.push(act.clone())
+}
+
+pub fn bar_of(s: State) -> Bar {
+    let b = Bar {}
+    let monday = s.this_monday()
+    let now = s.weekday() * 1440 + s.now_min
+    let seen: Map<str, bool> = Map.new()
+    let rest: Vec<Event> = []
+    for e in visible_in(s, monday) {
+        let same = "${if e.uid == "" { e.id } else { e.uid }} ${e.day * 1440 + e.start}"
+        if e.past(now) || part_of(e, s.weekday()) is .None || seen.contains(same) { continue }
+        seen.insert(same, true)
+        rest.push(e.clone())
+    }
+    rest.sort_by { (x: Event, y: Event) -> std.Ordering => (x.day * 1440 + x.start, x.end).cmp((y.day * 1440 + y.start, y.end)) }
+    for e in rest {
+        let left = e.day * 1440 + e.start - now
+        if left <= 0 - STARTED || left >= ANNOUNCE { continue }
+        b.title = "${one_line(e.title, 24)} ${if left > 0 { "in ${left} min" } else { "now" }}"
+        break
+    }
+    if next_call(s) is .Some(e) {
+        b.add("Join ${one_line(e.title, 40)}", .Join { link: e.link.clone() })
+        b.rows.push("-")
+    }
+    for e in rest { b.add("${when(monday, e).1}  ${one_line(e.title, 48)}", .Open { key: e.id.clone(), day: monday + e.day, start: e.start }) }
+    let whole = s.accounts.all({ a => a.weeks.contains(monday) && !a.partial.contains(monday) })
+    if s.accounts.len() == 0 { b.rows.push("-1 No calendar is connected") } else if !whole { b.rows.push("-1 Today is not loaded completely") } else if rest.len() == 0 { b.rows.push("-1 Nothing more today") }
+    b.rows.push("-")
+    b.add("Open Dcalendar", .Window)
+    b
+}

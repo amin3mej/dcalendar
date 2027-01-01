@@ -36,7 +36,7 @@ pub const COLORS: [(str, dcalendar.Paint); 28] = [
 ]
 
 pub const WORDS_ON: [(str, str); 15] = [
-    ("GRID", "TEXT TEXT_2 HOUR SOFT NOW_TEXT")
+    ("GRID", "TEXT TEXT_2 HOUR SOFT NOW_TEXT LINK")
     ("WEEKEND", "TEXT TEXT_2 HOUR SOFT NOW_TEXT")
     ("PAST_WEEKEND", "TEXT HOUR SOFT")
     ("NOW", "GRID")
@@ -53,8 +53,9 @@ pub const WORDS_ON: [(str, str); 15] = [
     ("POPOVER", "TEXT TEXT_2 HOUR SOFT LINK ACCEPTED")
 ]
 
-pub const ICONS_ON: [(str, str); 3] = [
+pub const ICONS_ON: [(str, str); 4] = [
     ("SELECTED", "TEXT TEXT_2 OPEN_ICON LINK")
+    ("LINK", "GRID")
     ("GRID", "NOW")
     ("WEEKEND", "NOW")
 ]

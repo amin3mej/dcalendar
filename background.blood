@@ -1,0 +1,256 @@
+namespace dcalendar
+
+pub const DENIED: i32 = 1
+pub const ALLOWED: i32 = 2
+priv const OPENS: i32 = 1
+priv const WAITS: i32 = 2
+priv const SECOND: u64 = 1_000_000_000
+priv const PATIENT_S: i64 = 60
+
+@derive(Copy, Eq) pub enum Launch { Unknown, Normal, AtLogin }
+
+@derive(Eq) pub enum BackMsg { Close, Window, Event { key: str, day: i64, start: i64 }, Reminders, Bar, Login, System }
+
+@derive(Copy, Eq) priv enum Todo { Ask, Login(bool), System(bool), Front }
+
+@derive(std.Json) pub struct Kept { reminders: bool = false, bar: bool = true, last: i64 = 0, sent: Vec<Sent> = [] }
+
+pub struct Background {
+    stays: bool = false, starting: bool = false, closed: bool = false, leaving: bool = false
+    started_ns: u64 = 0, checked_ns: u64 = 0, pause_ms: i64 = 1000
+    reminders: bool = false, bar: bool = true, last: i64 = 0, sent: Vec<Sent> = []
+    allowed: i32 = 0, login: i32 = 0
+    todo: Vec<Todo> = [], acts: Vec<Act> = [], shown: str = "", saved: str = ""
+    clicked: str = "", clicked_s: i64 = 0
+}
+
+pub service Mac {
+    fn start()
+    fn launch() -> Launch
+    fn next(window: u64) -> str
+    fn show_bar(title: str, rows: str)
+    fn hide_bar()
+    fn post(id: str, title: str, text: str, joins: bool)
+    fn take_back(id: str)
+    fn allowed() -> i32
+    fn ask()
+    fn login() -> i32
+    fn set_login(on: bool)
+    fn system_settings(login: bool)
+    fn to_front()
+    fn leaves_full_screen() -> bool
+    fn stay_awake(on: bool)
+}
+
+extern service Native {
+    fn start() = "dcalendar_mac_start"
+    fn launch() -> i32 = "dcalendar_mac_launch"
+    fn next(window: u64, mut out: [u8]) -> u64 = "dcalendar_mac_next"
+    fn show_bar(title: [u8], rows: [u8], on_screen: i32) = "dcalendar_bar_show"
+    fn hide_bar() = "dcalendar_bar_hide"
+    fn post(id: [u8], title: [u8], text: [u8], joins: i32) = "dcalendar_mac_post"
+    fn take_back(id: [u8]) = "dcalendar_mac_take_back"
+    fn allowed() -> i32 = "dcalendar_mac_allowed"
+    fn ask() = "dcalendar_mac_ask"
+    fn login() -> i32 = "dcalendar_mac_login"
+    fn set_login(on: i32) = "dcalendar_mac_set_login"
+    fn system_settings(login: i32) = "dcalendar_mac_system_settings"
+    fn to_front() = "dcalendar_mac_to_front"
+    fn leaves_full_screen() -> i32 = "dcalendar_mac_leaves_full_screen"
+    fn stay_awake(on: i32) = "dcalendar_mac_stay_awake"
+    fn read_bar(mut out: [u8]) -> u64 = "dcalendar_bar_read"
+    fn pick_row(title: [u8]) = "dcalendar_bar_pick"
+}
+
+priv fn yes(on: bool) -> i32 { if on { 1 } else { 0 } }
+
+priv fn next_news(window: u64) -> str needs { Native } {
+    let out: Vec<u8> = Vec.filled(4096, 0)
+    let n = Native.next(window, mut out)
+    (std.text.from_utf8_slice(out.view_of()[0..n]) ?? "").clone()
+}
+
+pub layer RealMac: Mac needs { Native } {
+    fn start() { Native.start() }
+    fn launch() -> Launch { match Native.launch() { 0 => .Unknown, 2 => .AtLogin, _ => .Normal } }
+    fn next(window: u64) -> str { next_news(window) }
+    fn show_bar(title: str, rows: str) { Native.show_bar(std.bytes.of_str(title), std.bytes.of_str(rows), 1) }
+    fn hide_bar() { Native.hide_bar() }
+    fn post(id: str, title: str, text: str, joins: bool) { Native.post(std.bytes.of_str(id), std.bytes.of_str(title), std.bytes.of_str(text), yes(joins)) }
+    fn take_back(id: str) { Native.take_back(std.bytes.of_str(id)) }
+    fn allowed() -> i32 { Native.allowed() }
+    fn ask() { Native.ask() }
+    fn login() -> i32 { Native.login() }
+    fn set_login(on: bool) { Native.set_login(yes(on)) }
+    fn system_settings(login: bool) { Native.system_settings(yes(login)) }
+    fn to_front() { Native.to_front() }
+    fn leaves_full_screen() -> bool { Native.leaves_full_screen() == 1 }
+    fn stay_awake(on: bool) { Native.stay_awake(yes(on)) }
+}
+
+pub fn start_background(mut s: State, file: str) needs { Mac, std.sys.Fs, std.sys.Clock } {
+    let kept = std.json.decode<Kept>(std.sys.Fs.read_text(file) ?? "{}") ?? Kept {}
+    s.back = Background { stays: true, starting: true, closed: true, started_ns: std.sys.Clock.now(), reminders: kept.reminders, bar: kept.bar, last: kept.last, sent: kept.sent.clone(), login: Mac.login() }
+    Mac.start()
+}
+
+pub fn background(mut s: State, move msg: BackMsg) {
+    match move msg {
+        .Close => {
+            s.back.leaving = true
+            s.settings = false
+            s.whats_new = .None
+            s.week = 0
+            s.month = 0
+            s.to_morning = true
+            s.keep_mini()
+        }
+        .Window => s.back.todo.push(.Front)
+        .Event { key, day, start } => {
+            s.settings = false
+            s.whats_new = .None
+            let event = Event { day: 0, start, end: start, title: "", cal: 0 }
+            let monday = day - std.i64.rem_floor(day + 3, 7)
+            for e in visible_in(s, monday) { if e.id == key && monday + e.day == day && e.start == start { event = e.clone() } }
+            open_hit(mut s, .Some(Search { hits: [Hit { key, day, event, calendar: "" }] }), 0)
+            s.back.todo.push(.Front)
+        }
+        .Reminders => {
+            s.back.reminders = !s.back.reminders
+            s.back.last = s.now_abs()
+            if s.back.reminders { s.back.todo.push(.Ask) }
+        }
+        .Bar => s.back.bar = !s.back.bar
+        .Login => s.back.todo.push(.Login(!(s.back.login is OPENS | WAITS)))
+        .System => s.back.todo.push(.System(!no_reminders(s)))
+    }
+    s.back.checked_ns = 0
+}
+
+pub fn hear_the_mac(mut r: ui.app.Runner<ui.app.Main, Msg>, mut s: State, now_s: i64) needs { Mac, ui.WindowHost } {
+    let heard: Vec<Msg> = []
+    while true {
+        let what = Mac.next(r.window_handle(ui.app.MAIN))
+        if what == "" { break }
+        let p = std.text.split_once(what, " ") ?? std.text.Pair { before: what.clone(), after: "" }
+        match p.before {
+            "row" => if s.back.acts.get_cloned(std.num.parse_u64(p.after) ?? 1000) is .Some(act) {
+                heard.push(match act { .Join { link } => .JoinOnce { link }, .Open { key, day, start } => .Back(.Event { key, day, start }), .Window => .Back(.Window) })
+            }
+            "read" | "join" => { s.back.clicked = what.clone(); s.back.clicked_s = now_s; if p.before == "read" { heard.push(.Back(.Window)) } }
+            _ => heard.push(.Back(.Window))
+        }
+    }
+    if s.back.clicked != "" {
+        let p = std.text.split_once(s.back.clicked, " ") ?? std.text.Pair { before: "", after: "" }
+        let all = coming(s, now_s)
+        let at = all.find_index({ c => c.id == p.after })
+        if at is .Some(i) {
+            let c = all[i]
+            if p.before == "read" { heard.push(.Back(.Event { key: c.key.clone(), day: c.start / 1440, start: c.start % 1440 })) }
+            else if c.event.link != "" { heard.push(.JoinOnce { link: c.event.link.clone() }) }
+        }
+        if at is .Some(_) || now_s - s.back.clicked_s > PATIENT_S { s.back.clicked = "" }
+    }
+    for msg in move heard { let _ = r.send(mut s, ui.app.MAIN, move msg, on) }
+}
+
+priv fn decide_window(mut s: State, now_ns: u64) needs { Mac } {
+    if s.back.starting {
+        let launch = Mac.launch()
+        s.back.starting = launch is .Unknown && now_ns - s.back.started_ns < 2 * SECOND
+        s.back.closed = s.back.starting || launch is .AtLogin
+    }
+    if s.back.leaving && !Mac.leaves_full_screen() { s.back.leaving = false; s.back.closed = true }
+    if s.unopened != "" { s.back.closed = false }
+}
+
+pub fn keep_background(mut s: State, file: str, leaving: bool) needs { std.sys.Fs } {
+    let kept = Kept { reminders: s.back.reminders, bar: s.back.bar, sent: s.back.sent.clone() }
+    let text = std.json.encode(kept)
+    if !leaving && text == s.back.saved { return }
+    if s.back.saved != "" && (try std.sys.Fs.write(file, std.bytes.of_str(std.json.encode(Kept { last: s.back.last, ..kept })))).is_err() { return }
+    s.back.saved = text
+}
+
+pub fn tell_the_mac(mut r: ui.app.Runner<ui.app.Main, Msg>, mut s: State, file: str) needs { Mac, std.sys.Fs, std.sys.Clock } {
+    let now_ns = std.sys.Clock.now()
+    let was = s.back.closed
+    decide_window(mut s, now_ns)
+    for todo in std.mem.take(mut s.back.todo) {
+        match todo {
+            .Ask => Mac.ask()
+            .Login(on) => Mac.set_login(on)
+            .System(login) => Mac.system_settings(login)
+            .Front => { s.back.closed = false; s.back.leaving = false; Mac.to_front() }
+        }
+    }
+    if s.back.closed != was { r.wake_now() }
+    let allowed = Mac.allowed()
+    if allowed != s.back.allowed { s.back.allowed = allowed; s.back.checked_ns = 0 }
+    if s.back.saved == "" { keep_background(mut s, file, false) }
+    let wall = std.sys.Clock.wall()
+    s.back.pause_ms = 60_050 - wall.ns / 1_000_000 % 60_000
+    if s.back.checked_ns > 0 && now_ns - s.back.checked_ns < SECOND { s.back.pause_ms = 1000; return }
+    s.back.checked_ns = now_ns
+    if s.settings { s.back.login = Mac.login() }
+    Mac.stay_awake(s.back.reminders || s.back.bar)
+    let now_s = wall.ns / SECOND.to_i64()
+    remind(mut s, coming(s, now_s), now_s)
+    let bar = if s.back.bar { bar_of(s) } else { Bar {} }
+    let rows = std.text.join(bar.rows, "\n")
+    if "${bar.title}\n${rows}" != s.back.shown {
+        if s.back.bar { Mac.show_bar(bar.title, rows) } else { Mac.hide_bar() }
+        s.back.shown = "${bar.title}\n${rows}"
+    }
+    s.back.acts = bar.acts.clone()
+    keep_background(mut s, file, false)
+}
+
+priv fn switch(key: str, on: bool, name: str, move msg: Msg, mut v: ui.View<Msg>) {
+    let box = v.style(ui.Style { radius: 4.0, bg: .Some(rgb(if on { LINK } else { UNCHECKED })) })
+    v.row(key, ui.Box { w: .Hug, h: fixed(28.0), align: .Center, gap: 8.0 }) { mut v =>
+        v.on_click(move msg)
+        v.describe_switch(on)
+        v.describe_label(name)
+        v.row("box", ui.Box { w: fixed(14.0), h: fixed(14.0), align: .Center, justify: .Center, style: box }) { mut v =>
+            if on { v.system_symbol("i", "checkmark", 14.0, 11.0, 3, ui.IconTint.Color { color: rgb(GRID) }) }
+        }
+        v.text("name", name, v.style(font(13.5, ui.FACE_MEDIUM, TEXT_2)))
+    }
+}
+
+priv fn mac_refuses(key: str, why: str, mut v: ui.View<Msg>) {
+    v.row(key, ui.Box { h: fixed(26.0), align: .Center }) { mut v =>
+        v.text("t", why, v.style(font(12.0, ui.FACE_REGULAR, TEXT)))
+        v.space()
+        v.row("system", ui.Box { w: .Hug, h: .Hug }) { mut v =>
+            v.on_click(.Back(.System))
+            v.text("t", "Open System Settings", v.style(font(12.0, ui.FACE_MEDIUM, LINK)))
+        }
+    }
+}
+
+priv fn section(key: str, name: str, mut v: ui.View<Msg>, body: (mut ui.View<Msg>) -> ()) {
+    let card = v.style(ui.Style { radius: 10.0, bg: .Some(rgb(GRID)), pad: ui.Insets.xy(16.0, 8.0) })
+    v.col(key, ui.Box { h: .Hug, gap: 8.0, pad: ui.Insets { left: 0.0, top: 6.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+        v.text("head", name, v.style(font(13.0, ui.FACE_SEMIBOLD, TEXT_2)))
+        v.col("card", ui.Box { h: .Hug, gap: 4.0, style: card }) { mut v => body(mut v) }
+    }
+}
+
+priv fn no_reminders(s: State) -> bool { s.back.reminders && s.back.allowed == DENIED }
+
+pub fn background_height(s: State) -> f32 { 202.0 + if no_reminders(s) { 30.0 } else { 0.0 } + if s.back.login == WAITS { 30.0 } else { 0.0 } }
+
+pub fn background_settings(s: State, mut v: ui.View<Msg>) {
+    section("reminders", "Reminders and menu bar", mut v) { mut v =>
+        switch("remind", s.back.reminders, "Reminders", .Back(.Reminders), mut v)
+        if no_reminders(s) { mac_refuses("why", "macOS does not let Dcalendar show reminders.", mut v) }
+        switch("bar", s.back.bar, "Next event in the menu bar", .Back(.Bar), mut v)
+    }
+    section("startup", "System startup", mut v) { mut v =>
+        switch("login", s.back.login is OPENS | WAITS, "Open calendar", .Back(.Login), mut v)
+        if s.back.login == WAITS { mac_refuses("why", "macOS waits for your OK to open Dcalendar.", mut v) }
+    }
+}

@@ -1,0 +1,122 @@
+namespace dcalendar
+
+priv const LATE: i64 = 10
+priv const SOON: i64 = 60
+priv const FRESH_S: i64 = 1000
+pub const WEEKS_AHEAD: i64 = 5
+
+@derive(std.Json) pub struct Sent { id: str, due: i64, until: i64 }
+
+pub struct Coming { id: str, key: str, start: i64, until: i64, due: Option<i64> = .None, fresh: bool, event: Event }
+
+pub fn State.now_abs(s: State) -> i64 { std.time.days_from_civil(s.today) * 1440 + s.now_min }
+
+pub fn State.this_monday(s: State) -> i64 { std.time.days_from_civil(s.today) - s.weekday() }
+
+pub fn one_line(text: str, cells: u64) -> str {
+    let out = ""
+    for c in std.text.chars(text) {
+        let n = c.to_i32()
+        let odd = n < 32 || (n >= 127 && n < 160) || (n >= 0x200E && n <= 0x200F) || (n >= 0x2028 && n <= 0x202E) || (n >= 0x2066 && n <= 0x2069)
+        std.text.push_char(mut out, if odd { std.text.Char(32) } else { c })
+    }
+    ui.tokens.fit(out.trim(), cells, .Right)
+}
+
+priv fn is_fresh(a: Account, now_s: i64) -> bool { now_s - a.today_s < FRESH_S || !(a.problem is .None) }
+
+priv fn latest_due(start: i64, now: i64, alerts: Vec<i64>) -> Option<i64> {
+    let best: Option<i64> = .None
+    for m in alerts { if start - m <= now && (best is .None || best is .Some(b) && b < start - m) { best = .Some(start - m) } }
+    best
+}
+
+pub fn coming(s: State, now_s: i64) -> Vec<Coming> {
+    let out: Vec<Coming> = []
+    let places: Map<str, u64> = Map.new()
+    let now = s.now_abs()
+    let today = s.this_monday()
+    let (from, weeks) = s.span()
+    for a in s.accounts {
+        let mondays = [today].to_vec()
+        for (monday, _) in a.ahead { mondays.push(monday) }
+        for i in 0..mondays.len() {
+            let monday = mondays[i]
+            let shown = i == 0 || (monday >= from && monday < from + weeks * 7 && a.weeks.contains(monday))
+            for e in if shown { a.weeks.get(monday) ?? [] } else { a.ahead[i - 1].1.clone() } {
+                let c = a.calendars[e.cal]
+                if !c.shown || (e.day < 0 && i > 0) { continue }
+                let start = (monday + e.day) * 1440 + e.start
+                let id = "${if e.uid == "" { e.id } else { e.uid }} ${start}"
+                let due = latest_due(start, now, if !e.default_alerts { e.alerts } else if e.all_day { [] } else { c.alerts })
+                if places.lookup(id) is .Some(at) {
+                    if due is .Some(d) && !(out[at].due is .Some(had) && had >= d) { out[at].due = due }
+                    if out[at].event.link == "" && e.link != "" { out[at].event = e.clone(); out[at].key = event_key(a, c, e) }
+                    continue
+                }
+                places.insert(id.clone(), out.len())
+                let end = start + e.end - e.start
+                out.push(Coming { id, key: event_key(a, c, e), start, until: if e.all_day { end } else { std.num.max(end, start + LATE) }, due, fresh: is_fresh(a, now_s), event: e.clone() })
+            }
+        }
+    }
+    out
+}
+
+priv fn reminder_text(s: State, c: Coming) -> str {
+    let (day, time) = when(c.start / 1440 - c.event.day, c.event)
+    let away = c.start / 1440 - std.time.days_from_civil(s.today)
+    let at = if away == 0 { time } else { "${if away == 1 { "Tomorrow" } else { day }}, ${time}" }
+    let place = one_line(c.event.place, 80)
+    if place == "" || place.starts_with("https://") { at } else { "${at}\n${place}" }
+}
+
+pub fn remind(mut s: State, all: Vec<Coming>, now_s: i64) needs { Mac } {
+    if !s.back.reminders || s.back.allowed != ALLOWED { return }
+    let now = s.now_abs()
+    for c in all {
+        let .Some(due) = c.due else { continue }
+        let useful = if c.event.all_day { c.start + 1440 } else { std.num.min(c.start + LATE, c.until) }
+        let missed = due <= s.back.last && c.start - now > SOON
+        if !c.fresh || now >= useful || missed || s.back.sent.any({ o => o.id == c.id && o.due >= due }) { continue }
+        s.back.sent.retain({ o => o.id != c.id })
+        s.back.sent.push(Sent { id: c.id.clone(), due, until: c.until })
+        Mac.post(c.id, one_line(c.event.title, 80), reminder_text(s, c), c.event.link != "")
+    }
+    let known_logins = s.keys is .Ready | .Unsaved
+    let sure = known_logins && s.accounts.all({ a => a.weeks.contains(s.this_monday()) && a.problem is .None && is_fresh(a, now_s) })
+    if known_logins && s.accounts.all({ a => is_fresh(a, now_s) }) { s.back.last = now }
+    let known: Map<str, bool> = Map.new()
+    for c in all { known.insert(c.id.clone(), true) }
+    for o in std.mem.take(mut s.back.sent) {
+        if now >= o.until || (sure && !known.contains(o.id)) { Mac.take_back(o.id) } else { s.back.sent.push(o.clone()) }
+    }
+}
+
+@derive(Copy) pub struct Wanted { account: u64, first: i64, weeks: i64, ahead: i64 }
+
+pub fn next_ask(s: State, now_s: i64) -> Option<Wanted> {
+    let (first, weeks) = s.span()
+    let today = s.this_monday()
+    if next_load(s, now_s) is .Some(account) {
+        let holds_today = first <= today && today < first + weeks * 7
+        return .Some(Wanted { account, first, weeks, ahead: if holds_today { std.num.max((today - first) / 7 + WEEKS_AHEAD - weeks, 0) } else { 0 } })
+    }
+    if s.loading { return .None }
+    let old = s.accounts.find_index({ a =>
+        !(a.problem is .SignedOut) && (a.problem is .None || now_s - a.asked_s >= 60) && (!a.weeks.contains(today) || now_s - a.today_s >= 900)
+    })
+    .Some(Wanted { account: old?, first: today, weeks: 1, ahead: WEEKS_AHEAD - 1 })
+}
+
+pub fn set_apart(mut got: Loaded, first: i64, weeks: i64) {
+    while got.later.len().to_i64() >= weeks {
+        let monday = first + got.later.len().to_i64() * 7
+        got.ahead.push((monday, got.later.pop() catch { std.NotFound {} => return }))
+    }
+}
+
+pub fn keep_ahead(mut a: Account, move ahead: Vec<(i64, Vec<Event>)>, whole: bool, now_s: i64) {
+    a.today_s = now_s
+    if whole || a.ahead.len() == 0 { a.ahead = move ahead }
+}

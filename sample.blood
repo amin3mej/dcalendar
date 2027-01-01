@@ -40,7 +40,7 @@ pub fn sample() -> State {
         Calendar { id: "personal", name: "Personal", color: 0x5AC1A6 },
         Calendar { id: "family", name: "Family", color: 0xFFAD5C },
     ]
-    let s = State { sample: true, today: std.time.Date { year: 2027, month: 1, day: 6 }, now_min: 620, zone: "CET" }
+    let s = State { sample: true, today: std.time.Date { year: 2027, month: 1, day: 6 }, now_min: 620, zone: "CET", back: Background { reminders: true, allowed: ALLOWED } }
     let a = Account { id: 1, login: Login { email: "sample@example.com", refresh: "" }, calendars: calendars.to_vec() }
     a.weeks.insert(s.first(), with_details(EVENTS.to_vec()))
     s.accounts.push(move a)
@@ -55,6 +55,7 @@ pub fn scene(name: str) -> State {
     match name {
         "keys" => { s.command = true; return s }
         "update-newest" => { s.sample = false; s.version = "0.6.0"; s.checked_ns = 1; return s }
+        "settings-refused" => { s.back.allowed = DENIED; s.settings = true; return s }
         "details" => { s.details = .Some(Details { id: id_of(s, "Product sync"), day: 2 }); return s }
         "busy" | "details-long" | "details-all-day" | "panel" | "keys-panel" | "start" | "waiting" | "offline" | "unloaded" | "signed-out" | "settings" | "settings-removed" | "settings-empty" | "settings-many" | "settings-copied" | "unreadable" | "update" | "update-failed" => ()
         _ => return s

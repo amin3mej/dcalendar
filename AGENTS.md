@@ -11,7 +11,7 @@ A simple calendar for one person, written in [Blood](https://github.com/anomalyc
 ```sh
 export PATH="$HOME/.blood/bin:$PATH"
 scripts/check          # types, lint, tests, build, and a picture of the real app
-.build/dcalendar             # the sample week; `--sample busy|panel|settings|settings-empty|settings-many|settings-copied|settings-removed|start|waiting|offline|unloaded|unreadable|signed-out|mini|month|month-full|month-details|month-long|month-long-offline|month-panel|month-part|month-loading|month-offline|month-signed-out|search|search-month|search-many|search-open|search-none|search-part|search-offline|update|update-failed|update-newest|keys|keys-month|keys-panel|whats-new|whats-new-many|whats-new-one|whats-new-bar|settings-version` shows other states. It follows the Mac; `--headless-render FILE` makes a dark picture, and a light one with `--light`
+.build/dcalendar             # the sample week; `--sample busy|panel|settings|settings-empty|settings-many|settings-copied|settings-removed|settings-refused|start|waiting|offline|unloaded|unreadable|signed-out|mini|month|month-full|month-details|month-long|month-long-offline|month-panel|month-part|month-loading|month-offline|month-signed-out|search|search-month|search-many|search-open|search-none|search-part|search-offline|update|update-failed|update-newest|keys|keys-month|keys-panel|whats-new|whats-new-many|whats-new-one|whats-new-bar|settings-version` shows other states. It follows the Mac; `--headless-render FILE` makes a dark picture, and a light one with `--light`
 scripts/check-lock     # proves that a build outside /Applications never asks for the real logins
 scripts/app            # build .build/Dcalendar.app, with the icon and the number in the Dock
 scripts/release patch  # after a merge: build `main`, tag it, and offer it to the installed app; `minor` for a new feature
@@ -33,6 +33,8 @@ scripts/check-release  # proves `scripts/release` with a local copy of the repos
 - `whats-new.txt`: what was new up to 0.5.0. Never add to it: `scripts/release` takes newer lines from the pull requests
 - `shortcuts.blood`: every key of the week and the month, when they work, and the labels that show while Command is held
 - `settings.blood`: the Settings panel: add and remove Google accounts, show and hide calendars
+- `background.blood`: what Dcalendar does while its window is closed: the closed window itself, a start at login, its switches in Settings, and everything that goes to macOS or comes from it. `background.m` is the macOS side
+- `reminders.blood`: which reminder is due, and how today stays fresh. `menubar.blood`: the next event and the rest of today in the menu bar
 - `google.blood`: reads calendars and events
 - `signin.blood`: Google sign-in in the browser
 - `keychain.blood`: the saved logins
@@ -45,8 +47,8 @@ scripts/check-release  # proves `scripts/release` with a local copy of the repos
 - `sample_month.blood`: the sample month from the design, and harder cases
 - `sample_search.blood`: the search panel with sample events
 - `sample_whats_new.blood`: the panel with what is new, with sample versions
-- `fake.blood`: the fake Google, logins, files, clock and browser behind `.build/dcalendar --headless-daemon --sample fake-google <folder> <port>`. It opens no window and cannot reach real data. Always keep `--sample` in it: an older build without the fakes then shows the sample week, not the real one
-- `e2e_tests.blood`: starts the built app with those fakes, and clicks and reads it from outside. `e2e_search_tests.blood` does the same for search, `e2e_shortcut_tests.blood` for the keys, `e2e_whats_new_tests.blood` for what is new. `e2e_driver_tests.blood` has the fake Google and the clicks for all
+- `fake.blood`: the fake Google, logins, files, clock, browser, reminders, menu bar and login item behind `.build/dcalendar --headless-daemon --sample fake-google <folder> <port>`. It opens no window and cannot reach real data. Always keep `--sample` in it: an older build without the fakes then shows the sample week, not the real one
+- `e2e_tests.blood`: starts the built app with those fakes, and clicks and reads it from outside. `e2e_search_tests.blood` does the same for search, `e2e_shortcut_tests.blood` for the keys, `e2e_whats_new_tests.blood` for what is new, `e2e_background_tests.blood` for reminders, the menu bar and the closed window. `e2e_driver_tests.blood` has the fake Google and the clicks for all
 - `scripts/rules.blood`: fails on comments, long files and colors outside `theme.blood`
 - `scripts/contrast.blood`: fails on text and icons that are hard to read on their background, in dark or light. New pairs go in its list
 - `scripts/toolchain`: installs the pinned Blood for CI. A new version needs its hashes there

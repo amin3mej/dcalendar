@@ -292,7 +292,7 @@ test "the buttons of the notice work while Settings is open, and its text does n
     assert o.s.accounts.len() == 2 && o.shows(sheet())
 }
 
-test "at the smallest window, Settings and the toolbar fit and the last calendar can be reached" {
+test "at the smallest window, Settings and the toolbar fit, and the last switch and the last calendar can be reached" {
     let s = scene("settings-many")
     s.settings = false
     let o = open_at(move s, 1180.0, 480.0)
@@ -304,6 +304,12 @@ test "at the smallest window, Settings and the toolbar fit and the last calendar
     assert panel.y >= 0.0 && panel.y + panel.h <= bar.y
     let .Some(list) = o.scene.rect_of(sheet().child("list")) else { assert false; return }
     o.send(.Wheel { x: list.x + 20.0, y: list.y + 20.0, dy: 5000.0 })
+    let login = sheet().child("list").child("all").child("startup").child("card").child("login")
+    let .Some(last) = o.scene.rect_of(login) else { assert false; return }
+    assert last.y >= list.y && last.y + last.h <= list.y + list.h
+    o.click(login)
+    assert o.s.back.todo.len() == 1
+    o.send(.Wheel { x: list.x + 20.0, y: list.y + 20.0, dy: 0.0 - background_height(o.s) })
     o.click(card_of(5).index(7))
     assert !o.s.accounts[5].calendars[7].shown && o.shows(sheet())
 }

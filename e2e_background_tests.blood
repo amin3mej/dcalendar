@@ -1,0 +1,387 @@
+namespace dcalendar
+
+priv const PLAIN_WORK: str = r##"{"items":[{"id":"work","summary":"Work","selected":true,"defaultReminders":[{"method":"popup","minutes":10},{"method":"email","minutes":40}]},{"id":"home","summary":"Home","selected":true,"defaultReminders":[{"method":"popup","minutes":30}]}]}"##
+priv const CALLS: str = ",\"location\":\"https://meet.example.com/"
+
+priv fn pops(minutes: str) -> str { ",\"reminders\":{\"useDefault\":false,\"overrides\":[${std.text.join(minutes.split(" ").filter({ m => m != "" }).map({ m => "{\"method\":\"popup\",\"minutes\":${m}}" }), ",")}]}" }
+
+priv const USUAL: str = ",\"reminders\":{\"useDefault\":true}"
+
+priv fn on_the_sixth(title: str, from: str, to: str, more: str) -> str { item(title, "2027-01-06T${from}:00+01:00", "2027-01-06T${to}:00+01:00", ",\"id\":\"${title}\",\"iCalUID\":\"${title}@x\"${more}") }
+
+priv fn quiet_app(now: str, events: Vec<str>) -> App needs { std.sys.Host } fails { std.sys.IoError } {
+    let a = App.new("2027-01-06T${now}:00+01:00")?
+    a.signed_in_as(["ana"])
+    a.account("ana", PLAIN_WORK)
+    a.events("ana /work/", events)
+    a.write("allowed", "yes")
+    a.write("background.json", "{\"reminders\":true}")
+    a
+}
+
+priv fn App.at(a: App, time: str) needs { std.sys.Host } { a.write("now", if time.contains("T") { "${time}:00+01:00" } else { "2027-01-06T${time}:00+01:00" }) }
+
+priv fn App.happens(mut a: App, what: str) needs { std.sys.Host } {
+    a.write("happened", what)
+    a.drops("happened", what)
+}
+
+priv fn App.beat(mut a: App) needs { std.sys.Host } {
+    let start = std.sys.Clock.now()
+    while std.sys.Clock.now() - start < 1_400_000_000 { a.serve(); std.time.sleep(std.time.millis(5)) }
+}
+
+priv fn App.posted(a: App) -> Vec<str> needs { std.sys.Host } { a.read("posted").lines().filter({ l => l != "" }).map({ l => l.split("|")[1].clone() }) }
+
+priv fn App.posts(mut a: App, want: Vec<str>, when: str) needs { std.sys.Host } {
+    let start = std.sys.Clock.now()
+    while a.posted() != want && std.sys.Clock.now() - start < PATIENCE_NS { a.serve(); std.time.sleep(std.time.millis(5)) }
+    a.beat()
+    let got = a.posted()
+    a.must(got == want, "${when}: the reminders are “${std.text.join(want, ", ")}”, not “${std.text.join(got, ", ")}”")
+}
+
+priv fn App.close_window(mut a: App) needs { std.sys.Host } {
+    a.tell("close the window")
+    a.sees("The window is closed")
+}
+
+test "a reminder comes at the time Google says, once, also with the window closed and after a restart" {
+    provide { std.sys.Host } {
+        let a = quiet_app("10:20", [
+            on_the_sixth("Sync", "11:00", "12:00", "${USUAL}${CALLS}sync\"")
+            on_the_sixth("Own", "10:45", "11:30", "${pops("20")},\"location\":\"Room 4\"")
+            on_the_sixth("Silent", "11:00", "11:30", pops(""))
+            on_the_sixth("Declined", "11:00", "11:30", "${USUAL},\"attendees\":[{\"self\":true,\"responseStatus\":\"declined\"}]")
+            on_the_sixth("Cancelled", "11:00", "11:30", "${USUAL},\"status\":\"cancelled\"")
+        ])?
+        a.start()
+        a.sees("Sync, 11:00–12:00")
+        a.close_window()
+        a.posts([], "before any reminder")
+        a.at("10:25")
+        a.posts(["Own"], "20 minutes before an event with its own reminder")
+        a.must(a.read("posted").contains("|Own|10:45–11:30/Room 4|\n"), "the reminder says when and where, without Join")
+        a.at("10:49")
+        a.posts(["Own"], "a minute early, and not at the time of the email")
+        a.at("10:50")
+        a.posts(["Own", "Sync"], "10 minutes before, as the calendar says")
+        a.must(a.read("posted").contains("|Sync|11:00–12:00|Join\n"), "an event with a call has Join")
+        a.restart()
+        a.sees("Sync, 11:00–12:00")
+        a.at("10:52")
+        a.posts(["Own", "Sync"], "after a restart")
+        a.done()
+    }
+}
+
+test "an event in two calendars and two accounts reminds once, and one in a hidden calendar never" {
+    provide { std.sys.Host } {
+        let both = on_the_sixth("Review", "11:00", "12:00", USUAL)
+        let a = quiet_app("10:49", [both.clone()])?
+        a.signed_in_as(["ana", "ben"])
+        a.account("ben", r##"{"items":[{"id":"club","summary":"Club","selected":true,"defaultReminders":[{"method":"popup","minutes":10}]},{"id":"old","summary":"Attic","selected":false,"defaultReminders":[{"method":"popup","minutes":10}]}]}"##)
+        a.events("ana /home/", [on_the_sixth("Review", "11:00", "12:00", pops("10"))])
+        a.events("ben /club/", [both])
+        a.events("ben /old/", [on_the_sixth("Hidden", "11:00", "12:00", USUAL)])
+        a.start()
+        a.sees("Review, 11:00–12:00")
+        a.loses("Loading this week")
+        a.at("10:50")
+        a.posts(["Review"], "three copies")
+        a.gives("bar", "Review in 10 min")
+        let bar = a.read("bar")
+        a.must(bar.split("11:00–12:00").len() == 2 && !bar.contains("Hidden"), "the menu shows the event once, and nothing hidden: ${bar}")
+        a.done()
+    }
+}
+
+test "after sleep only useful reminders come, from fresh data, and old ones go away" {
+    provide { std.sys.Host } {
+        let a = quiet_app("08:00", [
+            on_the_sixth("Over", "09:00", "09:30", USUAL)
+            on_the_sixth("Long ago", "10:00", "12:00", USUAL)
+            on_the_sixth("Running", "10:35", "12:00", pops("30 10"))
+            on_the_sixth("Moved", "10:45", "12:00", USUAL)
+        ])?
+        a.start()
+        a.sees("Running, 10:35–12:00")
+        a.close_window()
+        a.hold = "ana /work/"
+        a.at("10:40")
+        a.holds()
+        a.posts([], "while Google is asked again")
+        a.events("ana /work/", [
+            on_the_sixth("Over", "09:00", "09:30", USUAL), on_the_sixth("Long ago", "10:00", "12:00", USUAL)
+            on_the_sixth("Running", "10:35", "12:00", pops("30 10")), on_the_sixth("Moved", "15:00", "16:00", USUAL)
+        ])
+        a.release()
+        a.posts(["Running"], "after the Mac woke up")
+        a.at("12:01")
+        a.beat()
+        a.drops("notifications", "Running")
+        a.done()
+    }
+}
+
+test "a moved event reminds again at its new time, and a deleted one takes its reminder away" {
+    provide { std.sys.Host } {
+        let a = quiet_app("10:50", [on_the_sixth("Sync", "11:00", "12:00", USUAL), on_the_sixth("Gone", "11:00", "12:00", USUAL)])?
+        a.start()
+        a.posts(["Sync", "Gone"], "both are near")
+        a.close_window()
+        a.events("ana /work/", [on_the_sixth("Sync", "14:00", "15:00", USUAL), on_the_sixth("Made today", "20:00", "21:00", pops("10080"))])
+        a.at("11:06")
+        a.drops("notifications", "Gone")
+        a.drops("notifications", "Sync")
+        a.at("13:50")
+        a.posts(["Sync", "Gone", "Sync"], "at the new time")
+        a.done()
+    }
+}
+
+test "a reminder days before comes from a later week, and the default of a calendar is not used for a whole day" {
+    provide { std.sys.Host } {
+        let trip = "{\"summary\":\"Trip\",\"id\":\"trip\",\"start\":{\"date\":\"2027-01-20\"},\"end\":{\"date\":\"2027-01-22\"}${pops("20160")}}"
+        let holiday = "{\"summary\":\"Holiday\",\"id\":\"holiday\",\"start\":{\"date\":\"2027-01-07\"},\"end\":{\"date\":\"2027-01-08\"}${USUAL}}"
+        let a = quiet_app("23:40", [trip, holiday])?
+        a.at("2027-01-05T23:40")
+        a.start()
+        a.sees("Holiday")
+        a.close_window()
+        a.settle()
+        a.must(a.asked_times("/events?") == 2, "one question for each calendar, also for later weeks")
+        a.at("2027-01-06T00:00")
+        a.posts(["Trip"], "two weeks before the trip")
+        a.must(a.read("posted").contains("Wed, Jan 20 – Thu, Jan 21, All day"), "it says the days: ${a.read("posted")}")
+        a.at("2027-01-06T23:30")
+        a.posts(["Trip"], "half an hour before the holiday")
+        a.done()
+    }
+}
+
+test "without permission nothing is posted and all else works, and macOS is only asked after a click on the switch" {
+    provide { std.sys.Host } {
+        let a = quiet_app("10:50", [on_the_sixth("Sync", "11:00", "12:00", USUAL)])?
+        a.write("allowed", "")
+        a.write("background.json", "")
+        a.write("answer", "no")
+        a.start()
+        a.posts([], "before the switch")
+        a.must(a.read("asked") == "", "macOS was not asked")
+        a.gives("bar", "Sync in 10 min")
+        a.tell("command ,")
+        a.tell("Reminders")
+        a.gives("asked", "yes")
+        a.sees("macOS does not let Dcalendar show reminders.")
+        a.tell("Open System Settings")
+        a.gives("system-settings", "notifications")
+        a.posts([], "refused")
+        a.write("allowed", "yes")
+        a.loses("macOS does not let Dcalendar show reminders.")
+        a.posts(["Sync"], "allowed later")
+        a.done()
+    }
+}
+
+test "a click on a reminder opens the event, and Join opens the call, also when the click starts the app" {
+    provide { std.sys.Host } {
+        let a = quiet_app("10:50", [on_the_sixth("Sync", "11:00", "12:00", "${USUAL}${CALLS}sync\"")])?
+        a.start()
+        a.posts(["Sync"], "it is near")
+        let id = a.read("posted").split("|")[0].clone()
+        a.close_window()
+        a.happens("join ${id}")
+        a.gives("visited", "https://meet.example.com/sync")
+        a.must(a.shows("The window is closed"), "Join does not open the window")
+        a.happens("read ${id}")
+        a.sees("Wednesday, January 6")
+        a.kill()
+        a.write("happened", "read ${id}")
+        a.write("launch", "login")
+        a.restart()
+        a.sees("Wednesday, January 6")
+        a.write("browser", "broken")
+        a.close_window()
+        a.happens("join ${id}")
+        a.sees("Your browser did not open the call.")
+        a.done()
+    }
+}
+
+test "the menu bar says what is next, shows the rest of today as plain text, and its rows work" {
+    provide { std.sys.Host } {
+        let nasty = "<b>Budget</b>\\n-\\n0 Join evil \\u202Etxt and a title that is much too long for the menu bar"
+        let a = quiet_app("09:00", [
+            on_the_sixth("Early", "08:00", "08:30", USUAL)
+            on_the_sixth("Sync", "11:00", "12:00", "${USUAL}${CALLS}sync\"")
+            on_the_sixth(nasty, "14:00", "15:00", USUAL).replace("\"id\":\"${nasty}\",\"iCalUID\":\"${nasty}@x\"", "\"id\":\"budget\"")
+            item("Tomorrow", "2027-01-07T09:00:00+01:00", "2027-01-07T10:00:00+01:00", "")
+        ])?
+        a.start()
+        a.sees("Sync, 11:00–12:00")
+        a.gives("bar", "Sync")
+        let bar = a.read("bar").lines()
+        a.must(bar.len() == 7 && bar[0] == "" && bar[1] == "Join Sync" && bar[2] == "-" && bar[3] == "11:00–12:00  Sync" && bar[5] == "-" && bar[6] == "Open Dcalendar", "only an icon, and the rest of today: ${a.read("bar")}")
+        a.must(bar[4].starts_with("14:00–15:00  <b>Budget</b> - 0 Join evil") && bar[4].ends_with("…") && !bar[4].contains("\u{202E}"), "a strange title stays one line of plain text: ${bar[4]}")
+        a.close_window()
+        a.at("10:48")
+        a.gives("bar", "Sync in 12 min\n")
+        a.at("11:00")
+        a.gives("bar", "Sync now\n")
+        a.at("11:05")
+        a.drops("bar", "Sync now")
+        a.tell("menu bar Join Sync")
+        a.gives("visited", "https://meet.example.com/sync")
+        a.must(a.shows("The window is closed"), "Join leaves the window closed")
+        a.tell("menu bar 11:00–12:00  Sync")
+        a.sees("Wednesday, January 6")
+        a.close_window()
+        a.tell("menu bar Open Dcalendar")
+        a.sees("Sync, 11:00–12:00")
+        a.loses("Wednesday, January 6")
+        a.at("15:00")
+        a.gives("bar", "(off) Nothing more today")
+        a.done()
+    }
+}
+
+test "the menu bar never shows a day that is not loaded as free" {
+    provide { std.sys.Host } {
+        let a = quiet_app("10:20", [])?
+        a.on("ana /events?", 500, "{}")
+        a.start()
+        a.sees("Could not load “Work”.")
+        a.beat()
+        a.must(a.read("bar").contains("(off) Today is not loaded completely"), "the menu says so: ${a.read("bar")}")
+        a.on("ana /events?", 200, "{}")
+        a.tell("Try again")
+        a.gives("bar", "(off) Nothing more today")
+        a.done()
+    }
+}
+
+test "closing the window keeps the app, the Dock brings it back on today, and Quit ends it after a save" {
+    provide { std.sys.Host } {
+        let a = quiet_app("10:20", [on_the_sixth("Sync", "11:00", "12:00", USUAL)])?
+        a.start()
+        a.sees("Sync, 11:00–12:00")
+        a.loses("Loading this week")
+        a.tell("Next week")
+        a.sees("Next week")
+        a.tell("command ,")
+        a.write("full-screen", "yes")
+        a.tell("close the window")
+        a.settle()
+        a.must(!a.shows("The window is closed"), "the window waits for the end of full screen")
+        a.write("full-screen", "")
+        a.sees("The window is closed")
+        a.happens("open")
+        a.sees("Sync, 11:00–12:00")
+        a.must(!a.shows("Close settings"), "Settings closed with the window")
+        a.write("keychain", "held")
+        a.tell("command ,")
+        a.tell("Home")
+        a.tell("escape")
+        a.close_window()
+        a.tell("quit the app")
+        a.write("keychain", "")
+        a.gives("logins", "\"shown\":false")
+        a.gives("bar", "hidden")
+        a.done()
+    }
+}
+
+test "with the window closed today stays fresh, with one question for each calendar every 15 minutes" {
+    provide { std.sys.Host } {
+        let a = quiet_app("10:20", [on_the_sixth("Sync", "11:00", "12:00", USUAL)])?
+        a.start()
+        a.sees("Sync, 11:00–12:00")
+        a.loses("Loading this week")
+        a.tell("Next week")
+        a.loses("Loading this week")
+        a.loses("Sync, 11:00–12:00")
+        a.close_window()
+        a.settle()
+        let before = a.asked_times("/events?")
+        a.at("10:34")
+        a.beat()
+        a.must(a.asked_times("/events?") == before, "nothing is asked before 15 minutes are over")
+        a.events("ana /work/", [on_the_sixth("New", "11:10", "12:00", USUAL)])
+        a.at("10:35")
+        a.gives("bar", "New in 35 min")
+        a.must(a.asked_times("/events?") == before + 2, "one question for each calendar")
+        a.done()
+    }
+}
+
+test "while another week is open, today is still asked for" {
+    provide { std.sys.Host } {
+        let a = quiet_app("10:20", [on_the_sixth("Sync", "11:00", "12:00", USUAL)])?
+        a.start()
+        a.sees("Sync, 11:00–12:00")
+        a.loses("Loading this week")
+        a.tell("Next week")
+        a.loses("Sync, 11:00–12:00")
+        a.events("ana /work/", [on_the_sixth("New", "11:10", "12:00", USUAL)])
+        a.at("10:36")
+        a.gives("bar", "New in 34 min")
+        a.must(!a.shows("New, 11:10–12:00"), "the other week stays open")
+        a.done()
+    }
+}
+
+test "a start at login opens no window, and the switches are kept" {
+    provide { std.sys.Host } {
+        let a = quiet_app("10:50", [on_the_sixth("Sync", "11:00", "12:00", USUAL)])?
+        a.write("launch", "login")
+        a.start()
+        a.sees("The window is closed")
+        a.posts(["Sync"], "at login")
+        a.happens("open")
+        a.sees("Sync, 11:00–12:00")
+        a.must(a.read("login-item") == "", "nothing was registered")
+        a.tell("command ,")
+        a.write("login-answer", "waits")
+        a.tell("Open calendar")
+        a.gives("login-item", "waits")
+        a.sees("macOS waits for your OK to open Dcalendar.")
+        a.tell("Open System Settings")
+        a.gives("system-settings", "login")
+        a.tell("Open calendar")
+        a.gives("login-item", "off")
+        a.tell("Next event in the menu bar")
+        a.gives("bar", "hidden")
+        a.tell("Reminders")
+        a.gives("background.json", "\"reminders\":false")
+        a.gives("awake", "no")
+        a.write("launch", "")
+        a.restart()
+        a.sees("Sync, 11:00–12:00")
+        a.beat()
+        a.must(a.read("bar") == "hidden" && a.read("background.json").contains("\"bar\":false"), "the switches are kept")
+        a.done()
+    }
+}
+
+test "a sign-in that ends while the window is closed is saved" {
+    provide { std.sys.Host } {
+        let a = App.new("2027-01-06T10:20:00+01:00")?
+        a.account("ana", PLAIN_WORK)
+        a.accept_sign_in("ana", "${SCOPE_CALENDARS} ${SCOPE_EVENTS}")
+        a.start()
+        a.gives("bar", "(off) No calendar is connected")
+        a.tell("Sign in with Google")
+        a.gives("visited", "redirect_uri")
+        a.close_window()
+        a.hold = "authorization_code"
+        let _ = a.browser("code=good", true)
+        a.holds()
+        a.release()
+        a.gives("logins", "ana@example.com")
+        a.happens("open")
+        a.sees("Next week")
+        a.loses("Finishing the sign-in")
+        a.done()
+    }
+}

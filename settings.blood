@@ -66,6 +66,7 @@ pub fn settings(s: State, mut v: ui.View<Msg>) {
     let quiet = v.style(font(12.0, ui.FACE_REGULAR, HOUR))
     let tap = v.style(ui.Style { corners: .Circle, hover_bg: .Some(rgb(SELECTED)), pressed_bg: .Some(rgb(SELECTED)) })
     let tall: f32 = 0.0
+    if s.accounts.len() > 0 { tall += background_height(s) }
     for a in s.accounts { tall += 66.0 + a.calendars.len().to_f32() * 32.0 }
     let back = v.style(ui.Style { pad: ui.Insets.all(20.0), ..sheet_style(TRACK) })
     in_the_middle(s, "settings", "Settings", .Settings, ui.Box { w: fixed(SHEET), h: .Hug, gap: 12.0, style: back }, mut v) { mut v =>
@@ -96,6 +97,7 @@ pub fn settings(s: State, mut v: ui.View<Msg>) {
             v.scroll("list", ui.Box { h: fixed(std.num.min(tall - 10.0, v.height() - 288.0)) }) { mut v =>
                 v.col("all", ui.Box { h: .Hug, gap: 10.0 }) { mut v =>
                     for i in 0..s.accounts.len() { account(s, i, mut v) }
+                    background_settings(s, mut v)
                 }
             }
         }

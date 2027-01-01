@@ -1,7 +1,7 @@
 namespace dcalendar
 
-priv const SCENES: [str; 46] = [
-    "week", "busy", "panel", "settings", "settings-empty", "settings-many", "settings-copied", "settings-removed", "start", "waiting", "offline", "unloaded", "unreadable", "signed-out", "mini"
+priv const SCENES: [str; 47] = [
+    "week", "busy", "panel", "settings", "settings-empty", "settings-many", "settings-copied", "settings-removed", "settings-refused", "start", "waiting", "offline", "unloaded", "unreadable", "signed-out", "mini"
     "details", "details-long", "details-all-day", "month", "month-full", "month-details", "month-long", "month-long-offline", "month-panel", "month-part", "month-loading", "month-offline", "month-signed-out"
     "search", "search-month", "search-many", "search-open", "search-none", "search-part", "search-offline",
     "update", "update-failed", "update-newest",

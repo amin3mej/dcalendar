@@ -1,7 +1,7 @@
 # Plan
 
 ## Where we are
-The Mac week view works, light or dark as the Mac is, with real Google calendars, from more than one account. The month view and the mini month work too. Settings adds and removes accounts and remembers which calendars you show. Search finds events in every account. Keys work in the week and in the month, and holding Command shows them. Day is drawn but does nothing yet.
+The Mac week view works, light or dark as the Mac is, with real Google calendars, from more than one account. The month view and the mini month work too. Settings adds and removes accounts and remembers which calendars you show. Reminders, the next event in the menu bar and opening at login work while the window is closed. Search finds events in every account. Keys work in the week and in the month, and holding Command shows them. Day is drawn but does nothing yet.
 
 ## Next
 1. Event details, create, edit, move, Undo, with the key Command-Z. Edit also adds "Repeats" and the reminder to the details.
@@ -11,7 +11,12 @@ The Mac week view works, light or dark as the Mac is, with real Google calendars
 - One account loads at a time. Give each its own worker if several accounts make a week feel slow.
 - Every all-day row is shown. Fold them if weeks with many all-day events get in the way.
 - A month day with more events than fit shows how many are left out. A click opens that week. Add a list of the day if that is too slow.
-- Loaded weeks stay in memory until the app quits, with their notes and guests. Keep only the newest ones if the app gets too large after long browsing.
+- Loaded weeks stay in memory until the app quits, with their notes and guests. Closing the window no longer ends the app, so this can now be many days. Keep only the newest ones if the app gets too large.
+- Google does not tell apps the usual reminders of all-day events. Such an event only reminds when it has a reminder of its own.
+- A reminder counts minutes on the clock. When the clocks change between the reminder and the event, it comes an hour early or late.
+- An event that is new or changed in Google reminds after the next load, at most about 16 minutes later.
+- While another week or month is open, today is loaded too, every 15 minutes. That is one more request for each calendar.
+- When a reminder comes due while the Mac sleeps, it comes after waking, until 10 minutes after the start of the event.
 - Google is asked once for a whole month, with one request for each calendar. Ask for the months before and after in advance if moving feels slow.
 - Tinted and clear Dock icons show as light or dark. Draw them when the owner uses that style.
 - Search looks two years back and one year ahead. It asks Google once for each shown calendar after a pause of 0.3 seconds in typing.

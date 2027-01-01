@@ -1,7 +1,7 @@
 namespace dcalendar
 
 @derive(Eq) pub enum Msg {
-    Today, Week(i64), Show { account: u64, cal: u64 }, Panel, Settings, SignIn, CopySignIn, Cancel, Reload, Keys, Remove(u64), Undo, Join { link: str }, JoinOnce { link: str }, Restart, KeepOld, WhatsNew
+    Today, Week(i64), Show { account: u64, cal: u64 }, Panel, Settings, SignIn, CopySignIn, Cancel, Reload, Keys, Remove(u64), Undo, Join { link: str }, JoinOnce { link: str }, Restart, KeepOld, WhatsNew, Back(BackMsg)
     View(View), Day(i64), WeekOf(i64), Mini(i64)
     Details { id: str, day: u64 }, CloseDetails, Copy { link: str }
     Search, Type(str), Look(u64), Step(i64), Pick(u64)
@@ -30,6 +30,7 @@ pub struct Account {
     partial: Vec<i64> = []
     problem: Problem = .None
     asked: i64 = 0, asked_s: i64 = 0, asked_weeks: i64 = 1
+    ahead: Vec<(i64, Vec<Event>)> = [], today_s: i64 = 0
 }
 
 pub struct State {
@@ -60,6 +61,7 @@ pub struct State {
     checking: bool = false, checked_ns: u64 = 0
     version: str = ""
     news: Vec<Note> = [], updated_from: str = "", whats_new: Option<str> = .None, long_news: bool = false
+    back: Background = Background {}
     saving: u64 = 0
     ids: u64 = 0
     attempt: u64 = 0
@@ -217,7 +219,7 @@ pub fn arrived(mut s: State, id: u64, first: i64, now_s: i64, move got: Result<L
     match move got {
         .Err(p) => s.accounts[i].problem = move p
         .Ok(loaded) => {
-            let Loaded { calendars, events, failed, later } = move loaded
+            let Loaded { calendars, events, failed, later, ahead } = move loaded
             later.insert(0, move events) catch { std.NotFound {} => return }
             let old = std.mem.take(mut s.accounts[i].calendars)
             let same = calendars.len() == old.len()
@@ -233,7 +235,9 @@ pub fn arrived(mut s: State, id: u64, first: i64, now_s: i64, move got: Result<L
                     if j is .Some(cal) && failed.contains(cal) { later[w].push(Event { cal, ..e.clone() }) }
                 }
             }
-            if !same { s.accounts[i].weeks.clear(); s.accounts[i].partial.clear() }
+            if !same { s.accounts[i].weeks.clear(); s.accounts[i].partial.clear(); s.accounts[i].ahead.clear() }
+            let today = s.this_monday()
+            if first <= today && today < first + later.len().to_i64() * 7 { keep_ahead(mut s.accounts[i], move ahead, failed.len() == 0, now_s) }
             s.accounts[i].partial.retain({ w => w < first || w >= first + later.len().to_i64() * 7 })
             if failed.len() > 0 { for w in 0..later.len() { s.accounts[i].partial.push(first + w.to_i64() * 7) } }
             s.accounts[i].problem = if failed.len() > 0 { .Google { why: "Could not load “${calendars[failed[0]].name}”." } } else { .None }
@@ -265,6 +269,7 @@ priv fn forget_weeks(mut a: Account, id: u64) {
     a.id = id
     a.weeks.clear()
     a.partial.clear()
+    a.ahead.clear()
     a.asked_s = 0
 }
 
@@ -381,6 +386,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Join { link } => s.asks.push(.Open { link })
         .Restart => if s.update is .Ready { version } { s.chosen = version.clone(); cmds.quit() }
         .KeepOld => s.update = .No
+        .Back(back) => background(mut s, move back)
         .WhatsNew => s.whats_new = if s.whats_new is .None { .Some(ALL_NEWS) } else { .None }
         .Details { id, day } => if !(before is .Some(d) && d.id == id) { s.details = .Some(Details { id, day }) }
         .CloseDetails | .JoinOnce { .. } => ()
