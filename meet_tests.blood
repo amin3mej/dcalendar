@@ -153,3 +153,40 @@ test "after a lost answer an event has one call, and a repeated event gets one f
         }
     }
 }
+
+test "Google touches an event once more after it makes a link, and Undo, a move and a delete still work" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.calendars(MEETS)
+            Fake.touch_after_calls()
+            Fake.add(ME, GYM)
+            Fake.add(ME, lunch_series("RRULE:FREQ=DAILY;COUNT=3"))
+            let d = start()
+            defer d.r.close()
+            for (event, all) in [("Gym, 18:00–19:00", false), ("Lunch, 13:00–14:00", true)] {
+                d.click(event)
+                d.click("Edit")
+                d.click("More options")
+                d.click("Add Google Meet")
+                d.type_key(ui.engine.HOST_KEY_ENTER)
+                if all { d.click("All") }
+                d.save()
+                d.click("Undo")
+                d.save()
+                std.test.assert_eq("${event}: ${(edit_line(d.s) ?? ("nothing", "", Msg.Tick)).0}", d.says("as it was") || d.says("as they were"), true)
+                d.load()
+            }
+            assert !Fake.shows("gym").contains("conferenceData") && !Fake.shows("lunch").contains("conferenceData")
+            d.coffee_with_call()
+            d.save()
+            let at = d.carry("Coffee with Sam, 16:00–16:30", 0, 60)
+            d.drop(at)
+            d.save()
+            assert d.shows("“Coffee with Sam” is now on Thu, Jan 7, 17:00–17:30.")
+            Fake.change("5eed3", r#"{"summary":"Tea"}"#)
+            d.delete("Coffee with Sam, 17:00–17:30")
+            d.save()
+            assert !cancelled("5eed3") && d.says("changed in Google, so it was not deleted")
+        } }
+    }
+}

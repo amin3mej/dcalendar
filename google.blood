@@ -221,9 +221,9 @@ priv const HARMLESS: str = " anyoneCanAddSelf colorId conferenceData created cre
 
 priv fn text_in(v: std.json.Value, key: str) -> str { (v.get_view(key) ?? std.json.Value.Null).as_str() ?? "" }
 
-pub fn is_simple(raw: std.json.Value) -> bool {
+pub fn is_simple(raw: std.json.Value, more: str = "") -> bool {
     let .Object { keys, .. } = raw else { return false }
-    for i in 0..keys.len() { if !HARMLESS.contains(" ${keys[i]} ") { return false } }
+    for i in 0..keys.len() { if !HARMLESS.contains(" ${keys[i]} ") && !more.contains(" ${keys[i]} ") { return false } }
     let organizer = raw.get_view("organizer") ?? std.json.Value.Null
     text_in(raw, "status") == "confirmed" && text_in(raw, "eventType") == "default" && text_in(raw, "id") != "" && text_in(raw, "etag") != "" && (organizer.get_view("self") ?? std.json.Value.Null).as_bool() == .Some(true)
 }

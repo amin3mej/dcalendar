@@ -44,12 +44,14 @@ pub fn World.dates(w: World, calendar: str, id: str) -> Vec<Row> {
             match pair[0] { "COUNT" => count = std.num.parse_i64(pair[1]) ?? 0, "INTERVAL" => every = std.num.parse_i64(pair[1]) ?? 1, "UNTIL" => until = pair[1][0..8].clone(), "BYDAY" => days = pair[1].clone(), _ => () }
         }
     }
+    let monthly = rules.any({ line => line.contains("FREQ=MONTHLY") })
     let daily = rules.any({ line => line.contains("FREQ=DAILY") })
     for d in 0..140i64 {
         if count == 0 { break }
         let at = from + d * 1440
         let day = std.i64.div_floor(at, 1440)
-        let fits = if days != "" { days.contains(DAY_NAMES[std.i64.rem_floor(day + 3, 7).to_u64()]) } else if daily { d % every == 0 } else { d % 7 == 0 }
+        let monday = (std.i64.div_floor(from, 1440) + 3) / 7
+        let fits = if days != "" { ((day + 3) / 7 - monday) % every == 0 && days.contains(DAY_NAMES[std.i64.rem_floor(day + 3, 7).to_u64()]) } else if daily { d % every == 0 } else if monthly { std.time.civil_from_days(day).day == std.time.civil_from_days(std.i64.div_floor(from, 1440)).day } else { d % (7 * every) == 0 }
         if !fits || stamp(at, true) > until { continue }
         count -= 1
         if skipped.contains(stamp(at, whole)) { continue }

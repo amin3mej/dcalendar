@@ -84,3 +84,75 @@ pub fn series_steps(client: Client, a: TestAccount, calendar: str, seed: str) ->
     good = tell("the app: says first that one date loses its own time, and changes nothing until then", all.edit.question is .Some(q) && q.alone == 1 && told_dates(trial_dates(calendar, id, value)?) == told_dates(kept)) && good
     good
 }
+
+priv fn change_now(a: TestAccount, calendar: str, id: str, body: str) -> bool needs { http.Client, std.sys.Clock } fails { Problem } {
+    let job = Job { act: .Update, login: a.login.clone(), calendar: calendar.clone(), id: id.clone() }
+    request(.Patch, job, a.token.value, read_item(calendar, id, a.token.value)?.etag, body)? is .Ok { .. }
+}
+
+priv fn answered_dates(home: TestAccount, guest: TestAccount, id: str, status: str) -> u64 needs { http.Client } fails { Problem } {
+    trial_dates(home.login.email, id, home.token.value)?.filter({ d => d.attendees.any({ x => std.text.lower(x.email) == std.text.lower(guest.login.email) && x.response_status == status }) }).len()
+}
+
+priv fn has_color(calendar: str, id: str, token: str) -> bool needs { http.Client } fails { Problem } { page_text("/calendars/${part(calendar)}/events/${part(id)}", token)?.contains("\"colorId\"") }
+
+pub fn own_date_steps(client: Client, a: TestAccount, guest: Option<TestAccount>, calendar: str, seed: str) -> bool needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Problem } {
+    let day = now_s() / 86400 + 1
+    let token = Option.Some(a.token.clone())
+    let value = a.token.value.clone()
+    let at = "/calendars/${part(calendar)}/events"
+    let endless = "${seed}b3"
+    let _ = plain_call(.Post, "${at}?sendUpdates=none", value, "{\"id\":\"${endless}\",\"summary\":\"Endless\",${at_body(day, 8, 9)},\"recurrence\":[\"RRULE:FREQ=DAILY\"]}")?
+    let dates = trial_dates(calendar, endless, value)?
+    let all = asked_by_app(a, calendar, dates[1], .Update, 0, 60, .All) ?? return false
+    let moved = finish_app(client, mut all, mut token)
+    let later = (wall_minutes(read_item(calendar, endless, value)?.start) ?? 0) - (wall_minutes(dates[0].start) ?? 0)
+    good_or_told("the app: move all dates of an endless daily event (Google lists ${dates.len()} dates)", moved && later == 60, all)
+    let good = moved && later == 60
+    undo_change(mut all)
+    let _ = finish_app(client, mut all, mut token)
+    good = tell("the app: Undo moves the endless event back", wall_minutes(read_item(calendar, endless, value)?.start) == wall_minutes(dates[0].start)) && good
+
+    let id = "${seed}b4"
+    let _ = plain_call(.Post, "${at}?sendUpdates=none", value, "{\"id\":\"${id}\",\"summary\":\"Colors\",${at_body(day, 18, 19)},\"recurrence\":[\"RRULE:FREQ=DAILY;COUNT=4\"]}")?
+    let own = trial_dates(calendar, id, value)?[2].id.clone()
+    let _ = change_now(a, calendar, own, "{\"colorId\":\"11\"}")?
+    let _ = change_now(a, calendar, id, "{\"summary\":\"New title\"}")?
+    good = tell("a new title for all leaves the own color of a date", has_color(calendar, own, value)?) && good
+    let _ = change_now(a, calendar, id, "{${at_body(day, 18, 20)}}")?
+    good = tell("a new length for all leaves the own color of a date", has_color(calendar, own, value)?) && good
+    let hue = asked_by_app(a, calendar, trial_dates(calendar, id, value)?[0], .Update, 0, 60, .All) ?? return false
+    let _ = finish_app(client, mut hue, mut token)
+    good = tell("the app: asks before a date loses its own color", hue.edit.question is .Some(q) && q.alone == 1) && good
+    decide(mut hue, .All)
+    let _ = finish_app(client, mut hue, mut token)
+    let after = trial_dates(calendar, id, value)?
+    good = tell("the app: after Change all every date has the new time", hue.edit.now is .None && hue.edit.question is .None && after.len() == 4 && after.all({ e => e.start.date_time[11..16] == after[0].start.date_time[11..16] })) && good
+
+    let .Some(g) = guest else { return good }
+    let party = "${seed}b5"
+    let _ = plain_call(.Post, "/calendars/${part(a.login.email)}/events?sendUpdates=all", value, "{\"id\":\"${party}\",\"summary\":\"Party\",${at_body(day, 6, 7)},\"recurrence\":[\"RRULE:FREQ=DAILY;COUNT=3\"],\"attendees\":[{\"email\":\"${a.login.email}\",\"responseStatus\":\"accepted\"},{\"email\":\"${g.login.email}\"}]}")?
+    let _ = soon(g.login.email, party, g.token.value, { _e => true })
+    let held = Option.Some(g.token.clone())
+    for (answer, which, scope, name) in [(Answer.No, 1u64, Scope.One, "the guest declines one date"), (Answer.Yes, 0, Scope.All, "the guest accepts all dates, and the app asks first because of the own answer")] {
+        let e = absolute(trial_dates(g.login.email, party, g.token.value)?[which], false) ?? return false
+        let mine = Calendar { id: g.login.email.clone(), name: "Main", color: PLAIN, writable: true }
+        let s = State { today: std.time.civil_from_days(e.day), place: "/zoneinfo/Europe/Amsterdam", accounts: [Account { id: 1, login: g.login.clone(), calendars: [mine] }] }
+        save_change(mut s, Change { act: .Answer, email: g.login.email.clone(), calendar: g.login.email.clone(), event: e.with_answer(answer, ""), old: .Some(e.clone()) })
+        decide(mut s, if scope is .All { .All } else { .One })
+        let _ = finish_app(client, mut s, mut held)
+        let asked = s.edit.question is .Some(q) && q.alone == 1
+        if scope is .All && asked { decide(mut s, .All); let _ = finish_app(client, mut s, mut held) }
+        let (count, start): (u64, u64) = (if scope is .All { 3 } else { 1 }, std.sys.Clock.now())
+        let right = answered_dates(a, g, party, status_of(answer))?
+        while right != count && std.sys.Clock.now() - start < 15_000_000_000 {
+            std.time.sleep(std.time.millis(500))
+            right = answered_dates(a, g, party, status_of(answer))?
+        }
+        let good_answer = s.edit.now is .None && s.edit.question is .None && right == count && (asked || !(scope is .All))
+        good = tell("the app: ${name}${if good_answer { "" } else { ". ${app_says(s)} ${right} of ${count} dates at the organizer, asked ${asked}" }}", good_answer) && good
+    }
+    good
+}
+
+priv fn good_or_told(name: str, ok: bool, s: State) needs { std.sys.Stdio } { let _ = tell("${name}${if ok { "" } else { ". ${app_says(s)}" }}", ok) }

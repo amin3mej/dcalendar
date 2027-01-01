@@ -2,15 +2,35 @@ namespace dcalendar
 
 @derive(Copy, Eq) pub enum Scope { Unasked, One, All }
 
-@derive(Copy, Eq) pub enum Decision { One, All, Cancel }
+@derive(Copy, Eq) pub enum Decision { Return, One, All, Cancel }
+
+priv const SETTLE_MS: i64 = 1000
 
 pub fn must_ask(mut s: State, c: Change) -> bool {
     if s.edit.question is .Some(_) { s.edit.refuse(); return true }
     if c.event.series == "" || !(c.scope is .Unasked) { return false }
     s.edit.said = .None
     s.edit.last = .None
-    s.edit.question = .Some(c.clone())
+    s.ask(c)
     true
+}
+
+pub fn State.ask(mut s: State, c: Change) {
+    s.edit.question = .Some(c.clone())
+    s.edit.asked_ms = 0
+    s.edit.armed = false
+}
+
+pub fn arm_question(mut s: State, now_ms: i64, return_held: bool) {
+    if s.edit.question is .None || s.edit.armed { return }
+    if s.edit.asked_ms == 0 { s.edit.asked_ms = now_ms; return }
+    s.edit.armed = now_ms - s.edit.asked_ms >= SETTLE_MS && !return_held
+}
+
+pub fn end_question(mut s: State) {
+    let c = s.edit.question.take() ?? return
+    give_back_note(mut s, c)
+    if c.draft is .Some(text) { s.edit.unsaved.push(text.clone()) }
 }
 
 pub fn holds_up(mut s: State) -> bool {
@@ -20,32 +40,40 @@ pub fn holds_up(mut s: State) -> bool {
 }
 
 pub fn decide(mut s: State, d: Decision) {
+    if d is .Return && (!s.edit.armed || s.edit.question is .Some(q) && q.alone > 0) { return }
+    if d is .Cancel {
+        let typed = s.edit.question is .Some(q) && q.draft is .Some(_)
+        s.edit.nudged_s = 0
+        end_question(mut s)
+        if typed && s.edit.draft is .None && s.details is .None { reopen(mut s) }
+        return
+    }
     let c = s.edit.question.take() ?? return
     s.edit.nudged_s = 0
     match d {
-        .Cancel => if c.draft is .Some(text) { s.edit.unsaved.push(text.clone()); if s.edit.draft is .None && s.details is .None { reopen(mut s) } }
-        .One => save_change(mut s, Change { scope: .One, ..c })
+        .Cancel => ()
+        .Return | .One => save_change(mut s, Change { scope: .One, ..c })
         .All => save_change(mut s, Change { scope: .All, ..c })
     }
 }
 
 pub fn check_question(mut s: State) {
     let c = s.edit.question.clone() ?? return
-    let seen = c.old ?? c.event
+    let seen = (c.old ?? c.event).clone()
     for a in s.accounts {
         if a.login.email != c.email { continue }
         for monday in a.weeks.keys() {
             if !touches(seen, monday) || a.partial.contains(monday) { continue }
             let same = (a.weeks.lookup(monday) ?? []).any({ e => e.id == c.event.id && e.etag == seen.etag })
             if same { return }
-            s.edit.question = .None
+            if c.draft is .Some(d) { s.edit.question = .Some(Change { draft: .Some(Draft { why: "Not saved. This event changed in Google.", ..d.clone() }), ..c }) }
+            end_question(mut s)
             s.edit.say("“${seen.title}” changed in Google, so nothing was changed here.")
-            if c.draft is .Some(d) { s.edit.unsaved.push(Draft { why: "Not saved. This event changed in Google.", ..d.clone() }) }
             return
         }
         return
     }
-    s.edit.question = .None
+    end_question(mut s)
 }
 
 pub fn question_words(s: State, c: Change) -> str {
@@ -98,7 +126,7 @@ pub fn question_bar(s: State, c: Change, mut v: ui.View<Msg>) {
                 v.rect("color", ui.Box { w: fixed(11.5), h: fixed(11.5), style: v.style(ui.Style { radius: 3.5, bg: .Some(rgb(ink(color, false).bar)) }) })
                 v.col("lines", ui.Box { w: .Hug, h: .Hug, gap: 1.0 }) { mut v =>
                     v.text("t", question_text(s, c, v.width() - 420.0, mut v), words)
-                    if c.alone > 0 { v.text("more", "${if c.alone == 1 { "One date has" } else { "${c.alone} dates have" }} an own time or title and will lose it. Undo is not possible.", v.style(font(12.0, ui.FACE_REGULAR, TEXT_2))) }
+                    if c.alone > 0 { v.text("more", "${if c.alone == 1 { "One date was" } else { "${c.alone} dates were" }} changed alone and will lose that. Undo is not possible.", v.style(font(12.0, ui.FACE_REGULAR, TEXT_2))) }
                 }
             }
             if c.alone == 0 { v.row("one", ui.Box { w: .Hug, h: fixed(28.0), align: .Center, gap: 8.0, pad: ui.Insets.xy(14.0, 0.0), style: tap }) { mut v =>

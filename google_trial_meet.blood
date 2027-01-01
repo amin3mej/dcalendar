@@ -51,6 +51,13 @@ pub fn meet_steps(client: Client, a: TestAccount, calendar: str, seed: str) -> b
     let all = app_changes(client, a, calendar, .Update, .Some(one.clone()), Event { call: "new:${many}", ..one.clone() }, mut token)
     let with_link = trial_dates(calendar, many, value)?
     good = tell("the app: all dates of a repeated event get one call", with_link.len() == 3 && with_link.all({ e => e.hangout_link != "" && e.hangout_link == with_link[0].hangout_link })) && good
+    let first_date = absolute(with_link[0], true) ?? return false
+    let later = app_changes(client, a, calendar, .Update, .Some(first_date.clone()), Event { start: first_date.start + 60, end: first_date.end + 60, began: "", ended: "", ..first_date.clone() }, mut token)
+    let moved = trial_dates(calendar, many, value)?
+    let kept = later.edit.question is .None && moved.all({ e => e.hangout_link == with_link[0].hangout_link }) && moved[0].start.date_time != with_link[0].start.date_time
+    good = tell("the app: all dates move with their call, without a question${if kept { "" } else { ". ${app_says(later)}" }}", kept) && good
+    undo_change(mut later)
+    let _ = finish_app(client, mut later, mut token)
     undo_change(mut all)
     let _ = finish_app(client, mut all, mut token)
     let after = trial_dates(calendar, many, value)?

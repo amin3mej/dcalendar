@@ -4,7 +4,7 @@ namespace dcalendar
 
 priv struct Row { calendar: str, id: str, version: u64, doc: std.json.Value }
 
-priv struct World { calendars: str, rows: Vec<Row>, troubles: Vec<Trouble>, log: Vec<str>, versions: u64, scope: str, no_link: bool = false, made: u64 = 0, late: Vec<http.ClientRequest> = [] }
+priv struct World { calendars: str, rows: Vec<Row>, troubles: Vec<Trouble>, log: Vec<str>, versions: u64, scope: str, no_link: bool = false, touches: bool = false, made: u64 = 0, late: Vec<http.ClientRequest> = [] }
 
 priv shareable service Fake {
     fn add(calendar: str, doc: str)
@@ -18,6 +18,7 @@ priv shareable service Fake {
     fn change(id: str, doc: str)
     fn forget(id: str)
     fn no_links(none: bool)
+    fn touch_after_calls()
     fn shows(id: str) -> str
     fn sent() -> Vec<str>
     fn answer(req: http.ClientRequest) -> Result<(u16, str), bool>
@@ -120,7 +121,9 @@ pub fn World.answer(mut w: World, req: http.ClientRequest) -> (u16, str) {
         w.rows.push(Row { calendar: calendar.clone(), id: new.clone(), version: w.versions, doc: with_meet(merged(whose, doc, false), doc, req.url, w.no_link) })
         w.tell_guests(calendar, new, false)
         let made = w.rows.find_index({ r => r.calendar == calendar && r.id == new }) ?? return (500, "")
-        return (200, w.rows[made].text())
+        let told = w.rows[made].text()
+        if w.touches && doc.get_view("conferenceData") is .Some(_) { w.versions += 1; w.rows[made].version = w.versions }
+        return (200, told)
     }
     if path.ends_with("/instances") { return (200, "{\"items\":[${std.text.join(w.dates(calendar, id).map({ r => r.text() }), ",")}]}") }
     if id.contains("_") && !w.rows.any({ r => r.calendar == calendar && r.id == id }) { for r in w.dates(calendar, id.split("_")[0]) { if r.id == id { w.rows.push(r.clone()) } } }
@@ -133,7 +136,7 @@ pub fn World.answer(mut w: World, req: http.ClientRequest) -> (u16, str) {
     w.rows[i].version = w.versions
     if req.method is .Delete {
         w.rows[i].doc = merged(w.rows[i].doc, std.json.Value.parse(r#"{"status":"cancelled"}"#) ?? return (500, ""), false)
-        w.rows.retain({ r => !r.is_date_of(calendar, id) })
+        w.rows.retain({ r => !r.id.starts_with("${id}_") })
         w.tell_guests(calendar, id, false)
         return (204, "")
     }
@@ -145,7 +148,9 @@ pub fn World.answer(mut w: World, req: http.ClientRequest) -> (u16, str) {
     if doc.get_view("conferenceData") is .Some(_) { w.share_call(calendar, id) }
     w.drop_lost_dates(calendar, id)
     w.tell_guests(calendar, id, doc.get_view("start") is .Some(_))
-    (200, w.rows[i].text())
+    let told = w.rows[i].text()
+    if w.touches && doc.get_view("conferenceData") is .Some(_) { w.versions += 1; w.rows[i].version = w.versions }
+    (200, told)
 }
 
 priv fn new_world() -> std.sync.Shared<std.sync.Mutex<World>> {
@@ -194,6 +199,7 @@ priv layer FakeWorld: Fake {
         })
     }
     fn forget(id: str) { std.sync.Shared.with_mutex<World, ()>(world, |mut w: World| { w.rows.retain({ r => r.id != id }) }) }
+    fn touch_after_calls() { std.sync.Shared.with_mutex<World, ()>(world, |mut w: World| { w.touches = true }) }
     fn no_links(none: bool) { std.sync.Shared.with_mutex<World, ()>(world, |mut w: World| { w.no_link = none }) }
     fn change(id: str, doc: str) {
         std.sync.Shared.with_mutex<World, ()>(world, |mut w: World| {

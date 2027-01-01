@@ -49,7 +49,7 @@ priv fn show(move s: State, still: bool) -> u8 needs { ui.WindowHost, std.sys.St
     look(r, mut s)
     while r.next(mut s, shell, |_, s, mut v| { draw(s, mut v) }, on) {
         look(r, mut s)
-        if !still { watch_command(mut r, mut s) }
+        if !still { watch_command(mut r, mut s); arm_question(mut s, (r.now_ns() / 1_000_000).to_i64(), CommandKey.enter()) }
         if s.asks.contains(.Find) { sample_answer(mut s) }
         s.asks.clear()
         if !told { told = true; std.sys.Stdio.eprintln("Dcalendar shows sample data.") }
@@ -145,6 +145,7 @@ priv fn live(args: Vec<str>, fakes: bool) -> u8 needs { ui.WindowHost, ui.deskto
                 let _ = people.send(s.accounts[i].login.clone())
             }
             watch_command(mut r, mut s)
+            arm_question(mut s, (std.sys.Clock.now() / 1_000_000).to_i64(), CommandKey.enter())
             r.invalidate(ui.app.MAIN)
             follow(mut r, mut s)
             scroll(mut r, mut s)
@@ -190,12 +191,17 @@ extern service Look {
     fn pick(item: i32) = "dcalendar_menu_pick"
     fn press_comma() = "dcalendar_menu_press"
     fn command() -> i32 = "dcalendar_look_command"
+    fn enter() -> i32 = "dcalendar_look_return"
 }
 
-pub service CommandKey { fn held() -> bool }
+pub service CommandKey {
+    fn held() -> bool
+    fn enter() -> bool
+}
 
 priv layer MacCommandKey: CommandKey needs { Look } {
     fn held() -> bool { Look.command() == 1 }
+    fn enter() -> bool { Look.enter() == 1 }
 }
 
 priv fn watch_command(mut r: ui.app.Runner<ui.app.Main, Msg>, mut s: State) needs { ui.WindowHost, CommandKey } {
@@ -317,7 +323,7 @@ priv fn shell(s: State, mut sh: ui.app.Shell<ui.app.Main, Msg>) {
         sh.on_close(.Edit(.Quit))
         sh.on_quit(.Edit(.Quit))
     }
-    if !s.sample { sh.every("tick", std.time.millis(if busy || s.edit.nudged() || s.loading || s.checking || s.sign_in is .Waiting | .Finishing || s.keys is .Reading || (s.search is .Some(q) && q.waiting.len() > 0) || (s.details is .Some(d) && d.copied != "") { 100 } else { 2000 }), .Tick) }
+    if !s.sample { sh.every("tick", std.time.millis(if busy || s.edit.nudged() || (s.edit.question is .Some(_) && !s.edit.armed) || s.loading || s.checking || s.sign_in is .Waiting | .Finishing || s.keys is .Reading || (s.search is .Some(q) && q.waiting.len() > 0) || (s.details is .Some(d) && d.copied != "") { 100 } else { 2000 }), .Tick) }
 }
 
 priv fn pretend(mut s: State) {

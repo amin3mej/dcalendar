@@ -170,7 +170,7 @@ pub fn reopen(mut s: State) {
 }
 
 priv fn save_draft(mut s: State, d: Draft) -> str {
-    if s.edit.now is .Some(_) { return s.edit.blocked() }
+    if s.edit.now is .Some(_) || s.edit.question is .Some(_) { return s.edit.blocked() }
     if d.title.trim() == "" && !(d.old is .Some(c) && c.event.untitled) { return "Give the event a title first." }
     if !d.whole && (minute_from(d.from) is .None || minute_from(d.to) is .None) { return "Write the time like 16:00." }
     if !d.whole && d.end <= d.start { return "The event has to end after it starts." }

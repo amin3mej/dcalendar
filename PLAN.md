@@ -22,9 +22,11 @@ The Mac week view works, light or dark as the Mac is, with real Google calendars
 - Notes are one line in the form. Notes with more lines or with formatting can only be changed in Google Calendar.
 - An event cannot change to another calendar. Google documents no check of the version for that.
 - You can answer only invitations in the main calendar of an account. A calendar that somebody shares with you has no answer buttons, because the answer would be theirs.
-- When all dates of a repeated event get a new time, dates with their own time or title lose it. Google does that. The line says so first, and then there is no Undo.
+- When all dates of a repeated event get a new time, dates that were changed alone lose that. Google does it. The line says so first, and then there is no Undo.
+- All dates of a repeated event with guests can only be changed in Google Calendar, until Send is built.
+- All dates of an event every two weeks can move only inside the week.
 - All dates cannot move onto a day where one date was deleted or changed alone. Google would hide the date that lands there. Another time of the day works.
-- All dates of a monthly or yearly event can change their time, but not their day, when the rule names a weekday or a day of the month. Google Calendar can do that.
+- All dates of a monthly or yearly event can change their time, but not their day. Google Calendar can do that.
 - All dates cannot change to whole days or back.
 - A note that was not sent yet stays with its event until the app quits.
 - Google does not document who gets an email after an answer with `externalOnly`. Other guests with another calendar could get one.

@@ -2,12 +2,12 @@ namespace dcalendar
 
 @derive(Copy, Eq) pub enum Act { Create, Delete, Restore, Update, Answer }
 
-pub struct Job { act: Act, login: Login, calendar: str, id: str, etag: str = "", body: str = "", lost: bool = false, reply: Option<Event> = .None, all: Option<Change> = .None }
+pub struct Job { act: Act, login: Login, calendar: str, id: str, etag: str = "", body: str = "", lost: bool = false, reply: Option<Event> = .None, all: Option<Change> = .None, seen: Option<Event> = .None }
 
 pub enum Verdict {
     Saved { etag: str, began: str = "", ended: str = "" }
     Now { event: Event }
-    Ready { etag: str, body: str, undo: str, alone: u64 }
+    Ready { etag: str, body: str, undo: str, alone: u64, seen: str }
     Gone
     Stale
     Refused { why: str }
@@ -99,6 +99,15 @@ priv fn read_after(job: Job, token: str, lost: Option<Problem>) -> Verdict needs
     if absolute(item, simple) is .Some(event) { .Now { event } } else { .Stale }
 }
 
+priv fn touched_by_google(job: Job, token: str) -> Option<str> needs { http.Client, std.sys.Clock } {
+    let seen = job.seen?
+    let got = try request(.Get, job, token, "", "")
+    let .Ok(.Ok { item, .. }) = got else { return .None }
+    if (item.status == "cancelled") != (job.act is .Restore) { return .None }
+    let now = absolute(EventItem { status: "confirmed", ..item.clone() }, true)?
+    if same_event(now, seen) && has_call(seen.call, now.call) { .Some(item.etag.clone()) } else { .None }
+}
+
 priv fn send(job: Job, token: Token) -> Verdict needs { http.Client, std.sys.Clock } fails { Problem } {
     if !token.writes { return .NotAllowed }
     if job.all is .Some(c) { return send_all(job, c, token.value)? }
@@ -109,6 +118,7 @@ priv fn send(job: Job, token: Token) -> Verdict needs { http.Client, std.sys.Clo
         .Update => request(.Patch, job, token.value, job.etag, job.body)?
         .Answer => return send_answer(job, token.value)?
     }
+    if heard is .Status { code, .. } && code == 412 && touched_by_google(job, token.value) is .Some(etag) { return send(Job { etag, seen: .None, ..job.clone() }, token)? }
     let want = if job.act is .Delete { "cancelled" } else { "confirmed" }
     match heard {
         .Ok { item } => if item.etag != "" && item.status == want { .Saved { etag: item.etag.clone(), began: if item.start.date != "" { item.start.date.clone() } else { item.start.date_time.clone() }, ended: if item.end.date != "" { item.end.date.clone() } else { item.end.date_time.clone() } } } else { read_after(job, token.value, .Some(.Google { why: UNREADABLE })) }
