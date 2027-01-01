@@ -25,6 +25,17 @@ pub fn clock(minute: i64) -> str {
     if m < 10 { "${hh}:0${m}" } else { "${hh}:${m}" }
 }
 
+/// Month and year of a week. A week across two months names both: "Dec 2026 – Jan" and "2027".
+pub fn heading(first: std.time.Date) -> (str, str) {
+    let last = std.time.add_days(first, 6)
+    let end = std.time.month_short(last.month)
+    let start = std.time.month_short(first.month)
+    let months = if first.year != last.year { "${start} ${first.year} – ${end}" }
+        else if first.month != last.month { "${start} – ${end}" }
+        else { std.time.month_long(first.month) }
+    (move months, "${last.year}")
+}
+
 /// Minutes until the next shown event today, or none when one is running or nothing is left.
 pub fn free_min(s: State) -> Option<i64> {
     let next: Option<i64> = .None
@@ -57,7 +68,7 @@ priv fn pill(v: ui.View<Msg>, pad: f32) -> ui.Style {
 }
 
 priv fn toolbar(s: State, mut v: ui.View<Msg>) {
-    let month = std.time.add_days(monday(), s.week * 7)
+    let (months, year) = heading(std.time.add_days(monday(), s.week * 7))
     let bold = v.style(font(22.0, ui.FACE_BOLD, TEXT))
     let light = v.style(font(22.0, ui.FACE_REGULAR, TEXT_2))
     let medium = v.style(font(13.5, ui.FACE_MEDIUM, TEXT))
@@ -67,9 +78,9 @@ priv fn toolbar(s: State, mut v: ui.View<Msg>) {
     v.row("toolbar", ui.Box { h: fixed(62.0), align: .Center, pad: ui.Insets { left: 98.0, top: 0.0, right: 18.0, bottom: 0.0 } }) { mut v =>
         symbol(mut v, "mini", "calendar", 22.0, 20.0, TEXT_2)
         v.spacer("g1", fixed(16.0), fixed(1.0))
-        v.text("month", std.time.month_long(month.month), bold)
+        v.text("month", months, bold)
         v.spacer("g2", fixed(6.0), fixed(1.0))
-        v.text("year", "${month.year}", light)
+        v.text("year", year, light)
         v.spacer("g3", fixed(20.0), fixed(1.0))
         v.row("nav", ui.Box { w: .Hug, h: fixed(34.0), align: .Center, style: nav }) { mut v =>
             v.row("prev", ui.Box { w: fixed(24.0), h: fixed(26.0), align: .Center, justify: .Center, style: tap }) { mut v =>
@@ -94,7 +105,7 @@ priv fn toolbar(s: State, mut v: ui.View<Msg>) {
                 v.describe_switch(s.shown[i])
                 let on = v.style(ui.Style { radius: 4.0, bg: .Some(rgb(if s.shown[i] { ink(i, false).bar } else { CONTROL })) })
                 v.row("box", ui.Box { w: fixed(14.0), h: fixed(14.0), align: .Center, justify: .Center, style: on }) { mut v =>
-                    if s.shown[i] { v.system_symbol("i", "checkmark", 10.0, 9.0, 3, ui.IconTint.Color { color: rgb(GRID) }) }
+                    if s.shown[i] { v.system_symbol("i", "checkmark", 14.0, 11.0, 3, ui.IconTint.Color { color: rgb(GRID) }) }
                 }
                 v.text("name", CALENDARS[i], plain)
             }
@@ -178,8 +189,8 @@ priv fn event(e: Event, narrow: bool, mut v: ui.View<Msg>) {
     let short = len <= 30
     let card = v.style(ui.Style { radius: if len < 30 { 4.0 } else { 6.0 }, bg: .Some(rgb(c.fill)), clip_children: true })
     let bar = v.style(ui.Style { radius: 1.5, bg: .Some(rgb(c.bar)) })
-    let title = v.style(font(if short { 12.0 } else { 13.0 }, ui.FACE_SEMIBOLD, c.title))
-    let time = v.style(font(if short { 11.0 } else { 12.0 }, ui.FACE_TABULAR_MONO, c.time))
+    let title = v.style(font(if short { 12.0 } else { 13.2 }, ui.FACE_SEMIBOLD, c.title))
+    let time = v.style(font(if short { 11.0 } else { 12.5 }, ui.FACE_TABULAR_MONO, c.time))
     let range = "${clock(e.start)}–${clock(e.end)}"
     v.row("card", ui.Box { h: fixed(h), align: .Center, style: card, pad: ui.Insets { left: 3.5, top: 0.0, right: 8.0, bottom: 0.0 } }) { mut v =>
         v.describe_label("${e.title}, ${range}")

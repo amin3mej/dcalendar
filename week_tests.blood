@@ -12,6 +12,10 @@ priv fn card(day: u64, ix: u64) -> ui.Id {
     ui.key("root").child("grid").child("day").child("events").index(day).index(ix).child("card")
 }
 
+priv fn press(mut scene: ui.Scene<Msg>, mut s: State, key: ui.KeyIn) {
+    scene.input_with(mut s, .Key { key }, draw) { mut s, move msg, move cmds => on(mut s, move msg, mut cmds); move cmds }
+}
+
 test "an event is drawn at its true start and length" {
     let scene = opened(State {})
     let .Some(grid) = scene.rect_of(ui.key("root").child("grid").child("day")) else { assert false; return }
@@ -38,11 +42,23 @@ test "pressing a calendar hides its events" {
     assert opened(s).rect_of(card(2, 4)) is .None
 }
 
-test "another week has no sample events, and Today returns" {
-    let s = State {}
-    let cmds = ui.Cmds.new<Msg>()
-    on(mut s, .Week(1), mut cmds)
-    assert opened(s).rect_of(card(2, 4)) is .None
-    on(mut s, .Today, mut cmds)
+test "another week has no sample events" {
+    assert opened(State { week: 1 }).rect_of(card(2, 4)) is .None
+}
+
+test "arrow keys change the week, and T returns to this morning" {
+    let s = State { to_morning: false }
+    let scene = opened(s)
+    press(mut scene, mut s, .Right)
+    press(mut scene, mut s, .Right)
+    press(mut scene, mut s, .Left)
+    assert s.week == 1 && !s.to_morning
+    press(mut scene, mut s, .Char { ch: 't' })
     assert s.week == 0 && s.to_morning
+}
+
+test "the heading names every month in the week" {
+    assert heading(monday()) == ("January", "2027")
+    assert heading(std.time.add_days(monday(), -7)) == ("Dec 2026 – Jan", "2027")
+    assert heading(std.time.Date { year: 2027, month: 3, day: 29 }) == ("Mar – Apr", "2027")
 }
