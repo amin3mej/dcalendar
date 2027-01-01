@@ -123,7 +123,7 @@ Ask the owner before inventing these: Mac Day view, overlapping events on Mac, a
 The owner accepted these pictures on 2027-01-01. They are built in steps, so the app does not have all of it yet. Where this section and an older one disagree, this section wins. All sizes are in pt, and the pictures have 2 pixels for 1 pt. Colors are names from `theme.blood`. macOS draws the real menus and messages, so those can look a little different from the pictures.
 
 ### Questions and news in the line at the bottom
-Pictures in `design/mac/`: `events-questions`, `events-question-dark`, `events-question-light`, `events-question-guests-dark`, `events-question-guests-light`, `events-question-small`, `events-problems`.
+Pictures in `design/mac/`: `events-questions`, `events-question-dark`, `events-question-light`, `events-question-delete-dark`, `events-question-delete-light`, `events-question-guests-dark`, `events-question-guests-light`, `events-question-small`, `events-problems`.
 
 - The line asks every question about a repeated event: move, change the length, save, delete, and answer an invitation. It also asks when an event with guests is moved, changed in length or deleted.
 - It names the event and the new time, with the color of the calendar in front, because the event can be far away or in another week. A long title is shortened, never the buttons.
@@ -131,7 +131,7 @@ Pictures in `design/mac/`: `events-questions`, `events-question-dark`, `events-q
 - **Guests, once:** No email, Send to 4 guests, Cancel.
 - **Repeated and with guests:** a choice of Only this one or All, with Only this one chosen, and then the same three buttons. That is one click for this one, two for all.
 - Return never sends and never means No email. Both need a click.
-- **At the event until the answer:** the old place is a dashed outline, and the new place has the tint, a dashed edge and "not saved". With guests the old event stays as it is, because it still counts, and the new place says "not sent". A new length shows the old end as a dashed line. An event to delete is a dashed outline. An invitation has a blue edge around the chosen answer.
+- **At the event until the answer:** the old place is a dashed outline, and the new place has the tint, a dashed edge and "not saved". With guests the old event stays as it is, because it still counts, and the new place says "not sent". A new length shows the old end as a dashed line. An event to delete keeps its place as a dashed outline with the title struck through, and its time says "not deleted". The time is not struck through, because it still counts. Title, time and edge keep the color of the calendar and there is no bar, so it never looks like a declined event, which is gray, has a bar and no edge. When the words do not fit, they go and the time stays. An invitation has a blue edge around the chosen answer.
 - **Until the answer** the line stays, without a time limit, and nothing is saved or sent. A click elsewhere is not an answer: the owner can look at events and other weeks. Other news waits. Another change cannot start: the line gets a 2 wide edge in `LINK` for one second.
 - Escape closes an open panel first, then it cancels the question. Cancel and Escape put everything back. After Save in the form, the form opens again with its text. Quitting the app cancels the question. Restart for an update hides while a question is open.
 - When the event changes in Google while the question is open, the question goes away and the line says so.
@@ -139,7 +139,7 @@ Pictures in `design/mac/`: `events-questions`, `events-question-dark`, `events-q
 
 ### Email to guests
 - **No email** is there when an event that already exists changes: time, place, text, guests, or delete. One short sentence says what can still happen. For a change: "Without an email, the change can still show up in their calendars." For a new guest: "Without an email, Jo may never see the event." For delete: "Without an email, it can just disappear from their calendars."
-- **A new event with guests has no No email.** Google warns that events made this way can be lost for some guests.
+- **A new event with guests has only Send and Cancel, no No email.** The owner decided this on 2027-01-01, because Google warns that events made without an email can be lost for some guests. In the form, the X and Escape are Cancel.
 - Send uses `sendUpdates=all` and No email uses `none`. Always set it, because Google's default is `externalOnly`. Answering an invitation is not a change to the guests: its answer always goes to the organizer.
 - After Send there is no Undo, and the line says what was sent. After No email there is Undo, also without an email.
 - When only the own reminder changed, the button says Save and guests get nothing.

@@ -91,7 +91,11 @@ merge() {
     git checkout -q -B topic origin/main
     git commit -q --allow-empty -m "$1 commit"
     git checkout -q -B main origin/main
-    git merge -q --no-ff topic -m "Merge pull request #$2 from owner/topic" -m "private text about $1"
+    if [ "${4:-}" = merge ]; then
+        git merge -q --no-ff topic -m "Merge pull request #$2 from owner/topic" -m "private text about $1"
+    else
+        git commit -q --allow-empty -m "$1 (#$2)" -m "private text about $1"
+    fi
     git push -q origin main
     line=${3:-}
     printf '%s\n' "$1" "Private text" "${line:-$none}" > "$work/title.$2"
@@ -107,8 +111,8 @@ built_by() { plutil -extract BuiltBy raw "$updates/$1/Contents/Info.plist"; }
 news_in() { cmp "$1" "$updates/$2/Contents/Resources/whats-new.txt"; }
 tidy() { [ -z "$(ls -d .build/release.* "$updates"/incoming.* 2>/dev/null)" ] && [ "$(git worktree list | wc -l)" -eq 1 ] && [ "$(git tag -l)" = v0.3.0 ]; }
 
-merge "First title" 1 "What's new: First \\n \$(touch $work/ran) \"line\"."
-merge "Second title" 2 "No line about it. What's new: in the middle"
+merge "First title" 1 "What's new: First \\n \$(touch $work/ran) \"line\"." merge
+merge "Second title (#1)" 2 "No line about it. What's new: in the middle"
 git checkout -q --detach v0.3.0
 touch unsaved
 expect refused minor
@@ -116,10 +120,10 @@ expect grep -q "^#2 has no line" "$work/log"
 expect state "" "v0.3.0 "
 expect [ ! -e "$work/checked" ]
 echo "a pull request that does not say what is new: refused before the build, and named"
-printf '%s\r\n' "Second title" "What's new: Second." "Text" "What's new: And more." > "$work/title.2"
+printf '%s\r\n' "Second title (#1)" "What's new: Second." "Text" "What's new: And more." > "$work/title.2"
 expect release minor
 expect state "0.4.0 " "v0.3.0 v0.4.0 "
-expect [ "$(git -C "$work/hub.git" tag -l --format='%(contents)' v0.4.0 | tr -s '\n' '|')" = "Dcalendar 0.4.0|- #2 Second title|What's new: Second.|What's new: And more.|- #1 First title|What's new: First \\n \$(touch $work/ran) \"line\".|" ]
+expect [ "$(git -C "$work/hub.git" tag -l --format='%(contents)' v0.4.0 | tr -s '\n' '|')" = "Dcalendar 0.4.0|- #2 Second title (#1)|What's new: Second.|What's new: And more.|- #1 First title|What's new: First \\n \$(touch $work/ran) \"line\".|" ]
 printf '%s\n' "0.4.0 Second." "0.4.0 And more." "0.4.0 First \\n \$(touch $work/ran) \"line\"." "0.3.0 By hand." > "$work/first"
 expect news_in "$work/first" 0.4.0
 expect [ ! -e "$work/ran" ]
@@ -130,6 +134,16 @@ echo "minor: 0.4.0 is main, whatever the checkout of the caller is, with only ti
 expect refused patch
 expect state "0.4.0 " "v0.3.0 v0.4.0 "
 echo "same commit: refused"
+
+git checkout -q -B main origin/main
+git commit -q --allow-empty -m "No pull request"
+git push -q origin main
+expect refused patch
+expect grep -q "names no pull request: No pull request" "$work/log"
+expect state "0.4.0 " "v0.3.0 v0.4.0 "
+git push -q --force origin "$(git rev-parse HEAD^):refs/heads/main"
+git fetch -q --no-tags origin
+echo "a commit without a pull request: refused before the build, and named"
 
 merge Third 3
 for fault in check-fails dirty unsigned wrong-version wrong-news; do
@@ -152,7 +166,7 @@ cat > "$work/during" <<'END'
 make "$work/checkout" "$VERSION" rival "$signer"
 make "$work/checkout" 7.7.7 rival "$signer"
 git -C "$work/checkout" checkout -q --detach v0.3.0
-git -C "$work/hub.git" update-ref refs/heads/main "$(git commit-tree "HEAD^{tree}" -p HEAD -m "newer main" | tee "$work/newer")" 2>/dev/null || { git push -q origin "$(cat "$work/newer"):refs/heads/main"; }
+git -C "$work/hub.git" update-ref refs/heads/main "$(git commit-tree "HEAD^{tree}" -p HEAD -m "newer main (#3)" | tee "$work/newer")" 2>/dev/null || { git push -q origin "$(cat "$work/newer"):refs/heads/main"; }
 END
 expect release patch
 rm "$work/during"
