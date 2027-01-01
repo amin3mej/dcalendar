@@ -248,6 +248,8 @@ pub fn in_place(mut s: State, place: str) {
     let started = s.place == ""
     s.place = place.clone()
     if started { return }
+    s.edit.last = .None
+    if s.edit.now.clone() is .Some(c) { s.edit.now = .Some(Change { hidden: true, ..c }) }
     for i in 0..s.accounts.len() {
         let id = new_id(mut s)
         forget_weeks(mut s.accounts[i], id)

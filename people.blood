@@ -3,6 +3,7 @@ namespace dcalendar
 pub const SCOPE_CONTACTS: str = "https://www.googleapis.com/auth/contacts.readonly"
 pub const SCOPE_OTHERS: str = "https://www.googleapis.com/auth/contacts.other.readonly"
 pub const SCOPE_DIRECTORY: str = "https://www.googleapis.com/auth/directory.readonly"
+pub const ASKED_FOR_NAMES: [str; 3] = [SCOPE_CONTACTS, SCOPE_OTHERS, SCOPE_DIRECTORY]
 priv const PEOPLE: str = "https://people.googleapis.com/v1"
 priv const PAGES: u64 = 10
 priv const NAMES_AGE_S: i64 = 3600

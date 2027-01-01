@@ -21,7 +21,7 @@ scripts/check-release  # proves `scripts/release` with a local copy of the repos
 ```
 
 ## Map
-- `main.blood`: window, main loop, and everything outside the window: clock, browser, and the four workers
+- `main.blood`: window, main loop, and everything outside the window: clock, browser, and the workers
 - `state.blood`: what the app knows, and what each message changes
 - `week.blood`: the week view
 - `month.blood`: the month view, and how the app moves between weeks, months and dates

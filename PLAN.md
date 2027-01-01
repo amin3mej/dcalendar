@@ -14,9 +14,9 @@ The Mac week view works, light or dark as the Mac is, with real Google calendars
 - A month day with more events than fit shows how many are left out. A click opens that week. Add a list of the day if that is too slow.
 - Loaded weeks stay in memory until the app quits, with their notes and guests. Keep only the newest ones if the app gets too large after long browsing.
 - Google is asked once for a whole month, with one request for each calendar. Ask for the months before and after in advance if moving feels slow.
-- Undo knows only the last change, until the app quits.
-- Only events that you made yourself can be changed. Events that somebody else made on a shared calendar are read-only.
-- Events that are only planned for now ("tentative" in Google) are read-only.
+- Undo is for the last change only, for 10 seconds.
+- Only simple events can be changed for now: one time, confirmed, without guests and without a call, made by you, and with no detail that the app does not know. Everything else is read-only.
+- When you set a question aside, the event can still arrive at Google later. After the app restarts, it no longer knows about the question.
 - The app saves one change at a time. While it is not clear if a change arrived, it writes nothing else until you try again or set it aside.
 - When an answer from Google gets lost, there is no Undo for that change.
 - Quitting with a half-typed event loses its text.

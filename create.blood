@@ -16,7 +16,7 @@ pub struct Draft {
 }
 
 @derive(Eq) pub enum EditStep {
-    New, Day(i64), Focus, Save, Close, Open, More, Whole, Undo, Retry, Aside, Quit, Dots, Delete
+    Day(i64), Focus, Save, Close, Open, More, Whole, Undo, Retry, Aside, Quit, Dots, Delete
     Pull { day: i64, kind: ui.DragKind, from: i64, to: i64 }
     Stretch { top: bool, kind: ui.DragKind, by: i64 }
     Title(str), Place(str), Notes(str), From(str), To(str)
@@ -28,7 +28,7 @@ pub fn Draft.name(d: Draft) -> str { if d.title.trim() == "" { "New event" } els
 priv fn Draft.event(d: Draft) -> Event {
     Event {
         day: d.day, start: if d.whole { 0 } else { d.real.0 }, end: if d.whole { 1440 } else { d.real.1 }, title: d.name(), cal: 0
-        all_day: d.whole || d.end - d.start >= 1440, id: d.id.clone(), place: d.place.trim(), notes: d.notes.trim(), own: true, creator: d.email.clone()
+        all_day: d.whole || d.end - d.start >= 1440, id: d.id.clone(), place: d.place.trim(), notes: d.notes.trim(), simple: true, creator: d.email.clone()
     }
 }
 
@@ -128,7 +128,9 @@ priv fn save_draft(mut s: State, d: Draft) -> str {
     s.edit.draft = .None
     s.edit.last_email = d.email.clone()
     s.edit.last_calendar = d.calendar.clone()
-    create_event(mut s, Change { act: .Create, email: d.email.clone(), calendar: d.calendar.clone(), event: d.event(), draft: .Some(Draft { why: "", ..d.clone() }) })
+    let event = same_id(mut s, d.event(), d.email, d.calendar)
+    let lost = s.edit.aside.any({ a => a.0.event.id == event.id })
+    create_event(mut s, Change { act: .Create, email: d.email.clone(), calendar: d.calendar.clone(), event, lost, draft: .Some(Draft { why: "", ..d.clone() }) })
     ""
 }
 
@@ -146,13 +148,6 @@ priv fn pulled(from: i64, to: i64) -> (i64, i64) {
 pub fn edit_step(mut s: State, move step: EditStep, move before: Option<Details>, mut cmds: ui.Cmds<Msg>) {
     let other = before is .Some(d) && d.id != DRAFT
     match step {
-        .New => if s.edit.draft is .Some(_) { s.details = before } else {
-            let today = std.time.days_from_civil(s.today)
-            let (first, weeks) = s.span()
-            let here = today >= first && today < first + weeks * 7
-            let start = if here { std.num.min((s.now_min + 29) / 30 * 30, 1410) } else { 540 }
-            if begin(mut s, if here { today } else { first }, start, start + 30, false) { show_draft(mut s, .None) }
-        }
         .Day(day) => if s.edit.draft is .Some(_) { move_draft(mut s, day, before) } else if !other && begin(mut s, day, 540, 570, false) { show_draft(mut s, before) }
         .Pull { day, kind, from, to } => {
             if kind is .Start {
