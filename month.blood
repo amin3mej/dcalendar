@@ -228,7 +228,7 @@ priv fn week_row(s: State, first: i64, row: u64, h: f32, day_w: f32, mut v: ui.V
 pub fn month(s: State, mut v: ui.View<Msg>) {
     let (first, weeks) = s.span()
     let day_w = (v.width() - GUTTER - if s.panel { PANEL } else { 0.0 }) / 7.0
-    let noticed = notice(s) is .Some(n) && n.1 != "" && !(s.edit.said is .Some(said) && said.text == n.0)
+    let noticed = notice(s) is .Some(n) && n.1 != "" && !on_card(s) && !(s.edit.said is .Some(said) && said.text == n.0)
     let h = (v.height() - TOP - if noticed { NOTICE } else { 0.0 }) / weeks.to_f32()
     v.col("month", ui.Box { h: .Fill }) { mut v =>
         v.row("names", ui.Box { h: fixed(46.0), align: .Center }) { mut v =>

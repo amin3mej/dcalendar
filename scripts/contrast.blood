@@ -37,12 +37,13 @@ pub const COLORS: [(str, dcalendar.Paint); 30] = [
     ("SHADE", dcalendar.SHADE)
 ]
 
-pub const WORDS_ON: [(str, str); 16] = [
-    ("GRID", "TEXT TEXT_2 HOUR SOFT NOW_TEXT")
+pub const WORDS_ON: [(str, str); 17] = [
+    ("GRID", "TEXT TEXT_2 HOUR SOFT NOW_TEXT LINK")
     ("WEEKEND", "TEXT TEXT_2 HOUR SOFT NOW_TEXT")
     ("PAST_WEEKEND", "TEXT HOUR SOFT")
     ("NOW", "GRID")
     ("KEY", "GRID")
+    ("LINK", "GRID")
     ("CONTROL", "TEXT TEXT_2")
     ("PILL", "TEXT TEXT_2")
     ("OPEN", "OPEN_ICON")
@@ -50,7 +51,7 @@ pub const WORDS_ON: [(str, str); 16] = [
     ("SELECTED", "TEXT")
     ("HOVER", "TEXT TEXT_2 SOFT")
     ("CHOSEN", "TEXT")
-    ("SIDE", "TEXT TEXT_2 HOUR SOFT")
+    ("SIDE", "TEXT TEXT_2 HOUR SOFT LINK")
     ("SIDE_WEEK", "TEXT SOFT")
     ("ACTION", "ON_ACTION")
     ("POPOVER", "TEXT TEXT_2 HOUR SOFT LINK ACCEPTED")

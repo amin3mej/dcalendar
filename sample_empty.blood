@@ -1,0 +1,30 @@
+namespace dcalendar
+
+pub fn empty_scene(name: str) -> Option<State> {
+    let s = sample()
+    s.sample = false
+    match name {
+        "empty" | "empty-alone" => {
+            s.week = 4
+            let first = s.first()
+            s.accounts[0].weeks.insert(first, [])
+            if name == "empty" { s.accounts[0].weeks.insert(first + 7, [Event { day: 1, start: 720, end: 780, title: "Team lunch", cal: 0, id: "lunch" }]) }
+        }
+        "hidden" => for j in 0..s.accounts[0].calendars.len() { s.accounts[0].calendars[j].shown = false }
+        "start-copied" => { s.accounts.clear(); s.sign_in = .Waiting; s.way = .Link }
+        "start-failed" => { s.accounts.clear(); s.sign_in = .Failed { why: "Google did not give access." } }
+        "offline-week" => s.accounts[0].problem = .Offline
+        "signed-out-panel" => {
+            s.panel = true
+            let events = s.accounts[0].weeks.lookup(s.first()) ?? []
+            let calendars = std.mem.take(mut s.accounts[0].calendars)
+            let b = Account { id: 2, login: Login { email: "work@example.com", refresh: "" }, problem: .SignedOut, calendars: [calendars[0].clone()], loaded: s.accounts[0].loaded.clone() }
+            b.weeks.insert(s.first(), events.filter({ e => e.cal == 0 }))
+            s.accounts[0].calendars = calendars.filter({ c => c.id != "work" })
+            s.accounts[0].weeks.insert(s.first(), events.filter({ e => e.cal != 0 }).map({ e => Event { cal: e.cal - 1, ..e.clone() } }))
+            s.accounts.insert(0, move b) catch { std.NotFound {} => return .None }
+        }
+        _ => return .None
+    }
+    .Some(s)
+}

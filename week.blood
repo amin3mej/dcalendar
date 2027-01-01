@@ -182,6 +182,7 @@ priv fn all_day(s: State, events: Vec<Event>, mut v: ui.View<Msg>) {
             symbol(mut v, "i", "chevron.down", 9.0, 8.0, HOUR)
             v.text("t", "All-day", label)
         }
+        quiet_line(s, events, mut v)
         for k in 0..which.len() {
             let e = events[which[k]]
             let (first, last) = spans[k]
@@ -372,7 +373,7 @@ priv fn grid(s: State, events: Vec<Event>, mut v: ui.View<Msg>) {
                                 }
                             }
                         }
-                        if today { now_line(s, events, mut v) }
+                        if today && !connecting(s) { now_line(s, events, mut v) }
                         if corner is .Some((right, bottom)) {
                             v.col("call", ui.Box { pad: ui.Insets { left: std.num.max(right - key_width(JOIN_KEY, mut v), 0.0), top: bottom - KEY_H, right: 0.0, bottom: 0.0 } }) { mut v =>
                                 v.spacer(call, fixed(0.0), fixed(0.0))
@@ -414,7 +415,8 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
             }
         }
         if s.whats_new is .Some(from) { whats_new(s, from, mut v) } else if s.settings { settings(s, mut v) } else {
-            notice_bar(s, mut v)
+            if connecting(s) { first_start(s, mut v) }
+            if !on_card(s) { notice_bar(s, mut v) }
             details(s, mut v)
             search(s, mut v)
         }
