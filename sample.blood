@@ -125,6 +125,7 @@ priv fn strangers(mut s: State) {
         if events[i].title == "Product sync" {
             events[i].guests = [
                 Guest { name: "You", answer: .Yes }, met("maya", .Yes), Guest { name: "Maya Patel", address: "maya.patel@example.net", named: true, answer: .Waiting }
+                Guest { name: "Daniel Kim", address: "daniel@example.com.a-long-false-domain.example.net", named: true, answer: .Waiting }
                 met("sam", .Maybe), met("new.person", .Waiting), Guest { name: "Alex With A Very Long Name And No Address", named: true, answer: .No }
             ]
         }

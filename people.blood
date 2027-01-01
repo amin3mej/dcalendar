@@ -31,7 +31,17 @@ priv struct PersonName { display_name: str = "", metadata: PersonMeta = PersonMe
 
 @derive(std.Json) priv struct PersonAddress { value: str = "" }
 
-pub fn one_line(text: str) -> str { std.text.join(std.text.split_whitespace(text), " ") }
+pub fn one_line(text: str) -> str {
+    let out = ""
+    let at: u64 = 0
+    while at < text.len() {
+        let letter = std.text.decode_char(text, at)
+        let code = letter.c.to_i32()
+        if code < 32 || (code >= 127 && code < 160) || (code >= 0x2028 && code <= 0x202E) { out.push(" ") } else { std.text.push_char(mut out, letter.c) }
+        at += letter.len
+    }
+    std.text.join(std.text.split_whitespace(out), " ")
+}
 
 priv fn add_people(path: str, source: Source, token: str, mut known: Map<str, Known>) needs { http.Client } fails { Problem } {
     let page = ""

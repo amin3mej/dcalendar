@@ -325,14 +325,14 @@ priv fn guests(all: Vec<Shown>, mut v: ui.View<Msg>) {
         let g = all[i]
         let pointed = v.hover_within(content_id().child("guest").index(i))
         let name = if g.sure && pointed && g.address != "" { g.address.clone() } else { g.name.clone() }
-        v.row_at("guest", i, ui.Box { h: fixed(if g.sure { 30.0 } else { 40.0 }), align: .Center, pad: ui.Insets { left: TEXT_LEFT, top: 0.0, right: 0.0, bottom: 0.0 }, style: quiet }) { mut v =>
+        v.row_at("guest", i, ui.Box { h: if g.sure { fixed(30.0) } else { .Hug }, align: .Center, pad: ui.Insets { left: TEXT_LEFT, top: if g.sure { 0.0 } else { 4.8 }, right: 0.0, bottom: if g.sure { 0.0 } else { 4.8 } }, style: quiet }) { mut v =>
             if g.sure && g.address != "" { v.on_click(.Tick) }
             if g.address != "" && g.address != g.name { v.describe_label("${g.name}, ${g.address}") }
             v.row("face", ui.Box { w: fixed(21.0), h: fixed(21.0), align: .Center, justify: .Center, style: round }) { mut v => v.text("t", initials(g.name), letters) }
             v.spacer("g", fixed(8.0), fixed(1.0))
             v.col("who", ui.Box { w: .Hug, h: .Hug, gap: 1.0 }) { mut v =>
                 v.text("name", fitted(name, 13.5, ui.FACE_REGULAR, 170.0, mut v), words)
-                if !g.sure { v.text("address", fitted(if g.address == "" { "No address" } else { g.address.clone() }, 11.5, ui.FACE_REGULAR, 170.0, mut v), small) }
+                if !g.sure { v.col("whole", ui.Box { w: fixed(170.0) }) { mut v => v.text("address", if g.address == "" { "No address" } else { g.address.clone() }, small) } }
             }
             v.space()
             if all[i].answer is .Yes { symbol(mut v, "i", "checkmark", 15.0, 10.5, color); v.spacer("g2", fixed(4.0), fixed(1.0)) }
