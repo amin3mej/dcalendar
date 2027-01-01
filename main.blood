@@ -1,0 +1,32 @@
+/// Opens the window.
+namespace ruz
+
+pub fn main() -> u8 {
+    provide { ui.WindowHost } {
+        let r = ui.app.Runner.open<ui.app.Main, Msg>()
+        defer r.close()
+        let s = State {}
+        while r.next(mut s, shell, |_, s, mut v| { draw(s, mut v) }, on) {
+            if s.to_morning { s.to_morning = false; scroll_to_morning(mut r) }
+        }
+        if r.has_open_error(ui.app.MAIN) { 2 } else { 0 }
+    }
+}
+
+fn shell(_s: State, mut sh: ui.app.Shell<ui.app.Main, Msg>) {
+    sh.window_with(ui.app.MAIN, "Ruz", ui.app.WindowSpec {
+        kind: .Standard { initial_size: ui.Size { w: 1384.0, h: 852.0 }, min: .Some(ui.Size { w: 1060.0, h: 480.0 }), toolbar: .Unified {} }
+    })
+    sh.traffic_light_inset(ui.TrafficLightInset { start: 21.0, top: 24.0 })
+}
+
+/// Blood has no command for this yet, so it sets the offset on the open window.
+fn scroll_to_morning(mut r: ui.app.Runner<ui.app.Main, Msg>) {
+    let now = r.now_ns()
+    let .Some(ix) = r.find_slot(ui.app.MAIN) else { return }
+    let slot = r.take_slot(ix)
+    if move slot is .Some(win) {
+        let _ = win.session.scene.set_host_scroll(ui.key("root").child("grid"), MORNING, .Settled, now)
+        r.restore_slot(ix, move win)
+    }
+}

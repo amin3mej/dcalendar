@@ -1,0 +1,31 @@
+/// Every color in the app. Values come from DESIGN.md.
+namespace ruz
+
+pub const GRID: u32 = 0x1D1E22
+pub const WEEKEND: u32 = 0x1A1B1E
+pub const LINE: u32 = 0x34353B
+pub const NOW: u32 = 0xFF6A62
+pub const TEXT: u32 = 0xF3F3F6
+pub const TEXT_2: u32 = 0xC0C2C9
+pub const HOUR: u32 = 0xA4A8B2
+pub const CONTROL: u32 = 0x35363D
+pub const TRACK: u32 = 0x2A2B31
+pub const SELECTED: u32 = 0x505159
+
+/// How one calendar's events look. `strong` fills the Join button.
+@derive(Copy)
+pub struct Ink { bar: u32, fill: u32, title: u32, time: u32, strong: u32 }
+
+// shortcut: fixed colors for three sample calendars, compute them from the Google color once accounts exist
+pub fn ink(cal: u64, past: bool) -> Ink {
+    match (cal, past) {
+        (0, false) => Ink { bar: 0x9B97EF, fill: 0x333454, title: 0xE7E5FF, time: 0xC7C4F7, strong: 0xB6B1FF }
+        (0, true) => Ink { bar: 0x7270AF, fill: 0x2A2A3C, title: 0xC6C5E1, time: 0xA7A5CB, strong: 0xB6B1FF }
+        (1, false) => Ink { bar: 0x5AC1A6, fill: 0x1E403A, title: 0xCCF7EA, time: 0xA9DCCD, strong: 0x5AC1A6 }
+        (1, true) => Ink { bar: 0x468E7C, fill: 0x223431, title: 0xB5D3CA, time: 0x93B8AD, strong: 0x5AC1A6 }
+        (_, false) => Ink { bar: 0xFFAD5C, fill: 0x493524, title: 0xFFE5C7, time: 0xF3C595, strong: 0xFFAD5C }
+        (_, true) => Ink { bar: 0xB98250, fill: 0x362C24, title: 0xDCC8B2, time: 0xBFA78C, strong: 0xFFAD5C }
+    }
+}
+
+pub fn rgb(hex: u32) -> ui.Color { ui.Color.from_rgb(hex, 1.0) }
