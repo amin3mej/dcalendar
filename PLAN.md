@@ -1,10 +1,10 @@
 # Plan
 
 ## Where we are
-The Mac week view works, light or dark as the Mac is, with real Google calendars, from more than one account. The month view and the mini month work too. Settings adds and removes accounts and remembers which calendars you show. Reminders, the next event in the menu bar and opening at login work while the window is closed. Search finds events in every account. Keys work in the week and in the month, and holding Command shows them. Day is drawn but does nothing yet.
+The Mac week view works, light or dark as the Mac is, with real Google calendars, from more than one account. The month view and the mini month work too. Settings adds and removes accounts and remembers which calendars you show. Reminders, the next event in the menu bar and opening at login work while the window is closed. Search finds events in every account. Keys work in the week and in the month, and holding Command shows them. You can create and delete events, with Undo. Day is drawn but does nothing yet.
 
 ## Next
-1. Event details, create, edit, move, Undo, with the key Command-Z. Edit also adds "Repeats" and the reminder to the details.
+1. Move, change the length and edit, with Undo. Then guests and repeated events, and "Repeats" and the reminder in the details. Until then these events are read-only.
 2. iPhone.
 
 ## Known limits
@@ -18,7 +18,22 @@ The Mac week view works, light or dark as the Mac is, with real Google calendars
 - While another week or month is open, today is loaded too, every 15 minutes. That is one more request for each calendar.
 - When a reminder comes due while the Mac sleeps, it comes after waking, until 10 minutes after the start of the event.
 - Google is asked once for a whole month, with one request for each calendar. Ask for the months before and after in advance if moving feels slow.
+- Undo is for the last change only, for 10 seconds.
+- Only simple events can be changed for now: one time, confirmed, without guests and without a call, made by you, and with no detail that the app does not know. Everything else is read-only.
+- When you set a question aside, the event can still arrive at Google later. For one hour the app knows it, and the same event typed again is not doubled. After a restart it has forgotten the question: then the same event typed again can be there twice.
+- The app saves one change at a time. While it is not clear if a change arrived, it writes nothing else until you try again or set it aside.
+- When an answer from Google gets lost, there is no Undo for that change.
+- Quitting with a half-typed event loses its text.
+- Notes for a new event are one line. Editing adds more lines.
+- While you drag in the grid, it does not scroll by itself.
+- Changing "this and all following" events of a repeated event is left out. Google needs two separate changes for it.
 - Tinted and clear Dock icons show as light or dark. Draw them when the owner uses that style.
+- The names of guests stay in memory and load again every hour and after each start. Nothing of them is saved.
+- The app reads at most 10,000 people from each list: your contacts, other contacts and the directory. In a larger company some names are missing. Ask Google for single addresses then.
+- An account that refused the contacts keeps a quiet "Sign in again to see names of guests" in Settings.
+- Search asks Google for the addresses of people whose name matches, if they are five or fewer. With more, it finds them by name only in loaded weeks.
+- Search asks every account for people from the contacts of all accounts, because the owner wants that. So the address of a private contact also goes to Google with the login of the work account.
+- When an admin blocks the contacts, Google refuses the whole sign-in on its own page and tells the app nothing. After Cancel, the line offers a sign-in without names.
 - Search looks two years back and one year ahead. It asks Google once for each shown calendar after a pause of 0.3 seconds in typing.
 - Google does not document how it matches parts of words. Parts of words are only sure to match in weeks that are already loaded. Try it with a real calendar before changing this.
 - Search shows at most 50 coming and 50 past events.
@@ -58,7 +73,10 @@ No timers or automatic replies until the owner says so.
 - Google only allows "In production" with a public home page, a privacy page and their domain on the Branding page. Ours are https://calendar.djawadi.dev/ and https://calendar.djawadi.dev/privacy. Keep them true when the app changes what it does with Google data.
 - The two pages live in `site/public`. Cloudflare hosts them as the Worker `dcalendar-site`, which only has static files and is free. To publish a change, run `npx wrangler deploy` in `site`. It asks for a Cloudflare login the first time.
 - Logins made in "Testing" can still end after 7 days. Sign in once more with each account to replace them.
-- "Data access" in the project lists no permissions, on purpose. Google asks for a verification when a sensitive permission is added there, and sign-in works without the list. The owner is the only user, so the "not verified" warning is fine. The empty list does not mean that the app has no access: it asks for its two read permissions at sign-in. Writing will need a new consent from each account.
+- "Data access" in the project lists no permissions, on purpose. Google asks for a verification when a sensitive permission is added there, and sign-in works without the list. The owner is the only user, so the "not verified" warning is fine. The empty list does not mean that the app has no access: at sign-in it asks for the list of calendars, for changing events, and for the three read permissions for names. A login from before needs one new sign-in, which gives all of them.
+- Names of guests come from the People API, which is switched on in the project since 2027-01-01. Google names no price for it, and the project has no billing account. It has the same terms as the Calendar API and allows 60 reads a minute for each user (Google Cloud console, "Quotas"). The app reads with `contacts.readonly` (own contacts), `contacts.other.readonly` (people the owner wrote with) and `directory.readonly` (the company of a work account). No single permission gives all three, and none of them can write.
+- None of the three is on Google's list of restricted permissions. They stay out of "Data access" too: after the switch, the console still says that no verification is required.
+- A company's admin decides if other apps may read the directory ("External Directory Sharing"). When it is off, names come from the contacts only.
 - "Personal" projects allow only the account that created them, and this cannot be changed later. They do not fit several accounts.
 - A work account may need its admin to allow the app.
 - Always set `sendUpdates` when an event changes. It decides whether guests get an email.

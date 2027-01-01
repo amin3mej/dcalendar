@@ -7,7 +7,7 @@ priv const NUMBERS: u64 = 9
 pub const JOIN_KEY: str = "⌘J"
 priv const ONCE_NS: u64 = 2_000_000_000
 
-pub fn State.free(s: State) -> bool { s.details is .None && s.search is .None && !s.settings && s.whats_new is .None }
+pub fn State.free(s: State) -> bool { s.details is .None && s.search is .None && !s.settings && s.edit.draft is .None && s.whats_new is .None }
 
 pub fn State.shows_keys(s: State) -> bool { s.command && s.free() }
 
@@ -15,6 +15,7 @@ pub fn shortcuts(s: State, mut v: ui.View<Msg>) {
     let command = ui.Mods { cmd: true }
     v.key(ui.KeyIn.Char { ch: ',' }, command, .Settings)
     if !s.free() { return }
+    v.key(ui.KeyIn.Char { ch: 'z' }, command, if s.removed.len() > 0 { .Undo } else { .Edit(.Undo) })
     let letters: [(u32, Msg); 4] = [('g', .Panel), ('t', .Today), ('w', .View(.Week)), ('m', .View(.Month))]
     for (letter, msg) in letters { for ch in [letter, letter - 32] { v.key(ui.KeyIn.Char { ch }, ui.Mods {}, msg.clone()) } }
     v.key(ui.KeyIn.Left, ui.Mods {}, .Week(-1))

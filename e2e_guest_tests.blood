@@ -1,0 +1,247 @@
+namespace dcalendar
+
+priv fn person(name: str, address: str) -> str { "{\"names\":[{\"displayName\":\"Old name\"},{\"displayName\":\"${name}\",\"metadata\":{\"primary\":true}}],\"emailAddresses\":[{\"value\":\"${address}\"}]}" }
+
+priv fn App.meeting(mut a: App, guests: str) { a.events("ana /work/ timeMin=2027-01-03", [item("Planning", "2027-01-06T11:00:00+01:00", "2027-01-06T12:00:00+01:00", ",\"id\":\"plan\",\"attendees\":[${guests}]")]) }
+
+priv fn App.opens_planning(mut a: App) needs { std.sys.Host } {
+    a.sees("Planning, 11:00–12:00")
+    a.tell("Planning, 11:00–12:00")
+    a.sees("guest")
+}
+
+priv fn App.has(a: App, text: str) -> bool needs { std.sys.Host } { a.read("screen").lines().any({ l => l.starts_with("${text}|") }) }
+
+priv fn App.people(mut a: App, maya: str, jo: str) {
+    a.on("ana /people/me/connections?", 200, "{\"connections\":[${person(maya, "maya@example.com")}]}")
+    a.on("ana /people:listDirectoryPeople?", 200, "{\"people\":[${person(jo, "jo@example.com")}]}")
+}
+
+test "guests get their names from every account in the background, and a name from a stranger always shows its address" {
+    provide { std.sys.Host } {
+        let a = App.new("2027-01-06T09:20:00Z")?
+        a.signed_in_as(["ben", "ana"])
+        a.account("ana", WORK)
+        a.account("ben", r#"{"items":[{"id":"club","summary":"Club","selected":true}]}"#)
+        a.meeting(r#"{"self":true,"email":"ana@example.com","responseStatus":"accepted"},{"email":"Maya@Example.com"},{"email":"maya@example.com.a-long-false-domain.example.net","displayName":"Maya\u200b\u2066 Patel\n\u2028\u000b\u3164maya@example.com"},{"email":"jo@example.com"},{"email":"tim@example.com"},{"email":"kit@example.com"},{"email":"lee@example.com","displayName":"Your Bank"},{"email":"tess@example.com","displayName":"Tess In Event"},{"email":"nobody@example.com"},{"email":"\u212ait@example.com"},{"email":"maya@example.com.another-long-false-domain.example.net","displayName":"\u2066\u3164"},{"displayName":"Ghost"}"#)
+        a.on("ana /people/me/connections? sources=READ_SOURCE_TYPE_CONTACT pageToken= ", 200, "{\"connections\":[${person("Maya Patel", "maya@example.com")}],\"nextPageToken\":\"two\"}")
+        a.on("ana /people/me/connections? pageToken=two", 200, "{\"connections\":[${person("Lee Wong", "lee@example.com")},{\"names\":[]}]}")
+        a.on("ana /people:listDirectoryPeople?", 200, "{\"people\":[${person("Jo Adams", "jo@example.com")},${person("Wrong Kit", "kit@example.com")}]}")
+        a.on("ana /otherContacts?", 200, "{\"otherContacts\":[${person("Tim Written", "tim@example.com")},${person("Wrong Maya", "maya@example.com")},${person("Wrong Tess", "tess@example.com")}]}")
+        a.on("ben /people/me/connections?", 200, "{\"connections\":[${person("Kit Other", "Kit@Example.com")},${person("Wrong Maya", "maya@example.com")}]}")
+        a.on("ben /otherContacts?", 200, "{\"otherContacts\":[${person("Wrong Jo", "jo@example.com")}]}")
+        a.on("ben /people:listDirectoryPeople?", 400, "{}")
+        a.hold = "ben /people/me/connections?"
+        a.start()
+        a.holds()
+        a.opens_planning()
+        a.sees("40 min free")
+        a.must(a.has("Maya@Example.com") && a.has("You") && a.has("jo@example.com"), "the calendar does not wait for the names")
+        a.release()
+        for name in ["Maya Patel, Maya@Example.com", "Jo Adams, jo@example.com", "Tim Written, tim@example.com", "Kit Other, kit@example.com", "Lee Wong, lee@example.com", "Tess In Event, tess@example.com"] { a.sees(name) }
+        a.must(a.has("nobody@example.com") && !a.shows("Wrong") && !a.shows("Old name") && !a.shows("Your Bank"), "own contacts go first, of this account and then of the others, then the company, then the event, then other contacts")
+        a.must(!a.has("Maya@Example.com") && !a.has("jo@example.com") && !a.has("lee@example.com"), "a proven contact needs no address")
+        a.must(a.has("Maya Patel maya@examp…") && a.has("maya@example.com.a-long-false-domain.example.net") && a.has("tim@example.com") && a.has("tess@example.com") && a.has("No address"), "a name that somebody else wrote stands above its real address")
+        a.must(a.has("maya@example.com.another-long-false-domain.example.net"), "a guest without a visible name shows the whole address")
+        a.must(a.read("screen").split("Kit Other, ").len() == 2, "an address with a letter that only looks the same is no contact")
+        a.must(a.has("MP") && a.has("KO"), "the initials follow the name")
+        a.tell("Maya Patel, Maya@Example.com")
+        a.sees("Maya@Example.com")
+        a.must(a.has("Maya@Example.com"), "the mouse on a contact shows the address")
+        a.must(!a.read("logins").contains("Maya") && !a.read("logins").contains("scope"), "no contact is saved")
+        a.done()
+    }
+}
+
+test "search finds guests by the names in the contacts, also in weeks that are not loaded" {
+    provide { std.sys.Host } {
+        let a = App.new("2027-01-06T09:20:00Z")?
+        a.signed_in_as(["ana"])
+        a.account("ana", WORK)
+        a.meeting(r#"{"email":"maya@example.com"}"#)
+        a.on("ana /people/me/connections?", 200, "{\"connections\":[${person("Maya Patel", "maya@example.com")}]}")
+        let old = item("Old lunch", "2025-11-04T12:00:00+01:00", "2025-11-04T13:00:00+01:00", ",\"id\":\"lunch\"")
+        a.events("ana /work/ q=patel", [old.clone()])
+        a.events("ana /work/ q=maya%40example.com", [old])
+        a.start()
+        a.opens_planning()
+        a.sees("Maya Patel")
+        a.tell("escape")
+        a.tell("type /")
+        a.sees("Finds titles")
+        a.tell("type patel")
+        a.sees("Planning, Wed, Jan 6")
+        a.sees("Old lunch, Tue, Nov 4, 2025")
+        a.loses("Searching…")
+        a.must(a.boxes("Old lunch, Tue").len() == 1, "an event that is found twice shows once")
+        a.must(a.asked_times("/work/ q=maya%40example.com") == 1 && a.asked_times("/work/ q=patel") == 1, "Google is asked once for the word and once for the address")
+        a.done()
+    }
+}
+
+test "an old login keeps working without names, and one sign-in brings them, also when a part is refused" {
+    provide { std.sys.Host } {
+        let a = App.new("2027-01-06T09:20:00Z")?
+        a.signed_in_as(["ana"])
+        a.account("ana", WORK)
+        a.on("refresh_token=ana", 200, "{\"access_token\":\"ana\",\"expires_in\":3600,\"scope\":\"${SCOPE_CALENDARS} https://www.googleapis.com/auth/calendar.events.readonly\"}")
+        a.meeting(r#"{"email":"maya@example.com"}"#)
+        let saved = a.read("logins")
+        a.start()
+        a.opens_planning()
+        a.must(a.has("maya@example.com") && !a.shows("Sign in"), "the address shows as before, without a message")
+        a.tell("escape")
+        a.tell("Settings")
+        a.sees("Sign in again to see names of guests")
+        a.must(a.asked_times("people.googleapis.com") == 0 && a.read("logins") == saved, "Google is not asked for names and the login is untouched")
+        a.accept_sign_in("less", "${SCOPE_CALENDARS} ${SCOPE_CONTACTS} ${SCOPE_OTHERS} ${SCOPE_DIRECTORY}")
+        for (answer, said) in [("code=less", "Dcalendar needs both calendar boxes ticked at Google."), ("error=access_denied", "Google did not give access.")] {
+            a.write("visited", "")
+            a.tell("Sign in to ana@example.com")
+            a.gives("visited", "state=")
+            let _ = a.browser(answer, true)
+            a.sees(said)
+            a.must(a.read("logins") == saved && a.shows("Remove ana@example.com"), "a sign-in without the calendars leaves the old login alone")
+        }
+        for refused in [true, false] {
+            let name = if refused { "part" } else { "new" }
+            let scope = if refused { "${SCOPE_EVENTS} ${SCOPE_CALENDARS}" } else { ALL_SCOPES }
+            a.account(name, WORK)
+            a.on("refresh_token=${name}", 200, "{\"access_token\":\"${name}\",\"expires_in\":3600,\"scope\":\"${scope}\"}")
+            a.events("${name} /work/ timeMin=2027-01-03", [item("Planning", "2027-01-06T11:00:00+01:00", "2027-01-06T12:00:00+01:00", ",\"id\":\"plan\",\"attendees\":[{\"email\":\"maya@example.com\"}]")])
+            a.on("${name} /people/me/connections?", 200, "{\"connections\":[${person("Maya Patel", "maya@example.com")}]}")
+            a.accept_sign_in(name, scope)
+            a.write("visited", "")
+            a.tell("Sign in to ana@example.com")
+            a.gives("visited", "state=")
+            let _ = a.browser("code=good", true)
+            a.gives("logins", "\"refresh\":\"${name}\"")
+            if refused {
+                a.settle()
+                a.sees("Sign in again to see names of guests")
+                a.must(!a.shows("Google had") && !a.shows("signed you out"), "a refused permission is no error")
+            } else { a.loses("Sign in again to see names of guests") }
+        }
+        a.tell("Close settings")
+        a.opens_planning()
+        a.sees("Maya Patel, maya@example.com")
+        a.done()
+    }
+}
+
+test "names never hold back a week or the restart, a failed list takes no names away, and the app asks for it again" {
+    provide { std.sys.Host } {
+        let a = App.new("2027-01-06T09:20:00Z")?
+        a.signed_in_as(["ana"])
+        a.account("ana", WORK)
+        a.meeting(r#"{"email":"maya@example.com"},{"email":"jo@example.com"}"#)
+        a.events("ana /work/ timeMin=2027-01-10", [item("Offsite", "2027-01-12T09:00:00+01:00", "2027-01-12T10:00:00+01:00", "")])
+        a.people("Maya Patel", "Jo Adams")
+        a.on("ana /people:listDirectoryPeople?", 503, "{}")
+        a.hold = "ana /people/me/connections?"
+        a.start()
+        a.holds()
+        a.tell("Next week")
+        a.sees("Offsite")
+        a.must(a.held.is_some(), "the week loads while the names do not")
+        a.tell("Today")
+        a.release()
+        a.opens_planning()
+        a.sees("Maya Patel, maya@example.com")
+        a.must(a.has("jo@example.com"), "one failed list does not hide the other")
+        a.people("Maya Patel", "Jo Adams")
+        a.write("now", "2027-01-06T09:26:00Z")
+        a.sees("Jo Adams, jo@example.com")
+        a.on("ana /people/me/connections?", 503, "{}")
+        a.on("ana /people:listDirectoryPeople?", 503, "{}")
+        a.write("now", "2027-01-06T10:28:00Z")
+        let asked = a.asked_times("/people:listDirectoryPeople?")
+        while a.asked_times("/people:listDirectoryPeople?") == asked { a.settle() }
+        a.settle()
+        a.must(a.shows("Maya Patel, ") && a.shows("Jo Adams, "), "a failed reload takes no names away")
+        a.people("Maya New", "Jo New")
+        a.write("now", "2027-01-06T10:34:00Z")
+        a.sees("Maya New, ")
+        a.sees("Jo New, ")
+        a.write("offer", "0.10.0")
+        a.sees("Dcalendar 0.10.0 is ready.")
+        a.hold = "ana /people/me/connections?"
+        a.write("now", "2027-01-06T11:36:00Z")
+        a.holds()
+        let clicked = std.sys.Clock.now()
+        a.write("order", "Restart")
+        a.gives("replaced", "0.10.0")
+        a.must(std.sys.Clock.now() - clicked < 5_000_000_000, "the restart does not wait for names")
+        a.done()
+    }
+}
+
+test "search finds the people of one account in the events of every account, and does not ask for many, and Undo brings the names back" {
+    provide { std.sys.Host } {
+        let a = App.new("2027-01-06T09:20:00Z")?
+        a.signed_in_as(["ana", "ben"])
+        a.account("ana", WORK)
+        a.account("ben", r#"{"items":[{"id":"club","summary":"Club","selected":true}]}"#)
+        a.meeting(r#"{"email":"doctor@example.com"}"#)
+        a.events("ana /work/ q=doctor%40example.com", [item("Old visit", "2025-11-04T12:00:00+01:00", "2025-11-04T13:00:00+01:00", ",\"id\":\"visit\"")])
+        let many: Vec<str> = []
+        for i in 0..6u64 { many.push(person("Team ${i}", "team${i}@example.com")) }
+        a.on("ana /people/me/connections?", 200, "{\"connections\":[${std.text.join(many, ",")}]}")
+        a.on("ben /people/me/connections?", 200, "{\"connections\":[${person("Doctor Secret", "doctor@example.com")}]}")
+        a.hold = "ben /people/me/connections?"
+        a.start()
+        a.holds()
+        a.tell("Settings")
+        a.tell("Remove ben@example.com")
+        a.release()
+        a.settle()
+        a.tell("Undo")
+        a.tell("Close settings")
+        a.opens_planning()
+        a.sees("Doctor Secret, doctor@example.com")
+        a.tell("escape")
+        for (text, who) in [("secret", "ben"), ("team", "ana")] {
+            a.tell("type /")
+            a.sees("Finds titles")
+            a.tell("type ${text}")
+            a.sees("Searching…")
+            a.loses("Searching…")
+            a.must(a.asked_times("${who} /events? q=${text}") > 0, "Google is asked for the word")
+            if text == "secret" { a.sees("Planning, Wed, Jan 6"); a.sees("Old visit, Tue, Nov 4, 2025") }
+            a.tell("escape")
+        }
+        a.must(a.asked_times("ben q=doctor%40example.com") == 1 && a.asked_times("ana /work/ q=doctor%40example.com") == 1, "every account is asked once for a contact of one account")
+        a.must(a.asked_times("q=team0%40example.com") == 0, "more than five people are not asked for")
+        a.done()
+    }
+}
+
+test "when Google blocks the sign-in, Cancel offers one without names" {
+    provide { std.sys.Host } {
+        let a = App.new("2027-01-06T09:20:00Z")?
+        a.signed_in_as(["ana"])
+        a.account("ana", WORK)
+        a.start()
+        a.sees("Work")
+        a.tell("Settings")
+        a.tell("Add a Google account")
+        a.gives("visited", "contacts.readonly")
+        a.tell("Cancel")
+        a.sees("Sign-in stopped. If Google blocked it, try without the names of guests.")
+        a.tell("Close settings")
+        a.must(!a.shows("Sign-in stopped"), "the offer goes away with the next click")
+        a.tell("Settings")
+        a.tell("Add a Google account")
+        a.sees("Finish the sign-in")
+        a.tell("Cancel")
+        a.write("visited", "")
+        a.account("new", WORK)
+        a.accept_sign_in("new", "${SCOPE_EVENTS} ${SCOPE_CALENDARS}")
+        a.tell("Sign in without names")
+        a.gives("visited", "state=")
+        a.must(a.read("visited").contains("calendar.events&") && !a.read("visited").contains("contacts") && !a.read("visited").contains("directory"), "the browser asks only for the calendars")
+        let _ = a.browser("code=good", true)
+        a.gives("logins", "\"refresh\":\"new\"")
+        a.done()
+    }
+}

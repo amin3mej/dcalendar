@@ -5,6 +5,8 @@ pub const QUIET_NS: u64 = 400_000_000
 
 pub const WORK: str = r##"{"items":[{"id":"work","summary":"Work","backgroundColor":"#9fe1e7","selected":true},{"id":"home","summary":"Home","selected":true},{"id":"old","summary":"Old","hidden":true}]}"##
 
+pub const ALL_SCOPES: str = "${SCOPE_CALENDARS} ${SCOPE_EVENTS} ${SCOPE_CONTACTS} ${SCOPE_OTHERS} ${SCOPE_DIRECTORY}"
+
 pub struct Route { ask: str, status: u16, body: str }
 
 pub linear struct App {
@@ -21,6 +23,7 @@ pub fn App.new(now: str) -> App needs { std.sys.Host } fails { std.sys.IoError }
     a.write("now", now)
     a.write("google-client.json", r#"{"installed":{"client_id":"this-app","client_secret":"hush"}}"#)
     a.write("localtime", "Europe/Amsterdam")
+    a.write("background.json", "{\"asked\":true}")
     a.google_up()
     a
 }
@@ -80,7 +83,7 @@ pub fn App.must(mut a: App, ok: bool, why: str) needs { std.sys.Host } {
 pub fn App.on(mut a: App, ask: str, status: u16, body: str) { a.routes.push(Route { ask: ask.clone(), status, body: body.clone() }) }
 
 pub fn App.account(mut a: App, name: str, calendars: str) {
-    a.on("refresh_token=${name}", 200, "{\"access_token\":\"${name}\",\"expires_in\":3600}")
+    a.on("refresh_token=${name}", 200, "{\"access_token\":\"${name}\",\"expires_in\":3600,\"scope\":\"${ALL_SCOPES}\"}")
     a.on("${name} /calendarList?", 200, calendars)
     a.on("${name} /events?", 200, "{}")
 }
@@ -128,7 +131,7 @@ pub fn App.serve(mut a: App) needs { std.sys.Host } {
     }
     let text = raw.to_str() ?? ""
     let body = text[(text.find("\r\n\r\n") ?? 0)..text.len()].trim()
-    let asked = "${header(text, "authorization")} ${text.lines()[0]} ${body}"
+    let asked = "${header(text, "authorization")} ${text.lines()[0]} if-match:${header(text, "if-match")} ${body}"
     a.asked.push(asked.clone())
     if a.hold == "" || !matches(asked, a.hold) { a.reply(move fd, asked); return }
     a.hold = ""

@@ -13,9 +13,9 @@ priv fn secret() -> str needs { std.sys.Random } fails { std.os.Errno } {
 
 pub fn Attempt.redirect(a: Attempt) -> str { "http://127.0.0.1:${a.port}" }
 
-pub fn Attempt.url(a: Attempt, client: Client) -> str {
+pub fn Attempt.url(a: Attempt, client: Client, scopes: str) -> str {
     let challenge = std.enc.base64_str(std.crypto.sha256(a.verifier), .UrlNoPad)
-    "https://accounts.google.com/o/oauth2/v2/auth?response_type=code&client_id=${part(client.id)}&redirect_uri=${part(a.redirect())}&scope=${part("${SCOPE_CALENDARS} ${SCOPE_EVENTS}")}&state=${a.state}&code_challenge=${challenge}&code_challenge_method=S256&access_type=offline&prompt=${part("consent select_account")}"
+    "https://accounts.google.com/o/oauth2/v2/auth?response_type=code&client_id=${part(client.id)}&redirect_uri=${part(a.redirect())}&scope=${part(scopes)}&state=${a.state}&code_challenge=${challenge}&code_challenge_method=S256&access_type=offline&prompt=${part("consent select_account")}"
 }
 
 pub fn Attempt.receive(a: Attempt, head: str) -> Callback {
@@ -28,48 +28,53 @@ pub fn Attempt.receive(a: Attempt, head: str) -> Callback {
     if code == "" { .Denied } else { .Code { code } }
 }
 
-pub fn run_sign_in(client: Client, visit: (str) -> (), answered: () -> (), stopped: () -> bool) -> Login
+pub fn run_sign_in(client: Client, names: bool, visit: (str) -> (), answered: () -> (), stopped: () -> bool) -> Login
     needs { http.Client, std.sys.Net, std.sys.Random, std.sys.Clock } fails { Problem } {
+    let (code, attempt, _) = allowed(client, "${std.text.join(ASKED.to_vec(), " ")}${if names { " ${std.text.join(ASKED_FOR_NAMES.to_vec(), " ")}" } else { "" }}", visit, stopped, { _code, _attempt => "Done. You can close this page and go back to Dcalendar." })?
+    answered()
+    sign_in(client, code, attempt.verifier, attempt.redirect())?
+}
+
+pub fn allowed(client: Client, scopes: str, visit: (str) -> (), stopped: () -> bool, last_page: (str, Attempt) -> str) -> (str, Attempt, str)
+    needs { std.sys.Net, std.sys.Random, std.sys.Clock } fails { Problem } {
     let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(0), std.sys.ListenOptions { backlog: 8 }) catch { _ => fail .Google { why: "Could not open a local address for the sign-in." } }
     defer std.sys.Net.close_quiet(move listener)
     let attempt = try {
         std.sys.Net.set_nonblocking(listener, true)?
         Attempt { port: std.sys.Net.local_port(listener)?, state: secret()?, verifier: secret()? }
     } catch { _ => fail .Google { why: "Could not start the sign-in." } }
-    visit(attempt.url(client))
+    visit(attempt.url(client, scopes))
     let start = std.sys.Clock.now()
     while std.sys.Clock.now() - start < WAIT_NS {
         if stopped() { fail .None }
-        match next_request(listener, attempt) {
+        let (got, words) = next_request(listener, attempt, last_page)
+        match got {
             .Ignored => std.time.sleep(std.time.millis(50))
             .Denied => fail .Google { why: "Google did not give access." }
-            .Code { code } => {
-                answered()
-                return sign_in(client, code, attempt.verifier, attempt.redirect())?
-            }
+            .Code { code } => return (code.clone(), attempt.clone(), words)
         }
     }
     fail .Google { why: "The sign-in took too long." }
 }
 
-priv fn next_request(listener: std.os.Fd, attempt: Attempt) -> Callback needs { std.sys.Net, std.sys.Clock } {
-    let peer = std.sys.Net.accept_nonblocking(listener) catch { std.sys.IoError { .. } => return .Ignored }
+priv fn next_request(listener: std.os.Fd, attempt: Attempt, last_page: (str, Attempt) -> str) -> (Callback, str) needs { std.sys.Net, std.sys.Clock } {
+    let peer = std.sys.Net.accept_nonblocking(listener) catch { std.sys.IoError { .. } => return (.Ignored, "") }
     defer std.sys.Net.close_quiet(move peer)
     let head = std.bytes.Bytes.new()
     let tries: u64 = 0
     while tries < 50 && head.len() < HEAD_MAX && !head.view_of().ends_with("\r\n\r\n") {
         let n = std.sys.Net.recv_upto(peer, mut head, HEAD_MAX - head.len()) catch {
             std.sys.IoError { kind: .WouldBlock, .. } => { std.time.sleep(std.time.millis(20)); tries += 1; continue }
-            std.sys.IoError { .. } => return .Ignored
+            std.sys.IoError { .. } => return (.Ignored, "")
         }
-        if n == 0 { return .Ignored }
+        if n == 0 { return (.Ignored, "") }
     }
     let got = attempt.receive(head.to_str() ?? "")
     let (status, words) = match got {
         .Ignored => ("404 Not Found", "This is not a sign-in answer.")
         .Denied => ("200 OK", "Google did not give access. You can close this page.")
-        .Code { .. } => ("200 OK", "Done. You can close this page and go back to Dcalendar.")
+        .Code { code } => ("200 OK", last_page(code, attempt))
     }
-    if (try std.sys.Net.send(peer, "HTTP/1.1 ${status}\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: ${words.len()}\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n${words}")) is .Err(_) { return got }
-    got
+    if (try std.sys.Net.send(peer, "HTTP/1.1 ${status}\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: ${words.len()}\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n${words}")) is .Err(_) { return (got, words) }
+    (got, words)
 }

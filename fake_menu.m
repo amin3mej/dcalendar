@@ -21,9 +21,14 @@ void dcalendar_menu_press(void) {
 
 extern NSMenu *dcalendar_bar_menu(void);
 
+static NSString *plain_title(NSMenuItem *item) { return [[item.title stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet] stringByReplacingOccurrencesOfString:@"\t" withString:@" "]; }
+
 uint64_t dcalendar_bar_read(uint8_t *out, size_t cap) {
     NSMutableArray<NSString *> *rows = [NSMutableArray new];
-    for (NSMenuItem *item in dcalendar_bar_menu().itemArray) [rows addObject:item.separatorItem ? @"-" : item.enabled ? item.title : [@"(off) " stringByAppendingString:item.title]];
+    for (NSMenuItem *item in dcalendar_bar_menu().itemArray) {
+        NSString *text = item.separatorItem ? @"-" : item.sectionHeader ? [NSString stringWithFormat:@"[%@]", item.title] : item.enabled ? plain_title(item) : [@"(off) " stringByAppendingString:item.title];
+        [rows addObject:item.badge ? [NSString stringWithFormat:@"%@ (%@)", text, item.badge.stringValue] : text];
+    }
     NSData *all = [[rows componentsJoinedByString:@"\n"] dataUsingEncoding:NSUTF8StringEncoding];
     if (all.length > cap) return 0;
     memcpy(out, all.bytes, all.length);
@@ -32,6 +37,6 @@ uint64_t dcalendar_bar_read(uint8_t *out, size_t cap) {
 
 void dcalendar_bar_pick(const uint8_t *title, size_t len) {
     NSMenu *menu = dcalendar_bar_menu();
-    NSInteger at = [menu indexOfItemWithTitle:[[NSString alloc] initWithBytes:title length:len encoding:NSUTF8StringEncoding]];
-    if (at >= 0) [menu performActionForItemAtIndex:at];
+    NSString *wanted = [[NSString alloc] initWithBytes:title length:len encoding:NSUTF8StringEncoding];
+    for (NSMenuItem *item in menu.itemArray) if ([plain_title(item) isEqualToString:wanted]) { [menu performActionForItemAtIndex:[menu indexOfItem:item]]; return; }
 }

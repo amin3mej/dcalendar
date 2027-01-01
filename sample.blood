@@ -36,13 +36,15 @@ priv const BUSY: [Event; 13] = [
 
 pub fn sample() -> State {
     let calendars = [
-        Calendar { id: "work", name: "Work", color: 0x9B97EF },
-        Calendar { id: "personal", name: "Personal", color: 0x5AC1A6 },
-        Calendar { id: "family", name: "Family", color: 0xFFAD5C },
+        Calendar { id: "work", name: "Work", color: 0x9B97EF, writable: true },
+        Calendar { id: "personal", name: "Personal", color: 0x5AC1A6, writable: true },
+        Calendar { id: "family", name: "Family", color: 0xFFAD5C, writable: true },
     ]
     let s = State { sample: true, today: std.time.Date { year: 2027, month: 1, day: 6 }, now_min: 620, zone: "CET", back: Background { reminders: true, allowed: ALLOWED } }
     let a = Account { id: 1, login: Login { email: "sample@example.com", refresh: "" }, calendars: calendars.to_vec() }
     a.weeks.insert(s.first(), with_details(EVENTS.to_vec()))
+    for (who, name) in [("maya", "Maya Patel"), ("daniel", "Daniel Kim"), ("nora", "Nora de Vries"), ("jo", "Jo Adams")] { a.names.insert("${who}@example.com", Known { name: name.clone(), source: .Own }) }
+    a.names.insert("sam@example.com", Known { name: "Sam Example", source: .Other })
     s.accounts.push(move a)
     s
 }
@@ -53,11 +55,25 @@ pub fn scene(name: str) -> State {
     if news_scene(name) is .Some(news) { return news.clone() }
     let s = sample()
     match name {
+        "create" | "create-more" | "create-month" | "create-calendars" | "create-days" | "create-failed" | "create-clock" => { draft_scene(mut s, name); return s }
+        "delete" => { s.details = .Some(Details { id: id_of(s, "Dinner with parents"), day: 3, menu: true }); return s }
+        "unsure" => {
+            delete_event(mut s, id_of(s, "Dinner with parents"), s.first())
+            if s.edit.now.clone() is .Some(c) { s.edit.now = .Some(Change { sent: true, lost: true, unsure: "No connection to Google.", ..c }) }
+            return s
+        }
+        "deleted" => { delete_event(mut s, id_of(s, "Dinner with parents"), s.first()); return s }
         "keys" => { s.command = true; return s }
+        "details-guests" => { strangers(mut s); return s }
         "update-newest" => { s.sample = false; s.version = "0.6.0"; s.checked_ns = 1; return s }
+        "ask-reminders" | "reminders-blocked" => {
+            s.sample = false
+            s.back = Background { offers: true, line: if name == "ask-reminders" { .Quiet } else { .Blocked } }
+            return s
+        }
         "settings-refused" => { s.back.allowed = DENIED; s.settings = true; return s }
         "details" => { s.details = .Some(Details { id: id_of(s, "Product sync"), day: 2 }); return s }
-        "busy" | "details-long" | "details-all-day" | "panel" | "keys-panel" | "start" | "waiting" | "offline" | "unloaded" | "signed-out" | "settings" | "settings-removed" | "settings-empty" | "settings-many" | "settings-copied" | "unreadable" | "update" | "update-failed" => ()
+        "busy" | "details-long" | "details-all-day" | "panel" | "keys-panel" | "start" | "waiting" | "offline" | "unloaded" | "signed-out" | "settings" | "settings-removed" | "settings-empty" | "settings-many" | "settings-copied" | "settings-nameless" | "unreadable" | "update" | "update-failed" => ()
         _ => return s
     }
     let first = s.first()
@@ -65,13 +81,14 @@ pub fn scene(name: str) -> State {
     for e in BUSY { events.push(e.clone()) }
     s.accounts[0].weeks.insert(first, with_details(move events))
     match name {
-        "panel" | "keys-panel" | "settings" | "settings-removed" | "settings-copied" => {
+        "panel" | "keys-panel" | "settings" | "settings-removed" | "settings-copied" | "settings-nameless" => {
             s.panel = name is "panel" | "keys-panel"
             s.command = name == "keys-panel"
             s.settings = !s.panel
             s.now_min = 640
             let b = Account { id: 2, login: Login { email: "second@example.com", refresh: "" }, calendars: [Calendar { id: "club", name: "Running club of the whole neighborhood", color: 0xF6BF26 }, Calendar { id: "holidays", name: "Holidays", color: 0x616161, shown: false }] }
             b.weeks.insert(first, [])
+            b.nameless = name == "settings-nameless"
             if name == "settings-copied" { s.sample = false; s.sign_in = .Waiting; s.way = .Copied }
             if name == "settings-removed" { s.sample = false; s.removed.push((1, move b)); return s }
             s.accounts.push(move b)
@@ -108,19 +125,38 @@ priv fn id_of(s: State, title: str) -> str {
     ""
 }
 
+priv fn met(name: str, answer: Answer) -> Guest { Guest { name: "${name}@example.com", address: "${name}@example.com", answer } }
+
+priv fn strangers(mut s: State) {
+    let events = s.accounts[0].weeks.lookup(s.first()) ?? []
+    for i in 0..events.len() {
+        if events[i].title == "Product sync" {
+            events[i].guests = [
+                Guest { name: "You", answer: .Yes }, met("maya", .Yes), Guest { name: "Maya Patel", address: "maya.patel@example.net", named: true, answer: .Waiting }
+                Guest { name: "Daniel Kim", address: "daniel@example.com.a-long-false-domain.example.net", named: true, answer: .Waiting }
+                met("sam", .Maybe), met("new.person", .Waiting), Guest { name: "Alex With A Very Long Name And No Address", named: true, answer: .No }
+            ]
+        }
+    }
+    s.accounts[0].weeks.insert(s.first(), events)
+    s.details = .Some(Details { id: id_of(s, "Product sync"), day: 2 })
+}
+
 priv fn with_details(move events: Vec<Event>) -> Vec<Event> {
     for i in 0..events.len() {
         events[i].id = "${i}"
+        events[i].simple = !(events[i].title is "Product sync" | "Citron" | "Weekly planning" | "Standup")
+        events[i].creator = "sample@example.com"
         if events[i].title is "Weekly planning" | "Standup" | "Product sync" { events[i].series = events[i].title.clone() }
         match events[i].title {
             "Product sync" => {
-                events[i].guests = [Guest { name: "Maya Patel", answer: .Yes }, Guest { name: "Daniel Kim", answer: .Yes }, Guest { name: "Nora de Vries", answer: .Yes }, Guest { name: "Jo Adams", answer: .Waiting }]
+                events[i].guests = [met("maya", .Yes), met("daniel", .Yes), met("nora", .Yes), met("jo", .Waiting)]
                 events[i].notes = plain("Review the prototype and decide what to show in Friday’s demo.")
             }
             "Citron" => {
                 events[i].place = "Central Station, platform 7"
                 events[i].link = "https://meet.google.com.department.example.org/room"
-                events[i].guests = [Guest { name: "You", answer: .Yes }, Guest { name: "a.very.long.address.of.somebody@example.com", answer: .Maybe }, Guest { name: "Sam", answer: .No }]
+                events[i].guests = [Guest { name: "You", answer: .Yes }, met("a.very.long.address.of.somebody", .Maybe), Guest { name: "Sam", answer: .No }]
                 let notes = "<p>Bring <b>snacks</b> &amp; water.</p><ul><li>Tickets: <a href=\"https://example.com/tickets\">here</a></li><li>Coach 12</li></ul><p>https://example.com/a/very/long/address/without/any/space/that/has/to/wrap/0123456789012345678901234567890123456789</p>"
                 for day in 1..=12 { notes.push("<p>Day ${day}: a walk through the old town, lunch near the market, and a museum when it rains.</p>") }
                 events[i].notes = plain(notes)
@@ -130,4 +166,16 @@ priv fn with_details(move events: Vec<Event>) -> Vec<Event> {
         }
     }
     events
+}
+
+priv fn draft_scene(mut s: State, name: str) {
+    if name == "create-month" { s.look_at(.Month) }
+    let day = s.first() + 3
+    s.edit.draft = .Some(Draft {
+        id: "sample", day, start: 960, end: 990, from: "16:00", to: "16:30", email: "sample@example.com", calendar: "personal", title: "Coffee with Sam"
+        more: name == "create-more", place: if name == "create-more" { "Corner café" } else { "" }
+        real: if name == "create-clock" { (1020, 1050) } else { (960, 990) }, drop: match name { "create-calendars" => .Calendars, "create-days" => .Days, _ => .None }
+        why: if name == "create-failed" { "Not saved. No connection to Google." } else { "" }
+    })
+    show_draft(mut s, .None)
 }

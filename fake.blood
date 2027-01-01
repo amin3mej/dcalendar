@@ -79,15 +79,16 @@ pub layer FakeMac: Mac needs { Native, std.sys.Fs } {
         std.sys.Fs.remove("happened") catch { std.sys.IoError { .. } => return "" }
         told
     }
-    fn show_bar(title: str, rows: str) {
-        Native.show_bar(std.bytes.of_str(title), std.bytes.of_str(rows), 0)
+    fn show_bar(icon: str, title: str, rows: str) {
+        Native.show_bar(std.bytes.of_str(icon), std.bytes.of_str(title), std.bytes.of_str(rows), 0)
         let out: Vec<u8> = Vec.filled(16384, 0)
         let n = Native.read_bar(mut out)
-        put_down("bar", "${title}\n${std.text.from_utf8_slice(out.view_of()[0..n]) ?? ""}")
+        put_down("bar", "${icon} ${title}\n${std.text.from_utf8_slice(out.view_of()[0..n]) ?? ""}")
     }
     fn hide_bar() { put_down("bar", "hidden") }
-    fn post(id: str, title: str, text: str, joins: bool) {
-        let line = "${id}|${title}|${text.replace("\n", "/")}|${if joins { "Join" } else { "" }}"
+    fn look_again() { }
+    fn post(id: str, title: str, text: str, joins: bool, sound: bool) {
+        let line = "${id}|${title}|${text.replace("\n", "/")}|${if joins { "Join" } else { "" }}|${if sound { "sound" } else { "" }}"
         put_down("posted", "${std.sys.Fs.read_text("posted") ?? ""}${line}\n")
         let rest = (std.sys.Fs.read_text("notifications") ?? "").lines().filter({ l => l != "" && !l.starts_with("${id}|") })
         put_down("notifications", "${std.text.join(rest, "\n")}\n${line}")
@@ -190,7 +191,11 @@ pub fn from_outside(mut r: ui.app.Runner<ui.app.Main, Msg>, mut o: Outside, clos
         std.sys.Fs.remove("order") catch { std.sys.IoError { .. } => return }
         return
     }
-    if order == "smallest window" { let _ = ui.WindowHost.post_event(host, 2, 0, 1180 * 16, 480 * 16) }
+    if order.starts_with("at ") {
+        let at = order.split(" ")
+        for kind in [3u64, 4u64, 5u64] { let _ = ui.WindowHost.post_event(host, kind, 0, (std.num.parse_i64(at[1]) ?? 0) * 16, (std.num.parse_i64(at[2]) ?? 0) * 16) }
+    }
+    else if order == "smallest window" { let _ = ui.WindowHost.post_event(host, 2, 0, 1180 * 16, 480 * 16) }
     else if order == "close the window" { let _ = ui.WindowHost.post_event(host, ui.engine.EV_QUIT.to_u64(), 0, 0, 0) }
     else if order.starts_with("menu bar ") { Native.pick_row(std.bytes.of_str(order.replace("menu bar ", ""))) }
     else if order == "click outside" { press(host, 20 * 16, 400 * 16) }

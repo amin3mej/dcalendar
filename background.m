@@ -11,6 +11,7 @@ extern uint64_t blood_ui_post_event(uint64_t host, uint64_t kind, uint64_t mods,
 @property BOOL leaving;
 @property NSStatusItem *item;
 @property NSMenu *menu;
+@property NSString *icon;
 @property NSMutableArray<NSString *> *news;
 @property id<NSObject> activity;
 @end
@@ -38,6 +39,7 @@ static NSWindow *main_window(void) {
     [events setEventHandler:self andSelector:@selector(reopen:withReplyEvent:) forEventClass:kCoreEventClass andEventID:kAEReopenApplication];
     [self wake];
 }
+- (void)didWake:(NSNotification *)note { [self tell:@"woke"]; }
 - (void)didLeave:(NSNotification *)note {
     self.leaving = NO;
     [self wake];
@@ -74,7 +76,7 @@ void dcalendar_mac_start(void) {
     [notes addObserver:mac() selector:@selector(didLaunch:) name:NSApplicationDidFinishLaunchingNotification object:nil];
     [notes addObserver:mac() selector:@selector(askAgain:) name:NSApplicationDidBecomeActiveNotification object:nil];
     [notes addObserver:mac() selector:@selector(didLeave:) name:NSWindowDidExitFullScreenNotification object:nil];
-    [NSWorkspace.sharedWorkspace.notificationCenter addObserver:mac() selector:@selector(wake) name:NSWorkspaceDidWakeNotification object:nil];
+    [NSWorkspace.sharedWorkspace.notificationCenter addObserver:mac() selector:@selector(didWake:) name:NSWorkspaceDidWakeNotification object:nil];
     UNUserNotificationCenter *center = UNUserNotificationCenter.currentNotificationCenter;
     UNNotificationAction *join = [UNNotificationAction actionWithIdentifier:@"join" title:@"Join" options:UNNotificationActionOptionNone];
     center.delegate = mac();
@@ -100,28 +102,90 @@ uint64_t dcalendar_mac_next(uint64_t window, uint8_t *out, size_t cap) {
 
 NSMenu *dcalendar_bar_menu(void) { return mac().menu; }
 
-void dcalendar_bar_show(const uint8_t *title, size_t title_len, const uint8_t *rows, size_t rows_len, int32_t on_screen) {
-    DcalendarMac *me = mac();
+static NSImage *dot(NSInteger dark, NSInteger light) {
+    return [NSImage imageWithSize:NSMakeSize(8, 8) flipped:NO drawingHandler:^BOOL(NSRect place) {
+        NSAppearanceName look = [NSAppearance.currentDrawingAppearance bestMatchFromAppearancesWithNames:@[NSAppearanceNameAqua, NSAppearanceNameDarkAqua]];
+        NSInteger rgb = [look isEqualToString:NSAppearanceNameAqua] ? light : dark;
+        [[NSColor colorWithSRGBRed:((rgb >> 16) & 255) / 255.0 green:((rgb >> 8) & 255) / 255.0 blue:(rgb & 255) / 255.0 alpha:1] setFill];
+        [[NSBezierPath bezierPathWithOvalInRect:place] fill];
+        return YES;
+    }];
+}
+
+static NSAttributedString *timed_title(NSString *time, NSString *title, CGFloat column) {
+    NSMutableParagraphStyle *lines = [NSMutableParagraphStyle new];
+    lines.tabStops = @[[[NSTextTab alloc] initWithTextAlignment:NSTextAlignmentRight location:column options:@{}], [[NSTextTab alloc] initWithTextAlignment:NSTextAlignmentLeft location:column + 8 options:@{}]];
+    NSMutableAttributedString *all = [[NSMutableAttributedString alloc] initWithString:[NSString stringWithFormat:@"\t%@\t%@", time, title] attributes:@{NSFontAttributeName: [NSFont menuFontOfSize:0], NSParagraphStyleAttributeName: lines}];
+    [all addAttributes:@{NSFontAttributeName: [NSFont monospacedDigitSystemFontOfSize:NSFont.systemFontSize weight:NSFontWeightRegular], NSForegroundColorAttributeName: NSColor.secondaryLabelColor} range:NSMakeRange(0, time.length + 1)];
+    return all;
+}
+
+static NSMenuItem *menu_row(NSArray<NSString *> *part, CGFloat column) {
+    NSString *kind = part[0];
+    if ([kind isEqualToString:@"-"]) return NSMenuItem.separatorItem;
+    if ([kind isEqualToString:@"section"]) return [NSMenuItem sectionHeaderWithTitle:part[1]];
+    NSMenuItem *item = [NSMenuItem new];
+    item.title = part[1];
+    if ([kind isEqualToString:@"quiet"]) { item.enabled = NO; return item; }
+    item.target = mac();
+    item.action = @selector(pick:);
+    item.tag = part[1].integerValue;
+    NSString *badge = part.lastObject;
+    if ([kind isEqualToString:@"item"]) {
+        item.title = part[2];
+        item.keyEquivalent = part[3];
+        return item;
+    }
+    if ([kind isEqualToString:@"join"]) {
+        item.title = part[2];
+        item.attributedTitle = [[NSAttributedString alloc] initWithString:part[2] attributes:@{NSFontAttributeName: [NSFont systemFontOfSize:NSFont.systemFontSize weight:NSFontWeightSemibold]}];
+        item.image = [NSImage imageWithSystemSymbolName:@"video.fill" accessibilityDescription:nil];
+    } else {
+        item.title = [NSString stringWithFormat:@"%@ %@", part[4], part[5]];
+        item.attributedTitle = timed_title(part[4], part[5], column);
+        item.image = dot(part[2].integerValue, part[3].integerValue);
+    }
+    if (badge.length) item.badge = [[NSMenuItemBadge alloc] initWithString:badge];
+    return item;
+}
+
+static NSMenu *menu_of(NSString *rows) {
     NSMenu *menu = [NSMenu new];
     menu.autoenablesItems = NO;
-    for (NSString *row in [text_of(rows, rows_len) componentsSeparatedByString:@"\n"]) {
-        if ([row isEqualToString:@"-"]) { [menu addItem:NSMenuItem.separatorItem]; continue; }
-        NSRange space = [row rangeOfString:@" "];
-        if (space.location == NSNotFound) continue;
-        NSMenuItem *item = [menu addItemWithTitle:[row substringFromIndex:space.location + 1] action:@selector(pick:) keyEquivalent:@""];
-        item.target = me;
-        item.tag = [row substringToIndex:space.location].integerValue;
-        item.enabled = item.tag >= 0;
+    NSMutableArray<NSArray<NSString *> *> *all = [NSMutableArray new];
+    CGFloat column = 38;
+    for (NSString *row in [rows componentsSeparatedByString:@"\n"]) {
+        NSArray<NSString *> *part = [row componentsSeparatedByString:@"\t"];
+        [all addObject:part];
+        if ([part[0] isEqualToString:@"event"] && part.count == 7) column = MAX(column, ceil([part[4] sizeWithAttributes:@{NSFontAttributeName: [NSFont monospacedDigitSystemFontOfSize:NSFont.systemFontSize weight:NSFontWeightRegular]}].width));
     }
-    me.menu = menu;
-    if (!on_screen) return;
-    if (!me.item) {
-        me.item = [NSStatusBar.systemStatusBar statusItemWithLength:NSVariableStatusItemLength];
-        me.item.button.image = [NSImage imageWithSystemSymbolName:@"calendar" accessibilityDescription:@"Dcalendar"];
-        me.item.button.imagePosition = NSImageLeading;
+    NSDictionary<NSString *, NSNumber *> *sizes = @{@"-": @1, @"section": @2, @"quiet": @2, @"item": @4, @"join": @4, @"event": @7};
+    for (NSArray<NSString *> *part in all) if (sizes[part[0]].unsignedIntegerValue == part.count) [menu addItem:menu_row(part, column)];
+    return menu;
+}
+
+void dcalendar_bar_show(const uint8_t *icon, size_t icon_len, const uint8_t *title, size_t title_len, const uint8_t *rows, size_t rows_len, int32_t on_screen) {
+    @autoreleasepool {
+        DcalendarMac *me = mac();
+        me.menu = menu_of(text_of(rows, rows_len));
+        if (!on_screen) return;
+        if (!me.item) {
+            me.item = [NSStatusBar.systemStatusBar statusItemWithLength:NSVariableStatusItemLength];
+            me.item.button.imagePosition = NSImageLeading;
+            me.item.button.font = [NSFont monospacedDigitSystemFontOfSize:0 weight:NSFontWeightRegular];
+            me.icon = @"";
+        }
+        NSString *name = text_of(icon, icon_len);
+        if (![me.icon isEqualToString:name]) {
+            NSImage *image = [NSImage imageWithSystemSymbolName:name accessibilityDescription:@"Dcalendar"] ?: [NSImage imageWithSystemSymbolName:@"calendar" accessibilityDescription:@"Dcalendar"];
+            image.template = YES;
+            me.item.button.image = image;
+            me.icon = name;
+        }
+        NSString *words = text_of(title, title_len);
+        me.item.button.title = words.length ? [@" " stringByAppendingString:words] : @"";
+        me.item.menu = me.menu;
     }
-    me.item.button.title = text_of(title, title_len);
-    me.item.menu = menu;
 }
 
 void dcalendar_bar_hide(void) {
@@ -131,13 +195,16 @@ void dcalendar_bar_hide(void) {
     me.item = nil;
 }
 
-void dcalendar_mac_post(const uint8_t *name, size_t name_len, const uint8_t *title, size_t title_len, const uint8_t *text, size_t text_len, int32_t joins) {
+void dcalendar_mac_post(const uint8_t *name, size_t name_len, const uint8_t *title, size_t title_len, const uint8_t *text, size_t text_len, int32_t joins, int32_t sound) {
+    NSString *what = text_of(name, name_len);
     UNMutableNotificationContent *note = [UNMutableNotificationContent new];
     note.title = text_of(title, title_len);
     note.body = text_of(text, text_len);
-    note.sound = UNNotificationSound.defaultSound;
+    if (sound) note.sound = UNNotificationSound.defaultSound;
     if (joins) note.categoryIdentifier = @"call";
-    [UNUserNotificationCenter.currentNotificationCenter addNotificationRequest:[UNNotificationRequest requestWithIdentifier:text_of(name, name_len) content:note trigger:nil] withCompletionHandler:nil];
+    [UNUserNotificationCenter.currentNotificationCenter addNotificationRequest:[UNNotificationRequest requestWithIdentifier:what content:note trigger:nil] withCompletionHandler:^(NSError *error) {
+        if (error) [mac() tell:[@"failed " stringByAppendingString:what]];
+    }];
 }
 
 void dcalendar_mac_take_back(const uint8_t *name, size_t name_len) {
@@ -145,6 +212,8 @@ void dcalendar_mac_take_back(const uint8_t *name, size_t name_len) {
 }
 
 int32_t dcalendar_mac_allowed(void) { return mac().allowed; }
+
+void dcalendar_mac_look_again(void) { [mac() askAgain:nil]; }
 
 void dcalendar_mac_ask(void) {
     [UNUserNotificationCenter.currentNotificationCenter requestAuthorizationWithOptions:UNAuthorizationOptionAlert | UNAuthorizationOptionSound completionHandler:^(BOOL granted, NSError *error) { [mac() askAgain:nil]; }];
