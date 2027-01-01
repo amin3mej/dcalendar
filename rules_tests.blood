@@ -28,6 +28,7 @@ test "the rules find every kind of comment and leave text alone" {
             ("a.blood", "let a = \"https://x $${f(\"y // z\")}\"\nlet b = '\"'\nlet q = r#\"// \"no\" /* \"#")
             ("a.swift", "let u = \"https://a \\(b(\"//\"))\"\nlet t = \"\"\"\n// \"in\" text\n\"\"\"")
             ("a", "#!/bin/sh\necho \"a # b\" $${x#y} $$# '# c'")
+            ("a", "#!/bin/sh\ncc -x c - <<'C'\n#include <stdio.h>\nC")
             ("a.yml", "name: don't a#b\nx: '# y'")
         ]
         for (name, text) in good { assert found_in(name, text)? == "" }

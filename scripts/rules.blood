@@ -75,7 +75,7 @@ priv fn hash_comment(text: str, yaml: bool) -> Option<u64> {
         if yaml && b == '\n' { quote = 0 }
         if quote != 0 { if b == quote { quote = 0 } }
         else if (b == '"' || b == '\'') && !(yaml && is_word(before)) { quote = b }
-        else if b == '#' && (before == '\n' || before == ' ' || before == '\t' || before == ';') { return .Some(i) }
+        else if b == '#' && (before == '\n' || before == ' ' || before == '\t' || before == ';') && !at(text, i, "#include ") { return .Some(i) }
         i += 1
     }
     .None
