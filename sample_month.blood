@@ -51,6 +51,7 @@ pub fn month_scene(name: str) -> Option<State> {
     s.view = .Month
     match name {
         "month" => ()
+        "keys-month" => s.command = true
         "month-full" => crowd(mut s)
         "month-details" => for e in visible_in(s, s.first() + 14) { if e.title == "Product sync" { s.details = .Some(Details { id: e.id.clone(), day: 23 }) } }
         "month-panel" => { crowd(mut s); s.panel = true }

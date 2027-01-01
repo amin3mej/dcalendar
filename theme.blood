@@ -30,6 +30,7 @@ pub const LINK: Paint = Paint { dark: 0x7FB2FF, light: 0x225FDB }
 pub const ACTION: Paint = Paint { dark: 0x2563D6, light: 0x155ED7 }
 pub const ON_ACTION: Paint = Paint { dark: 0xF3F3F6, light: 0xFFFFFF }
 pub const ACCEPTED: Paint = Paint { dark: 0x6FCFA0, light: 0x26755C }
+pub const KEY: Paint = Paint { dark: 0xDFDFE9, light: 0x4B4E58 }
 pub const SHADE: Paint = Paint { dark: 0x000000, light: 0x000000 }
 
 @derive(Copy)

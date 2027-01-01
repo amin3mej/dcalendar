@@ -1,0 +1,308 @@
+namespace dcalendar
+
+priv const MEET: str = ",\"location\":\"https://meet.example.com/"
+
+priv fn meeting(title: str, from: str, to: str) -> str { item(title, "2027-01-06T${from}:00+01:00", "2027-01-06T${to}:00+01:00", "${MEET}${title}\",\"id\":\"${title}\"") }
+
+priv fn keyboard(events: Vec<str>) -> App needs { std.sys.Host } fails { std.sys.IoError } {
+    let a = App.new("2027-01-06T09:20:00Z")?
+    a.signed_in_as(["ana", "ben"])
+    a.account("ana", WORK)
+    a.account("ben", r#"{"items":[{"id":"club","summary":"Club","selected":true}]}"#)
+    a.events("ana /work/ timeMin=2027-01-03", events)
+    a.events("ana /home/ timeMin=2027-01-03", [item("Dentist", "2027-01-07T09:00:00+01:00", "2027-01-07T10:00:00+01:00", "")])
+    a.events("ben /club/ timeMin=2027-01-03", [item("Training", "2027-01-08T19:00:00+01:00", "2027-01-08T20:00:00+01:00", "")])
+    a.events("ana /work/ timeMin=2026-12-27", events)
+    a.events("ana /home/ timeMin=2026-12-27", [item("Dentist", "2027-01-07T09:00:00+01:00", "2027-01-07T10:00:00+01:00", "")])
+    a.events("ben /club/ timeMin=2026-12-27", [item("Training", "2027-01-08T19:00:00+01:00", "2027-01-08T20:00:00+01:00", "")])
+    a.events("ana /work/ timeMin=2027-01-10", [item("Offsite", "2027-01-12T09:00:00+01:00", "2027-01-12T10:00:00+01:00", "${MEET}Offsite\"")])
+    a.events("ana /home/ timeMin=2027-01-10", [item("Yoga", "2027-01-13T09:00:00+01:00", "2027-01-13T10:00:00+01:00", "")])
+    a.events("ben /club/ timeMin=2027-01-10", [item("Match", "2027-01-14T19:00:00+01:00", "2027-01-14T20:00:00+01:00", "")])
+    a.start()
+    a.sees("Dentist, 09:00–10:00")
+    a.sees("Training, 19:00–20:00")
+    a.loses("Loading this week")
+    a.tell("come to the front")
+    a
+}
+
+priv const LABELS: [str; 8] = ["G", "←", "T", "→", "W", "M", "/", "⌘J"]
+
+priv fn App.labels(a: App) -> Vec<str> needs { std.sys.Host } {
+    let screen = "\n${a.read("screen")}"
+    LABELS.to_vec().filter({ k => screen.contains("\n${k}|") })
+}
+
+priv fn App.shows_labels(mut a: App, want: Vec<str>, when: str) needs { std.sys.Host } {
+    let start = std.sys.Clock.now()
+    while a.labels() != want && std.sys.Clock.now() - start < PATIENCE_NS { a.serve(); std.time.sleep(std.time.millis(5)) }
+    a.must(a.labels() == want, "${when}: the labels are “${std.text.join(want, " ")}”, not “${std.text.join(a.labels(), " ")}”")
+}
+
+test "every key works in the week and in the month" {
+    provide { std.sys.Host } {
+        let a = keyboard([meeting("Sync", "11:00", "12:00")])?
+        for (view, word) in [("type w", "week"), ("type m", "month")] {
+            a.tell(view)
+            a.sees("Next ${word}")
+            a.loses("Loading this")
+            a.tell("type g")
+            a.sees("Later months")
+            a.sees("Club")
+            a.tell("option command 1")
+            a.loses("Sync, 11:00–12:00")
+            a.must(a.shows("Dentist, 09:00–10:00") && a.shows("Training, 19:00–20:00"), "only the first calendar is hidden")
+            a.tell("option command 3")
+            a.loses("Training, 19:00–20:00")
+            a.tell("option command 2")
+            a.loses("Dentist, 09:00–10:00")
+            for n in 1..4u64 { a.tell("option command ${n}") }
+            for title in ["Sync, 11:00", "Dentist, 09:00", "Training, 19:00"] { a.sees(title) }
+            a.tell("type g")
+            a.loses("Later months")
+            a.tell("right")
+            a.loses("Dentist, 09:00–10:00")
+            a.tell("type t")
+            a.sees("Dentist, 09:00–10:00")
+            a.tell("left")
+            a.sees(if word == "week" { "Dec 2026 – Jan" } else { "December" })
+            a.tell("type t")
+            a.sees("Dentist, 09:00–10:00")
+            a.tell("type /")
+            a.sees("Close search")
+            a.tell("escape")
+            a.loses("Close search")
+            a.tell("command ,")
+            a.sees("Close settings")
+            a.tell("command ,")
+            a.loses("Close settings")
+        }
+        a.done()
+    }
+}
+
+test "the labels show while Command is held, and go when it is released or another app comes to the front" {
+    provide { std.sys.Host } {
+        let a = keyboard([meeting("Sync", "11:00", "12:00")])?
+        let closed = LABELS.to_vec()
+        a.shows_labels([], "before")
+        a.write("command", "held")
+        a.shows_labels(closed, "Command is held")
+        a.tell("go behind another app")
+        a.shows_labels([], "another app is in front")
+        a.tell("come to the front")
+        a.shows_labels(closed, "back in front with Command held")
+        a.write("command", "")
+        a.shows_labels([], "Command is released")
+        a.write("command", "held")
+        a.shows_labels(closed, "held again")
+        a.tell("type m")
+        a.sees("Next month")
+        a.shows_labels(closed, "the month")
+        a.tell("smallest window")
+        a.shows_labels(closed, "the smallest window")
+        for name in ["Today", "Week", "Month"] { a.must(a.read("screen").contains("\n${name}|"), "${name} keeps its name") }
+        for (open, close) in [("type /", "Close search"), ("command ,", "Close settings")] {
+            a.tell(open)
+            a.sees(close)
+            a.shows_labels([], "behind “${close}”")
+            a.tell("escape")
+            a.shows_labels(closed, "after “${close}”")
+        }
+        a.tell("Dentist, 09:00–10:00")
+        a.sees("Thursday, January 7")
+        a.shows_labels([], "behind the details")
+        a.tell("escape")
+        a.shows_labels(closed, "after the details")
+        a.tell("type g")
+        for key in ["⌥⌘1", "⌥⌘2", "⌥⌘3"] { a.sees(key) }
+        a.done()
+    }
+}
+
+priv fn App.keeps_still(mut a: App, keys: Vec<str>, event: str, signs: Vec<str>) needs { std.sys.Host } {
+    a.write("visited", "")
+    for key in keys {
+        for (open, sign) in [("type /", "Close search"), ("Settings", "Close settings"), (event.clone(), "Copy link")] {
+            if key == "type /" && open == "type /" { continue }
+            a.tell(open)
+            a.sees(sign)
+            a.tell(key)
+            let why = "“${key}” behind “${sign}”"
+            a.must(a.shows(sign) && a.shows("Close search") == (open == "type /") && a.shows("Close settings") == (open == "Settings"), "${why} opens and closes nothing")
+            if open == "type /" && key.starts_with("type ") { a.must(a.read("screen").contains("/${key[5..6]}|"), "${why} is text") }
+            a.tell("escape")
+            a.loses(sign)
+            for s in signs { a.must(a.shows(s), "${why} changes nothing, “${s}” stays") }
+            a.must(!a.shows("Later months") && a.read("visited") == "", "${why} opens no panel and no call")
+        }
+    }
+}
+
+test "no key acts while the owner types, or behind search, Settings or the details" {
+    provide { std.sys.Host } {
+        let a = keyboard([meeting("Sync", "11:00", "12:00")])?
+        a.keeps_still(["command j"], "Sync, 11:00–12:00", ["Sync, 11:00–12:00", "Dentist, 09:00–10:00", "Next week"])
+        a.tell("type m")
+        a.sees("Next month")
+        a.loses("Loading this")
+        a.keeps_still(["type w"], "Sync, 11:00–12:00", ["Next month"])
+        a.done()
+    }
+}
+
+priv fn leaves_another_week_alone(keys: Vec<str>) needs { std.sys.Host } fails { std.sys.IoError } {
+    let a = keyboard([])?
+    a.tell("right")
+    for title in ["Offsite, 09:00–10:00", "Yoga, 09:00–10:00", "Match, 19:00–20:00"] { a.sees(title) }
+    a.loses("Loading this")
+    a.keeps_still(keys, "Offsite, 09:00–10:00", ["Next week", "Offsite, 09:00–10:00", "Yoga, 09:00–10:00", "Match, 19:00–20:00"])
+    a.done()
+}
+
+test "G and / leave another week alone behind search, Settings and the details" {
+    provide { std.sys.Host } { leaves_another_week_alone(["type g", "type G", "type /"])? }
+}
+
+test "T and M leave another week alone behind search, Settings and the details" {
+    provide { std.sys.Host } { leaves_another_week_alone(["type t", "type m"])? }
+}
+
+test "Command-comma opens Settings over search and the details, also while the owner types, and closes them" {
+    provide { std.sys.Host } {
+        let a = keyboard([meeting("Sync", "11:00", "12:00")])?
+        for (open, sign) in [("type /", "Close search"), ("Sync, 11:00–12:00", "Copy link")] {
+            a.tell(open)
+            a.sees(sign)
+            if open == "type /" { a.tell("type dent") }
+            a.tell("command ,")
+            a.sees("Close settings")
+            a.tell("command ,")
+            a.loses("Close settings")
+            a.must(!a.shows("Close search") && !a.shows("Wednesday, January 6"), "“${sign}” is closed too")
+        }
+        a.done()
+    }
+}
+
+test "the arrow keys leave another week alone behind search, Settings and the details" {
+    provide { std.sys.Host } { leaves_another_week_alone(["left", "right"])? }
+}
+
+test "the keys of the calendars leave another week alone behind search, Settings and the details" {
+    provide { std.sys.Host } { leaves_another_week_alone(["option command 1", "option command 2", "option command 3"])? }
+}
+
+priv const NO_CALL: [str; 7] = ["G", "←", "T", "→", "W", "M", "/"]
+
+priv fn App.joins_nothing(mut a: App, when: str) needs { std.sys.Host } {
+    a.write("command", "held")
+    a.shows_labels(NO_CALL.to_vec(), when)
+    a.tell("command j")
+    a.settle()
+    a.must(a.read("visited") == "", "${when}: no call opens")
+    a.write("command", "")
+    a.shows_labels([], "released")
+}
+
+test "Command-J joins only a call that is on the screen" {
+    provide { std.sys.Host } {
+        for (view, word) in [("type W", "week"), ("type M", "month")] {
+            let a = keyboard([meeting("Sync", "11:00", "12:00")])?
+            a.tell(view)
+            a.sees("Next ${word}")
+            a.loses("Loading this")
+            a.tell("right")
+            a.loses("Sync, 11:00–12:00")
+            a.joins_nothing("another ${word}")
+            a.tell("type T")
+            a.sees("Sync, 11:00–12:00")
+            if word == "week" {
+                a.tell("smallest window")
+                a.tell("scroll up")
+                a.joins_nothing("scrolled away")
+                a.tell("scroll down")
+            }
+            a.write("command", "held")
+            a.shows_labels(LABELS.to_vec(), "the call is on the screen")
+            a.tell("command j")
+            a.gives("visited", "https://meet.example.com/Sync")
+            a.done()
+        }
+    }
+}
+
+test "a call that a full day of the month leaves out is not joined" {
+    provide { std.sys.Host } {
+        let a = keyboard([item("One", "2027-01-06T10:30:00+01:00", "2027-01-06T10:45:00+01:00", ",\"id\":\"one\""), item("Two", "2027-01-06T12:30:00+01:00", "2027-01-06T12:45:00+01:00", ",\"id\":\"two\""), meeting("Sync", "17:00", "18:00")])?
+        a.tell("type m")
+        a.sees("Next month")
+        a.loses("Loading this")
+        a.write("command", "held")
+        a.shows_labels(LABELS.to_vec(), "every event fits")
+        a.write("command", "")
+        a.tell("smallest window")
+        a.sees("1 more")
+        a.joins_nothing("the call is left out")
+        a.done()
+    }
+}
+
+test "holding Command-J opens the call once, and the Join button always works" {
+    provide { std.sys.Host } {
+        let a = keyboard([meeting("Sync", "11:00", "12:00")])?
+        a.write("command", "held")
+        a.shows_labels(LABELS.to_vec(), "Command is held")
+        a.tell("command j")
+        a.gives("visited", "Sync")
+        a.write("visited", "")
+        let start = std.sys.Clock.now()
+        while std.sys.Clock.now() - start < 3_000_000_000 { a.tell("command j") }
+        a.must(a.read("visited") == "", "a held key opens nothing more")
+        a.tell("Join Sync")
+        a.gives("visited", "Sync")
+        a.write("visited", "")
+        let released = std.sys.Clock.now()
+        while std.sys.Clock.now() - released < 2_100_000_000 { a.settle() }
+        a.tell("command j")
+        a.gives("visited", "Sync")
+        a.done()
+    }
+}
+
+test "Command-J joins the call of today whose start is nearest, also a short one without a button" {
+    provide { std.sys.Host } {
+        let a = keyboard([meeting("Early", "08:00", "09:00"), meeting("Long", "09:00", "17:00"), meeting("Short", "10:45", "11:00"), item("Plain", "2027-01-06T10:30:00+01:00", "2027-01-06T11:00:00+01:00", "")])?
+        a.must(!a.shows("Join Short") && a.shows("Join Long"), "the short call has no button")
+        for (utc, now, title) in [("07:20", "08:20", "Early"), ("09:20", "10:20", "Short"), ("10:30", "11:30", "Long"), ("16:30", "17:30", "")] {
+            a.write("visited", "")
+            a.write("now", "2027-01-06T${utc}:00Z")
+            a.sees(now)
+            a.write("command", "held")
+            a.shows_labels(if title is "" { ["G", "←", "T", "→", "W", "M", "/"] } else { ["G", "←", "T", "→", "W", "M", "/", "⌘J"] }, "at ${now}")
+            if title is "Short" { a.must(std.f64.abs(a.box("⌘J").y - a.box("Short, 10:45–11:00").y) < 20.0, "the label stands at the short call") }
+            a.tell("command j")
+            if title is "" { a.settle(); a.must(a.read("visited") == "", "no call is left") } else { a.gives("visited", "https://meet.example.com/${title}") }
+            a.write("command", "")
+            a.shows_labels([], "released")
+        }
+        a.done()
+    }
+}
+
+test "Copied in the details goes back to Copy link, and the details stay open" {
+    provide { std.sys.Host } {
+        let a = keyboard([meeting("Sync", "11:00", "12:00")])?
+        a.tell("Sync, 11:00–12:00")
+        for _ in 0..2 {
+            a.sees("Copy link")
+            a.write("clipboard", "")
+            a.tell("Copy link")
+            a.sees("Copied")
+            a.gives("clipboard", "https://meet.example.com/Sync")
+            a.loses("Copied")
+            a.must(a.shows("Copy link") && a.shows("Wednesday, January 6"), "the details are still open")
+        }
+        a.done()
+    }
+}
