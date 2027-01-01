@@ -1,0 +1,250 @@
+namespace dcalendar
+
+pub fn Desk.carry(mut d: Desk, event: str, days: i64, minutes: i64) -> (f32, f32) needs { ui.WindowHost, std.test.Asserts } {
+    let spot = d.all(event)
+    std.test.assert_eq("something to drag: ${event}", spot.len() > 0, true)
+    let (x, y) = (spot[0].x + spot[0].w / 2.0, spot[0].y + spot[0].h / 2.0)
+    let to = (x + days.to_f32() * (1384.0 - GUTTER) / 7.0, y + y_of(minutes))
+    d.post(ui.engine.EV_MOVE, 0, (x * 16.0).to_i64(), (y * 16.0).to_i64())
+    d.post(ui.engine.EV_DOWN, 0, (x * 16.0).to_i64(), (y * 16.0).to_i64())
+    d.settle()
+    d.post(ui.engine.EV_MOVE, 0, ((x + to.0) * 8.0).to_i64(), ((y + to.1) * 8.0).to_i64())
+    d.post(ui.engine.EV_MOVE, 0, (to.0 * 16.0).to_i64(), (to.1 * 16.0).to_i64())
+    d.settle()
+    to
+}
+
+pub fn Desk.titles(d: Desk) -> Vec<str> { visible(d.s).map({ e => "${e.title} ${e.day}" }) }
+
+pub fn Desk.drop(mut d: Desk, at: (f32, f32)) needs { ui.WindowHost } {
+    d.post(ui.engine.EV_UP, 0, (at.0 * 16.0).to_i64(), (at.1 * 16.0).to_i64())
+    d.settle()
+}
+
+priv const AT: str = "me%40example.com/events/gym?sendUpdates=none"
+
+test "dragging an event shows the new time and the old place, and saves only the new time" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, GYM)
+            let d = start()
+            defer d.r.close()
+            let at = d.carry("Gym, 18:00–19:00", 2, -127)
+            assert d.shows("Gym, 16:00–17:00") && d.shows("Gym, the old place") && d.s.edit.now is .None
+            d.drop(at)
+            assert d.shows("Gym, 16:00–17:00") && !d.shows("Gym, the old place") && d.shows("Saving “Gym”…")
+            d.save()
+            sent("move", ["PATCH ${AT} [\"v1\"] {\"start\":{\"dateTime\":\"2027-01-07T15:00:00Z\"},\"end\":{\"dateTime\":\"2027-01-07T16:00:00Z\"}}"])
+            assert d.shows("“Gym” is now on Thu, Jan 7, 16:00–17:00.")
+            d.undo_key()
+            d.save()
+            sent("undo with the old values", ["PATCH ${AT} [\"v2\"] {\"start\":{\"dateTime\":\"2027-01-05T17:00:00Z\"},\"end\":{\"dateTime\":\"2027-01-05T18:00:00Z\"}}"])
+            d.load()
+            assert d.all("Gym, 18:00–19:00").len() == 1 && Fake.shows("gym").contains(r#""transparency":"transparent""#)
+        } }
+    }
+}
+
+test "a click still opens the details, and a drag back to the old place saves nothing" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, GYM)
+            let d = start()
+            defer d.r.close()
+            d.click("Gym, 18:00–19:00")
+            assert d.shows("Edit") && d.shows("More")
+            d.type_key(ui.engine.HOST_KEY_ESCAPE)
+            let at = d.carry("Gym, 18:00–19:00", 0, 3)
+            d.drop(at)
+            assert d.shows("Edit")
+            d.type_key(ui.engine.HOST_KEY_ESCAPE)
+            let _ = d.carry("Gym, 18:00–19:00", 1, 60)
+            let (x, y) = (column(1), d.grid_top() + y_of(1110))
+            d.post(ui.engine.EV_MOVE, 0, (x * 16.0).to_i64(), (y * 16.0).to_i64())
+            d.settle()
+            d.drop((x, y))
+            d.save()
+            sent("nothing", [])
+            assert d.shows("Gym, 18:00–19:00") && !d.shows("Gym, the old place")
+        } }
+    }
+}
+
+test "dragging the lower edge changes the length" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, GYM)
+            let d = start()
+            defer d.r.close()
+            let at = d.carry("End of Gym", 0, 48)
+            assert d.shows("Gym, 18:00–19:45") && !d.shows("Gym, the old place")
+            d.drop(at)
+            d.save()
+            sent("longer", ["PATCH ${AT} [\"v1\"] {\"start\":{\"dateTime\":\"2027-01-05T17:00:00Z\"},\"end\":{\"dateTime\":\"2027-01-05T18:45:00Z\"}}"])
+        } }
+    }
+}
+
+test "events that are not yours to change cannot be dragged" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, GYM.replace(r#""creator":{"email":"me@example.com"}"#, r#""creator":{"email":"sam@example.com"}"#))
+            let d = start()
+            defer d.r.close()
+            let at = d.carry("Gym, 18:00–19:00", 1, 0)
+            d.drop(at)
+            d.save()
+            sent("nothing", [])
+            assert d.shows("Gym, 18:00–19:00") && !d.shows("End of Gym")
+        } }
+    }
+}
+
+test "Edit changes only what you changed, and Undo puts exactly the old text back" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, GYM.replace(r#""summary":"Gym""#, r#""summary":"Gym","location":"Hall 1","description":"bring A &amp; B ""#))
+            let d = start()
+            defer d.r.close()
+            d.click("Gym, 18:00–19:00")
+            d.click("Edit")
+            assert d.shows("Save") && d.s.edit.draft is .Some(x) && x.title == "Gym" && x.place == "Hall 1" && x.notes == "bring A & B"
+            d.replace("Title", "Swim")
+            d.replace("Place", "Pool")
+            d.replace("Notes", "towel < 1 m")
+            d.type_key(ui.engine.HOST_KEY_ENTER)
+            d.save()
+            sent("edit", ["PATCH ${AT} [\"v1\"] {\"summary\":\"Swim\",\"location\":\"Pool\",\"description\":\"towel &lt; 1 m\"}"])
+            assert d.shows("Swim, 18:00–19:00") && d.shows("Changed “Swim”.")
+            d.click("Undo")
+            d.save()
+            sent("undo", ["PATCH ${AT} [\"v2\"] {\"summary\":\"Gym\",\"location\":\"Hall 1\",\"description\":\"bring A &amp; B \"}"])
+            d.click("Gym, 18:00–19:00")
+            d.click("Edit")
+            d.click("Save")
+            d.save()
+            sent("no change, nothing sent", [])
+            assert d.s.edit.draft is .None
+        } }
+    }
+}
+
+test "an event can become whole days and get its exact time and zone back with Undo" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, GYM.replace(r#""dateTime":"2027-01-05T17:00:00Z""#, r#""dateTime":"2027-01-05T12:00:00-05:00","timeZone":"America/New_York""#))
+            let d = start()
+            defer d.r.close()
+            d.click("Gym, 18:00–19:00")
+            d.click("Edit")
+            d.click("More options")
+            d.click("All day")
+            d.click("Last day: Tue, Jan 5")
+            d.click("January 7, 2027")
+            d.click("Save")
+            d.save()
+            sent("whole days", ["PATCH ${AT} [\"v1\"] {\"start\":{\"date\":\"2027-01-05\",\"dateTime\":null,\"timeZone\":null},\"end\":{\"date\":\"2027-01-08\",\"dateTime\":null,\"timeZone\":null}}"])
+            d.undo_key()
+            d.save()
+            sent("undo", ["PATCH ${AT} [\"v2\"] {\"start\":{\"date\":null,\"dateTime\":\"2027-01-05T12:00:00-05:00\",\"timeZone\":\"America/New_York\"},\"end\":{\"date\":null,\"dateTime\":\"2027-01-05T18:00:00Z\",\"timeZone\":\"Europe/Amsterdam\"}}"])
+            d.load()
+            assert d.all("Gym, 18:00–19:00").len() == 1
+        } }
+    }
+}
+
+test "an edit never overwrites another version, and its text comes back when nothing was sent" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, GYM)
+            let d = start()
+            defer d.r.close()
+            d.click("Gym, 18:00–19:00")
+            d.click("Edit")
+            d.replace("Title", "Swim")
+            Fake.trouble([.NoConnection])
+            d.click("Save")
+            d.save()
+            assert d.shows("Not saved. No connection to Google.") && d.s.edit.draft is .Some(x) && x.title == "Swim"
+            Fake.change("gym", r#"{"location":"Hall 2"}"#)
+            d.click("Save")
+            d.save()
+            assert Fake.all() == ["me@example.com gym confirmed Gym"] && d.says("“Swim” changed in Google, so your change was not saved.")
+            assert d.says("Save puts your changes into the new version.") && d.s.edit.draft is .Some(x) && x.title == "Swim" && x.place == "Hall 2"
+            let _ = Fake.sent()
+            d.click("Save")
+            d.save()
+            sent("only the title, on the new version", ["PATCH ${AT} [\"v2\"] {\"summary\":\"Swim\"}"])
+            assert Fake.shows("gym").contains("Hall 2") && Fake.shows("gym").contains("Swim")
+        } }
+    }
+}
+
+test "a lost answer to a move ends in a question, and trying again moves it once" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, GYM)
+            let d = start()
+            defer d.r.close()
+            let at = d.carry("Gym, 18:00–19:00", 1, 0)
+            d.drop(at)
+            Fake.trouble([.LateArrival])
+            d.save()
+            assert d.says("It is not clear if “Gym” is changed.") && d.shows("Gym, 18:00–19:00, not clear") && d.shows("Gym, the old place")
+            Fake.arrive()
+            d.click("Try again")
+            d.save()
+            assert d.shows("“Gym” is changed.") && !d.shows("Undo")
+            d.load()
+            assert d.titles() == ["Gym 2"]
+        } }
+    }
+}
+
+test "a move that Google never got goes back to the old place and says so" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, GYM)
+            let d = start()
+            defer d.r.close()
+            let at = d.carry("Gym, 18:00–19:00", 1, -60)
+            d.drop(at)
+            assert d.titles() == ["Gym 2"]
+            Fake.trouble([.NoConnection])
+            d.save()
+            assert d.titles() == ["Gym 1"] && d.shows("Gym, 18:00–19:00") && !d.shows("Gym, 17:00–18:00")
+            assert d.says("“Gym” is not changed. No connection to Google.") && !d.shows("Undo")
+        } }
+    }
+}
+
+test "an edit of an event that was deleted elsewhere keeps its text, and a change that did arrive is not called lost" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, GYM)
+            let d = start()
+            defer d.r.close()
+            d.click("Gym, 18:00–19:00")
+            d.click("Edit")
+            d.replace("Title", "Swim")
+            Fake.trouble([.LostAnswer, .NoConnection])
+            d.click("Save")
+            d.save()
+            Fake.change("gym", r#"{"location":"Hall 2"}"#)
+            d.click("Try again")
+            d.save()
+            assert d.says("“Swim” is changed.") && d.s.edit.draft is .None && d.s.edit.unsaved.len() == 0
+            d.load()
+            d.click("Swim, 18:00–19:00")
+            d.click("Edit")
+            d.replace("Title", "Run")
+            Fake.change("gym", CANCEL)
+            d.click("Save")
+            d.save()
+            assert d.says("Google says that this event is deleted. Create makes a new one.") && d.shows("Create") && d.s.edit.draft is .Some(x) && x.title == "Run" && x.place == "Hall 2"
+            d.click("Create")
+            d.save()
+            assert cancelled("gym") && Fake.all().any({ r => r.ends_with(" confirmed Run") })
+        } }
+    }
+}

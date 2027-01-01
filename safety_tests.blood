@@ -8,7 +8,7 @@ test "when the answer to a new event is lost and Google has another version, the
             d.coffee()
             Fake.trouble([.LostAnswer, .NoConnection])
             d.save()
-            assert d.says("It is not clear if “Coffee with Sam” is saved.") && d.shows("Coffee with Sam, 16:00–16:30") && !d.shows("Undo")
+            assert d.says("It is not clear if “Coffee with Sam” is saved.") && d.shows("Coffee with Sam, 16:00–16:30, not clear") && !d.shows("Undo")
             Fake.change("5eed1", r#"{"summary":"Coffee at nine","attendees":[{"email":"sam@example.com"}]}"#)
             d.click("Try again")
             d.save()
