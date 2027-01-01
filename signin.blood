@@ -30,7 +30,7 @@ pub fn Attempt.receive(a: Attempt, head: str) -> Callback {
 
 pub fn run_sign_in(client: Client, visit: (str) -> (), answered: () -> (), stopped: () -> bool) -> Login
     needs { http.Client, std.sys.Net, std.sys.Random, std.sys.Clock } fails { Problem } {
-    let (code, attempt, _) = allowed(client, "${SCOPE_CALENDARS} ${SCOPE_EVENTS}", visit, stopped, { _code, _attempt => "Done. You can close this page and go back to Dcalendar." })?
+    let (code, attempt, _) = allowed(client, std.text.join(ASKED.to_vec(), " "), visit, stopped, { _code, _attempt => "Done. You can close this page and go back to Dcalendar." })?
     answered()
     sign_in(client, code, attempt.verifier, attempt.redirect())?
 }

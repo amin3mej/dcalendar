@@ -1,0 +1,177 @@
+namespace dcalendar
+
+priv fn with(more: str) -> str { GYM.replace("\"eventType\":\"default\"", "\"eventType\":\"default\",${more}") }
+
+test "only an event of which the app knows every field can be changed" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = start()
+            defer d.r.close()
+            let odd = [
+                with(r#""recurrence":["RRULE:FREQ=WEEKLY"]"#), with(r#""recurringEventId":"w""#), with(r#""hangoutLink":"https://meet.google.com/x""#), with(r#""conferenceData":{"entryPoints":[]}"#)
+                with(r#""attendees":[]"#), with(r#""attendees":[{"email":"sam@example.com"}]"#), with(r#""attachments":[{"title":"plan"}]"#), with(r#""locked":false"#), with(r#""somethingNew":1"#)
+                GYM.replace("\"default\"", "\"focusTime\""), GYM.replace("\"eventType\":\"default\",", ""), GYM.replace("confirmed", "tentative"), GYM.replace("\"status\":\"confirmed\",", "")
+                GYM.replace("{\"self\":true}", "{\"self\":false}"), GYM.replace("\"creator\":{\"email\":\"me@example.com\"}", "\"creator\":{}")
+            ]
+            for i in 0..odd.len() {
+                Fake.add(ME, odd[i])
+                d.load()
+                d.click("Gym, 18:00–19:00")
+                std.test.assert_eq(odd[i], d.shows("Close") && !d.shows("More"), true)
+                d.type_key(ui.engine.HOST_KEY_ESCAPE)
+                Fake.forget("gym")
+            }
+            Fake.add(ME, GYM)
+            d.load()
+            d.click("Gym, 18:00–19:00")
+            assert d.shows("More")
+        } }
+    }
+}
+
+test "an event that became a series in Google is not deleted, also not when you press Delete again" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, GYM)
+            let d = start()
+            defer d.r.close()
+            Fake.change("gym", r#"{"recurrence":["RRULE:FREQ=WEEKLY"]}"#)
+            d.delete("Gym, 18:00–19:00")
+            d.save()
+            assert d.says("“Gym” changed in Google, so it was not deleted.")
+            d.click("Gym, 18:00–19:00")
+            if d.shows("More") { d.click("More"); d.click("Delete"); d.save() }
+            assert !cancelled("gym")
+        } }
+    }
+}
+
+test "trying again sends exactly the same bytes, also in another time zone" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = start()
+            defer d.r.close()
+            d.coffee()
+            Fake.trouble([.LateArrival])
+            d.save()
+            in_place(mut d.s, "/var/db/timezone/zoneinfo/America/New_York")
+            d.settle()
+            d.click("Try again")
+            provide { UtcClock } { d.save() }
+            sent("the same twice", [coffee(), coffee()])
+            Fake.arrive()
+            assert Fake.all().len() == 1
+        } }
+    }
+}
+
+test "creating the same event again after setting it aside cannot double it, and another time is another event" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = start()
+            defer d.r.close()
+            d.coffee()
+            Fake.trouble([.LateArrival])
+            d.save()
+            d.click("Set aside")
+            d.coffee()
+            d.save()
+            Fake.arrive()
+            assert Fake.all() == ["me@example.com 5eed1 confirmed Coffee with Sam"]
+            d.pull(4, 965, 965)
+            d.write_text("Coffee with Sam")
+            d.type_key(ui.engine.HOST_KEY_ENTER)
+            d.save()
+            assert Fake.all().len() == 2
+        } }
+    }
+}
+
+test "not found is never the answer to an open question" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, GYM)
+            let d = start()
+            defer d.r.close()
+            d.delete("Gym, 18:00–19:00")
+            Fake.trouble([.LateArrival, .Status { code: 404 }])
+            d.save()
+            assert d.says("It is not clear if “Gym” is deleted.")
+            Fake.trouble([.Status { code: 404 }])
+            d.click("Try again")
+            d.save()
+            assert d.says("It is not clear if “Gym” is deleted.") && d.shows("Try again")
+            Fake.arrive()
+            d.click("Try again")
+            d.save()
+            assert cancelled("gym") && d.says("Google says that “Gym” is deleted.")
+        } }
+    }
+}
+
+test "Undo ends after ten seconds, also for Command-Z" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = start()
+            defer d.r.close()
+            d.coffee()
+            d.save()
+            let _ = Fake.sent()
+            d.s.edit.now_s = 9
+            let_undo_end(mut d.s)
+            d.settle()
+            assert d.shows("Undo")
+            d.s.edit.now_s = 10
+            d.undo_key()
+            d.save()
+            sent("nothing", [])
+            assert !cancelled("5eed1") && !d.shows("Undo") && d.s.edit.last is .None
+        } }
+    }
+}
+
+test "an account that was removed while its event was saved leaves no Undo behind" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = start()
+            defer d.r.close()
+            d.coffee()
+            let job = next_job(mut d.s)
+            assert job is .Some(_)
+            d.click("Settings")
+            d.click("Remove me@example.com")
+            google_answered(mut d.s, .Saved { etag: "v1" })
+            d.settle()
+            assert d.s.edit.last is .None && d.s.edit.now is .None
+        } }
+    }
+}
+
+test "the details ask the account that shows the event, not any account" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, GYM.replace("\"email\":\"me@example.com\"", "\"email\":\"sam@example.com\""))
+            let d = start()
+            defer d.r.close()
+            d.s.accounts.push(Account { id: 9, login: Login { email: "sam@example.com", refresh: "s" } })
+            d.click("Gym, 18:00–19:00")
+            assert d.shows("Close") && !d.shows("More")
+        } }
+    }
+}
+
+test "an event that is saved while the Mac changes its time zone is loaded again before it is shown" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = start()
+            defer d.r.close()
+            d.coffee()
+            let job = next_job(mut d.s)
+            in_place(mut d.s, "/var/db/timezone/zoneinfo/Europe/London")
+            d.load()
+            google_answered(mut d.s, .Saved { etag: "v1" })
+            d.settle()
+            assert job is .Some(_) && !d.says("Coffee with Sam, ") && d.s.edit.last is .None && next_load(d.s, 1001) == .Some(0)
+        } }
+    }
+}

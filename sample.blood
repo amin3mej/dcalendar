@@ -114,7 +114,7 @@ priv fn id_of(s: State, title: str) -> str {
 priv fn with_details(move events: Vec<Event>) -> Vec<Event> {
     for i in 0..events.len() {
         events[i].id = "${i}"
-        events[i].own = !(events[i].title is "Product sync" | "Citron" | "Weekly planning" | "Standup")
+        events[i].simple = !(events[i].title is "Product sync" | "Citron" | "Weekly planning" | "Standup")
         events[i].creator = "sample@example.com"
         if events[i].title is "Weekly planning" | "Standup" | "Product sync" { events[i].series = events[i].title.clone() }
         match events[i].title {

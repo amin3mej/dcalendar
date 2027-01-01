@@ -2,6 +2,7 @@ namespace dcalendar
 
 pub const SCOPE_CALENDARS: str = "https://www.googleapis.com/auth/calendar.calendarlist.readonly"
 pub const SCOPE_EVENTS: str = "https://www.googleapis.com/auth/calendar.events"
+pub const ASKED: [str; 2] = [SCOPE_CALENDARS, SCOPE_EVENTS]
 priv const API: str = "https://www.googleapis.com/calendar/v3"
 priv const TOKEN_URL: str = "https://oauth2.googleapis.com/token"
 
@@ -27,7 +28,7 @@ pub struct Event {
     link: str = "", kind: Kind = .Plain
     all_day: bool = false
     id: str = "", place: str = "", notes: str = "", guests: Vec<Guest> = [], series: str = ""
-    etag: str = "", own: bool = false, creator: str = ""
+    etag: str = "", simple: bool = false, creator: str = ""
 }
 
 @derive(Copy, Eq) pub enum Answer { Yes, No, Maybe, Waiting }
@@ -55,16 +56,16 @@ priv struct CalendarItem {
 @derive(std.Json) @std.Json(rename_all: "camelCase")
 priv struct EventPage { items: Vec<EventItem> = [], next_page_token: str = "" }
 
+@derive(std.Json) priv struct RawPage { items: Vec<std.json.Value> = [] }
+
 @derive(std.Json) @std.Json(rename_all: "camelCase")
 priv struct EventItem {
-    id: str = "", description: str = "", etag: str = "", recurring_event_id: str = "", organizer: Organizer = Organizer {}, creator: Creator = Creator {}
+    id: str = "", description: str = "", etag: str = "", recurring_event_id: str = "", recurrence: Vec<str> = [], creator: Creator = Creator {}
     status: str = "", summary: str = "", color_id: str = "", event_type: str = "", hangout_link: str = "", location: str = ""
     start: When = When {}, end: When = When {}, attendees: Vec<Attendee> = [], conference_data: Conference = Conference {}
 }
 
 @derive(std.Json) priv struct Creator { email: str = "" }
-
-@derive(std.Json, Copy) priv struct Organizer { @std.Json(rename: "self") me: bool = false }
 
 @derive(std.Json) @std.Json(rename_all: "camelCase")
 priv struct When { date: str = "", date_time: str = "" }
@@ -122,7 +123,7 @@ pub fn part(text: str) -> str { std.enc.percent_encode(text, .Component) }
 pub fn sign_in(client: Client, code: str, verifier: str, redirect: str) -> Login needs { http.Client } fails { Problem } {
     let reply = trade(client, "grant_type=authorization_code&code=${part(code)}&code_verifier=${part(verifier)}&redirect_uri=${part(redirect)}")?
     let given = reply.scope.split(" ")
-    if !given.contains(SCOPE_CALENDARS) || !given.contains(SCOPE_EVENTS) { fail .Google { why: "Dcalendar needs both boxes ticked at Google." } }
+    for scope in ASKED { if !given.contains(scope) { fail .Google { why: "Dcalendar needs every box ticked at Google." } } }
     if reply.refresh_token == "" { fail .Google { why: UNREADABLE } }
     let main = answer(try http.Client.execute(get("${API}/users/me/calendarList/primary", reply.access_token)?))?
     Login { email: read<CalendarItem>(main.bytes())?.id, refresh: reply.refresh_token }
@@ -172,11 +173,13 @@ pub fn load_week(token: str, first: i64, weeks: i64 = 1) -> Loaded needs { http.
         for reply in move replies {
             let (i, _) = open[at].clone()
             at += 1
-            match try page_of(move reply) {
+            match try judged_page(move reply) {
                 .Ok(got) => {
-                    for item in got.items {
-                        if event_of(item, i, first) is .Some(e) { events.push(e.clone()) }
-                        for w in 0..later.len() { if event_of(item, i, first + (w.to_i64() + 1) * 7) is .Some(e) { later[w].push(e.clone()) } }
+                    let (got, simple) = got
+                    for k in 0..got.items.len() {
+                        let item = got.items[k]
+                        if event_of(item, i, first, simple[k]) is .Some(e) { events.push(e.clone()) }
+                        for w in 0..later.len() { if event_of(item, i, first + (w.to_i64() + 1) * 7, simple[k]) is .Some(e) { later[w].push(e.clone()) } }
                     }
                     if got.next_page_token != "" { more.push((i, got.next_page_token.clone())) }
                 }
@@ -201,6 +204,26 @@ pub fn load(client: Client, login: Login, first: i64, mut token: Option<Token>, 
     load_week(t.value, first, weeks)?
 }
 
+priv const HARMLESS: str = " anyoneCanAddSelf colorId created creator description end etag eventLabelId eventType guestsCanInviteOthers guestsCanModify guestsCanSeeOtherGuests htmlLink iCalUID id kind location organizer reminders sequence start status summary transparency updated visibility "
+
+priv fn text_in(v: std.json.Value, key: str) -> str { (v.get_view(key) ?? std.json.Value.Null).as_str() ?? "" }
+
+pub fn is_simple(raw: std.json.Value) -> bool {
+    let .Object { keys, .. } = raw else { return false }
+    for i in 0..keys.len() { if !HARMLESS.contains(" ${keys[i]} ") { return false } }
+    let organizer = raw.get_view("organizer") ?? std.json.Value.Null
+    text_in(raw, "status") == "confirmed" && text_in(raw, "eventType") == "default" && text_in(raw, "id") != "" && text_in(raw, "etag") != "" && (organizer.get_view("self") ?? std.json.Value.Null).as_bool() == .Some(true)
+}
+
+priv fn judged_page(move got: Result<http.ClientResponse, http.ClientError>) -> (EventPage, Vec<bool>) fails { Problem } {
+    let reply = answer(move got)?
+    let page = read<EventPage>(reply.bytes())?
+    let raw = read<RawPage>(reply.bytes())?.items
+    let simple: Vec<bool> = []
+    for i in 0..page.items.len() { simple.push(raw.len() == page.items.len() && is_simple(raw[i])) }
+    (page, simple)
+}
+
 priv fn page_of(move got: Result<http.ClientResponse, http.ClientError>) -> EventPage fails { Problem } {
     let reply = answer(move got)?
     read<EventPage>(reply.bytes())?
@@ -219,7 +242,7 @@ priv fn minute_of(text: str, first: i64) -> i64 needs { std.sys.Clock } fails { 
     (std.time.days_from_civil(at.date) - first) * 1440 + at.time.hour.to_i64() * 60 + at.time.minute.to_i64()
 }
 
-priv fn event_of(item: EventItem, cal: u64, first: i64) -> Option<Event> needs { std.sys.Clock } {
+priv fn event_of(item: EventItem, cal: u64, first: i64, simple: bool = false) -> Option<Event> needs { std.sys.Clock } {
     if item.status == "cancelled" || item.event_type == "workingLocation" { return .None }
     for a in item.attendees { if a.me && a.response_status == "declined" { return .None } }
     let whole = item.start.date != ""
@@ -244,7 +267,7 @@ priv fn event_of(item: EventItem, cal: u64, first: i64) -> Option<Event> needs {
         id: item.id.clone(), place: item.location.trim(), notes: plain(item.description)
         guests: item.attendees.filter({ a => !a.resource }).map({ a => guest_of(a) }), series: item.recurring_event_id.clone()
         etag: item.etag.clone(), creator: item.creator.email.clone()
-        own: item.status == "confirmed" && item.organizer.me && item.attendees.len() == 0 && item.recurring_event_id == "" && (item.event_type == "" || item.event_type == "default" || item.event_type == "focusTime")
+        simple
     })
 }
 
