@@ -1,6 +1,7 @@
 namespace dcalendar
 
 priv const SIGN_IN: [str; 2] = ["sign-in", "--the-owner-said-yes"]
+priv const RUN: str = "0123456789abcdef0123456789abcdef"
 priv const MADE: [str; 2] = ["made1@group.calendar.google.com", "made2@group.calendar.google.com"]
 
 priv fn World.hold(mut w: World, calendar: str, doc: str) {
@@ -70,9 +71,9 @@ priv struct Case { events: Vec<(str, str)> = [], routes: Vec<Route> = [], saved:
 
 priv fn route(ask: str, status: u16, body: str) -> Route { Route { ask: ask.clone(), status, body: body.clone() } }
 
-priv fn App.save_login(a: App, text: str) needs { std.sys.Host } {
-    let _ = try std.sys.Fs.make_dir_all("${a.folder}/test")
-    let _ = try std.sys.write_text("${a.folder}/test/logins", text)
+priv fn App.save_as(a: App, name: str, text: str) needs { std.sys.Host } {
+    let _ = try std.sys.Fs.make_dir_all("${a.folder}/${name}")
+    let _ = try std.sys.write_text("${a.folder}/${name}/logins", text)
 }
 
 priv fn allows(path: str) -> u16 needs { std.sys.Host } { match try std.sys.Fs.stat(path) { .Ok(s) => s.mode & 511, .Err(_) => 0 } }
@@ -148,7 +149,7 @@ test "a sign-in with the wrong account saves nothing, changes nothing, never rev
         for Case { events, routes, saved, want } in cases {
             let a = trial_app(events)?
             for r in routes { a.on(r.ask, r.status, r.body) }
-            if saved != "nothing" { a.save_login(saved) }
+            if saved != "nothing" { a.save_as("test", saved) }
             let (code, said, page) = a.signs_in()
             a.must(code.contains("1"), "the sign-in does not work: ${code} ${said}")
             a.says_all(said, ["Nothing was saved. ${want}", "the installed Dcalendar stays signed in"])
@@ -173,7 +174,7 @@ test "a sign-in with the wrong account saves nothing, changes nothing, never rev
 
 priv fn signed_in_trial() -> App needs { std.sys.Host } fails { std.sys.IoError } {
     let a = trial_app([("me@example.com", busy_day(""))])?
-    a.save_login(r#"[{"email":"me@example.com","refresh":"r","picks":[]}]"#)
+    a.save_as("test", r#"[{"email":"me@example.com","refresh":"r","picks":[]}]"#)
     a
 }
 
@@ -205,7 +206,7 @@ test "after a crash the next run deletes only what the tests made, and two runs 
 test "a run tells a mistake from a run that was not possible, and never shows what Google said" {
     provide { std.sys.Host } {
         for (bad, want_code, want) in [
-            (route("grant_type=refresh_token", 400, "{\"error\":\"invalid_grant\"}"), "3", "Could not run: a test login ended.")
+            (route("grant_type=refresh_token", 400, "{\"error\":\"invalid_grant\"}"), "3", "Could not run: the login of the main test account ended.")
             (route("grant_type=refresh_token", 503, "hush"), "3", "Could not run: Google had a problem (503).")
             (route("PATCH cancelled", 403, "{\"error\":{\"message\":\"hush me@example.com\"}}"), "1", "FAILED delete by changing the status")
             (route("GET calendarList?", 500, "hush"), "1", "FAILED the step after the last one. Google had a problem (500).")
@@ -218,6 +219,12 @@ test "a run tells a mistake from a run that was not possible, and never shows wh
             a.leaks_nothing(said)
             a.done()
         }
+        let a = signed_in_trial()?
+        a.save_as("guest", r#"[{"email":"guest@example.com","refresh":"gone","picks":[]}]"#)
+        a.on("refresh_token=gone", 400, "{\"error\":\"invalid_grant\"}")
+        let (code, said) = a.runs()
+        a.must(code.contains("3") && said.contains("the login of the guest account ended. Ask the owner, then run: scripts/try-google sign-in guest --the-owner-said-yes"), "the right account is named: ${code} ${said}")
+        a.done()
         let a = signed_in_trial()?
         a.google_down()
         let (code, said) = a.runs()
@@ -234,32 +241,34 @@ test "the guard stops every request that is not for an event of the tests, befor
             std.sys.write_text("${folder}/${name}/logins", "[{\"email\":\"${email}\",\"refresh\":\"r\",\"picks\":[]}]")?
         }
         note("${folder}/test", "calendars", [MADE[0].clone(), MADE[1].clone(), "sam@example.com"])?
-        note("${folder}/test", "events", ["${part(MADE[0])} one"])?
+        note("${folder}/test", "events", ["${part(MADE[0])} ${RUN}1", "${part(MADE[0])} "])?
         let ours = "${API}/calendars/${part(MADE[0])}/events"
         let main = "${API}/calendars/${part("Me@example.com")}/events"
         let guest = "${API}/calendars/${part("guest@example.com")}/events"
         let sam = "${API}/calendars/${part("sam@example.com")}/events"
-        let event = r#"{"id":"two","summary":"x"}"#
+        let event = "{\"id\":\"${RUN}2\",\"summary\":\"x\"}"
         let bad: Vec<(http.Method, str, str)> = [
             (.Post, "${sam}?sendUpdates=none", event.clone())
             (.Post, "${API}/calendars/primary/events?sendUpdates=none", event.clone())
-            (.Patch, "${sam}/one?sendUpdates=none", r#"{"status":"cancelled"}"#)
-            (.Delete, "${sam}/one?sendUpdates=none", "")
+            (.Patch, "${sam}/${RUN}1?sendUpdates=none", r#"{"status":"cancelled"}"#)
+            (.Delete, "${sam}/${RUN}1?sendUpdates=none", "")
             (.Patch, "${ours}/mine?sendUpdates=none", r#"{"status":"cancelled"}"#)
             (.Delete, "${main}/mine?sendUpdates=none", "")
             (.Patch, "${guest}/mine?sendUpdates=none", "{}")
-            (.Delete, "${main}/mine_one?sendUpdates=none", "")
+            (.Delete, "${main}/mine_${RUN}1?sendUpdates=none", "")
             (.Post, ours.clone(), event.clone())
             (.Post, "${ours}?sendUpdates=externalOnly", event.clone())
             (.Post, "${ours}?sendUpdates=none&sendUpdates=all", event.clone())
-            (.Patch, "${ours}/one", "{}")
-            (.Post, "${ours}?sendUpdates=all", r#"{"id":"two","attendees":[{"email":"sam@example.com"}]}"#)
-            (.Post, "${ours}?sendUpdates=none", r#"{"id":"two","attendees":[{"email":"guest@example.com"},{"email":"sam@example.com"}]}"#)
-            (.Patch, "${ours}/one?sendUpdates=none", r#"{"attendees":[{"displayName":"Sam"}]}"#)
-            (.Patch, "${ours}/one?sendUpdates=none", r#"{"attendees":"sam@example.com"}"#)
-            (.Patch, "${ours}/one?sendUpdates=none", "not json")
-            (.Put, "${ours}/one?sendUpdates=none", "{}")
-            (.Post, "${ours}/one/move?destination=primary&sendUpdates=none", "")
+            (.Patch, "${ours}/${RUN}1", "{}")
+            (.Post, "${ours}?sendUpdates=none", r#"{"id":"mine"}"#)
+            (.Delete, "${main}/_mine?sendUpdates=none", "")
+            (.Post, "${ours}?sendUpdates=all", "{\"id\":\"${RUN}2\",\"attendees\":[{\"email\":\"sam@example.com\"}]}")
+            (.Post, "${ours}?sendUpdates=none", "{\"id\":\"${RUN}2\",\"attendees\":[{\"email\":\"guest@example.com\"},{\"email\":\"sam@example.com\"}]}")
+            (.Patch, "${ours}/${RUN}1?sendUpdates=none", r#"{"attendees":[{"displayName":"Sam"}]}"#)
+            (.Patch, "${ours}/${RUN}1?sendUpdates=none", r#"{"attendees":"sam@example.com"}"#)
+            (.Patch, "${ours}/${RUN}1?sendUpdates=none", "not json")
+            (.Put, "${ours}/${RUN}1?sendUpdates=none", "{}")
+            (.Post, "${ours}/${RUN}1/move?destination=primary&sendUpdates=none", "")
             (.Post, "${ours}/quickAdd?text=x&sendUpdates=none", "")
             (.Post, "${ours}?sendUpdates=none", r#"{"summary":"no number"}"#)
             (.Delete, "${API}/calendars/${part(MADE[0])}", "")
@@ -284,9 +293,9 @@ test "the guard stops every request that is not for an event of the tests, befor
             std.test.assert_eq("nothing left the Mac", Fake.sent().len(), 0)
             let good: Vec<(http.Method, str, str)> = [
                 (.Post, "${ours}?sendUpdates=none", event.clone())
-                (.Post, "${main}?conferenceDataVersion=1&sendUpdates=all", r#"{"id":"three","attendees":[{"email":"me@example.com"},{"email":"Guest@example.com"}]}"#)
-                (.Patch, "${guest}/three_20270106T100000Z?sendUpdates=all", r#"{"attendees":[{"email":"guest@example.com","responseStatus":"accepted"}]}"#)
-                (.Delete, "${guest}/three?sendUpdates=none", "")
+                (.Post, "${main}?conferenceDataVersion=1&sendUpdates=all", "{\"id\":\"${RUN}3\",\"attendees\":[{\"email\":\"me@example.com\"},{\"email\":\"Guest@example.com\"}]}")
+                (.Patch, "${guest}/${RUN}3_20270106T100000Z?sendUpdates=all", r#"{"attendees":[{"email":"guest@example.com","responseStatus":"accepted"}]}"#)
+                (.Delete, "${guest}/${RUN}3?sendUpdates=none", "")
             ]
             for (method, url, body) in good {
                 let req = http.ClientRequest.new(method, url)
@@ -294,7 +303,7 @@ test "the guard stops every request that is not for an event of the tests, befor
                 let _ = try http.Client.execute(req)
             }
             std.test.assert_eq("what the tests need leaves", Fake.sent().len(), good.len())
-            std.test.assert_eq("new events are noted", notes("${folder}/test", "events")?, ["${part(MADE[0])} one", "${part(MADE[0])} two", "${part("Me@example.com")} three"])
+            std.test.assert_eq("new events are noted", notes("${folder}/test", "events")?, ["${part(MADE[0])} ${RUN}1", "${part(MADE[0])} ", "${part(MADE[0])} ${RUN}2", "${part("Me@example.com")} ${RUN}3"])
         }
         std.sys.Fs.remove("${folder}/test/events")?
         std.sys.Fs.create_dir_mode("${folder}/test/events", 448)?

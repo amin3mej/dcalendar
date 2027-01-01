@@ -1,7 +1,6 @@
 namespace dcalendar
 
 priv const HOUR_NS: u64 = 3_600_000_000_000
-priv const ENDED: str = "Ask the owner, then run: scripts/try-google sign-in --the-owner-said-yes"
 priv const KEEP: str = "Your calendars were not changed, and the installed Dcalendar stays signed in. Do not remove Dcalendar's access at Google, because that would sign out the installed app too."
 
 pub struct TestAccount { folder: str, login: Login, token: Token }
@@ -266,11 +265,15 @@ priv fn clean_all(accounts: Vec<TestAccount>) -> bool needs { http.Client, std.s
 
 priv fn trial_run(root: str, client: Client) -> u8 needs { http.Client, std.sys.Random, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
     let accounts: Vec<TestAccount> = []
-    try {
-        for name in ACCOUNTS { if test_account(root, name, client)? is .Some(a) { accounts.push(a.clone()) } else if name == ACCOUNTS[0] { std.sys.Stdio.eprintln("Could not run: no test login is saved. ${ENDED}"); return 3 } }
-    } catch {
-        std.sys.IoError { .. } | std.Malformed { .. } => { std.sys.Stdio.eprintln("Could not run: a saved test login cannot be read."); return 3 }
-        p => { std.sys.Stdio.eprintln(if p is .SignedOut { "Could not run: a test login ended. ${ENDED}" } else { "Could not run: ${why(p)}" }); return 3 }
+    for name in ACCOUNTS {
+        let guest = name == ACCOUNTS[1]
+        let who = if guest { "guest account" } else { "main test account" }
+        let again = "Ask the owner, then run: scripts/try-google sign-in ${if guest { "guest " } else { "" }}--the-owner-said-yes"
+        let found = test_account(root, name, client) catch {
+            std.sys.IoError { .. } | std.Malformed { .. } => { std.sys.Stdio.eprintln("Could not run: the saved login of the ${who} cannot be read."); return 3 }
+            p => { std.sys.Stdio.eprintln("Could not run: ${if p is .SignedOut { "the login of the ${who} ended. ${again}" } else { why(p) }}"); return 3 }
+        }
+        if found is .Some(a) { accounts.push(a.clone()) } else if !guest { std.sys.Stdio.eprintln("Could not run: no test login is saved. ${again}"); return 3 }
     }
     let main = accounts[0].clone()
     let token = Option.Some(main.token.clone())
@@ -296,7 +299,7 @@ pub fn trial_account(args: Vec<str>) -> str { if args.contains("guest") { ACCOUN
 pub fn trial(root: str, client_file: str, args: Vec<str>, visit: (str) -> ()) -> u8 needs { http.Client, std.sys.Net, std.sys.Random, std.sys.Clock, std.sys.Fs, std.sys.Stdio, Safe } {
     let signs = args == ["sign-in", "--the-owner-said-yes"] || args == ["sign-in", "guest", "--the-owner-said-yes"]
     if !signs && args.len() > 0 {
-        std.sys.Stdio.eprintln("scripts/try-google runs every step with the saved test login. For a new test login, which opens the browser: ${ENDED}. For the second test account, write guest after sign-in.")
+        std.sys.Stdio.eprintln("scripts/try-google runs every step with the saved test login. For a new login of a test account, which opens the browser, ask the owner, then run: scripts/try-google sign-in --the-owner-said-yes, or for the guest: scripts/try-google sign-in guest --the-owner-said-yes")
         return 2
     }
     let client = read_client(client_file) catch { p => { std.sys.Stdio.eprintln("Could not run: ${why(p)}"); return 3 } }
