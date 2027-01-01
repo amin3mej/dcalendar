@@ -1,0 +1,51 @@
+namespace dcalendar.trial
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, ui.WindowHost } {
+        let args = std.os.args()
+        let app = (std.text.split_once(std.sys.Process.self_path() ?? "", "/Contents/MacOS/") ?? std.text.Pair { before: "", after: "" }).before
+        let folder = (std.text.rsplit_once(app, "/") ?? std.text.Pair { before: "", after: "" }).before
+        if folder == "" || app.ends_with("/Dcalendar.app") { return 3 }
+        if args.contains("--headless-render") { return picture() }
+        let here = dcalendar.home(app, "${folder}/Update", ["-gn", "--stderr", "${folder}/said"], 1000)
+        provide { dcalendar.FolderUpdates(here) } { run(folder, args) }
+    }
+}
+
+priv fn run(folder: str, args: Vec<str>) -> u8 needs { ui.WindowHost, std.tasks.Tasks, std.sys.Fs, std.sys.Stdio, dcalendar.Updates } {
+    let s = dcalendar.sample()
+    s.version = dcalendar.Updates.version()
+    s.update = dcalendar.update_state(args)
+    let ready = std.sync.Channel.new<str>(0)
+    let code: u8 = scope {
+        let updater = fork { dcalendar.watch_updates(ready) }
+        let r = ui.app.Runner.open<ui.app.Main, dcalendar.Msg>()
+        defer r.close()
+        let told = ""
+        while r.next(mut s, shell, |_, s, mut v| { dcalendar.draw(s, mut v) }, dcalendar.on) {
+            dcalendar.take_update(mut s, ready)
+            let line = "UpdateTrial ${s.version} runs. ${if dcalendar.notice(s) is .Some(n) { n.0.clone() } else { "" }}"
+            if line != told { std.sys.Stdio.eprintln(line); told = move line }
+            if s.update is .Ready && (std.sys.Fs.exists("${folder}/go") ?? false) { let _ = r.send(mut s, ui.app.MAIN, .Restart, dcalendar.on) }
+            r.invalidate(ui.app.MAIN)
+        }
+        updater.cancel()
+        if r.has_open_error(ui.app.MAIN) { 2 } else { 0 }
+    }
+    ready.release()
+    if s.chosen != "" { dcalendar.Updates.replace(s.chosen) }
+    code
+}
+
+priv fn picture() -> u8 needs { ui.WindowHost } {
+    let s = dcalendar.sample()
+    let r = ui.app.Runner.open<ui.app.Main, dcalendar.Msg>()
+    defer r.close()
+    while r.next(mut s, shell, |_, s, mut v| { dcalendar.draw(s, mut v) }, dcalendar.on) { }
+    if r.has_open_error(ui.app.MAIN) { 2 } else { 0 }
+}
+
+priv fn shell(_s: dcalendar.State, mut sh: ui.app.Shell<ui.app.Main, dcalendar.Msg>) {
+    sh.window(ui.app.MAIN, "Dcalendar", 1180.0, 480.0)
+    sh.every("tick", std.time.millis(100), .Tick)
+}
