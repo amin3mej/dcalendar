@@ -147,7 +147,7 @@ priv fn day_names(s: State, mut v: ui.View<Msg>) {
             let today = s.week == 0 && d == s.weekday()
             let weekend = d > 4
             let number = v.style(font(if today { 20.0 } else { 24.0 }, ui.FACE_SEMIBOLD, if today { GRID } else if weekend { SOFT } else { TEXT }))
-            let name = v.style(font(14.0, ui.FACE_MEDIUM, if today { NOW } else if weekend { SOFT } else { TEXT }))
+            let name = v.style(font(14.0, ui.FACE_MEDIUM, if today { NOW_TEXT } else if weekend { SOFT } else { TEXT }))
             v.row_ix(d.to_u64(), ui.Box { align: .Center, gap: if today { 7.0 } else { 9.0 }, pad: ui.Insets { left: if today { 8.0 } else { 16.0 }, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
                 if today {
                     let circle = v.style(ui.Style { corners: .Circle, bg: .Some(rgb(NOW)) })
@@ -294,7 +294,7 @@ priv fn join_button(e: Event, c: Ink, w: f32, h: f32, mut v: ui.View<Msg>) {
 priv fn now_line(s: State, events: Vec<Event>, mut v: ui.View<Msg>) {
     let red = v.style(ui.Style { bg: .Some(rgb(NOW)) })
     let dot = v.style(ui.Style { corners: .Circle, bg: .Some(rgb(NOW)) })
-    let time = v.style(font(13.0, ui.FACE_SEMIBOLD, NOW))
+    let time = v.style(font(13.0, ui.FACE_SEMIBOLD, NOW_TEXT))
     let free = v.style(font(12.0, ui.FACE_REGULAR, TEXT_2))
     let left = free_min(s, events)
     v.col("now", ui.Box { pad: ui.Insets { left: 0.0, top: y_of(s.now_min) - 9.0, right: 0.0, bottom: 0.0 } }) { mut v =>

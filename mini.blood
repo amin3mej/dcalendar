@@ -13,8 +13,8 @@ priv fn mini_day(s: State, day: i64, month: std.time.Month, mut v: ui.View<Msg>)
     let date = std.time.civil_from_days(day)
     let number: u8 = date.day
     let today = date == s.today
-    let back = v.style(if today { ui.Style { corners: .Circle, bg: .Some(rgb(NOW)) } } else { ui.Style { corners: .Circle, hover_bg: .Some(rgb(SELECTED)), pressed_bg: .Some(rgb(SELECTED)) } })
-    let words = v.style(font(13.0, if today { ui.FACE_SEMIBOLD } else { ui.FACE_REGULAR }, if today { GRID } else if date.month == month { TEXT } else { HOUR }))
+    let back = v.style(if today { ui.Style { corners: .Circle, bg: .Some(rgb(NOW)) } } else { ui.Style { corners: .Circle, hover_bg: .Some(rgb(HOVER)), pressed_bg: .Some(rgb(HOVER)) } })
+    let words = v.style(font(13.0, if today { ui.FACE_SEMIBOLD } else { ui.FACE_REGULAR }, if today { GRID } else if date.month == month { TEXT } else { SOFT }))
     v.row_ix(std.i64.rem_floor(day + 3, 7).to_u64(), ui.Box { h: fixed(30.0), align: .Center, justify: .Center }) { mut v =>
         v.on_click(.Day(day))
         v.describe_label("${std.time.month_long(date.month)} ${number}, ${date.year}")

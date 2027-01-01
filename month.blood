@@ -116,12 +116,12 @@ priv fn day_head(s: State, day: i64, label: bool, hidden: u64, w: f32, mut v: ui
             v.text("n", if label || number == 1 { "${std.time.month_short(date.month)} ${number}" } else { "${number}" }, v.style(font(16.0, if quiet { ui.FACE_REGULAR } else { ui.FACE_MEDIUM }, if quiet { HOUR } else { TEXT })))
         }
         if hidden > 0 {
-            let tap = v.style(ui.Style { corners: .Capsule, hover_bg: .Some(rgb(SELECTED)), pressed_bg: .Some(rgb(SELECTED)) })
+            let tap = v.style(ui.Style { corners: .Capsule, hover_bg: .Some(rgb(HOVER)), pressed_bg: .Some(rgb(HOVER)) })
             v.space()
             v.row("more", ui.Box { w: .Hug, h: fixed(20.0), align: .Center, pad: ui.Insets.xy(6.0, 0.0), style: tap }) { mut v =>
                 v.on_click(.WeekOf(day))
                 v.describe_label("${hidden} more on ${std.time.month_long(date.month)} ${number}, open the week")
-                v.text("t", "${hidden} more", v.style(font(12.0, ui.FACE_REGULAR, HOUR)))
+                v.text("t", "${hidden} more", v.style(font(12.0, ui.FACE_REGULAR, SOFT)))
             }
         }
     }
@@ -163,12 +163,12 @@ priv fn week_row(s: State, first: i64, row: u64, h: f32, day_w: f32, mut v: ui.V
     }
     if row > 0 { v.rect("line", ui.Box { h: fixed(1.0), style: edge }) }
     v.row("number", ui.Box { w: fixed(GUTTER), h: fixed(if small { 34.0 } else { 42.0 }), align: .Center, justify: .Center }) { mut v =>
-        let tap = v.style(ui.Style { corners: .Capsule, hover_bg: .Some(rgb(SELECTED)), pressed_bg: .Some(rgb(SELECTED)) })
+        let tap = v.style(ui.Style { corners: .Capsule, hover_bg: .Some(rgb(HOVER)), pressed_bg: .Some(rgb(HOVER)) })
         v.row("open", ui.Box { w: .Hug, h: fixed(26.0), align: .Center, gap: 5.0, pad: ui.Insets.xy(8.0, 0.0), style: tap }) { mut v =>
             v.on_click(.WeekOf(first))
             v.describe_label("Open week ${week_number(first)}")
-            v.text("t", "${week_number(first)}", v.style(font(12.0, ui.FACE_REGULAR, HOUR)))
-            symbol(mut v, "i", "chevron.right", 10.0, 9.0, HOUR)
+            v.text("t", "${week_number(first)}", v.style(font(12.0, ui.FACE_REGULAR, SOFT)))
+            symbol(mut v, "i", "chevron.right", 10.0, 9.0, SOFT)
         }
     }
     v.stack("bars", ui.Box { h: .Fill }) { mut v =>
