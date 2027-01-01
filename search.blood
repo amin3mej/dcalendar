@@ -96,7 +96,7 @@ priv fn over(h: Hit, now: i64) -> bool { h.day * 1440 + h.event.end <= now }
 priv fn nearest(hits: Vec<Hit>, mut more: bool) -> Vec<Hit> {
     let out: Vec<Hit> = []
     for h in hits {
-        if h.event.series != "" && out.any({ o => o.event.series == h.event.series && o.event.title == h.event.title && o.calendar == h.calendar }) { continue }
+        if h.event.series != "" && out.any({ o => o.event.series == h.event.series && o.event.title == h.event.title && o.calendar == h.calendar && o.event.declined == h.event.declined }) { continue }
         if out.len() == MOST { more = true; break }
         out.push(h.clone())
     }

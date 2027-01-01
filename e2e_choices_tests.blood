@@ -2,14 +2,16 @@ namespace dcalendar
 
 priv const NO: str = ",\"hangoutLink\":\"https://meet.google.com/sample\",\"attendees\":[{\"self\":true,\"responseStatus\":\"declined\"}]"
 
+priv fn weekly(day: i64, answer: str) -> str { item("Weekly call", "2027-02-0${day}T10:00:00+01:00", "2027-02-0${day}T11:00:00+01:00", "${answer},\"id\":\"w${day}\",\"recurringEventId\":\"w\"") }
+
 priv fn with_choices(saved: str) -> App needs { std.sys.Host } fails { std.sys.IoError } {
     let a = App.new("2027-01-06T09:20:00Z")?
     a.signed_in_as(["ana"])
     a.account("ana", WORK)
-    let week: Vec<str> = [standup(), item("Sales call", "2027-01-06T10:30:00+01:00", "2027-01-06T10:45:00+01:00", NO), r#"{"id":"fair","summary":"Trade fair","start":{"date":"2027-01-07"},"end":{"date":"2027-01-08"},"attendees":[{"self":true,"responseStatus":"declined"}]}"#]
+    let week: Vec<str> = [standup(), item("Sales call", "2027-01-06T10:50:00+01:00", "2027-01-06T11:00:00+01:00", "${NO},\"id\":\"sales\""), r#"{"id":"fair","summary":"Trade fair","start":{"date":"2027-01-07"},"end":{"date":"2027-01-08"},"attendees":[{"self":true,"responseStatus":"declined"}]}"#]
     a.events("ana /work/ timeMin=2027-01-03", week)
     a.events("ana /work/ timeMin=2026-12-27", week)
-    a.events("ana /work/ q=call", [item("Old call", "2026-11-04T10:00:00+01:00", "2026-11-04T11:00:00+01:00", "${NO},\"id\":\"old\""), item("Spring call", "2027-03-03T10:00:00+01:00", "2027-03-03T11:00:00+01:00", ",\"id\":\"spring\"")])
+    a.events("ana /work/ q=call", [item("Old call", "2026-11-04T10:00:00+01:00", "2026-11-04T11:00:00+01:00", "${NO},\"id\":\"old\""), item("Spring call", "2027-03-03T10:00:00+01:00", "2027-03-03T11:00:00+01:00", ",\"id\":\"spring\""), weekly(1, NO), weekly(8, "")])
     if saved != "" { a.write("settings.json", saved) }
     a.start()
     a.sees("Standup, 11:00–12:00")
@@ -31,6 +33,7 @@ priv fn App.finds_declined(mut a: App, declined: bool) needs { std.sys.Host } {
     a.sees("Spring call")
     a.loses("Searching…")
     a.must(a.shows("Old call") == declined && a.shows("Sales call") == declined, "search finds declined events: ${declined}")
+    a.must(a.shows("Weekly call, Mon, Feb 1") == declined && a.shows("Weekly call, Mon, Feb 8"), "a declined date never hides the next one")
     a.tell("escape")
     a.loses("Close search")
 }
@@ -38,10 +41,10 @@ priv fn App.finds_declined(mut a: App, declined: bool) needs { std.sys.Host } {
 test "declined events show as declined, and one choice hides them in the week, the month and search, also after a restart" {
     provide { std.sys.Host } {
         let a = with_choices("")?
-        a.must(a.shows("Sales call, 10:30–10:45, declined") && a.shows("Trade fair, declined"), "they are there, and say that they are declined")
+        a.must(a.shows("Sales call, 10:50–11:00, declined") && a.shows("Trade fair, declined"), "they are there, and say that they are declined")
         a.must(a.shows("40 min free") && !a.shows("Join Sales call"), "a declined event takes no time and offers no call")
         a.tell("Month")
-        a.sees("Sales call, 10:30–10:45, declined")
+        a.sees("Sales call, 10:50–11:00, declined")
         a.must(a.shows("Trade fair, declined"), "the month has them too")
         a.finds_declined(true)
         a.choose("Declined events")
@@ -53,7 +56,48 @@ test "declined events show as declined, and one choice hides them in the week, t
         a.sees("Standup, 11:00–12:00")
         a.must(!a.shows("Sales call") && !a.shows("Trade fair"), "they stay hidden in the week")
         a.choose("Declined events")
-        a.sees("Sales call, 10:30–10:45, declined")
+        a.sees("Sales call, 10:50–11:00, declined")
+        a.done()
+    }
+}
+
+test "the details of a declined event have its link, but no Join" {
+    provide { std.sys.Host } {
+        let a = with_choices("")?
+        a.tell("Sales call, 10:50–11:00, declined")
+        a.sees("Copy link")
+        a.must(a.shows("Google Meet") && !a.shows("Join"), "nothing joins a declined call")
+        a.done()
+    }
+}
+
+test "the free time is never written over a declined event" {
+    provide { std.sys.Host } {
+        let a = with_choices("")?
+        a.sees("40 min free")
+        for now in ["2027-01-06T09:25:00Z", "2027-01-06T09:52:00Z"] {
+            a.write("now", now)
+            a.loses("min free")
+        }
+        a.choose("Declined events")
+        a.sees("8 min free")
+        a.done()
+    }
+}
+
+test "after Remove, nothing that the next click could change takes the place of the page" {
+    provide { std.sys.Host } {
+        let a = with_choices("")?
+        a.signed_in_as(["ana", "ben"])
+        a.account("ben", WORK)
+        a.restart()
+        a.tell("Settings")
+        a.tell("Account ben@example.com")
+        a.tell("Remove ben@example.com")
+        a.sees("Removed ben@example.com.")
+        a.must(!a.shows("Account ben@example.com") && !a.shows("Declined events"), "the page of the removed account stays, empty")
+        a.tell("Undo")
+        a.sees("Remove ben@example.com")
         a.done()
     }
 }
@@ -161,7 +205,7 @@ test "a broken file of choices, and one from another version, still open the app
     provide { std.sys.Host } {
         for (saved, months) in [("{\"mon", 1u64), ("{\"months\":\"two\"}", 1), ("{\"months\":99,\"from_later\":true}", 3), ("{}", 1)] {
             let a = with_choices(saved)?
-            a.must(a.shows("Sales call, 10:30–10:45, declined"), "a missing choice has its first value")
+            a.must(a.shows("Sales call, 10:50–11:00, declined"), "a missing choice has its first value")
             a.tell("Mini month and calendars")
             a.sees("January 20, 2027")
             a.must(a.shows("February 20, 2027") == (months > 1) && !a.shows("April 20, 2027"), "${saved} gives ${months} months")

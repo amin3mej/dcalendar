@@ -11,7 +11,7 @@ priv const ROW: f32 = 42.0
 
 pub fn State.page(s: State) -> Page {
     match s.turned {
-        .Account { email } => if s.accounts.any({ a => a.login.email == email }) { s.turned.clone() } else if s.accounts.len() == 0 { .Add } else { .View }
+        .Account { email } => if s.accounts.any({ a => a.login.email == email }) { s.turned.clone() } else if s.accounts.len() == 0 { .Add } else if s.removed.any({ r => r.1.login.email == email }) { s.turned.clone() } else { .View }
         .Add => if s.accounts.len() > 0 { .View } else { .Add }
         .View | .General => s.turned.clone()
     }
@@ -253,7 +253,7 @@ pub fn settings(s: State, mut v: ui.View<Msg>) {
                 match page {
                     .View => view_page(s.choices, mut v)
                     .General => general_page(s, mut v)
-                    .Account { email } => if s.accounts.find_index({ a => a.login.email == email }) is .Some(i) { account_page(s, i, mut v) }
+                    .Account { email } => if s.accounts.find_index({ a => a.login.email == email }) is .Some(i) { account_page(s, i, mut v) } else { v.row("gone", ui.Box { h: fixed(28.0), align: .Center, pad: ui.Insets.xy(12.0, 0.0) }) { mut v => v.text("t", "Removed", v.style(font(13.0, ui.FACE_REGULAR, HOUR))) } }
                     .Add => first_page(mut v)
                 }
             }
