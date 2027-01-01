@@ -140,7 +140,7 @@ priv fn live(args: Vec<str>, fakes: bool) -> u8 needs { ui.WindowHost, ui.deskto
             close_when_saved(mut r, s)
             if next_job(mut s) is .Some(job) { s.saving += 1; let _ = saves.send(job) }
             tell_the_mac(mut r, mut s, kept)
-            if next_ask(s, now_s()) is .Some(w) {
+            if s.edit.hold is .None && next_ask(s, now_s()) is .Some(w) {
                 s.loading = true
                 let i = w.account
                 if (w.first, w.weeks) == s.span() { s.accounts[i].asked = w.first; s.accounts[i].asked_weeks = w.weeks }
@@ -329,7 +329,7 @@ priv fn shell(s: State, mut sh: ui.app.Shell<ui.app.Main, Msg>) {
     sh.traffic_light_inset(ui.TrafficLightInset { start: 21.0, top: 24.0 })
     if s.back.stays { sh.on_close(.Back(.Close)) } else if busy { sh.on_close(.Edit(.Quit)) }
     if busy { sh.on_quit(.Edit(.Quit)) }
-    if !s.sample { sh.every("tick", std.time.millis(if busy || s.back.starting || s.back.leaving || s.loading || s.checking || s.sign_in is .Waiting | .Finishing || s.keys is .Reading || (s.search is .Some(q) && q.waiting.len() > 0) || (s.details is .Some(d) && d.copied != "") { 100 } else if s.back.closed { s.back.pause_ms } else { 2000 }), .Tick) }
+    if !s.sample { sh.every("tick", std.time.millis(if busy || s.edit.nudged() || s.back.starting || s.back.leaving || s.loading || s.checking || s.sign_in is .Waiting | .Finishing || s.keys is .Reading || (s.search is .Some(q) && q.waiting.len() > 0) || (s.details is .Some(d) && d.copied != "") { 100 } else if s.back.closed { s.back.pause_ms } else { 2000 }), .Tick) }
 }
 
 priv fn pretend(mut s: State) {

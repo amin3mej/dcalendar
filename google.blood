@@ -29,8 +29,12 @@ pub struct Event {
     id: str = "", place: str = "", notes: str = "", guests: Vec<Guest> = [], series: str = ""
     declined: bool = false
     etag: str = "", simple: bool = false, creator: str = ""
-    uid: str = "", alerts: Vec<i64> = [], default_alerts: bool = false, whole: bool = false, at: i64 = 0, until: i64 = 0
+    doubt: Doubt = .None, whole: bool = false, untitled: bool = false, formatted: bool = false, raw: str = ""
+    began: str = "", ended: str = "", began_zone: str = "", ended_zone: str = ""
+    uid: str = "", alerts: Vec<i64> = [], default_alerts: bool = false, at: i64 = 0, until: i64 = 0
 }
+
+@derive(Copy, Eq) pub enum Doubt { None, Change, Delete }
 
 @derive(Copy, Eq) pub enum Answer { Yes, No, Maybe, Waiting }
 
@@ -77,7 +81,7 @@ priv struct EventItem {
 @derive(std.Json) priv struct Creator { email: str = "" }
 
 @derive(std.Json) @std.Json(rename_all: "camelCase")
-priv struct When { date: str = "", date_time: str = "" }
+priv struct When { date: str = "", date_time: str = "", time_zone: str = "" }
 
 @derive(std.Json) @std.Json(rename_all: "camelCase")
 priv struct Attendee { @std.Json(rename: "self") me: bool = false, response_status: str = "", display_name: str = "", email: str = "", resource: bool = false }
@@ -282,7 +286,10 @@ priv fn event_of(item: EventItem, cal: u64, first: i64, simple: bool = false) ->
         declined: item.attendees.any({ a => a.me && a.response_status == "declined" })
         etag: item.etag.clone(), creator: item.creator.email.clone()
         simple
-        uid: item.uid.clone(), alerts: pop_ups(item.reminders.overrides), default_alerts: item.reminders.use_default, whole, at, until
+        whole, untitled: item.summary == "", formatted: item.description.contains("<"), raw: item.description.clone()
+        began: if whole { item.start.date.clone() } else { item.start.date_time.clone() }, ended: if whole { item.end.date.clone() } else { item.end.date_time.clone() }
+        began_zone: item.start.time_zone.clone(), ended_zone: item.end.time_zone.clone()
+        uid: item.uid.clone(), alerts: pop_ups(item.reminders.overrides), default_alerts: item.reminders.use_default, at, until
     })
 }
 

@@ -120,6 +120,7 @@ pub fn background(mut s: State, move msg: BackMsg) {
     match move msg {
         .Close => {
             s.back.leaving = true
+            s.edit.hold = .None
             s.settings = false
             s.whats_new = .None
             s.week = 0

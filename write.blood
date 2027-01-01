@@ -1,11 +1,11 @@
 namespace dcalendar
 
-@derive(Copy, Eq) pub enum Act { Create, Delete, Restore }
+@derive(Copy, Eq) pub enum Act { Create, Delete, Restore, Update }
 
 pub struct Job { act: Act, login: Login, calendar: str, id: str, etag: str = "", body: str = "", lost: bool = false }
 
 pub enum Verdict {
-    Saved { etag: str }
+    Saved { etag: str, began: str = "", ended: str = "" }
     Now { event: Event }
     Gone
     Stale
@@ -81,10 +81,11 @@ priv fn send(job: Job, token: Token) -> Verdict needs { http.Client, std.sys.Clo
         .Create => request(.Post, job, token.value, "", job.body)?
         .Delete => request(.Patch, job, token.value, job.etag, r#"{"status":"cancelled"}"#)?
         .Restore => request(.Patch, job, token.value, job.etag, r#"{"status":"confirmed"}"#)?
+        .Update => request(.Patch, job, token.value, job.etag, job.body)?
     }
     let want = if job.act is .Delete { "cancelled" } else { "confirmed" }
     match heard {
-        .Ok { item } => if item.etag != "" && item.status == want { .Saved { etag: item.etag.clone() } } else { read_after(job, token.value, .Some(.Google { why: UNREADABLE })) }
+        .Ok { item } => if item.etag != "" && item.status == want { .Saved { etag: item.etag.clone(), began: if item.start.date != "" { item.start.date.clone() } else { item.start.date_time.clone() }, ended: if item.end.date != "" { item.end.date.clone() } else { item.end.date_time.clone() } } } else { read_after(job, token.value, .Some(.Google { why: UNREADABLE })) }
         .Status { code } => if code == 412 || code == 409 || (code == 410 && !(job.act is .Create)) { read_after(job, token.value, .None) } else { .Refused { why: why(refused(code)) } }
         .Lost { p } => read_after(job, token.value, .Some(p.clone()))
     }

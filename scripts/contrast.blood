@@ -110,6 +110,7 @@ priv fn event(google: u32, mut bad: Vec<str>) {
         compare("GRID on check of ${name}", dcalendar.GRID, c.check, ICONS, mut bad)
         for (page, paint) in [("GRID", dcalendar.GRID), ("WEEKEND", dcalendar.WEEKEND), ("PAST_WEEKEND", dcalendar.PAST_WEEKEND)] {
             compare("title on ${page} of ${name}", c.title, paint, WORDS, mut bad)
+            compare("time on ${page} of ${name}", c.time, paint, WORDS, mut bad)
             compare("check on ${page} of ${name}", c.check, paint, ICONS, mut bad)
         }
     }
