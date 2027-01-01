@@ -73,6 +73,15 @@ pub layer FileClipboard: Clipboard needs { std.sys.Fs } {
     fn write(text: str) -> bool { (try std.sys.Fs.write("clipboard", std.bytes.of_str(text))).is_ok() }
 }
 
+pub layer FakeUpdates: Updates needs { std.sys.Fs } {
+    fn version() -> str { "0.9.0" }
+    fn newest() -> str { std.sys.Fs.read_text("offer") ?? "" }
+    fn acceptable(_version: str) -> bool { true }
+    fn confirm(_token: str) { }
+    fn replace(version: str) { let _ = (try std.sys.Fs.write("replaced", std.bytes.of_str(version))).is_ok() }
+    fn pause_ms() -> i64 { 20 }
+}
+
 priv struct Seen { name: str, state: str, x: f32, y: f32, w: f32, h: f32 }
 
 priv fn seen(scene: ui.Scene<Msg>) -> Vec<Seen> {

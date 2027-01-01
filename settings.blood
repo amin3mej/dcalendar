@@ -76,12 +76,13 @@ pub fn settings(s: State, mut v: ui.View<Msg>) {
                 }
                 if s.accounts.len() == 0 { v.text("none", "No account yet. Add one to see your calendars.", v.style(font(13.0, ui.FACE_REGULAR, HOUR))) }
                 else {
-                    v.scroll("list", ui.Box { h: fixed(std.num.min(tall - 10.0, v.height() - 260.0)) }) { mut v =>
+                    v.scroll("list", ui.Box { h: fixed(std.num.min(tall - 10.0, v.height() - 288.0)) }) { mut v =>
                         v.col("all", ui.Box { h: .Hug, gap: 10.0 }) { mut v =>
                             for i in 0..s.accounts.len() { account(s, i, mut v) }
                         }
                     }
                 }
+                v.text("version", if s.version == "" { "Local build" } else { "Dcalendar ${s.version}" }, v.style(font(12.0, ui.FACE_REGULAR, HOUR)))
             }
         }
         notice_bar(s, mut v)

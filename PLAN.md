@@ -30,6 +30,10 @@ The Mac week view works, light or dark as the Mac is, with real Google calendars
 - Only the first nine calendars, in the order of the panel, have a key.
 - A key that is held down repeats, because Blood does not tell the app about it. Only Command-J waits: two seconds without a press for the same call.
 - Undo after removing an account ends at the next action. Give it more time if that is too short.
+- If the Mac turns off between the swap to a new version and its first window, and that version is broken too, an agent has to put the old one back. It is in `~/Library/Application Support/Dcalendar/Update/spare`.
+- The old version comes back only when the new one opens no window within 45 seconds. Other faults need a new release.
+- Updates are refused when Apple gives the developer certificate another name. An agent then installs once by hand.
+- A message that Google signed an account out comes before a new version, so the new version waits until the owner signs in again.
 
 ## The process
 Add the next stage only when the current one rarely needs correction.

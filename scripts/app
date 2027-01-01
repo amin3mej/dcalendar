@@ -32,6 +32,10 @@ trap 'rm -rf "$app"' EXIT
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$plugin/Contents/MacOS" "$plugin/Contents/Resources"
 cp .build/dcalendar "$app/Contents/MacOS/Dcalendar"
 cp icon/app.plist "$app/Contents/Info.plist"
+if [ -n "${VERSION:-}" ]; then
+    plutil -replace CFBundleShortVersionString -string "$VERSION" "$app/Contents/Info.plist"
+    plutil -replace CFBundleVersion -string "$VERSION" "$app/Contents/Info.plist"
+fi
 cp "$tmp"/Dock "$plugin/Contents/MacOS/Dock"
 cp icon/dock.plist "$plugin/Contents/Info.plist"
 cp "$tmp"/pictures/*.png "$plugin/Contents/Resources/"

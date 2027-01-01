@@ -560,3 +560,43 @@ test "late answers: each goes to its own week, and one to an old login changes n
         a.done()
     }
 }
+
+test "a new version waits for a sign-in, a running save and Undo, and restarts only after a click" {
+    provide { std.sys.Host } {
+        let a = App.new("2027-01-06T09:20:00Z")?
+        a.signed_in_as(["ana", "ben"])
+        for name in ["ana", "ben"] { a.account(name, WORK) }
+        a.start()
+        a.sees("Mini month and calendars")
+        a.write("offer", "0.10.0")
+        a.sees("Dcalendar 0.10.0 is ready.")
+        a.tell("Settings")
+        a.sees("Dcalendar 0.9.0")
+        a.tell("Add account")
+        a.sees("Finish the sign-in")
+        a.must(!a.shows("is ready"), "a sign-in hides the new version")
+        a.tell("Cancel")
+        a.sees("Dcalendar 0.10.0 is ready.")
+        a.tell("Remove ben@example.com")
+        a.sees("Removed ben@example.com.")
+        a.drops("logins", "ben@example.com")
+        a.settle()
+        a.must(a.shows("Removed ben@example.com.") && !a.shows("is ready"), "Undo hides the new version")
+        a.tell("Undo")
+        a.sees("Dcalendar 0.10.0 is ready.")
+        a.gives("logins", "ben@example.com")
+        a.write("keychain", "held")
+        a.tell("Remove ben@example.com")
+        a.tell("Close settings")
+        a.tell("Today")
+        a.loses("Removed ben@example.com.")
+        a.must(!a.shows("is ready"), "a running save hides the new version")
+        a.write("keychain", "")
+        a.sees("Dcalendar 0.10.0 is ready.")
+        a.must(a.read("replaced") == "", "nothing restarts without a click")
+        a.write("order", "Restart")
+        a.gives("replaced", "0.10.0")
+        a.must(a.read("logins").contains("ana@example.com") && !a.read("logins").contains("ben@example.com"), "the change was saved before the restart")
+        a.done()
+    }
+}

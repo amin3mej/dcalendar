@@ -1,0 +1,34 @@
+#!/bin/sh
+set -eu
+new=$1 version=$2 installed=$3 updates=$4
+shift 4
+fail() { echo "$*" >&2; exit 1; }
+requirement() { codesign -d -r- "$1" 2>/dev/null | sed -n 's/^designated => //p'; }
+echo "$version" | grep -Eqx '(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)' || fail "$version is not a version number."
+signer=$(requirement "$installed")
+[ -n "$signer" ] || fail "$installed is not signed with a certificate."
+mkdir -p "$updates"
+for left in "$updates"/incoming.*; do
+    [ ! -d "$left" ] || kill -0 "${left##*.}" 2>/dev/null || rm -rf "$left"
+done
+incoming="$updates/incoming.$$"
+mkdir "$incoming"
+trap 'rm -rf "$incoming"' EXIT
+[ -d "$new" ] && [ ! -L "$new" ] || fail "$new is not an app."
+ditto "$new" "$incoming"
+[ "$(requirement "$incoming")" = "$signer" ] || fail "$new is not signed like $installed."
+codesign --verify --deep --strict -R "=$signer" "$incoming"
+[ "$(plutil -extract CFBundleShortVersionString raw "$incoming/Contents/Info.plist")" = "$version" ] || fail "$new is not version $version."
+[ ! -e "$updates/$version" ] || fail "$version is already offered."
+sync
+"$@"
+lockf -k -s -t 180 "$updates/lock" sh -euc '
+    [ ! -e "$2/$3" ]
+    mv "$1" "$2/$3"
+    for old in "$2"/*.*.*; do
+        echo "${old##*/}" | grep -Eqx "[0-9]+\.[0-9]+\.[0-9]+" || continue
+        last=$(printf "%s\n" "${old##*/}" "$3" | sort -V | tail -1)
+        [ "${old##*/}" = "$3" ] || [ "$last" != "$3" ] || rm -rf "$old"
+    done
+' sh "$incoming" "$updates" "$version"
+echo "Dcalendar $version is ready for $installed."

@@ -2,7 +2,7 @@ namespace dcalendar
 
 priv const MEET: str = ",\"location\":\"https://meet.example.com/"
 
-priv fn meeting(title: str, from: str, to: str) -> str { item(title, "2027-01-06T${from}:00+01:00", "2027-01-06T${to}:00+01:00", "${MEET}${title}\"") }
+priv fn meeting(title: str, from: str, to: str) -> str { item(title, "2027-01-06T${from}:00+01:00", "2027-01-06T${to}:00+01:00", "${MEET}${title}\",\"id\":\"${title}\"") }
 
 priv fn keyboard(events: Vec<str>) -> App needs { std.sys.Host } fails { std.sys.IoError } {
     let a = App.new("2027-01-06T09:20:00Z")?
@@ -123,7 +123,7 @@ test "the labels show while Command is held, and go when it is released or anoth
 priv fn App.keeps_still(mut a: App, keys: Vec<str>, event: str, signs: Vec<str>) needs { std.sys.Host } {
     a.write("visited", "")
     for key in keys {
-        for (open, sign) in [("type /", "Close search"), ("Settings", "Close settings"), (event, "Copy link")] {
+        for (open, sign) in [("type /", "Close search"), ("Settings", "Close settings"), (event.clone(), "Copy link")] {
             if (key == "type /" && open == "type /") || (key == "command ," && open == "Settings") { continue }
             a.tell(open)
             a.sees(sign)
@@ -157,7 +157,7 @@ test "every other key leaves another week alone behind search, Settings and the 
         a.tell("right")
         for title in ["Offsite, 09:00–10:00", "Yoga, 09:00–10:00", "Match, 19:00–20:00"] { a.sees(title) }
         a.loses("Loading this")
-        let keys = ["type g", "type G", "type t", "type m", "left", "right", "option command 1", "option command 2", "option command 3", "type /", "command ,"]
+        let keys = ["type g", "type G", "type t", "type m", "left", "right", "option command 1", "option command 2", "option command 3", "type /", "command ,"].to_vec()
         a.keeps_still(keys, "Offsite, 09:00–10:00", ["Next week", "Offsite, 09:00–10:00", "Yoga, 09:00–10:00", "Match, 19:00–20:00"])
         a.done()
     }
@@ -188,9 +188,10 @@ test "Command-J joins only a call that is on the screen" {
             a.tell("type T")
             a.sees("Sync, 11:00–12:00")
             if word == "week" {
-                a.tell("scroll down")
-                a.joins_nothing("scrolled away")
+                a.tell("smallest window")
                 a.tell("scroll up")
+                a.joins_nothing("scrolled away")
+                a.tell("scroll down")
             }
             a.write("command", "held")
             a.shows_labels(LABELS.to_vec(), "the call is on the screen")
@@ -203,7 +204,7 @@ test "Command-J joins only a call that is on the screen" {
 
 test "a call that a full day of the month leaves out is not joined" {
     provide { std.sys.Host } {
-        let a = keyboard([item("One", "2027-01-06T10:30:00+01:00", "2027-01-06T10:45:00+01:00", ""), item("Two", "2027-01-06T12:30:00+01:00", "2027-01-06T12:45:00+01:00", ""), meeting("Sync", "17:00", "18:00")])?
+        let a = keyboard([item("One", "2027-01-06T10:30:00+01:00", "2027-01-06T10:45:00+01:00", ",\"id\":\"one\""), item("Two", "2027-01-06T12:30:00+01:00", "2027-01-06T12:45:00+01:00", ",\"id\":\"two\""), meeting("Sync", "17:00", "18:00")])?
         a.tell("type m")
         a.sees("Next month")
         a.loses("Loading this")
@@ -231,7 +232,8 @@ test "holding Command-J opens the call once, and the Join button always works" {
         a.tell("Join Sync")
         a.gives("visited", "Sync")
         a.write("visited", "")
-        std.time.sleep(std.time.millis(2100))
+        let released = std.sys.Clock.now()
+        while std.sys.Clock.now() - released < 2_100_000_000 { a.settle() }
         a.tell("command j")
         a.gives("visited", "Sync")
         a.done()
