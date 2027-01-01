@@ -58,12 +58,13 @@ scripts/check-release  # proves `scripts/release` with a local copy of the repos
 - Every task is its own branch and pull request. Never push to `main`. Use the skills `file-pr`, `babysit-pr`, `leaving-pr-comments` and `takeover`.
 - Never start the live app, because macOS then asks the owner for a password. Use `--sample` and `--headless-render`. Do not take over the owner's screen, mouse or keyboard.
 - Run `scripts/check` once before you push. Do not repeat checks that passed.
+- A script deletes only what it made itself. Keep the answer of `mktemp` in its own line and check it before `cd` or a `trap`: in `/bin/sh`, `cd ""` stays in the checkout.
 - Never switch off a check or a rule to make it pass. Ask the owner.
 - Pictures and commits use sample data only. Never real events, names or accounts, and never a login, a token or the Google client file.
 - No comments of any kind in code: no `//`, `///`, `#`, `<!-- -->` or `shortcut:`. Only a shebang is allowed. This wins over the `ponytail` skill. Known limits go in the list in [PLAN.md](PLAN.md).
 - Only `/Applications/Dcalendar.app` uses the real calendar and logins. Every other build shows the sample week or the fakes of the tests, whatever options it gets.
 - The version number lives only in the git tags (`v0.2.0`). `scripts/release` raises it, so never write it in a file or a pull request.
-- The agent that merges runs `scripts/release` in a clean checkout of `main`. Nobody copies an app into /Applications by hand.
+- The agent that merges runs `scripts/release` after the merge, from any checkout. It builds `main` from GitHub in a folder of its own. Nobody copies an app into /Applications by hand.
 - The app restarts only after a click on Restart, and that button hides while something is being saved or can be undone. Work that saves in a new way must raise `saving` in `state.blood`, like the logins do.
 - No color outside `theme.blood`. No file over 800 lines.
 - A visible change and its new comparison with the design belong in the same branch.

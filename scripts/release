@@ -1,44 +1,55 @@
 #!/bin/sh
 set -eu
+{
 cd "$(dirname "$0")/.."
 bump=${1:-}
 installed=${2:-/Applications/Dcalendar.app}
 updates=${3:-$HOME/Library/Application Support/Dcalendar/Update}
 fail() { echo "$*" >&2; exit 1; }
 case $bump in patch|minor) ;; *) fail "Usage: scripts/release patch (fixes) | minor (a new feature)" ;; esac
-git fetch -q --force origin main 'refs/tags/*:refs/tags/*'
-commit=$(git rev-parse origin/main)
-unchanged() { [ -z "$(git status --porcelain)" ] && [ "$(git rev-parse HEAD)" = "$commit" ]; }
-unchanged || fail "Release only from a clean checkout of origin/main."
 
-tagged=$(git tag --points-at HEAD -l 'v[0-9]*.[0-9]*.[0-9]*' | head -1)
-last=$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -1)
+commit=$(git ls-remote origin refs/heads/main | cut -f1)
+[ -n "$commit" ] || fail "GitHub did not say what main is."
+git fetch -q --no-tags origin "$commit"
+tags=$(git ls-remote --tags origin 'v*' | sed -nE 's,^([0-9a-f]+)[[:space:]]refs/tags/v([0-9]+\.[0-9]+\.[0-9]+)(\^\{\})?$,\2 \1,p' | sort -s -t ' ' -k 1,1V | awk '{ at[$1] = $2; if (!($1 in seen)) { seen[$1] = 1; order[++n] = $1 } } END { for (i = 1; i <= n; i++) print order[i], at[order[i]] }')
+tagged=$(echo "$tags" | awk -v c="$commit" '$2 == c { print $1 }' | tail -1)
+last=$(echo "$tags" | tail -1)
+since=${last#* }
+last=${last% *}
 if [ -n "$tagged" ]; then
-    VERSION=${tagged#v}
+    VERSION=$tagged
     now=$(plutil -extract CFBundleShortVersionString raw "$installed/Contents/Info.plist")
     if [ -e "$updates/$VERSION" ] || [ "$(printf '%s\n' "$now" "$VERSION" | sort -V | tail -1)" = "$now" ]; then
-        fail "This commit is already released as $tagged."
+        fail "$commit is already released as $VERSION."
     fi
-    echo "$tagged was tagged but never offered. Finishing it."
+    echo "$VERSION was tagged but never offered. Finishing it."
 else
     IFS=. read -r major minor patch <<END
-$(echo "${last:-v0.1.0}" | tr -d v)
+${last:-0.1.0}
 END
     if [ "$bump" = minor ]; then minor=$((minor + 1)); patch=0; else patch=$((patch + 1)); fi
     VERSION=$major.$minor.$patch
 fi
 export VERSION
+echo "Building $VERSION from $commit."
 
-scripts/check
-unchanged || fail "The checkout changed during the build."
+mkdir -p .build
+room=$(mktemp -d "$PWD/.build/release.XXXXXX")
+[ -d "$room" ]
+trap 'git worktree remove --force "$room/code" 2>/dev/null || true; rm -rf "$room"' EXIT
+git worktree add -q --detach "$room/code" "$commit"
+"$room/code/scripts/check"
+[ "$(git -C "$room/code" rev-parse HEAD)" = "$commit" ] && [ -z "$(git -C "$room/code" status --porcelain)" ] || fail "The private checkout changed."
+
+set --
 if [ -z "$tagged" ]; then
-    notes=$(git log --first-parent --format=%H ${last:+"$last.."}HEAD | while read -r merge; do
-        git log -1 --format=%s "$merge" | grep -q '^Merge pull request #' || continue
-        git log -1 --format=%b "$merge" | sed -n '1s/^/- /p'
+    notes=$(git log --first-parent --format=%s ${since:+"$since.."}"$commit" | sed -nE 's/^Merge pull request #([0-9]+) .*/\1/p' | while read -r number; do
+        title=$(gh pr view "$number" --json title --jq .title 2>/dev/null </dev/null) || title=
+        echo "- #$number${title:+ $title}"
     done)
-    git tag -a "v$VERSION" -m "Dcalendar $VERSION" -m "$notes"
+    object=$(printf 'object %s\ntype commit\ntag v%s\ntagger %s\n\nDcalendar %s\n\n%s\n' "$commit" "$VERSION" "$(git var GIT_COMMITTER_IDENT)" "$VERSION" "$notes" | git mktag)
+    set -- git push -q origin "$object:refs/tags/v$VERSION"
 fi
-if ! scripts/stage .build/Dcalendar.app "$installed" "$updates" git push -q origin "v$VERSION"; then
-    git tag -d "v$VERSION" >/dev/null
-    fail "$VERSION is not offered. Run this again."
-fi
+"$room/code/scripts/stage" "$room/code/.build/Dcalendar.app" "$VERSION" "$installed" "$updates" "$@" || fail "$VERSION is not offered. Run this again."
+exit
+}

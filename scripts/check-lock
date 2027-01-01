@@ -1,7 +1,9 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")/.."
-work=$(cd "$(mktemp -d)" && pwd -P)
+made=$(mktemp -d)
+[ -d "$made" ]
+work=$(cd "$made" && pwd -P)
 program=Contents/MacOS/Dcalendar
 running() { pgrep -f "^$work/$1.*/$program" || true; }
 trap 'for pid in $(running ""); do kill -9 "$pid"; done; rm -rf "$work"' EXIT
