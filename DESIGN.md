@@ -138,11 +138,13 @@ Pictures in `design/mac/`: `events-questions`, `events-question-dark`, `events-q
 - When the event changes in Google while the question is open, the question goes away and the line says so.
 - **Sizes:** 40 high, or 54 with a second line of 12 pt in `TEXT_2`. Buttons 28 high, Send 30. 8 between the buttons, and Cancel has no background. The widest question, with "This and all following", fits at 1180.
 
-- **Dates changed alone:** when All would take away an own time or title of some dates, the line asks once more: "Change all dates of “Team lunch”?", below it "2 dates have an own time or title and will lose it. Undo is not possible.", with Change all and Cancel. Return does nothing there.
+- **Dates changed alone:** when All would take away something that dates have of their own (time, length, title, place, notes, color, reminder, busy or free, answer), the line asks once more: "Change all dates of “Team lunch”?", below it "2 dates were changed alone and will lose that. Undo is not possible.", with Change all and Cancel. Return does nothing there. After Change all the app reads the dates again, and asks again when they differ.
+- **Return** answers "Only this one" only after one second, and only when the key was released since the question came.
+- **All** is refused when the app cannot say exactly what comes out: guests at any date, details that it does not know, a new time from a date with its own time or length, every two weeks over the start of the week, a monthly or yearly event to another day, or two time zones in one event. The line then names Google Calendar.
 
 What the real Google does with All, tried on 2027-01-01:
-- A new time resets every date that was moved or renamed alone, and **brings back dates that were deleted alone**. Moving all back does not restore them. So the app writes the deleted dates into the same request as `EXDATE`, and then they stay deleted, also after Undo.
-- A new title, place or text replaces the own one of a date, and keeps its time. Deleted dates stay deleted.
+- A new time resets every date that was changed alone, and **brings back dates that were deleted alone**. Moving all back does not restore them. So the app writes the deleted dates into the same request as `EXDATE`, and then they stay deleted, also after Undo.
+- A new title, place or text replaces the own one of a date, and keeps its time and color. A new length keeps them too. Deleted dates stay deleted.
 - A deleted series comes back with "confirmed", with the dates that were moved or renamed alone. Dates that were deleted alone come back too, so Undo sends `EXDATE` here as well.
 - When a date lands on the same day and hour where one was deleted alone, Google keeps it hidden. The app refuses that move.
 

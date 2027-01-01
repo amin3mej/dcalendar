@@ -4,9 +4,14 @@ priv fn lunch_series(rule: str, more: str = "") -> str {
     "{\"id\":\"lunch\",\"status\":\"confirmed\",\"summary\":\"Lunch\",\"eventType\":\"default\",\"organizer\":{\"self\":true},\"creator\":{\"email\":\"me@example.com\"},\"start\":{\"dateTime\":\"2027-01-04T13:00:00+01:00\",\"timeZone\":\"Europe/Amsterdam\"},\"end\":{\"dateTime\":\"2027-01-04T14:00:00+01:00\",\"timeZone\":\"Europe/Amsterdam\"},\"recurrence\":[\"${rule}\"]${more}}"
 }
 
-priv fn Desk.lunches(d: Desk) -> Vec<str> { visible(d.s).filter({ e => e.series == "lunch" }).map({ e => "${e.day} ${clock(e.start)}–${clock(e.end)} ${e.title}" }) }
+pub fn Desk.lunches(d: Desk) -> Vec<str> { visible(d.s).filter({ e => e.series == "lunch" }).map({ e => "${e.day} ${clock(e.start)}–${clock(e.end)} ${e.title}" }) }
 
-priv fn Desk.step(mut d: Desk, name: str) needs { ui.WindowHost, http.Client, std.sys.Clock, std.sys.Fs, std.test.Asserts } {
+pub fn Desk.answer_with_return(mut d: Desk) needs { ui.WindowHost } {
+    d.s.edit.armed = true
+    d.type_key(ui.engine.HOST_KEY_ENTER)
+}
+
+pub fn Desk.step(mut d: Desk, name: str) needs { ui.WindowHost, http.Client, std.sys.Clock, std.sys.Fs, std.test.Asserts } {
     d.click(name)
     d.save()
     d.load()
@@ -31,7 +36,7 @@ test "moving a repeated event asks first, and only this one changes one date, wi
             sent("nothing before an answer", [])
             let at = d.carry("Lunch, 13:00–14:00", 0, 180)
             d.drop(at)
-            d.type_key(ui.engine.HOST_KEY_ENTER)
+            d.answer_with_return()
             d.save()
             d.load()
             std.test.assert_eq("one date moved", d.lunches(), ["0 16:00–17:00 Lunch", "2 13:00–14:00 Lunch", "4 13:00–14:00 Lunch"])
@@ -92,7 +97,7 @@ test "dates with an own time or title are named before all change, and then ther
             d.drop(again)
             d.click("All")
             d.save()
-            assert d.shows("Change all dates of “Lunch”?") && d.shows("One date has an own time or title and will lose it. Undo is not possible.") && !d.shows("Only this one")
+            assert d.shows("Change all dates of “Lunch”?") && d.shows("One date was changed alone and will lose that. Undo is not possible.") && !d.shows("Only this one")
             d.type_key(ui.engine.HOST_KEY_ENTER)
             d.save()
             sent("nothing yet", [])
@@ -106,7 +111,7 @@ test "dates with an own time or title are named before all change, and then ther
             let third = d.carry("Lunch, 15:00–16:00", 0, 60)
             d.drop(third)
             d.step("All")
-            assert d.shows("“Lunch” is not changed. This date was moved alone before. Move another date to move all.")
+            assert d.shows("“Lunch” is not changed. This date got its own time or length before. Change another date to change all.")
             sent("nothing for a date with an own time", [])
         } }
     }
@@ -146,7 +151,7 @@ test "what the app cannot move safely stays as it is, and says so" {
             let at = d.carry("Lunch, 13:00–14:00", 1, 0)
             d.drop(at)
             d.step("All")
-            assert d.shows("“Lunch” is not changed. Only Google Calendar can move all dates of this one.")
+            assert d.shows("“Lunch” is not changed. Only Google Calendar can change all dates of this one that way.")
             sent("nothing", [])
             let later = d.carry("Lunch, 13:00–14:00", 0, 60)
             d.drop(later)
