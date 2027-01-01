@@ -52,6 +52,9 @@ The Mac week view works, light or dark as the Mac is, with real Google calendars
 - Updates are refused when Apple gives the developer certificate another name. An agent then installs once by hand.
 - A message that Google signed an account out comes before a new version, so the new version waits until the owner signs in again.
 - What is new waits for a quiet moment, so without a connection it opens only when Google answers again.
+- A release on GitHub with a wrong signature is never offered, but the app downloads it again every hour, about 12 MB, until a good one replaces it.
+- After the first version from GitHub is installed, the app refuses versions signed on a Mac. When downloads fail then, an agent puts the app from the GitHub release into the update folder, under its version number.
+- Versions from GitHub are not notarized by Apple. The app's own updates don't need it. A download with a browser, for a second Mac, does.
 - A later version cannot correct a line about an older one, because the lines are in the git tags.
 - On GitHub, a pull request that changes only documents skips the `app` check, and such a push to `main` starts no check.
 
