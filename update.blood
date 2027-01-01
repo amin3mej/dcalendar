@@ -1,91 +1,155 @@
 namespace dcalendar
 
 priv const PROGRAM: str = "/Contents/MacOS/Dcalendar"
+priv const CHECK: str = "--update-check="
+priv const FAILED: str = "--update-failed"
+priv const RESERVE: u64 = 16_777_216
 
-pub struct Home { app: str, updates: str, version: str, args: Vec<str>, real: bool }
+pub shareable service Updates {
+    fn version() -> str
+    fn newest() -> str
+    fn acceptable(version: str) -> bool
+    fn confirm(token: str)
+    fn replace(version: str)
+    fn pause_ms() -> i64
+}
 
-pub fn installed(args: Vec<str>) -> Option<Home> needs { Kernel, std.sys.Process, std.sys.Env, std.sys.Fs } {
-    let app = std.text.strip_suffix(std.sys.Fs.resolve(std.sys.Process.self_path() ?? "") ?? "", PROGRAM) ?? ""
-    let name = std.text.strip_suffix(std.path.file_name(app) ?? "", ".app") ?? ""
-    if name == "" || args.contains("--headless-render") { return .None }
-    let rest: Vec<str> = []
-    for a in args { if !a.starts_with("--update-") { rest.push(a.clone()) } }
-    .Some(Home { updates: "${std.sys.Env.var("HOME") ?? ""}/Library/Application Support/${name}/Update", version: version(app), args: rest, real: is_installed(), app })
+pub struct Home { app: str, updates: str, version: str, open: Vec<str>, pause_ms: i64 }
+
+@derive(Copy) priv enum Outcome { New, Old, Neither }
+
+pub fn home(app: str, updates: str, move open: Vec<str>, pause_ms: i64) -> Home needs { std.sys.Process } {
+    Home { app: app.clone(), updates: updates.clone(), version: version(app), open, pause_ms }
+}
+
+pub layer FolderUpdates(h: Home): Updates needs { std.tasks.Tasks, std.sys.Process, std.sys.Fs, std.sys.Random, std.sys.Stdio } {
+    fn version() -> str { h.version.clone() }
+    fn newest() -> str { newest(h) }
+    fn acceptable(version: str) -> bool {
+        let ok = acceptable(h, "${h.updates}/${version}", version)
+        if !ok { std.sys.Stdio.eprintln("Dcalendar ${h.version} did not take the update ${version}.") }
+        ok
+    }
+    fn confirm(token: str) {
+        if (std.sys.Fs.read_text("${h.updates}/attempt") ?? "") == "${h.version} ${token}" { let _ = (try std.sys.Fs.remove("${h.updates}/attempt")).is_ok() }
+    }
+    fn replace(version: str) { restart(h, version) }
+    fn pause_ms() -> i64 { h.pause_ms }
 }
 
 pub fn update_state(args: Vec<str>) -> Update {
-    if args.contains("--update-check") { .Starting } else if args.contains("--update-failed") { .Failed } else { .No }
+    for a in args { if a.starts_with(CHECK) { return .Starting { token: std.text.strip_prefix(a, CHECK) ?? "" } } }
+    if args.contains(FAILED) { .Failed } else { .No }
 }
 
-pub fn watch_updates(home: Option<Home>, ready: std.sync.Channel<str>) needs { std.tasks.Tasks, std.sys.Process, std.sys.Fs, std.sys.Stdio } {
-    let .Some(h) = home else { return }
-    let seen: i64 = 0
+pub fn watch_updates(ready: std.sync.Channel<str>) needs { std.tasks.Tasks, Updates } {
+    let judged = ""
     while true {
-        let at: i64 = if (try std.sys.Fs.stat("${h.updates}/new/Contents/Info.plist")) is .Ok(f) { f.modified.ns } else { 0 }
-        if at != 0 && at != seen {
-            if acceptable(h) {
-                seen = at
-                let _ = ready.send(version("${h.updates}/new"))
-            } else {
-                let offered = version("${h.updates}/new")
-                if !newer(offered, h.version) { seen = at }
-                std.sys.Stdio.eprintln("Dcalendar ${h.version} did not take the update ${offered}.")
-            }
+        let offered = Updates.newest()
+        if offered != judged {
+            judged = offered.clone()
+            if offered != "" && Updates.acceptable(offered) { let _ = ready.send(offered.clone()) }
         }
-        if (try std.tasks.sleep(std.time.seconds(60))).is_err() { return }
+        if (try std.tasks.sleep(std.time.millis(Updates.pause_ms()))).is_err() { return }
     }
 }
 
-pub fn take_update(mut s: State, home: Option<Home>, ready: std.sync.Channel<str>) needs { std.sys.Fs } {
-    let .Some(h) = home else { return }
-    if s.update is .Starting {
+pub fn take_update(mut s: State, ready: std.sync.Channel<str>) needs { Updates } {
+    if s.update is .Starting { token } {
+        Updates.confirm(token)
         s.update = .No
-        let _ = (try std.sys.Fs.write_atomic("${h.updates}/started", "")).is_ok()
     }
     if ready.try_recv() is .Ok(v) { s.update = .Ready { version: v.clone() } }
 }
 
-pub fn restart(home: Option<Home>) needs { std.tasks.Tasks, std.sys.Process, std.sys.Fs } {
-    let .Some(h) = home else { return }
-    let new = "${h.updates}/new"
-    let started = "${h.updates}/started"
-    let _ = (try std.sys.Fs.remove(started)).is_ok()
-    let tried = version(new)
-    let signer = requirement(h.app)
-    let _ = run("/usr/bin/defaults", ["write", detail(h.app, "CFBundleIdentifier"), "ApplePersistenceIgnoreState", "-bool", "true"])
-    if acceptable(h) && (try std.sys.Fs.exchange(new, h.app)).is_ok() {
-        if sound(h.app, signer) && reopen(h, "--update-check") is .Some(_) {
-            for i in 1..450 {
-                if std.sys.Fs.exists(started) ?? false { return }
-                if i % 20 == 0 && started_apps(h).len() == 0 { break }
-                if (try std.tasks.sleep(std.time.millis(100))).is_err() { break }
-            }
-        }
-        for pid in started_apps(h) { let _ = run("/bin/kill", ["-KILL", pid.clone()]) }
-        let _ = (try std.sys.Fs.write_atomic("${h.updates}/refused", tried)).is_ok()
-        let _ = (try std.sys.Fs.exchange(new, h.app)).is_ok()
+priv fn restart(h: Home, chosen: str) needs { std.tasks.Tasks, std.sys.Process, std.sys.Fs, std.sys.Random, std.sys.Stdio } {
+    let outcome: Outcome = .Old
+    if lock(h) is .Some(held) {
+        outcome = replace(h, chosen)
+        let _ = (try std.sys.Fs.close(move held)).is_ok()
     }
-    let _ = reopen(h, "--update-failed")
+    match outcome {
+        .New => ()
+        .Old => { let _ = run("/usr/bin/open", opening(h, FAILED)) }
+        .Neither => std.sys.Stdio.eprintln("Dcalendar could not go back to ${h.version}. It is in ${h.updates}/spare.")
+    }
 }
 
-priv fn started_apps(h: Home) -> Vec<str> needs { std.sys.Process } {
-    let own = "${std.sys.Process.pid()}"
-    std.text.lines(run("/usr/bin/pgrep", ["-f", "^${h.app}${PROGRAM} --update-check"]) ?? "").filter({ p => p != "" && p != own })
+priv fn lock(h: Home) -> Option<std.os.Fd> needs { std.tasks.Tasks, std.sys.Fs } {
+    let opened: Option<std.os.Fd> = try std.sys.Fs.open("${h.updates}/lock", .ReadWriteCreate)
+    let .Some(fd) = move opened else { return .None }
+    for _ in 0..200 {
+        if (try std.sys.Fs.lock(fd, .ExclusiveNonBlocking)).is_ok() { return .Some(fd) }
+        if (try std.tasks.sleep(std.time.millis(100))).is_err() { break }
+    }
+    let _ = (try std.sys.Fs.close(move fd)).is_ok()
+    .None
 }
 
-priv fn reopen(h: Home, flag: str) -> Option<str> needs { std.sys.Process } {
-    let args: Vec<str> = if h.real { ["-n"] } else { ["-gn", "--stderr", "${h.updates}/said"] }
+priv fn replace(h: Home, chosen: str) -> Outcome needs { std.tasks.Tasks, std.sys.Process, std.sys.Fs, std.sys.Random } {
+    let spare = "${h.updates}/spare"
+    let reserve = "${h.updates}/reserve"
+    let attempt = "${h.updates}/attempt"
+    let signer = requirement(h.app)
+    let token = one_time() ?? return .Old
+    let _ = (try std.sys.Fs.remove_tree(spare)).is_ok()
+    if std.sys.Fs.exists(spare) ?? true { return .Old }
+    if run("/bin/cp", ["-cR", "${h.updates}/${chosen}", spare.clone()]) is .None || !acceptable(h, spare, chosen) { return .Old }
+    if (try std.sys.Fs.write(reserve, Vec.filled<u8>(RESERVE, 1))).is_err() { let _ = (try std.sys.Fs.remove(reserve)).is_ok(); return .Old }
+    if (try std.sys.Fs.write_atomic(attempt, "${chosen} ${token}")).is_err() { let _ = (try std.sys.Fs.remove(reserve)).is_ok(); return .Old }
+    let _ = run("/usr/bin/defaults", ["write", detail(h.app, "CFBundleIdentifier"), "ApplePersistenceIgnoreState", "-bool", "true"])
+    if (try std.sys.Fs.exchange(spare, h.app)).is_err() {
+        let _ = (try std.sys.Fs.remove(attempt)).is_ok()
+        let _ = (try std.sys.Fs.remove(reserve)).is_ok()
+        return .Old
+    }
+    let started = version(h.app) == chosen && sound(h.app, signer) && starts(h, token)
+    let _ = (try std.sys.Fs.remove(reserve)).is_ok()
+    if started { return .New }
+    for _ in 0..120 {
+        if (try std.sys.Fs.exchange(spare, h.app)).is_ok() { break }
+        if (try std.tasks.sleep(std.time.millis(500))).is_err() { break }
+    }
+    if version(h.app) == h.version && sound(h.app, signer) { .Old } else { .Neither }
+}
+
+priv fn starts(h: Home, token: str) -> bool needs { std.tasks.Tasks, std.sys.Process, std.sys.Fs } {
+    let args = opening(h, "${CHECK}${token}")
+    args.insert(0, "-W") catch { std.NotFound {} => return false }
+    let spawned: Option<std.sys.IoChild> = try std.sys.spawn_io(std.sys.Command { args, ..std.sys.command("/usr/bin/open") }, std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Null, own_group: true, reset_sigpipe: true })
+    let .Some(child) = move spawned else { return false }
+    let confirmed = false
+    for _ in 0..450 {
+        confirmed = !(std.sys.Fs.exists("${h.updates}/attempt") ?? true)
+        let ended: Option<Option<std.sys.Exit>> = try child.try_wait()
+        if confirmed || ended is .Some(.Some(_)) { break }
+        if (try std.tasks.sleep(std.time.millis(100))).is_err() { break }
+    }
+    confirmed = !(std.sys.Fs.exists("${h.updates}/attempt") ?? true)
+    if !confirmed { for pid in std.text.lines(run("/usr/bin/pgrep", ["-f", "update-check=${token}"]) ?? "") { let _ = run("/bin/kill", ["-KILL", pid.clone()]) } }
+    child.abort()
+    confirmed
+}
+
+priv fn opening(h: Home, flag: str) -> Vec<str> {
+    let args = h.open.clone()
     for a in [h.app.clone(), "--args", flag.clone()] { args.push(a.clone()) }
-    for a in h.args { args.push(a.clone()) }
-    run("/usr/bin/open", args)
+    args
 }
 
-priv fn acceptable(h: Home) -> bool needs { std.sys.Process, std.sys.Fs } {
-    let new = "${h.updates}/new"
-    let offered = version(new)
-    newer(offered, h.version) && offered != (std.sys.Fs.read_text("${h.updates}/refused") ?? "")
-        && sound(new, requirement(h.app))
-        && run("${new}${PROGRAM}", ["--headless-render", "${h.updates}/trial.png", "--frames", "2"]) is .Some(_)
+priv fn newest(h: Home) -> str needs { std.sys.Fs } {
+    let best = ""
+    for e in std.sys.Fs.list(h.updates) ?? [] {
+        if newer(e.name, if best == "" { h.version } else { best }) { best = e.name.clone() }
+    }
+    best
+}
+
+priv fn acceptable(h: Home, app: str, wanted: str) -> bool needs { std.sys.Process, std.sys.Fs } {
+    let refused = (std.sys.Fs.read_text("${h.updates}/attempt") ?? "").starts_with("${wanted} ")
+    !refused && (try std.sys.Fs.stat(app)) is .Ok(f) && f.kind is .Dir
+        && newer(wanted, h.version) && version(app) == wanted && sound(app, requirement(h.app))
+        && run("${app}${PROGRAM}", ["--headless-render", "${h.updates}/trial.png", "--frames", "2"]) is .Some(_)
 }
 
 priv fn sound(app: str, signer: str) -> bool needs { std.sys.Process } {
@@ -97,12 +161,17 @@ priv fn requirement(app: str) -> str needs { std.sys.Process } {
     std.text.strip_prefix(run("/usr/bin/codesign", ["-d", "-r-", app.clone()]) ?? "", "designated => ") ?? ""
 }
 
-priv fn version(app: str) -> str needs { std.sys.Process } {
-    detail(app, "CFBundleShortVersionString")
-}
+priv fn version(app: str) -> str needs { std.sys.Process } { detail(app, "CFBundleShortVersionString") }
 
 priv fn detail(app: str, key: str) -> str needs { std.sys.Process } {
     run("/usr/bin/plutil", ["-extract", key.clone(), "raw", "${app}/Contents/Info.plist"]) ?? ""
+}
+
+priv fn one_time() -> Option<str> needs { std.sys.Random } {
+    let bytes: Option<Vec<u8>> = try std.sys.Random.bytes(16)
+    let out = ""
+    for b in bytes? { out = "${out}${b}." }
+    .Some(out)
 }
 
 priv fn newer(a: str, b: str) -> bool {
@@ -116,9 +185,9 @@ priv fn parts(version: str) -> Option<Vec<u64>> {
     let out: Vec<u64> = []
     for p in std.text.split(version, ".") {
         let n: Option<u64> = try std.num.parse_u64(p)
-        if n is .Some(v) { out.push(v) }
+        out.push(n?)
     }
-    if std.text.split(version, ".").len() == 3 && out.len() == 3 { .Some(out) } else { .None }
+    if out.len() == 3 { .Some(out) } else { .None }
 }
 
 priv fn run(program: str, args: Vec<str>) -> Option<str> needs { std.sys.Process } {

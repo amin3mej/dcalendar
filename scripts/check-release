@@ -1,0 +1,115 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+here=$(pwd)
+work=$here/.build/release-test.$$
+updates=$work/Update
+installed="$work/Dcalendar Test.app"
+signer=$(git config dcalendar.identity || security find-identity -v -p codesigning | awk '/"Apple Development: / { print $2 }')
+[ -d .build/Dcalendar.app ] || { echo "Run scripts/app first." >&2; exit 1; }
+mkdir -p "$work"
+trap 'chmod -R u+w "$work"; rm -rf "$work"' EXIT
+ditto .build/Dcalendar.app "$installed"
+plutil -replace CFBundleShortVersionString -string 0.3.0 "$installed/Contents/Info.plist"
+codesign --force --sign "$signer" "$installed" 2>/dev/null
+export work signer here
+
+git init -q --bare -b main "$work/hub.git"
+git init -q -b main "$work/checkout"
+cd "$work/checkout"
+git config user.name test
+git config user.email test@example.com
+git config commit.gpgsign false
+git config core.hooksPath /dev/null
+git remote add origin "$work/hub.git"
+mkdir scripts
+cp "$here/scripts/release" "$here/scripts/stage" scripts/
+cat > scripts/check <<'END'
+echo checked >> "$work/checked"
+[ ! -e "$work/check-fails" ] || exit 1
+scripts/app
+END
+cat > scripts/app <<'END'
+set -eu
+mkdir -p .build
+rm -rf .build/Dcalendar.app
+ditto "$here/.build/Dcalendar.app" .build/Dcalendar.app
+plutil -replace CFBundleShortVersionString -string "$VERSION" .build/Dcalendar.app/Contents/Info.plist
+if [ -e "$work/unsigned" ]; then by=-; else by=$signer; fi
+codesign --force --sign "$by" .build/Dcalendar.app 2>/dev/null
+[ ! -e "$work/dirty" ] || touch changed
+[ ! -e "$work/rival" ] || git -C "$work/hub.git" tag v0.4.3 main~1
+[ ! -e "$work/die" ] || kill -9 $PPID
+END
+chmod +x scripts/check scripts/app
+echo .build/ > .gitignore
+git add -A
+git commit -qm start
+git tag -a v0.3.0 -m "Dcalendar 0.3.0"
+git push -q origin main v0.3.0
+
+merge() {
+    git checkout -q -b topic
+    git commit -q --allow-empty -m "$1 commit"
+    git checkout -q main
+    git merge -q --no-ff topic -m "Merge pull request #$2 from owner/topic" -m "$1" -m "private text about $1"
+    git branch -q -D topic
+    git push -q origin main
+}
+release() { scripts/release "$1" "$installed" "$updates" > "$work/log" 2>&1; }
+offered() { ls "$updates" 2>/dev/null | grep '^[0-9]' | tr '\n' ' ' || true; }
+pushed() { git -C "$work/hub.git" tag -l | sort -V | tr '\n' ' '; }
+expect() { "$@" || { echo "FAILED, not true: $*. Offered: $(offered). Pushed: $(pushed)" >&2; cat "$work/log" >&2; exit 1; }; }
+refused() { if release "$1"; then false; else true; fi; }
+state() { [ "$(offered)" = "$1" ] && [ "$(pushed)" = "$2" ]; }
+
+merge "First title" 1
+merge "Second title" 2
+expect release minor
+expect state "0.4.0 " "v0.3.0 v0.4.0 "
+expect [ "$(git tag -l --format='%(contents)' v0.4.0 | tr -s '\n' '|')" = "Dcalendar 0.4.0|- Second title|- First title|" ]
+expect [ "$(git rev-parse 'v0.4.0^{commit}')" = "$(git rev-parse HEAD)" ]
+echo "minor: 0.4.0 is checked, tagged and offered, with only titles in the notes"
+expect refused patch
+expect state "0.4.0 " "v0.3.0 v0.4.0 "
+echo "same commit: refused"
+
+merge Third 3
+for fault in check-fails dirty unsigned die; do
+    touch "$work/$fault"
+    expect refused patch 2>/dev/null
+    expect state "0.4.0 " "v0.3.0 v0.4.0 "
+    rm -f "$work/$fault" changed
+    echo "$fault: nothing is tagged or offered"
+done
+git commit -q --allow-empty -m local
+expect refused patch
+git reset -q --hard origin/main
+echo "not on main: refused"
+
+printf '#!/bin/sh\nchmod a-w "%s"\n' "$updates" > "$work/hub.git/hooks/post-receive"
+chmod +x "$work/hub.git/hooks/post-receive"
+expect refused patch
+expect state "0.4.0 " "v0.3.0 v0.4.0 v0.4.1 "
+chmod u+w "$updates"
+rm "$work/hub.git/hooks/post-receive"
+expect release patch
+expect state "0.4.1 " "v0.3.0 v0.4.0 v0.4.1 "
+expect [ -z "$(ls -d "$updates"/incoming.* 2>/dev/null)" ]
+echo "failed after the push: the retry offers the same 0.4.1 and leaves nothing behind"
+
+merge Fourth 4
+git tag -a v0.4.2 -m "left by a killed release"
+expect release patch
+expect state "0.4.2 " "v0.3.0 v0.4.0 v0.4.1 v0.4.2 "
+echo "killed before the push: the retry pushes the tag and offers 0.4.2"
+
+merge Fifth 5
+touch "$work/rival"
+expect refused patch
+rm "$work/rival"
+expect [ "$(offered)" = "0.4.2 " ]
+expect release patch
+expect state "0.4.4 " "v0.3.0 v0.4.0 v0.4.1 v0.4.2 v0.4.3 v0.4.4 "
+echo "another release took the number: nothing is offered, the retry gets 0.4.4"
+expect [ "$(wc -l < "$work/checked")" -ge 8 ]

@@ -11,11 +11,12 @@ A simple calendar for one person, written in [Blood](https://github.com/anomalyc
 ```sh
 export PATH="$HOME/.blood/bin:$PATH"
 scripts/check          # types, lint, tests, build, and a picture of the real app
-.build/dcalendar             # the sample week; `--sample busy|panel|settings|settings-empty|settings-many|settings-removed|start|waiting|offline|unloaded|unreadable|signed-out|mini|month|month-full|month-details|month-long|month-long-offline|month-panel|month-part|month-loading|month-offline|month-signed-out|update|update-failed` shows other states
+.build/dcalendar             # the sample week; `--sample busy|panel|settings|settings-empty|settings-many|settings-copied|settings-removed|start|waiting|offline|unloaded|unreadable|signed-out|mini|month|month-full|month-details|month-long|month-long-offline|month-panel|month-part|month-loading|month-offline|month-signed-out|update|update-failed` shows other states
 scripts/check-lock     # proves that a build outside /Applications never asks for the real logins
 scripts/app            # build .build/Dcalendar.app, with the icon and the number in the Dock
 scripts/release patch  # after a merge: build `main`, tag it, and offer it to the installed app; `minor` for a new feature
 scripts/check-update   # proves the updater with test copies and sample data, needs scripts/app first
+scripts/check-release  # proves `scripts/release` with a local copy of the repository, needs scripts/app first
 ```
 
 ## Map
@@ -30,9 +31,14 @@ scripts/check-update   # proves the updater with test copies and sample data, ne
 - `signin.blood`: Google sign-in in the browser
 - `keychain.blood`: the saved logins
 - `update.blood`: takes a new version, and goes back to the old one when it does not start
+- `trial/`: the small program that `scripts/check-update` updates. It has no Keychain code
 - `theme.blood`: every color, and how a Google color becomes one of ours
 - `sample.blood`: the sample week from the design, and harder cases
 - `sample_month.blood`: the sample month from the design, and harder cases
+- `fake.blood`: the fake Google, logins, files, clock and browser behind `.build/dcalendar --headless-daemon --sample fake-google <folder> <port>`. It opens no window and cannot reach real data. Always keep `--sample` in it: an older build without the fakes then shows the sample week, not the real one
+- `e2e_tests.blood`: starts the built app with those fakes, and clicks and reads it from outside. `e2e_driver_tests.blood` has the fake Google and the clicks for it
+- `scripts/rules.blood`: fails on comments, long files and colors outside `theme.blood`
+- `scripts/toolchain`: installs the pinned Blood for CI. A new version needs its hashes there
 - `icon/`: the icon in Swift. `draw.swift` draws it, `dock.swift` is the plug-in that shows today's number in the Dock
 
 ## How we work
@@ -53,7 +59,7 @@ scripts/check-update   # proves the updater with test copies and sample data, ne
 - Never switch off a check or a rule to make it pass. Ask the owner.
 - Pictures and commits use sample data only. Never real events, names or accounts, and never a login, a token or the Google client file.
 - No comments of any kind in code: no `//`, `///`, `#`, `<!-- -->` or `shortcut:`. Only a shebang is allowed. This wins over the `ponytail` skill. Known limits go in the list in [PLAN.md](PLAN.md).
-- Only `/Applications/Dcalendar.app` uses the real calendar and logins. Every other build shows the sample week, whatever options it gets.
+- Only `/Applications/Dcalendar.app` uses the real calendar and logins. Every other build shows the sample week or the fakes of the tests, whatever options it gets.
 - The version number lives only in the git tags (`v0.2.0`). `scripts/release` raises it, so never write it in a file or a pull request.
 - The agent that merges runs `scripts/release` in a clean checkout of `main`. Nobody copies an app into /Applications by hand.
 - The app restarts only after a click on Restart, and that button hides while something is being saved or can be undone. Work that saves in a new way must raise `saving` in `state.blood`, like the logins do.

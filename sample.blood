@@ -1,4 +1,3 @@
-/// The sample week from the design: January 4 to 10, 2027, seen on Wednesday at 10:20. Tests and pictures use only this.
 namespace dcalendar
 
 priv const CALL: str = "https://meet.example.com/sample"
@@ -19,7 +18,6 @@ priv const EVENTS: [Event; 13] = [
     Event { day: 4, start: 0, end: 1440, title: "Lena’s birthday", cal: 2, kind: .Birthday, all_day: true },
 ]
 
-/// Harder cases that the design does not show: overlaps, a night, several days, many colors.
 priv const BUSY: [Event; 13] = [
     Event { day: 2, start: 675, end: 705, title: "Call with the bank", cal: 1, link: CALL },
     Event { day: 2, start: 690, end: 780, title: "Team lunch", cal: 2 },
@@ -49,13 +47,12 @@ pub fn sample() -> State {
     s
 }
 
-/// Pictures of the parts that are not in the design. `--sample` takes one of these names.
 pub fn scene(name: str) -> State {
     if month_scene(name) is .Some(month) { return month.clone() }
     let s = sample()
     match name {
         "details" => { s.details = .Some(Details { id: id_of(s, "Product sync"), day: 2 }); return s }
-        "busy" | "details-long" | "details-all-day" | "panel" | "start" | "waiting" | "offline" | "unloaded" | "signed-out" | "settings" | "settings-removed" | "settings-empty" | "settings-many" | "unreadable" | "update" | "update-failed" => ()
+        "busy" | "details-long" | "details-all-day" | "panel" | "start" | "waiting" | "offline" | "unloaded" | "signed-out" | "settings" | "settings-removed" | "settings-empty" | "settings-many" | "settings-copied" | "unreadable" | "update" | "update-failed" => ()
         _ => return s
     }
     let first = s.first()
@@ -63,12 +60,13 @@ pub fn scene(name: str) -> State {
     for e in BUSY { events.push(e.clone()) }
     s.accounts[0].weeks.insert(first, with_details(move events))
     match name {
-        "panel" | "settings" | "settings-removed" => {
+        "panel" | "settings" | "settings-removed" | "settings-copied" => {
             s.panel = name == "panel"
             s.settings = !s.panel
             s.now_min = 640
             let b = Account { id: 2, login: Login { email: "second@example.com", refresh: "" }, calendars: [Calendar { id: "club", name: "Running club of the whole neighborhood", color: 0xF6BF26 }, Calendar { id: "holidays", name: "Holidays", color: 0x616161, shown: false }] }
             b.weeks.insert(first, [])
+            if name == "settings-copied" { s.sample = false; s.sign_in = .Waiting; s.way = .Copied }
             if name == "settings-removed" { s.sample = false; s.removed.push((1, move b)); return s }
             s.accounts.push(move b)
         }
@@ -91,7 +89,7 @@ pub fn scene(name: str) -> State {
         "waiting" => { s.sample = false; s.accounts.clear(); s.sign_in = .Waiting }
         "offline" => { s.sample = false; s.accounts[0].problem = .Offline }
         "unloaded" => { s.sample = false; s.accounts[0].problem = .Offline; s.accounts[0].weeks.clear() }
-        "update" => s.update = .Ready { version: "0.3.0" }
+        "update" => s.update = .Ready { version: "0.4.0" }
         "update-failed" => s.update = .Failed
         "signed-out" => { s.sample = false; s.accounts[0].problem = .SignedOut }
         _ => ()

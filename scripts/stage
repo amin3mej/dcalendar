@@ -1,19 +1,32 @@
 #!/bin/sh
 set -eu
-new=$1
-installed=$2
-updates="$HOME/Library/Application Support/$(basename "$installed" .app)/Update"
-signer=$(codesign -d -r- "$installed" 2>/dev/null | sed -n 's/^designated => //p')
+new=$1 installed=$2 updates=$3
+shift 3
+fail() { echo "$*" >&2; exit 1; }
+requirement() { codesign -d -r- "$1" 2>/dev/null | sed -n 's/^designated => //p'; }
+signer=$(requirement "$installed")
+[ -n "$signer" ] || fail "$installed is not signed with a certificate."
 mkdir -p "$updates"
-rm -rf "$updates/incoming"
-trap 'rm -rf "$updates/incoming"' EXIT
-ditto "$new" "$updates/incoming"
-if [ -z "$signer" ] || [ "$(codesign -d -r- "$updates/incoming" 2>/dev/null | sed -n 's/^designated => //p')" != "$signer" ]; then
-    echo "$new is not signed like $installed." >&2
-    exit 1
-fi
-codesign --verify --deep --strict -R "=$signer" "$updates/incoming"
+for left in "$updates"/incoming.*; do
+    [ ! -d "$left" ] || kill -0 "${left##*.}" 2>/dev/null || rm -rf "$left"
+done
+incoming="$updates/incoming.$$"
+trap 'rm -rf "$incoming"' EXIT
+ditto "$new" "$incoming"
+[ -d "$incoming" ] && [ ! -L "$incoming" ] || fail "$new is not an app."
+[ "$(requirement "$incoming")" = "$signer" ] || fail "$new is not signed like $installed."
+codesign --verify --deep --strict -R "=$signer" "$incoming"
+version=$(plutil -extract CFBundleShortVersionString raw "$incoming/Contents/Info.plist")
+echo "$version" | grep -Eqx '(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)' || fail "$new has no version number."
+[ ! -e "$updates/$version" ] || fail "$version is already offered."
 sync
-rm -rf "$updates/new"
-mv "$updates/incoming" "$updates/new"
-echo "Version $(plutil -extract CFBundleShortVersionString raw "$updates/new/Contents/Info.plist") is ready for $installed."
+"$@"
+lockf -k -s -t 180 "$updates/lock" sh -euc '
+    [ ! -e "$2/$3" ]
+    mv "$1" "$2/$3"
+    for old in "$2"/[0-9]*; do
+        last=$(printf "%s\n" "${old##*/}" "$3" | sort -V | tail -1)
+        [ "${old##*/}" = "$3" ] || [ "$last" != "$3" ] || rm -rf "$old"
+    done
+' sh "$incoming" "$updates" "$version"
+echo "Dcalendar $version is ready for $installed."

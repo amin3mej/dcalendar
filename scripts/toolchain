@@ -1,0 +1,15 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+version=$(sed -n 's/.*toolchain: "\(.*\)".*/\1/p' workspace.blood)
+case "$version $(uname -s) $(uname -m)" in
+    "0.0.30 Darwin arm64") kind=macos-arm64 hash=302e8fa1c7cdf15822870f8c4577eb7fd1f4796f06beedba6f545f2ac55007ed ;;
+    "0.0.30 Linux x86_64") kind=linux-x86_64 hash=634709a5df3dcea0b6922ad6d48c426cfe92987f1457c4a13e678ab4915cf1ab ;;
+    *) echo "scripts/toolchain has no hash for Blood $version on this machine" >&2; exit 1 ;;
+esac
+file=$(mktemp)
+curl -fsSL --retry 3 -o "$file" "https://github.com/anomalyco/blood/releases/download/v$version/blood-$version-$kind.tar.gz"
+echo "$hash  $file" | shasum -a 256 -c -
+mkdir -p "$HOME/.blood/bin"
+tar -xzf "$file" -C "$HOME/.blood/bin"
+"$HOME/.blood/bin/blood" --version
