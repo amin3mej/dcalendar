@@ -79,7 +79,7 @@ pub layer FakeUpdates: Updates needs { std.sys.Fs } {
     fn acceptable(_version: str) -> bool { true }
     fn confirm(_token: str) { }
     fn replace(version: str) { let _ = (try std.sys.Fs.write("replaced", std.bytes.of_str(version))).is_ok() }
-    fn pause_ms() -> i64 { 20 }
+    fn pause_ms() -> i64 { if said("updates", "rare") { 600_000 } else { 20 } }
 }
 
 priv struct Seen { name: str, state: str, x: f32, y: f32, w: f32, h: f32 }
@@ -124,7 +124,8 @@ priv fn keys_of(order: str) -> Vec<i32> {
     keys
 }
 
-pub fn from_outside(mut r: ui.app.Runner<ui.app.Main, Msg>, mut o: Outside) needs { ui.WindowHost, std.sys.Fs, std.sys.Clock } {
+pub fn from_outside(mut r: ui.app.Runner<ui.app.Main, Msg>, mut o: Outside) needs { ui.WindowHost, std.sys.Fs, std.sys.Clock, Look } {
+    Look.fake_menu()
     std.time.sleep(std.time.millis(10))
     r.wake_now()
     let host = r.window_handle(ui.app.MAIN)
@@ -151,6 +152,9 @@ pub fn from_outside(mut r: ui.app.Runner<ui.app.Main, Msg>, mut o: Outside) need
         return
     }
     if order == "smallest window" { let _ = ui.WindowHost.post_event(host, 2, 0, 1180 * 16, 480 * 16) }
+    else if order == "Settings" { Look.pick(3) }
+    else if order == "Check for Updates…" { Look.pick(1) }
+    else if order == "command ," { Look.press_comma() }
     else if order == "come to the front" { let _ = ui.WindowHost.post_event(host, ui.engine.EV_FOCUS.to_u64(), 0, 0, 0) }
     else if order == "go behind another app" { let _ = ui.WindowHost.post_event(host, ui.engine.EV_BLUR.to_u64(), 0, 0, 0) }
     else if order == "scroll down" || order == "scroll up" {

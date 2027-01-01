@@ -8,6 +8,10 @@ test "first start: sign in, see the week, and still be signed in after a restart
         a.accept_sign_in("ana", "${SCOPE_EVENTS} ${SCOPE_CALENDARS}")
         a.start()
         a.sees("Your calendars are not connected yet.")
+        a.tell("Settings")
+        a.sees("No account yet.")
+        a.tell("command ,")
+        a.loses("No account yet.")
         a.tell("Sign in with Google")
         a.sees("Finish the sign-in in your browser.")
         a.gives("visited", "https://accounts.google.com/o/oauth2/v2/auth?")
@@ -297,6 +301,10 @@ test "when Google ends a login, the app asks for a new sign-in only then" {
         a.on("refresh_token=ana", 400, r#"{"error":"invalid_grant"}"#)
         a.write("now", "2027-01-06T09:52:00Z")
         a.sees("Google signed you out of ana@example.com. These events may be old.")
+        a.tell("Settings")
+        a.sees("Remove ana@example.com")
+        a.tell("command ,")
+        a.loses("Remove ana@example.com")
         a.must(a.shows("Moved"), "the events stay")
         a.account("new", WORK)
         a.events("new /work/ timeMin=2027-01-03", [standup()])
@@ -597,6 +605,41 @@ test "a new version waits for a sign-in, a running save and Undo, and restarts o
         a.write("order", "Restart")
         a.gives("replaced", "0.10.0")
         a.must(a.read("logins").contains("ana@example.com") && !a.read("logins").contains("ben@example.com"), "the change was saved before the restart")
+        a.done()
+    }
+}
+
+test "Check for Updates looks at once, answers below every other message, and installs nothing" {
+    provide { std.sys.Host } {
+        let a = App.new("2027-01-06T09:20:00Z")?
+        a.write("updates", "rare")
+        a.signed_in_as(["ana", "ben"])
+        for name in ["ana", "ben"] { a.account(name, WORK) }
+        a.start()
+        a.sees("Mini month and calendars")
+        a.loses("Loading this week")
+        a.tell("Check for Updates…")
+        a.sees("Dcalendar 0.9.0 is the newest version.")
+        a.loses("is the newest version")
+        a.tell("Settings")
+        a.tell("Remove ben@example.com")
+        a.sees("Removed ben@example.com.")
+        a.tell("Check for Updates…")
+        a.settle()
+        a.must(a.shows("Removed ben@example.com.") && !a.shows("is the newest version"), "the answer does not hide Undo")
+        a.tell("Undo")
+        a.sees("is the newest version")
+        a.write("offer", "0.10.0")
+        a.settle()
+        a.must(!a.shows("is ready"), "the next look by itself is far away")
+        a.tell("Check for Updates…")
+        a.sees("Dcalendar 0.10.0 is ready.")
+        a.must(!a.shows("is the newest version"), "the old answer is gone")
+        a.tell("Check for Updates…")
+        a.settle()
+        a.must(a.shows("Dcalendar 0.10.0 is ready.") && a.read("replaced") == "", "a second check changes nothing and installs nothing")
+        a.write("order", "Restart")
+        a.gives("replaced", "0.10.0")
         a.done()
     }
 }
