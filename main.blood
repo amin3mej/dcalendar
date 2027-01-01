@@ -66,12 +66,13 @@ priv fn live(args: Vec<str>, fakes: bool) -> u8 needs { ui.WindowHost, ui.deskto
     let queries = std.sync.Channel.new<Query>(0)
     let news = std.sync.Channel.new<News>(0)
     let ready = std.sync.Channel.new<str>(0)
+    let checks = std.sync.Channel.new<bool>(0)
     let code: u8 = scope {
         let loader = fork { load_worker(file, loads, news) }
         let finder = fork { search_worker(file, queries, news) }
         let signer = fork { sign_worker(file, signs, news) }
         let keeper = fork { key_worker(keys, news) }
-        let updater = fork { watch_updates(ready) }
+        let updater = fork { watch_updates(ready, checks) }
         let r = ui.app.Runner.open<ui.app.Main, Msg>()
         defer r.close()
         let zone: Option<(str, i64)> = .None
@@ -111,7 +112,8 @@ priv fn live(args: Vec<str>, fakes: bool) -> u8 needs { ui.WindowHost, ui.deskto
                     }
                 }
             }
-            take_update(mut s, ready)
+            if Look.check_asked() == 1 && !s.checking { s.checking = true; let _ = checks.send(true) }
+            take_update(mut s, ready, std.sys.Clock.now())
             forget_copied(mut s, std.sys.Clock.now())
             tell_time(mut s, mut zone)
             if next_load(s, now_s()) is .Some(i) {
@@ -132,6 +134,7 @@ priv fn live(args: Vec<str>, fakes: bool) -> u8 needs { ui.WindowHost, ui.deskto
         queries.close()
         signs.close()
         keys.close()
+        checks.close()
         loader.cancel()
         finder.cancel()
         signer.cancel()
@@ -145,6 +148,7 @@ priv fn live(args: Vec<str>, fakes: bool) -> u8 needs { ui.WindowHost, ui.deskto
     keys.release()
     news.release()
     ready.release()
+    checks.release()
     if s.chosen != "" { Updates.replace(s.chosen) }
     code
 }
@@ -154,8 +158,9 @@ extern service Look {
     fn watch(window: u64) = "dcalendar_look_watch"
     fn force(light: i32) = "dcalendar_look_force"
     fn menu(window: u64) = "dcalendar_menu_watch"
+    fn check_asked() -> i32 = "dcalendar_menu_check_asked"
     fn fake_menu() = "dcalendar_menu_fake"
-    fn pick_settings() = "dcalendar_menu_pick"
+    fn pick(item: i32) = "dcalendar_menu_pick"
     fn press_comma() = "dcalendar_menu_press"
     fn command() -> i32 = "dcalendar_look_command"
 }
@@ -254,7 +259,7 @@ priv fn shell(s: State, mut sh: ui.app.Shell<ui.app.Main, Msg>) {
         theme: if s.light { .Light } else { .Dark }
     })
     sh.traffic_light_inset(ui.TrafficLightInset { start: 21.0, top: 24.0 })
-    if !s.sample { sh.every("tick", std.time.millis(if s.loading || s.sign_in is .Waiting | .Finishing || s.keys is .Reading || (s.search is .Some(q) && q.waiting.len() > 0) || (s.details is .Some(d) && d.copied != "") { 100 } else { 2000 }), .Tick) }
+    if !s.sample { sh.every("tick", std.time.millis(if s.loading || s.checking || s.sign_in is .Waiting | .Finishing || s.keys is .Reading || (s.search is .Some(q) && q.waiting.len() > 0) || (s.details is .Some(d) && d.copied != "") { 100 } else { 2000 }), .Tick) }
 }
 
 priv fn scroll(mut r: ui.app.Runner<ui.app.Main, Msg>, mut s: State) {

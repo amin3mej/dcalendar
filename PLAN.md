@@ -25,7 +25,7 @@ The Mac week view works, light or dark as the Mac is, with real Google calendars
 - Shapes drawn with `canvas` need `in_mode(rgb(NAME), s.light)`, because Blood stores their colors in another form.
 - Blood only wraps text, so the app shortens a long title itself.
 - Blood keeps its Keychain service off workers, so `keychain.blood` declares the same C functions itself.
-- Blood cannot add an item to the macOS app menu, so `menu.m` adds "Settings…" to the menu that Blood makes. Look at [issue 4132](https://github.com/anomalyco/blood/issues/4132) with each new version of Blood.
+- Blood cannot add an item to the macOS app menu, so `menu.m` adds ours to the menu that Blood makes. Look at [issue 4132](https://github.com/anomalyco/blood/issues/4132) with each new version of Blood.
 - Single letters do not work as keys with a keyboard layout without these letters. Add the other letters in `shortcuts.blood` if that gets in the way.
 - Only the first nine calendars, in the order of the panel, have a key.
 - A key that is held down repeats, because Blood does not tell the app about it. Only Command-J waits: two seconds without a press for the same call.

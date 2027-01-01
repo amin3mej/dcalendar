@@ -10,9 +10,8 @@ void dcalendar_menu_fake(void) {
     NSApp.mainMenu = bar;
 }
 
-void dcalendar_menu_pick(void) {
-    NSMenu *app = NSApp.mainMenu.itemArray.firstObject.submenu;
-    [app performActionForItemAtIndex:[app indexOfItemWithTitle:@"Settings…"]];
+void dcalendar_menu_pick(int32_t item) {
+    [NSApp.mainMenu.itemArray.firstObject.submenu performActionForItemAtIndex:item];
 }
 
 void dcalendar_menu_press(void) {

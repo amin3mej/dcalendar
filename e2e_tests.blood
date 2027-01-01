@@ -608,3 +608,38 @@ test "a new version waits for a sign-in, a running save and Undo, and restarts o
         a.done()
     }
 }
+
+test "Check for Updates looks at once, answers below every other message, and installs nothing" {
+    provide { std.sys.Host } {
+        let a = App.new("2027-01-06T09:20:00Z")?
+        a.write("updates", "rare")
+        a.signed_in_as(["ana", "ben"])
+        for name in ["ana", "ben"] { a.account(name, WORK) }
+        a.start()
+        a.sees("Mini month and calendars")
+        a.loses("Loading this week")
+        a.tell("Check for Updates…")
+        a.sees("Dcalendar 0.9.0 is the newest version.")
+        a.loses("is the newest version")
+        a.tell("Settings")
+        a.tell("Remove ben@example.com")
+        a.sees("Removed ben@example.com.")
+        a.tell("Check for Updates…")
+        a.settle()
+        a.must(a.shows("Removed ben@example.com.") && !a.shows("is the newest version"), "the answer does not hide Undo")
+        a.tell("Undo")
+        a.sees("is the newest version")
+        a.write("offer", "0.10.0")
+        a.settle()
+        a.must(!a.shows("is ready"), "the next look by itself is far away")
+        a.tell("Check for Updates…")
+        a.sees("Dcalendar 0.10.0 is ready.")
+        a.must(!a.shows("is the newest version"), "the old answer is gone")
+        a.tell("Check for Updates…")
+        a.settle()
+        a.must(a.shows("Dcalendar 0.10.0 is ready.") && a.read("replaced") == "", "a second check changes nothing and installs nothing")
+        a.write("order", "Restart")
+        a.gives("replaced", "0.10.0")
+        a.done()
+    }
+}
