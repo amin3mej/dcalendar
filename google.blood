@@ -28,7 +28,7 @@ pub struct Event {
     link: str = "", kind: Kind = .Plain
     all_day: bool = false
     id: str = "", place: str = "", notes: str = "", guests: Vec<Guest> = [], series: str = ""
-    declined: bool = false
+    declined: bool = false, answer: Answer = .Yes
     etag: str = "", simple: bool = false, creator: str = ""
     whole: bool = false, untitled: bool = false, formatted: bool = false, raw: str = ""
     began: str = "", ended: str = "", began_zone: str = "", ended_zone: str = ""
@@ -270,6 +270,7 @@ priv fn event_of(item: EventItem, cal: u64, first: i64, simple: bool = false) ->
         id: item.id.clone(), place: item.location.trim(), notes: plain(item.description)
         guests: item.attendees.filter({ a => !a.resource }).map({ a => guest_of(a) }), series: item.recurring_event_id.clone()
         declined: item.attendees.any({ a => a.me && a.response_status == "declined" })
+        answer: if item.attendees.find_index({ a => a.me }) is .Some(i) { answer_from(item.attendees[i].response_status) } else { .Yes }
         etag: item.etag.clone(), creator: item.creator.email.clone()
         simple
         whole, untitled: item.summary == "", formatted: item.description.contains("<"), raw: item.description.clone()
@@ -283,7 +284,7 @@ priv fn guest_of(a: Attendee) -> Guest {
     let written = one_line(a.display_name)
     let named = !a.me && written != "" && std.text.lower(written) != std.text.lower(address)
     let name = if a.me { "You" } else if named { written } else if address != "" { address.clone() } else { "Unnamed guest" }
-    Guest { name, address, named, answer: match a.response_status { "accepted" => .Yes, "declined" => .No, "tentative" => .Maybe, _ => .Waiting } }
+    Guest { name, address, named, answer: answer_from(a.response_status) }
 }
 
 priv fn call_link(item: EventItem) -> str {

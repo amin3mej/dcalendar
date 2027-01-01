@@ -197,7 +197,7 @@ priv fn all_day(s: State, events: Vec<Event>, mut v: ui.View<Msg>) {
             let card = if e.id == GHOST { ui.StyleId.none() } else { whole_day_style(e, c, 11.0, mut v) }
             let w = (last - first).to_f32() * day_w - 8.5
             let birthday = e.kind is .Birthday
-            let name = fitted(e.title, 13.0, ui.FACE_MEDIUM, w - if birthday || e.declined { 44.0 } else { 22.0 }, mut v)
+            let name = fitted(e.title, 13.0, ui.FACE_MEDIUM, w - if birthday || e.declined || e.answer is .Maybe { 44.0 } else { 22.0 }, mut v)
             v.row_ix(which[k], ui.Box { pad: ui.Insets { left: GUTTER + first.to_f32() * day_w + 3.5, top: 3.0 + places[k].0.to_f32() * 26.0, right: 0.0, bottom: 0.0 } }) { mut v =>
                 v.row("event", ui.Box { w: fixed(w), h: fixed(24.0), align: .Center, gap: 7.0, style: card }) { mut v =>
                     v.on_click(.Details { id: e.id.clone(), day: 0 })
@@ -226,8 +226,7 @@ priv fn event(e: Event, w: f32, drop: f32, len: i64, now: i64, today: bool, tigh
     if len < 15 { return tiny(e, c, w, drop, len, mut v) }
     let h = y_of(len) - 1.0
     let short = len <= 30
-    let card = v.style(ui.Style { radius: if len < 30 { 4.0 } else { 6.0 }, bg: .Some(rgb(c.fill)), clip_children: true })
-    let bar = v.style(ui.Style { radius: 1.5, bg: .Some(rgb(if e.id == DRAFT { c.fill } else { c.bar })) })
+    let card = v.style(outline(e, c, ui.Style { radius: if len < 30 { 4.0 } else { 6.0 }, bg: .Some(rgb(c.fill)), clip_children: true }))
     let time = v.style(font(if short { 11.0 } else { 12.5 }, ui.FACE_TABULAR_MONO, c.time))
     let range = if e.id == DRAFT { length(e.end - e.start) } else { "${clock(e.start)}–${clock(e.end)}" }
     let join: f32 = if e.link == "" || e.declined || !today || past || len < 25 { 0.0 } else if tight { 20.0 } else if short || w < 170.0 { 42.0 } else { 62.0 }
@@ -235,7 +234,7 @@ priv fn event(e: Event, w: f32, drop: f32, len: i64, now: i64, today: bool, tigh
     let room = w - 20.5 - if below { 0.0 } else { join }
     v.row("card", ui.Box { h: fixed(h), align: .Center, style: card, pad: ui.Insets { left: 3.5, top: 0.0, right: 8.0, bottom: 0.0 } }) { mut v =>
         v.describe_label(told(e, "${e.title}, ${range}"))
-        v.rect("bar", ui.Box { w: fixed(3.0), h: fixed(h - if short { 5.0 } else { 10.0 }), style: bar })
+        answer_bar(e, if e.id == DRAFT { c.fill } else { c.bar }, 3.0, h - if short { 5.0 } else { 10.0 }, 1.5, mut v)
         v.spacer("g", fixed(6.0), fixed(1.0))
         if short {
             let small = ui.Font.sized(11.0, ui.FACE_TABULAR_MONO)
@@ -262,14 +261,13 @@ priv fn event(e: Event, w: f32, drop: f32, len: i64, now: i64, today: bool, tigh
 }
 
 priv fn tiny(e: Event, c: Ink, w: f32, drop: f32, len: i64, mut v: ui.View<Msg>) {
-    let strip = v.style(ui.Style { radius: 1.0, bg: .Some(rgb(c.fill)) })
-    let bar = v.style(ui.Style { radius: 1.0, bg: .Some(rgb(c.bar)) })
-    let h = std.num.max(y_of(len) - 1.0, 2.0)
+    let strip = v.style(outline(e, c, ui.Style { radius: 1.0, bg: .Some(rgb(c.fill)) }))
+    let h = if e.waits() { 12.0 } else { std.num.max(y_of(len) - 1.0, 2.0) }
     v.stack("card", ui.Box { h: fixed(12.0) }) { mut v =>
         v.describe_label(told(e, "${e.title}, ${clock(e.start)}–${clock(e.end)}"))
         v.stack("strip", ui.Box { pad: ui.Insets { left: 0.0, top: std.num.min(drop, 12.0 - h), right: 0.0, bottom: 0.0 } }) { mut v =>
             v.rect("fill", ui.Box { h: fixed(h), style: strip })
-            v.rect("bar", ui.Box { w: fixed(6.5), h: fixed(h), style: bar })
+            answer_bar(e, c.bar, 6.5, h, 1.0, mut v)
         }
         v.row("line", ui.Box { h: fixed(12.0) }) { mut v =>
             v.spacer("g", fixed(12.5), fixed(1.0))
