@@ -266,7 +266,7 @@ run_case() {
             expect whole "$updates/0.10.0"
             expect [ ! -e "$updates/download" ]
             echo "net-repair: a damaged 0.10.0 in the folder was replaced and offered" ;;
-        net-changed|net-adhoc|net-stranger|net-label|net-hostile|net-huge|net-cut|net-missing|net-none)
+        net-changed|net-adhoc|net-stranger|net-label|net-hostile|net-huge|net-nested|net-cut|net-missing|net-none)
             sign_as_github "$new"
             case $1 in
                 net-changed) printf x >> "$new/Contents/Resources/Assets.car" ;;
@@ -279,6 +279,7 @@ run_case() {
             case $1 in
                 net-hostile) echo escaped > "$work/$1.pack/escaped"; tar -czf "$work/web/$1" -C "$work/$1.pack" -s ',^escaped$,../../../escaped,' escaped Dcalendar.app ;;
                 net-huge) mkfile -n 400m "$work/$1.pack/zeros"; tar -czf "$work/web/$1" -C "$work/$1.pack" --no-read-sparse zeros Dcalendar.app; expect [ "$(wc -c < "$work/web/$1")" -lt 100000000 ] ;;
+                net-nested) mkfile -n 400m "$work/$1.pack/zeros"; tar -czf - -C "$work/$1.pack" --no-read-sparse zeros Dcalendar.app | gzip -c > "$work/web/$1"; expect [ "$(gunzip -c "$work/web/$1" | wc -c)" -lt 300000000 ] ;;
                 net-missing|net-none) ;;
                 *) tar -czf "$work/web/$1" -C "$work/$1.pack" Dcalendar.app ;;
             esac
@@ -398,7 +399,7 @@ run_case() {
 }
 
 jobs=
-for name in ${*:-sample good changed adhoc forged older equal link renamed crash hang cut-before cut-after release-during-restart full-before full-crash full-good net-good net-changed net-adhoc net-stranger net-label net-hostile net-cut net-missing net-none net-slow net-repair net-huge}; do
+for name in ${*:-sample good changed adhoc forged older equal link renamed crash hang cut-before cut-after release-during-restart full-before full-crash full-good net-good net-changed net-adhoc net-stranger net-label net-hostile net-cut net-missing net-none net-slow net-repair net-huge net-nested}; do
     (run_case $name) & jobs="$jobs $!"
 done
 failed=0

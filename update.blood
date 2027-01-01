@@ -10,7 +10,7 @@ priv const UNREACHED: str = "?"
 priv const ANSWER_S: i64 = 30
 priv const DOWNLOAD_S: i64 = 900
 priv const LARGEST: str = "200000000"
-priv const UNPACK: str = r#"[ "$(/usr/bin/gunzip -c "$1" | /usr/bin/head -c 300000001 | /usr/bin/wc -c)" -le 300000000 ] && exec /usr/bin/tar -xzf "$1" -C "$2""#
+priv const UNPACK: str = r#"[ "$(/usr/bin/tar -cf - "@$1" | /usr/bin/head -c 300000001 | /usr/bin/wc -c)" -le 300000000 ] && exec /usr/bin/tar -xzf "$1" -C "$2""#
 
 pub const RELEASES: str = "https://github.com/amin3mej/dcalendar/releases"
 pub const GITHUB: str = r#"identifier "dev.djawadi.dcalendar" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] /* exists */ and certificate leaf[field.1.2.840.113635.100.6.1.13] /* exists */ and certificate leaf[subject.OU] = "63L4VWD38K""#
