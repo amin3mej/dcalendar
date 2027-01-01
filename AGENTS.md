@@ -65,7 +65,7 @@ scripts/check-release  # proves `scripts/release` with a local copy of the repos
 ## Rules
 - Use the `ponytail` skill for every change and `ponytail-review` for every review.
 - Every task is its own branch and pull request. Never push to `main`. Use the skills `file-pr`, `babysit-pr`, `leaving-pr-comments` and `takeover`.
-- Never start the live app, because macOS then asks the owner for a password. Use `--sample` together with `--headless-render`: without it a real window opens, also with `--help`. Do not take over the owner's screen, mouse or keyboard.
+- Never start, restart or replace the owner's installed app. Test windows may open without asking, when they show only sample data, use no real login, never ask for a password and are closed afterwards: always start a build with `--sample`, also for `--help`. Do not take over the owner's mouse or keyboard.
 - Run `scripts/check` once before you push. Do not repeat checks that passed.
 - A script deletes only what it made itself. Keep the answer of `mktemp` in its own line and check it before `cd` or a `trap`: in `/bin/sh`, `cd ""` stays in the checkout.
 - Never switch off a check or a rule to make it pass. Ask the owner.
