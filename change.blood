@@ -4,7 +4,7 @@ pub struct Change {
     act: Act, email: str, calendar: str, event: Event
     draft: Option<Draft> = .None, old: Option<Event> = .None
     undoes: bool = false, again: bool = false, sent: bool = false, lost: bool = false, unsure: str = "", body: str = "", hidden: bool = false
-    scope: Scope = .Unasked, series_etag: str = "", undo: str = "", alone: u64 = 0, seen: str = ""
+    scope: Scope = .Unasked, series_etag: str = "", undo: str = "", alone: u64 = 0, seen: str = "", did: str = "", tries: u64 = 0
 }
 
 @derive(Copy, Eq) pub enum Offer { Nothing, Warning, Undo, SignIn }
@@ -67,7 +67,7 @@ priv fn put_back(mut s: State, c: Change) {
 pub fn reapply(mut s: State) { if s.edit.now.clone() is .Some(c) && !c.hidden { show_result(mut s, c) } }
 
 priv fn back(c: Change) -> Change {
-    let plain = Change { undoes: true, sent: false, draft: .None, body: c.undo.clone(), ..c.clone() }
+    let plain = Change { undoes: true, sent: false, draft: .None, body: c.undo.clone(), did: c.body.clone(), tries: 0, ..c.clone() }
     match c.act {
         .Create | .Restore => Change { act: .Delete, ..plain }
         .Delete => Change { act: .Restore, ..plain }
@@ -294,7 +294,7 @@ pub fn google_answered(mut s: State, move got: Verdict) {
     let .Some(c) = s.edit.now.clone() else { return }
     if !c.sent || c.unsure != "" { return }
     if got is .Ready { etag, body, undo, alone, seen } {
-        let next = Change { sent: false, body: body.clone(), series_etag: etag.clone(), undo: undo.clone(), alone, seen: seen.clone(), ..c }
+        let next = Change { sent: false, body: body.clone(), series_etag: etag.clone(), undo: undo.clone(), alone, seen: seen.clone(), tries: c.tries + 1, ..c }
         if alone > 0 && seen != c.seen { s.edit.now = .None; s.edit.leaving = false; s.ask(Change { body: "", ..next }) } else { s.edit.now = .Some(next) }
         return
     }

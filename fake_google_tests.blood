@@ -1,6 +1,6 @@
 namespace dcalendar
 
-@derive(Copy, Eq) priv enum Trouble { NoConnection, LostAnswer, LateArrival, Status { code: u16 } }
+@derive(Copy, Eq) priv enum Trouble { NoConnection, LostAnswer, LateArrival, NewVersion, Status { code: u16 } }
 
 priv struct Row { calendar: str, id: str, version: u64, doc: std.json.Value }
 
@@ -104,7 +104,13 @@ pub fn World.answer(mut w: World, req: http.ClientRequest) -> (u16, str) {
         return (200, w.rows[made].text())
     }
     if path.ends_with("/instances") { return (200, "{\"items\":[${std.text.join(w.dates(calendar, id).map({ r => r.text() }), ",")}]}") }
-    if id.contains("_") && !w.rows.any({ r => r.calendar == calendar && r.id == id }) { for r in w.dates(calendar, id.split("_")[0]) { if r.id == id { w.rows.push(r.clone()) } } }
+    if id.contains("_") && !w.rows.any({ r => r.calendar == calendar && r.id == id }) {
+        for r in w.dates(calendar, id.split("_")[0]) {
+            if r.id != id { continue }
+            if req.method is .Get { return (200, r.text()) }
+            w.rows.push(r.clone())
+        }
+    }
     let .Some(i) = w.rows.find_index({ r => r.calendar == calendar && r.id == id }) else { return (404, "{}") }
     if req.method is .Get { return (200, w.rows[i].text()) }
     let gone = field_of(w.rows[i].doc, "status") == "cancelled"
@@ -202,6 +208,7 @@ priv layer FakeWorld: Fake {
                     .NoConnection => return .Err(false)
                     .LostAnswer => { let _ = w.answer(req); return .Err(true) }
                     .LateArrival => { w.late.push(req.clone()); return .Err(true) }
+                    .NewVersion => { w.versions += 1; for i in 0..w.rows.len() { w.rows[i].version = w.versions } }
                     .Status { code } => if code != 0 { return .Ok((code, "{}")) }
                 }
             }

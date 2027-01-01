@@ -121,6 +121,13 @@ pub fn own_date_steps(client: Client, a: TestAccount, guest: Option<TestAccount>
     good = tell("a new title for all leaves the own color of a date", has_color(calendar, own, value)?) && good
     let _ = change_now(a, calendar, id, "{${at_body(day, 18, 20)}}")?
     good = tell("a new length for all leaves the own color of a date", has_color(calendar, own, value)?) && good
+    let early = trial_dates(calendar, id, value)?[3].clone()
+    let _ = change_now(a, calendar, early.id, "{${at_body(day + 3, 12, 14)}}")?
+    let _ = change_now(a, calendar, id, "{${at_body(day, 18, 21)}}")?
+    let kept = read_item(calendar, early.id, value)?
+    good = tell("a new length for all leaves the own start of a date", hour_at(kept.start.date_time) - hour_at(early.start.date_time) == -6) && good
+    let _ = change_now(a, calendar, id, "{${at_body(day, 18, 20)}}")?
+    let _ = change_now(a, calendar, early.id, "{${at_body(day + 3, 18, 20)}}")?
     let hue = asked_by_app(a, calendar, trial_dates(calendar, id, value)?[0], .Update, 0, 60, .All) ?? return false
     let _ = finish_app(client, mut hue, mut token)
     good = tell("the app: asks before a date loses its own color", hue.edit.question is .Some(q) && q.alone == 1) && good
