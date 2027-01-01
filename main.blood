@@ -2,6 +2,7 @@ namespace dcalendar
 
 priv enum News {
     Visit { attempt: u64, url: str }
+    Answered { attempt: u64 }
     SignedIn { attempt: u64, got: Result<Login, Problem> }
     Loaded { id: u64, first: i64, got: Result<Loaded, Problem> }
     Keys { got: Result<Vec<Login>, Keys> }
@@ -66,18 +67,17 @@ priv fn live(fakes: bool) -> u8 needs { ui.WindowHost, ui.desktop.Host, Look, Sa
         let r = ui.app.Runner.open<ui.app.Main, Msg>()
         defer r.close()
         let zone: Option<(str, i64)> = .None
-        let told = ""
+        let outside = Outside {}
         tell_time(mut s, mut zone)
         look(r, mut s)
         while r.next(mut s, shell, |_, s, mut v| { draw(s, mut v) }, on) {
             look(r, mut s)
-            while news.try_recv() is .Ok(item) {
+            while outside.step is .Idle && news.try_recv() is .Ok(item) {
                 match move item {
-                    .Visit { attempt, url } => if attempt == s.attempt && (try ui.desktop.open_url(url)) is .Err(_) {
-                        let _ = signs.send(0)
-                        s.attempt = 0
-                        s.sign_in = .Failed { why: "Could not open your browser." }
+                    .Visit { attempt, url } => if fakes { provide { FileClipboard } { visit(mut s, attempt, url, signs) } } else {
+                        provide { MacClipboard(r.window_handle(ui.app.MAIN)) } { visit(mut s, attempt, url, signs) }
                     }
+                    .Answered { attempt } => answered(mut s, attempt)
                     .SignedIn { attempt, got } => signed_in(mut s, attempt, move got)
                     .Loaded { id, first, got } => arrived(mut s, id, first, now_s(), move got)
                     .Keys { got } => keys_read(mut s, got)
@@ -100,6 +100,7 @@ priv fn live(fakes: bool) -> u8 needs { ui.WindowHost, ui.desktop.Host, Look, Sa
                     }
                 }
             }
+            forget_copied(mut s, std.sys.Clock.now())
             tell_time(mut s, mut zone)
             if next_load(s, now_s()) is .Some(i) {
                 s.loading = true
@@ -111,7 +112,7 @@ priv fn live(fakes: bool) -> u8 needs { ui.WindowHost, ui.desktop.Host, Look, Sa
             r.invalidate(ui.app.MAIN)
             follow(mut r, mut s)
             scroll(mut r, mut s)
-            if fakes { from_outside(mut r, mut told) }
+            if fakes { from_outside(mut r, mut outside) }
         }
         let failed = r.has_open_error(ui.app.MAIN)
         loads.close()
@@ -140,6 +141,19 @@ priv fn look(r: ui.app.Runner<ui.app.Main, Msg>, mut s: State) needs { Look } {
     s.light = Look.light() == 1
 }
 
+priv fn visit(mut s: State, attempt: u64, url: str, signs: std.sync.Channel<u64>) needs { ui.desktop.Host, Clipboard, std.sys.Clock } {
+    if attempt != s.attempt { return }
+    let browser = s.way is .Browser
+    let ok = if browser { (try ui.desktop.open_url(url)).is_ok() } else { Clipboard.write(url) }
+    if ok {
+        if !browser { s.way = .Copied; s.copied_ns = std.sys.Clock.now() }
+        return
+    }
+    let _ = signs.send(0)
+    s.attempt = 0
+    s.sign_in = .Failed { why: if browser { "Could not open your browser." } else { "macOS did not copy the sign-in link." } }
+}
+
 priv fn load_worker(file: str, loads: std.sync.Channel<Load>, news: std.sync.Channel<News>) needs { http.Client, std.sys.Clock, std.sys.Fs } {
     let tokens: Map<u64, Option<Token>> = Map.new()
     while true {
@@ -156,7 +170,7 @@ priv fn sign_worker(file: str, signs: std.sync.Channel<u64>, news: std.sync.Chan
         let attempt = signs.recv() catch { std.sync.ChannelClosed {} => return }
         if attempt == 0 { continue }
         let got: Result<Login, Problem> = try {
-            .Ok(run_sign_in(read_client(file)?, { url => let _ = news.send(.Visit { attempt, url: url.clone() }) }, { => !(signs.try_recv() is .Err(.Empty)) })?)
+            .Ok(run_sign_in(read_client(file)?, { url => let _ = news.send(.Visit { attempt, url: url.clone() }) }, { => let _ = news.send(.Answered { attempt }) }, { => !(signs.try_recv() is .Err(.Empty)) })?)
         } catch { p => .Err(p) }
         let _ = news.send(.SignedIn { attempt, got })
     }
@@ -202,7 +216,7 @@ priv fn shell(s: State, mut sh: ui.app.Shell<ui.app.Main, Msg>) {
         theme: if s.light { .Light } else { .Dark }
     })
     sh.traffic_light_inset(ui.TrafficLightInset { start: 21.0, top: 24.0 })
-    if !s.sample { sh.every("tick", std.time.millis(if s.loading || s.sign_in is .Waiting || s.keys is .Reading { 100 } else { 2000 }), .Tick) }
+    if !s.sample { sh.every("tick", std.time.millis(if s.loading || s.sign_in is .Waiting | .Finishing || s.keys is .Reading { 100 } else { 2000 }), .Tick) }
 }
 
 priv fn scroll(mut r: ui.app.Runner<ui.app.Main, Msg>, mut s: State) {

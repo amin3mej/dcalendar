@@ -2,6 +2,7 @@ namespace dcalendar.contrast
 
 priv const WORDS: f64 = 4.5
 priv const ICONS: f64 = 3.0
+priv const GOOGLE: u64 = 60
 
 pub const COLORS: [(str, dcalendar.Paint); 27] = [
     ("GRID", dcalendar.GRID)
@@ -41,7 +42,7 @@ pub const WORDS_ON: [(str, str); 14] = [
     ("CONTROL", "TEXT TEXT_2")
     ("PILL", "TEXT TEXT_2")
     ("OPEN", "OPEN_ICON")
-    ("TRACK", "TEXT TEXT_2 HOUR")
+    ("TRACK", "TEXT TEXT_2 HOUR LINK")
     ("SELECTED", "TEXT")
     ("HOVER", "TEXT SOFT")
     ("CHOSEN", "TEXT")
@@ -130,8 +131,9 @@ pub fn main() -> u8 {
             let name = line.split(":")[0].replace("pub const ", "")
             if color(name) is .None { bad.push("${name}: scripts/contrast.blood does not know this color yet") }
         }
-        let google = colors_in(theme)
-        if google.len() < 40 { bad.push("theme.blood: the Google colors were not found") }
+        let parts = theme.split("pub fn todays_google_color")
+        let google = colors_in(parts[parts.len() - 1])
+        if parts.len() != 2 || google.len() != GOOGLE { bad.push("theme.blood: found ${google.len()} Google colors, expected ${GOOGLE}") }
         for one in google { event(one, mut bad) }
         for i in 0..4096u32 { event(((i >> 8) * 17 << 16) | ((i >> 4 & 15) * 17 << 8) | ((i & 15) * 17), mut bad) }
         for line in bad { std.sys.Stdio.eprintln(line) }

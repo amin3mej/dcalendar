@@ -52,7 +52,7 @@ pub fn scene(name: str) -> State {
     let s = sample()
     match name {
         "details" => { s.details = .Some(Details { id: id_of(s, "Product sync"), day: 2 }); return s }
-        "busy" | "details-long" | "details-all-day" | "panel" | "start" | "waiting" | "offline" | "unloaded" | "signed-out" | "settings" | "settings-removed" | "settings-empty" | "settings-many" | "unreadable" => ()
+        "busy" | "details-long" | "details-all-day" | "panel" | "start" | "waiting" | "offline" | "unloaded" | "signed-out" | "settings" | "settings-removed" | "settings-empty" | "settings-many" | "settings-copied" | "unreadable" => ()
         _ => return s
     }
     let first = s.first()
@@ -60,12 +60,13 @@ pub fn scene(name: str) -> State {
     for e in BUSY { events.push(e.clone()) }
     s.accounts[0].weeks.insert(first, with_details(move events))
     match name {
-        "panel" | "settings" | "settings-removed" => {
+        "panel" | "settings" | "settings-removed" | "settings-copied" => {
             s.panel = name == "panel"
             s.settings = !s.panel
             s.now_min = 640
             let b = Account { id: 2, login: Login { email: "second@example.com", refresh: "" }, calendars: [Calendar { id: "club", name: "Running club of the whole neighborhood", color: 0xF6BF26 }, Calendar { id: "holidays", name: "Holidays", color: 0x616161, shown: false }] }
             b.weeks.insert(first, [])
+            if name == "settings-copied" { s.sample = false; s.sign_in = .Waiting; s.way = .Copied }
             if name == "settings-removed" { s.sample = false; s.removed.push((1, move b)); return s }
             s.accounts.push(move b)
         }
