@@ -4,7 +4,7 @@
 The Mac week view works, light or dark as the Mac is, with real Google calendars, from more than one account. The month view and the mini month work too. Settings adds and removes accounts and remembers which calendars you show. Search finds events in every account. Keys work in the week and in the month, and holding Command shows them. Day and create are drawn but do nothing yet.
 
 ## Next
-1. Event details, create, edit, move, Undo, with the keys C and Command-Z. Edit also adds "Repeats" and the reminder to the details.
+1. Event details, create, edit, move, Undo, with the key Command-Z. Edit also adds "Repeats" and the reminder to the details.
 2. iPhone.
 
 ## Known limits

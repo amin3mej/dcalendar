@@ -151,16 +151,29 @@ test "no key acts while the owner types, or behind search, Settings or the detai
     }
 }
 
-test "every other key leaves another week alone behind search, Settings and the details" {
-    provide { std.sys.Host } {
-        let a = keyboard([])?
-        a.tell("right")
-        for title in ["Offsite, 09:00–10:00", "Yoga, 09:00–10:00", "Match, 19:00–20:00"] { a.sees(title) }
-        a.loses("Loading this")
-        let keys = ["type g", "type G", "type t", "type m", "left", "right", "option command 1", "option command 2", "option command 3", "type /", "command ,"].to_vec()
-        a.keeps_still(keys, "Offsite, 09:00–10:00", ["Next week", "Offsite, 09:00–10:00", "Yoga, 09:00–10:00", "Match, 19:00–20:00"])
-        a.done()
-    }
+priv fn leaves_another_week_alone(keys: Vec<str>) needs { std.sys.Host } fails { std.sys.IoError } {
+    let a = keyboard([])?
+    a.tell("right")
+    for title in ["Offsite, 09:00–10:00", "Yoga, 09:00–10:00", "Match, 19:00–20:00"] { a.sees(title) }
+    a.loses("Loading this")
+    a.keeps_still(keys, "Offsite, 09:00–10:00", ["Next week", "Offsite, 09:00–10:00", "Yoga, 09:00–10:00", "Match, 19:00–20:00"])
+    a.done()
+}
+
+test "G, Command-comma and / leave another week alone behind search, Settings and the details" {
+    provide { std.sys.Host } { leaves_another_week_alone(["type g", "type G", "command ,", "type /"])? }
+}
+
+test "T and M leave another week alone behind search, Settings and the details" {
+    provide { std.sys.Host } { leaves_another_week_alone(["type t", "type m"])? }
+}
+
+test "the arrow keys leave another week alone behind search, Settings and the details" {
+    provide { std.sys.Host } { leaves_another_week_alone(["left", "right"])? }
+}
+
+test "the keys of the calendars leave another week alone behind search, Settings and the details" {
+    provide { std.sys.Host } { leaves_another_week_alone(["option command 1", "option command 2", "option command 3"])? }
 }
 
 priv const NO_CALL: [str; 7] = ["G", "←", "T", "→", "W", "M", "/"]
