@@ -55,7 +55,7 @@ pub fn scene(name: str) -> State {
     if news_scene(name) is .Some(news) { return news.clone() }
     let s = sample()
     match name {
-        "create" | "create-more" | "create-month" | "create-calendars" | "create-days" | "create-failed" | "create-clock" => { draft_scene(mut s, name); return s }
+        "create" | "create-more" | "create-month" | "create-calendars" | "create-days" | "create-failed" | "create-clock" | "create-old-login" => { s.accounts[0].reads_only = name == "create-old-login"; draft_scene(mut s, name); return s }
         "edit-month" => if changeable(s, id_of(s, "Dinner with parents"), s.first()) is .Some(c) {
             s.look_at(.Month)
             s.edit.draft = .Some(draft_of(c))

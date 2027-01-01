@@ -22,6 +22,7 @@ The Mac week view works, light or dark as the Mac is, with real Google calendars
 - Notes are one line in the form. Notes with more lines or with formatting can only be changed in Google Calendar.
 - An event cannot change to another calendar. Google documents no check of the version for that.
 - Dragging works in the week, not in the month. For another week, use Edit.
+- For an event of a day or longer, the form does not show the last day, and a new end time stays on that last day. Drag the edge in the week to make it shorter.
 - While you drag in the grid, it does not scroll by itself.
 - Changing "this and all following" events of a repeated event is left out. Google needs two separate changes for it.
 - Tinted and clear Dock icons show as light or dark. Draw them when the owner uses that style.
@@ -52,12 +53,18 @@ The Mac week view works, light or dark as the Mac is, with real Google calendars
 - Updates are refused when Apple gives the developer certificate another name. An agent then installs once by hand.
 - A message that Google signed an account out comes before a new version, so the new version waits until the owner signs in again.
 - What is new waits for a quiet moment, so without a connection it opens only when Google answers again.
+- A release on GitHub with a wrong signature is never offered, but the app downloads it again every hour, about 12 MB, until a good one replaces it.
+- After the first version from GitHub is installed, the app refuses versions signed on a Mac. When downloads fail then, an agent puts the app from the GitHub release into the update folder, under its version number.
+- Versions from GitHub are not notarized by Apple. The app's own updates don't need it. A download with a browser, for a second Mac, does.
 - A later version cannot correct a line about an older one, because the lines are in the git tags.
 - On GitHub, a pull request that changes only documents skips the `app` check, and such a push to `main` starts no check.
 
 ## Google
 - The Google client file is never in the repository. Google forbids it for public code, and nobody needs it to build the app.
 - Google only allows "In production" with a public home page, a privacy page and their domain on the Branding page. Ours are https://calendar.djawadi.dev/ and https://calendar.djawadi.dev/privacy. The text of the privacy page is in `PRIVACY.md`. Keep it true when the app changes what it does with Google data. Google wants the privacy page on the same domain as the home page, so its link there stays on our domain, and that page only leads to `PRIVACY.md`. If the app is ever to be verified, the full text must come back to the domain first.
+- At sign-in the app asks for the whole calendar (`auth/calendar`, required) and for three read permissions for names (optional). The whole calendar covers every planned feature, so no new sign-in comes later. It also allows to share and delete calendars. The app never does that: every change goes through `request` in `write.blood`, which only knows the addresses of events, and the end-to-end tests fail on any other one.
+- Logins from 0.7.0 have `calendar.calendarlist.readonly` and `calendar.events`. Ask them for a new sign-in only when a feature needs more, like colors, free times or settings.
+- Google has no field for the order of calendars. The app has to keep an own order on the Mac.
 - Names of guests come from the People API, with `contacts.readonly` (own contacts), `contacts.other.readonly` (people the owner wrote with) and `directory.readonly` (the company of a work account). No single permission gives all three, and none of them can write.
 - A company's admin decides if other apps may read the directory. When it is off, names come from the contacts only.
 - Always set `sendUpdates` when an event changes. It decides whether guests get an email.

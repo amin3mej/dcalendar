@@ -207,6 +207,22 @@ echo "0.4.4 Fourth." | cat - "$work/first" > "$work/both-news"
 expect news_in "$work/both-news" 0.4.4
 echo "a version with nothing new has no line, and older news comes from the tags, newest first"
 
+merge Packed 7 "What's new: Packed."
+expect env PACK="$work/pack" scripts/release minor > "$work/log" 2>&1
+expect [ "$(cat "$work/pack/version") $(cat "$work/pack/commit")" = "0.5.0 $(git rev-parse origin/main)" ]
+expect [ "$(tr -s '\n' '|' < "$work/pack/notes")" = "Dcalendar 0.5.0|- #7 Packed|What's new: Packed.|" ]
+expect state "0.4.4 " "v0.3.0 v0.4.0 v0.4.1 v0.4.2 v0.4.3 v0.4.4 "
+mkdir "$work/unpacked"
+tar -xzf "$work/pack/Dcalendar.tar.gz" -C "$work/unpacked"
+expect codesign --verify --deep --strict "$work/unpacked/Dcalendar.app"
+expect [ "$(plutil -extract CFBundleShortVersionString raw "$work/unpacked/Dcalendar.app/Contents/Info.plist")" = 0.5.0 ]
+expect tidy
+touch "$work/check-fails"
+if PACK="$work/pack2" scripts/release minor > "$work/log" 2>&1; then echo "FAILED: a failed check was packed" >&2; exit 1; fi
+expect [ ! -e "$work/pack2" ]
+rm "$work/check-fails"
+echo "packed for GitHub: the checked app with its number, commit and news, nothing is tagged or offered"
+
 merge Fifth 5
 echo 'echo ready >> "$work/both"; n=0; while [ "$(wc -l < "$work/both")" -lt 2 ] && [ $n -lt 100 ]; do n=$((n + 1)); sleep 0.1; done' > "$work/during"
 scripts/release patch "$installed" "$updates" > "$work/one" 2>&1 & one=$!

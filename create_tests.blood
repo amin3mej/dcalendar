@@ -480,6 +480,20 @@ test "a click on an empty day of the month creates a timed event there" {
     }
 }
 
+test "a strange calendar name never turns a change of an event into a change of a calendar" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = start()
+            defer d.r.close()
+            d.s.accounts[0].calendars[0].id = ".."
+            d.coffee()
+            d.save()
+            sent("nothing", [])
+            assert d.says("Not saved.")
+        } }
+    }
+}
+
 test "with an old login everything stays readable, nothing is sent, and the app asks for a new sign-in" {
     provide { std.sys.Host, ui.WindowHost } {
         provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
@@ -487,8 +501,18 @@ test "with an old login everything stays readable, nothing is sent, and the app 
             Fake.permission("${SCOPE_CALENDARS} https://www.googleapis.com/auth/calendar.events.readonly")
             let d = start()
             defer d.r.close()
-            assert d.shows("Gym, 18:00–19:00")
-            d.coffee()
+            assert d.shows("Gym, 18:00–19:00") && !d.says("Sign in")
+            d.pull(3, 965, 965)
+            assert d.shows("Sign in once more to create events.") && d.shows("Sign in")
+            d.write_text("Coffee with Sam")
+            d.click("Sign in")
+            on(mut d.s, .Cancel, mut ui.Cmds<Msg>.new())
+            d.settle()
+            assert d.shows("Sign in without names") && !d.shows("Open")
+            d.click("Today")
+            d.click("Open")
+            assert d.s.edit.draft is .Some(x) && x.title == "Coffee with Sam" && d.shows("Sign in once more to create events.")
+            d.type_key(ui.engine.HOST_KEY_ENTER)
             d.save()
             sent("nothing", [])
             assert d.says("Sign in once more") && d.s.edit.draft is .Some(x) && x.title == "Coffee with Sam"
@@ -497,6 +521,11 @@ test "with an old login everything stays readable, nothing is sent, and the app 
             d.save()
             sent("still nothing", [])
             assert d.shows("Gym, 18:00–19:00") && d.says("“Gym” is not deleted. Sign in once more")
+            d.s.edit.now_s += 20
+            let_undo_end(mut d.s)
+            d.click("Gym, 18:00–19:00")
+            d.click("Edit")
+            assert edit_line(d.s) is .Some((line, _, _)) && line == "Sign in once more to change events."
             d.click("Sign in")
             assert d.s.sign_in is .Waiting
         } }
