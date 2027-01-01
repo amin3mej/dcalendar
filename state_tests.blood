@@ -36,7 +36,7 @@ test "events stay after a problem, and hidden calendars stay hidden after an ans
     arrived(mut s, 1, s.first(), 0, .Err(.Offline))
     assert visible(s).len() == 13
     let mine = s.accounts[0].calendars.clone()
-    s.accounts[0].calendars[1].shown = false
+    act(mut s, .Show { account: 0, cal: 1 })
     arrived(mut s, 1, s.first() + 7, 0, .Ok(Loaded { calendars: mine.clone(), events: [] }))
     assert !s.accounts[0].calendars[1].shown && s.accounts[0].weeks.len() == 2
     // Without the first calendar, the positions in the older weeks are wrong.
@@ -102,12 +102,12 @@ test "nothing is saved before the saved logins were read" {
     let s = State { keys: .Reading }
     act(mut s, .SignIn)
     assert s.asks.len() == 0
-    keys_read(mut s, .None)
+    keys_read(mut s, .Err(.Refused))
     act(mut s, .SignIn)
     assert s.asks.len() == 0 && notice(s) is .Some(n) && n.2 == .Keys
     act(mut s, .Keys)
     assert s.asks == [Ask.ReadKeys]
-    keys_read(mut s, .Some([login("a@example.com", "1")]))
+    keys_read(mut s, .Ok([login("a@example.com", "1")]))
     act(mut s, .SignIn)
     assert s.accounts.len() == 1 && s.asks.len() == 2
 }
@@ -140,7 +140,7 @@ test "a cancelled or older sign-in adds nothing" {
 
 test "a late answer to an old login does not touch the new one" {
     let s = State {}
-    keys_read(mut s, .Some([login("a@example.com", "1")]))
+    keys_read(mut s, .Ok([login("a@example.com", "1")]))
     let old = s.accounts[0].id
     s.loading = true
     act(mut s, .SignIn)
@@ -151,7 +151,7 @@ test "a late answer to an old login does not touch the new one" {
 
 test "an account that keeps failing does not hold back the others" {
     let s = State {}
-    keys_read(mut s, .Some([login("slow@example.com", "1"), login("b@example.com", "2")]))
+    keys_read(mut s, .Ok([login("slow@example.com", "1"), login("b@example.com", "2")]))
     assert next_load(s, 1000) == .Some(0)
     s.accounts[0].asked = s.first()
     s.loading = true

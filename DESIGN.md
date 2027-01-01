@@ -66,8 +66,9 @@ Red is only for now and today. Never use it as a button color.
 - **Event without guests:** saved at once, with Undo.
 - **Event with guests:** nothing is sent until "Send to 4 guests" is pressed. Until then the old time still counts. This comes from the iPhone design and also applies on Mac.
 - **Details and create:** a popover that points to its event on Mac, a bottom sheet on iPhone.
-- **Shortcuts (Mac):** hold Command to see them. D, W, M for views, T for today, arrows for previous and next, C to create, / to search, G for the mini month, Command-J to join, Command-Z to undo.
+- **Shortcuts (Mac):** hold Command to see them. D, W, M for views, T for today, arrows for previous and next, C to create, / to search, G for the mini month, Command-J to join, Command-Z to undo, Command-comma for settings.
 - **Hover** never opens anything and never moves anything.
+- **Settings (Mac):** a panel in the middle of the window over a dark layer, 480 pt wide, opened by the gear. Escape, the X or a click outside closes it. It has one card per Google account: email, status, Sign in when Google signed it out, Remove, and a checkbox per calendar. A long list scrolls inside the panel. Remove works at once and offers Undo in the line at the bottom. There are no other settings.
 
 ## 7. Different on purpose
 | | Mac | iPhone |
@@ -85,4 +86,4 @@ Red is only for now and today. Never use it as a button color.
 - Where no number is possible (Finder, app switcher, iPhone), a circle with the same cut.
 
 ## 9. Not designed yet
-Ask the owner before inventing these: Google sign-in and account list, settings, search results, Mac Day view, no internet, sync errors, an empty week, an invitation you have not answered on Mac, and overlapping events on Mac.
+Ask the owner before inventing these: Google sign-in, search results, Mac Day view, no internet, sync errors, an empty week, an invitation you have not answered on Mac, and overlapping events on Mac.
