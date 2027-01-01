@@ -349,7 +349,9 @@ priv fn grid(s: State, events: Vec<Event>, mut v: ui.View<Msg>) {
                             let .Some((start, end)) = part_of(events[which[k]], d) else { continue }
                             let (lane, count) = places[k]
                             let w = (day_w - 9.0) / count.to_f32()
-                            v.col_ix(which[k], ui.Box { pad: ui.Insets { left: 4.0 + lane.to_f32() * w, top: y_of(start) + 1.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+                            // The text of a tiny event is 12 pt high and must not fall below midnight.
+                            let top = std.num.min(y_of(start) + 1.0, y_of(1440) - 12.0)
+                            v.col_ix(which[k], ui.Box { pad: ui.Insets { left: 4.0 + lane.to_f32() * w, top, right: 0.0, bottom: 0.0 } }) { mut v =>
                                 let card = w - if lane + 1 < count { 2.0 } else { 0.0 }
                                 v.col("lane", ui.Box { w: fixed(card) }) { mut v => event(events[which[k]], card, end - start, s.now(), today, count > 1, mut v) }
                             }

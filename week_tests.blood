@@ -24,6 +24,15 @@ test "an event is drawn at its true start and length" {
     assert std.f32.abs(standup.h - (y_of(15) - 1.0)) < 0.6
 }
 
+test "a short event just before midnight stays inside the day" {
+    let s = sample()
+    s.accounts[0].weeks.insert(s.first(), [Event { day: 2, start: 1439, end: 1440, title: "Late", cal: 0 }])
+    let scene = opened(s)
+    let .Some(grid) = scene.rect_of(grid_id().child("day")) else { assert false; return }
+    let .Some(late) = scene.rect_of(card(2, 0)) else { assert false; return }
+    assert late.y + late.h <= grid.y + y_of(1440) + 0.1
+}
+
 test "times have two digits" {
     assert clock(570) == "09:30"
     assert clock(1265) == "21:05"

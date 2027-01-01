@@ -22,6 +22,8 @@ pub struct Account {
     calendars: Vec<Calendar> = []
     /// Loaded weeks, by their first day.
     weeks: Map<i64, Vec<Event>> = Map.new()
+    /// Loaded weeks in which a calendar failed, so events can be missing or old.
+    partial: Vec<i64> = []
     problem: Problem = .None
     /// The last week asked for, and when that ended.
     asked: i64 = 0, asked_s: i64 = 0
@@ -32,13 +34,16 @@ pub struct State {
     sample: bool = false
     today: std.time.Date = std.time.Date { year: 1970, month: 1, day: 1 }
     now_min: i64 = 0
-    zone: str = ""
+    /// The short name to show, like "CET", and the place macOS is set to, like "Europe/Amsterdam".
+    zone: str = "", place: str = ""
     /// Weeks from the current one.
     week: i64 = 0
     accounts: Vec<Account> = []
     /// The list of accounts and calendars at the left.
     panel: bool = false
     sign_in: SignIn = .Idle
+    /// A call link the browser did not open.
+    unopened: str = ""
     keys: Keys = .Ready
     /// The last number given to a sign-in or an account.
     ids: u64 = 0
@@ -95,7 +100,7 @@ pub fn heading(first: std.time.Date) -> (str, str) {
 
 /// Minutes until the next shown event today. None when one is running, nothing is left, or an account could still have one.
 pub fn free_min(s: State, events: Vec<Event>) -> Option<i64> {
-    for a in s.accounts { if !(a.problem is .None) || !a.weeks.contains(s.first()) { return .None } }
+    for a in s.accounts { if !(a.problem is .None) || !a.weeks.contains(s.first()) || a.partial.contains(s.first()) { return .None } }
     let now = s.now()
     let next: Option<i64> = .None
     for e in events {
@@ -140,7 +145,8 @@ pub fn due(a: Account, first: i64, now_s: i64) -> bool {
     a.asked != first || now_s - a.asked_s >= (if a.problem is .None { 900 } else { 60 })
 }
 
-/// The account to load next. One that was not asked for this week yet goes first, so a slow account cannot block the others.
+/// The account to load next. One that was not asked for this week yet goes first, so an account that keeps failing cannot hold back the others.
+/// shortcut: one account loads at a time, give each its own worker if several accounts make a week feel slow
 pub fn next_load(s: State, now_s: i64) -> Option<u64> {
     if s.loading { return .None }
     let first = s.first()
@@ -203,7 +209,9 @@ pub fn arrived(mut s: State, id: u64, first: i64, now_s: i64, move got: Result<L
                 }
             }
             // Events point at their calendar by position, so a changed list makes the other weeks useless.
-            if !same { s.accounts[i].weeks.clear() }
+            if !same { s.accounts[i].weeks.clear(); s.accounts[i].partial.clear() }
+            s.accounts[i].partial.retain({ w => w != first })
+            if failed.len() > 0 { s.accounts[i].partial.push(first) }
             s.accounts[i].problem = if failed.len() > 0 { .Google { why: "Could not load “${calendars[failed[0]].name}”." } } else { .None }
             s.accounts[i].calendars = move calendars
             s.accounts[i].weeks.insert(first, move events)
@@ -211,11 +219,17 @@ pub fn arrived(mut s: State, id: u64, first: i64, now_s: i64, move got: Result<L
     }
 }
 
-/// The Mac moved to another time zone: every loaded event has the wrong local time.
-pub fn zone_changed(mut s: State) {
+/// Takes in the place macOS is set to. In another place every loaded event has the wrong local time.
+/// Summer time is not another place: events already have the time of their own day.
+pub fn in_place(mut s: State, place: str) {
+    if place == "" || s.place == place { return }
+    let started = s.place == ""
+    s.place = place.clone()
+    if started { return }
     for i in 0..s.accounts.len() {
         s.accounts[i].id = new_id(mut s)
         s.accounts[i].weeks.clear()
+        s.accounts[i].partial.clear()
         s.accounts[i].asked_s = 0
     }
 }
@@ -223,16 +237,18 @@ pub fn zone_changed(mut s: State) {
 /// The one line at the bottom for everything that is not normal: text, button and what the button does.
 pub fn notice(s: State) -> Option<(str, str, Msg)> {
     if s.sample { return .None }
+    // First, because it is the only way to stop a sign-in.
+    if s.sign_in is .Waiting { return .Some(("Finish the sign-in in your browser.", "Cancel", .Cancel)) }
+    if s.unopened != "" { return .Some(("Your browser did not open the call.", "Try again", .Join { link: s.unopened.clone() })) }
     match s.keys {
         .Reading => return .Some(("Opening your saved logins…", "", .Tick))
         .Refused => return .Some(("macOS did not let Dcalendar read your saved logins.", "Try again", .Keys))
-        .Unsaved => return .Some(("macOS did not save your logins. They are lost when you quit.", "Try again", .Keys))
+        .Unsaved => return .Some(("macOS did not save your accounts. Try again before you quit.", "Try again", .Keys))
         .Ready => ()
     }
     match s.sign_in {
-        .Waiting => return .Some(("Finish the sign-in in your browser.", "Cancel", .Cancel))
         .Failed { why } => return .Some((why.clone(), "Try again", .SignIn))
-        .Idle => ()
+        .Idle | .Waiting => ()
     }
     if s.accounts.len() == 0 { return .Some(("Your calendars are not connected yet.", "Sign in with Google", .SignIn)) }
     let loading = false
@@ -250,6 +266,7 @@ pub fn notice(s: State) -> Option<(str, str, Msg)> {
 }
 
 pub fn on(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {
+    if msg != .Tick { s.unopened = "" }
     match move msg {
         .Today => { s.week = 0; s.to_morning = true }
         .Week(n) => s.week += n

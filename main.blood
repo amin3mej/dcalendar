@@ -54,7 +54,7 @@ priv fn live() -> u8 needs { ui.WindowHost, ui.desktop.Host, Keychain, http.Clie
         let keeper = fork { key_worker(keys, news) }
         let r = ui.app.Runner.open<ui.app.Main, Msg>()
         defer r.close()
-        let zone: Option<(i64, i64)> = .None
+        let zone: Option<(str, i64)> = .None
         tell_time(mut s, mut zone)
         while r.next(mut s, shell, |_, s, mut v| { draw(s, mut v) }, on) {
             while news.try_recv() is .Ok(item) {
@@ -76,7 +76,11 @@ priv fn live() -> u8 needs { ui.WindowHost, ui.desktop.Host, Keychain, http.Clie
                     .Cancel => signs.send(0).is_ok()
                     .ReadKeys => keys.send(.Read).is_ok()
                     .SaveKeys => keys.send(.Save { logins: s.accounts.map({ a => a.login.clone() }) }).is_ok()
-                    .Open { link } => (try ui.desktop.open_url(link)).is_ok()
+                    .Open { link } => {
+                        let ok = (try ui.desktop.open_url(link)).is_ok()
+                        if !ok { s.unopened = link.clone() }
+                        ok
+                    }
                 }
             }
             tell_time(mut s, mut zone)
@@ -149,16 +153,16 @@ priv fn read_client(file: str) -> Client needs { std.sys.Fs } fails { Problem } 
     Client { id: keys.installed.client_id.clone(), secret: keys.installed.client_secret.clone() }
 }
 
-/// `zone` keeps the offset from UTC now, and the one of the shown week, which can differ around summer time.
-priv fn tell_time(mut s: State, mut zone: Option<(i64, i64)>) needs { std.sys.Clock, std.sys.Process } {
+/// `zone` keeps what the name of the zone was asked for: the place, and the shown week's offset from UTC, which changes with summer time.
+priv fn tell_time(mut s: State, mut zone: Option<(str, i64)>) needs { std.sys.Clock, std.sys.Process, std.sys.Fs } {
     let t = std.sys.Clock.wall()
     let at = std.time.local(t) ?? std.time.utc(t)
     s.today = at.date
     s.now_min = at.time.hour.to_i64() * 60 + at.time.minute.to_i64()
     let noon = s.first() * 86400 + 43200
-    let now = (std.sys.Clock.zone_offset(t) ?? 0, std.sys.Clock.zone_offset(std.time.Timestamp { ns: noon * 1_000_000_000 }) ?? 0)
-    if zone == .Some(now) { return }
-    if zone is .Some(old) && old.0 != now.0 { zone_changed(mut s) }
+    in_place(mut s, std.sys.Fs.read_link("/etc/localtime") ?? "")
+    let now = (s.place.clone(), std.sys.Clock.zone_offset(std.time.Timestamp { ns: noon * 1_000_000_000 }) ?? 0)
+    if zone is .Some(old) && old == now { return }
     zone = .Some(now)
     // Blood has no function for the name of a time zone, so `date` tells it.
     let asked = std.sys.Command { args: ["-r", "${noon}", "+%Z"], ..std.sys.command("/bin/date") }

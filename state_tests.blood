@@ -88,6 +88,16 @@ test "no free time is claimed while an account could still have a meeting" {
     assert free_min(s, visible(s)) is .None
 }
 
+test "a week with a missing calendar stays incomplete after another week loads well" {
+    let s = live_state()
+    let mine = s.accounts[0].calendars.clone()
+    arrived(mut s, 1, s.first(), 0, .Ok(Loaded { calendars: mine.clone(), events: [], failed: [0] }))
+    arrived(mut s, 1, s.first() + 7, 0, .Ok(Loaded { calendars: mine.clone(), events: [] }))
+    assert s.accounts[0].problem is .None && free_min(s, visible(s)) is .None
+    arrived(mut s, 1, s.first(), 0, .Ok(Loaded { calendars: mine, events: [Event { day: 2, start: 660, end: 690, title: "", cal: 0 }] }))
+    assert free_min(s, visible(s)) == .Some(40)
+}
+
 test "nothing is saved before the saved logins were read" {
     let s = State { keys: .Reading }
     act(mut s, .SignIn)
@@ -107,6 +117,12 @@ test "logins that were not saved can be saved again" {
     assert notice(s) is .Some(n) && n.2 == .Keys
     act(mut s, .Keys)
     assert s.asks == [Ask.SaveKeys] && s.keys is .Ready
+}
+
+test "a running sign-in can be cancelled while logins are not saved" {
+    let s = State { keys: .Unsaved }
+    act(mut s, .SignIn)
+    assert notice(s) is .Some(n) && n.2 == .Cancel
 }
 
 test "a cancelled or older sign-in adds nothing" {
@@ -133,7 +149,7 @@ test "a late answer to an old login does not touch the new one" {
     assert !s.loading && s.accounts.len() == 1 && s.accounts[0].problem is .None && s.accounts[0].login.refresh == "2"
 }
 
-test "a slow account does not block the others" {
+test "an account that keeps failing does not hold back the others" {
     let s = State {}
     keys_read(mut s, .Some([login("slow@example.com", "1"), login("b@example.com", "2")]))
     assert next_load(s, 1000) == .Some(0)
@@ -147,12 +163,16 @@ test "a slow account does not block the others" {
     assert next_load(s, 1149) is .None && next_load(s, 1150) == .Some(0)
 }
 
-test "another time zone asks for every week again" {
+test "another place asks for every week again, summer time does not" {
     let s = live_state()
+    in_place(mut s, "Europe/Amsterdam")
+    in_place(mut s, "Europe/Amsterdam")
+    assert s.accounts[0].weeks.len() == 1
     s.accounts[0].asked = s.first()
     s.accounts[0].asked_s = 1000
     assert next_load(s, 1001) is .None
-    zone_changed(mut s)
+    // The same time as Amsterdam in winter, but without summer time.
+    in_place(mut s, "Africa/Algiers")
     assert s.accounts[0].weeks.len() == 0 && next_load(s, 1001) == .Some(0)
 }
 
@@ -161,6 +181,15 @@ test "removing an account saves the shorter list, and Join asks for the browser"
     act(mut s, .Join { link: "https://example.com" })
     act(mut s, .Remove(0))
     assert s.accounts.len() == 0 && s.asks == [Ask.Open { link: "https://example.com" }, Ask.SaveKeys]
+}
+
+test "a call the browser did not open says so until the next step" {
+    let s = live_state()
+    s.unopened = "https://example.com"
+    act(mut s, .Tick)
+    assert notice(s) is .Some(n) && n.2 == .Join { link: "https://example.com" }
+    act(mut s, .Join { link: "https://example.com" })
+    assert notice(s) is .None && s.asks.len() == 1
 }
 
 test "only known names show another sample" {
