@@ -587,11 +587,13 @@ test "times in the hour that a clock change skips or repeats are sent as real ti
     }
 }
 
+priv fn trial_with(account: str) -> str needs { http.Client, std.sys.Clock, std.sys.Stdio } { trial_all(Client { id: "c", secret: "s" }, "code", Attempt { port: 1, state: "s", verifier: "v" }, "e", account) }
+
 priv fn trial_says(name: str, calendar_stays: bool, trouble: Vec<Trouble>) -> str needs { http.Client, Fake, std.sys.Clock, std.sys.Stdio } {
-    Fake.permission(SCOPE_TEST)
+    Fake.permission("openid https://www.googleapis.com/auth/userinfo.email ${SCOPE_TEST}")
     Fake.keep_calendar(calendar_stays)
     Fake.trouble(trouble)
-    trial_all(Client { id: "c", secret: "s" }, "code", Attempt { port: 1, state: "s", verifier: "v" }, name)
+    trial_all(Client { id: "c", secret: "s" }, "code", Attempt { port: 1, state: "s", verifier: "v" }, name, "me@example.com")
 }
 
 test "the program for the test calendar touches only that calendar, and its last page says what is left at Google" {
@@ -604,7 +606,13 @@ test "the program for the test calendar touches only that calendar, and its last
             assert trial_says("d", false, [.NoConnection]).contains("The test did not start. No connection to Google. If you see")
             assert trial_says("g", false, [.LostAnswer]).contains("If you see a calendar “Dcalendar test” at Google")
             Fake.permission("${SCOPE_TEST} ${SCOPE_EVENTS}")
-            assert trial_all(Client { id: "c", secret: "s" }, "code", Attempt { port: 1, state: "s", verifier: "v" }, "e").contains("can do more than the test needs")
+            assert trial_with("me@example.com").contains("can do more than the test needs")
+            Fake.permission("openid")
+            assert trial_with("me@example.com").contains("did not get a yes to the test calendar")
+            Fake.permission(SCOPE_TEST)
+            let _ = Fake.sent()
+            for other in ["sam@example.com", ""] { assert trial_with(other).contains("this is not the account of the test. Nothing is left at Google.") }
+            sent("another account makes nothing", [])
         } }
     }
 }

@@ -9,8 +9,15 @@ pub fn main() -> u8 {
             std.sys.Stdio.eprintln("This opens the browser. Ask the owner first, then add --the-owner-said-yes.")
             return 2
         }
+        let args = std.os.args()
+        let at = args.find_index({ a => a == "--account-file" }) ?? args.len()
+        let account = if at + 1 < args.len() { (std.sys.Fs.read_text(args[at + 1]) ?? "").trim() } else { "" }
+        if !account.contains("@") {
+            std.sys.Stdio.eprintln("Add --account-file FILE. The file holds the address of the test account, and the test stops when another account signs in.")
+            return 2
+        }
         let file = "${std.sys.Env.var("HOME") ?? ""}/Library/Application Support/Dcalendar/google-client.json"
-        let good = try { dcalendar.trial_run(dcalendar.read_client(file)?)? } catch { p => dcalendar.tell(dcalendar.why(p), false) }
+        let good = try { dcalendar.trial_run(dcalendar.read_client(file)?, account)? } catch { p => dcalendar.tell(dcalendar.why(p), false) }
         if good { 0 } else { 1 }
     }
 }
