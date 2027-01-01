@@ -136,7 +136,7 @@ priv fn live(args: Vec<str>, fakes: bool) -> u8 needs { ui.WindowHost, ui.deskto
             mind_the_clock(mut s)
             close_when_saved(mut r, s)
             if next_job(mut s) is .Some(job) { s.saving += 1; let _ = saves.send(job) }
-            if next_load(s, now_s()) is .Some(i) {
+            if s.edit.hold is .None && next_load(s, now_s()) is .Some(i) {
                 s.loading = true
                 let (first, weeks) = s.span()
                 s.accounts[i].asked = first
@@ -321,7 +321,7 @@ priv fn shell(s: State, mut sh: ui.app.Shell<ui.app.Main, Msg>) {
         sh.on_close(.Edit(.Quit))
         sh.on_quit(.Edit(.Quit))
     }
-    if !s.sample { sh.every("tick", std.time.millis(if busy || s.loading || s.checking || s.sign_in is .Waiting | .Finishing || s.keys is .Reading || (s.search is .Some(q) && q.waiting.len() > 0) || (s.details is .Some(d) && d.copied != "") { 100 } else { 2000 }), .Tick) }
+    if !s.sample { sh.every("tick", std.time.millis(if busy || s.edit.nudged() || s.loading || s.checking || s.sign_in is .Waiting | .Finishing || s.keys is .Reading || (s.search is .Some(q) && q.waiting.len() > 0) || (s.details is .Some(d) && d.copied != "") { 100 } else { 2000 }), .Tick) }
 }
 
 priv fn pretend(mut s: State) {

@@ -30,6 +30,7 @@ pub fn notice_bar(s: State, mut v: ui.View<Msg>) {
     let .Some((text, button, msg)) = notice(s) else { return }
     let words = v.style(font(13.5, ui.FACE_MEDIUM, TEXT))
     let bar = v.style(ui.Style { overlay: s.settings || s.whats_new is .Some(_), ..pill(v, 6.0) })
+    if s.edit.nudged() { bar = v.style(ui.Style { overlay: s.settings || s.whats_new is .Some(_), border_w: 2.0, border: .Some(rgb(LINK)), ..pill(v, 6.0) }) }
     let tap = v.style(ui.Style { corners: .Capsule, bg: .Some(rgb(SELECTED)), hover_bg: .Some(rgb(TRACK)), pressed_bg: .Some(rgb(TRACK)) })
     v.col("notice", ui.Box { h: .Fill, align: .Center, justify: .End, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 22.0 } }) { mut v =>
         v.row("bar", ui.Box { w: .Hug, h: fixed(40.0), align: .Center, gap: 14.0, style: bar }) { mut v =>
