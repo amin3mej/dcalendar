@@ -99,6 +99,7 @@ pub fn visible_in(s: State, first: i64) -> Vec<Event> {
         }
     }
     hands_on(s, mut out, first)
+    in_doubt(s, mut out, first)
     if draft_in(s, first) is .Some(e) { out.push(e.clone()) }
     out
 }

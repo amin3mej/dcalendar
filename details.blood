@@ -90,7 +90,8 @@ priv fn event_of_key(s: State, monday: i64, id: str) -> Option<(Event, Calendar)
             if c.shown && event_key(a, c, e) == id { return .Some((Event { color: .Some(e.color ?? c.color), ..e.clone() }, c.clone())) }
         }
     }
-    .None
+    let (e, c) = doubted(s)?
+    if e.id == id { .Some((Event { day: e.day - monday, ..e }, c)) } else { .None }
 }
 
 @derive(Copy) priv enum Side { Right, Left, Below }

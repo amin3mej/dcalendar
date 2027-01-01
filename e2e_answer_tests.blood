@@ -153,6 +153,7 @@ test "a note stays with its event until it is sent: after a refusal, after Set a
         a.on("PATCH /events/plan", 503, "{}")
         a.tell("Answer Yes")
         a.sees("It is not clear if “Planning” is answered.")
+        a.sees("Not clear if this answer was sent.")
         a.tell("Set aside")
         a.sees("Your answer to “Planning” may be sent or not.")
         a.tell("escape")

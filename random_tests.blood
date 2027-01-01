@@ -84,7 +84,7 @@ pub fn Player.change(mut p: Player) needs { ui.WindowHost, http.Client, std.sys.
     let all = visible(p.d.s).filter({ e => e.simple && e.id != DRAFT && e.start >= 510 && e.end <= 1200 })
     if all.len() == 0 || p.d.s.details is .Some(_) { return }
     let e = all[p.roll(all.len())]
-    let name = "${e.title}, ${clock(e.start)}–${clock(e.end)}"
+    let name = event_name(e)
     let open = p.d.s.edit.now is .Some(_)
     let before = p.d.titles()
     if p.roll(3) == 0 {
@@ -107,10 +107,11 @@ pub fn Player.change(mut p: Player) needs { ui.WindowHost, http.Client, std.sys.
         let moved = days != 0 || minutes != 0
         let at = p.d.carry(what, days, minutes)
         if p.roll(6) == 0 { p.told("escape"); p.d.type_key(ui.engine.HOST_KEY_ESCAPE) }
-        if open && p.roll(3) == 0 { p.answer() }
+        let answered = open && p.roll(3) == 0
+        if answered { p.answer() }
         p.d.drop(at)
         if open && moved { std.test.assert_eq("${p.story}: the line says why", p.d.s.edit.nudged() || p.d.s.edit.now is .None, true) }
-        if open && p.d.s.edit.now is .Some(_) { std.test.assert_eq("${p.story}: nothing moves while a change is open", p.d.titles(), before) }
+        if open && !answered { std.test.assert_eq("${p.story}: nothing moves while a change is open", p.d.titles(), before) }
     }
     std.test.assert_eq("${p.story}: no drag is left", p.d.s.edit.hold is .None, true)
 }

@@ -60,7 +60,7 @@ priv fn forbidden(req: http.ClientRequest, calendars: Vec<str>, people: Vec<str>
     let parts = halves[0].split("/")
     if parts.len() < 3 || parts.len() > 4 || parts[0] != "calendars" || parts[2] != "events" { return "it changes something else than an event" }
     if !calendars.any({ c => part(c) == parts[1] }) { return "it changes a calendar that is not for tests" }
-    if halves.len() != 2 || !(halves[1].replace("conferenceDataVersion=1&", "") is "sendUpdates=none" | "sendUpdates=all") { return "it does not say who gets a message" }
+    if halves.len() != 2 || !(halves[1].replace("conferenceDataVersion=1&", "") is "sendUpdates=none" | "sendUpdates=all" | "sendUpdates=externalOnly") { return "it does not say who gets a message" }
     if doc.get_view("attendees") is .Some(guests) {
         let .List { items } = guests else { return "its guests are unreadable" }
         for i in 0..items.len() { if !people.contains(std.text.lower(text_in(items[i], "email"))) { return "it has a guest who is not a test account" } }

@@ -2,7 +2,7 @@ namespace dcalendar
 
 @derive(Eq) pub enum ReplyStep { Say(Answer), Noting, Note(str) }
 
-pub struct Invite { who: str, answer: Answer, note: str, typing: Option<str> }
+pub struct Invite { who: str, answer: Answer, note: str, typing: Option<str>, doubt: bool }
 
 pub fn may_answer(a: Account, c: Calendar, e: Event) -> bool { c.writable && c.id == a.login.email && e.mine is .Some(_) && e.host is .Some(_) }
 
@@ -15,7 +15,7 @@ pub fn invite_of(s: State, d: Details) -> Option<Invite> {
     let note = c.event.note.clone()
     let text = unsent_note(s, d.id)
     let typing: Option<str> = if d.noting || (text is .Some(x) && x.trim() != note) { .Some(text ?? note.clone()) } else { .None }
-    .Some(Invite { who: if host.sure { host.name } else { host.address }, answer: c.event.mine?, note, typing })
+    .Some(Invite { who: if host.sure { host.name } else { host.address }, answer: c.event.mine?, note, typing, doubt: s.edit.now is .Some(q) && q.unsure != "" && key_of(q) == d.id })
 }
 
 pub fn Event.with_answer(e: Event, answer: Answer, note: str) -> Event {
@@ -131,6 +131,10 @@ pub fn answer_rows(i: Invite, mut v: ui.View<Msg>) {
                 v.text("t", name, v.style(font(13.0, ui.FACE_MEDIUM, if chosen { TEXT } else { TEXT_2 })))
             }
         }
+    }
+    if i.doubt {
+        v.row("doubt", ui.Box { h: fixed(30.0), align: .Center, pad: ui.Insets { left: 0.0, top: 4.0, right: 0.0, bottom: 0.0 } }) { mut v => v.text("t", "Not clear if this answer was sent.", quiet) }
+        return
     }
     if i.typing is .Some(text) {
         v.col("note", ui.Box { h: .Hug, pad: ui.Insets { left: 0.0, top: 8.0, right: 0.0, bottom: 0.0 } }) { mut v =>
