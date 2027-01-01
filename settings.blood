@@ -21,6 +21,16 @@ priv fn button(key: str, text: str, label: str, move msg: Msg, mut v: ui.View<Ms
     }
 }
 
+priv fn copy_sign_in(s: State, key: str, mut v: ui.View<Msg>) {
+    let tap = v.style(ui.Style { corners: .Circle, hover_bg: .Some(rgb(SELECTED)), pressed_bg: .Some(rgb(SELECTED)) })
+    let copied = s.sign_in is .Waiting && s.way is .Copied
+    v.row(key, ui.Box { w: fixed(26.0), h: fixed(26.0), align: .Center, justify: .Center, style: tap }) { mut v =>
+        v.on_click(.CopySignIn)
+        v.describe_label(if copied { "Copied" } else { "Copy sign-in link" })
+        symbol(mut v, "i", if copied { "checkmark" } else { "square.on.square" }, 16.0, 14.5, LINK)
+    }
+}
+
 priv fn account(s: State, i: u64, mut v: ui.View<Msg>) {
     let a = s.accounts[i]
     let card = v.style(ui.Style { radius: 10.0, bg: .Some(rgb(GRID)), pad: ui.Insets { left: 6.0, top: 10.0, right: 12.0, bottom: 8.0 } })
@@ -84,12 +94,7 @@ pub fn settings(s: State, mut v: ui.View<Msg>) {
             v.space()
             button("add", "Add account", "Add a Google account", .SignIn, mut v)
             v.spacer("g", fixed(6.0), fixed(1.0))
-            let copied = s.sign_in is .Waiting && s.way is .Copied
-            v.row("copy", ui.Box { w: fixed(28.0), h: fixed(28.0), align: .Center, justify: .Center, style: tap }) { mut v =>
-                v.on_click(.CopySignIn)
-                v.describe_label(if copied { "Copied" } else { "Copy sign-in link" })
-                symbol(mut v, "i", if copied { "checkmark" } else { "square.on.square" }, 15.0, 12.0, LINK)
-            }
+            copy_sign_in(s, "copy", mut v)
         }
         if s.accounts.len() == 0 { v.text("none", "No account yet. Add one to see your calendars.", v.style(font(13.0, ui.FACE_REGULAR, HOUR))) }
         else {

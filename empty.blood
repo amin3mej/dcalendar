@@ -1,0 +1,110 @@
+namespace dcalendar
+
+priv const FRESH_MIN: i64 = 20
+
+priv fn all_hidden(s: State) -> bool {
+    s.accounts.any({ a => a.calendars.len() > 0 }) && !s.accounts.any({ a => (a.calendars.len() == 0 && a.weeks.len() == 0) || a.calendars.any({ c => c.shown }) })
+}
+
+priv fn is_whole(s: State, monday: i64) -> bool {
+    s.accounts.len() > 0 && s.edit.now is .None && !s.accounts.any({ a => !(a.problem is .None) || a.partial.contains(monday) || !(a.loaded_at(monday, 1) is .Some(at) && s.minute() - at <= FRESH_MIN) })
+}
+
+priv fn next_event(s: State) -> Option<Event> {
+    let monday = s.first() + std.num.max(1, -s.week) * 7
+    while is_whole(s, monday) {
+        let next: Option<Event> = .None
+        for e in visible_in(s, monday) {
+            if (monday + e.day) * 1440 + e.start < s.minute() { continue }
+            if next is .Some(n) && (n.day - monday) * 1440 + n.start <= e.day * 1440 + e.start { continue }
+            next = .Some(Event { day: monday + e.day, ..e.clone() })
+        }
+        if next is .Some(_) { return next }
+        monday += 7
+    }
+    .None
+}
+
+pub fn open_next(mut s: State) { if next_event(s) is .Some(e) { go_to(mut s, e.id, e.day, e) } }
+
+pub fn show_all(mut s: State) {
+    for i in 0..s.accounts.len() { for j in 0..s.accounts[i].calendars.len() { choose(mut s.accounts[i], j, true) } }
+    s.asks.push(.SaveKeys)
+}
+
+pub fn quiet_line(s: State, events: Vec<Event>, mut v: ui.View<Msg>) {
+    if events.len() > 0 { return }
+    if all_hidden(s) { quiet_row("All calendars are hidden.", "Show all", .ShowAll, mut v); return }
+    if !is_whole(s, s.first()) { return }
+    let words = "Nothing this week."
+    let .Some(e) = next_event(s) else { quiet_row(words, "", .Tick, mut v); return }
+    let day = day_words(s, e.day)
+    let room = v.width() - GUTTER - if s.panel { PANEL } else { 0.0 } - 40.0
+    let taken = v.measure_text("${words}Next: , ${day}", ui.Font.sized(13.0, ui.FACE_MEDIUM))
+    quiet_row(words, "Next: ${fitted(e.title, 13.0, ui.FACE_MEDIUM, room - taken, mut v)}, ${day}", .Next, mut v)
+}
+
+priv fn quiet_row(text: str, link: str, msg: Msg, mut v: ui.View<Msg>) {
+    v.row("quiet", ui.Box { h: fixed(33.0), align: .Center, gap: 6.0, pad: ui.Insets { left: GUTTER + 16.0, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+        v.text("t", text, v.style(font(13.0, ui.FACE_REGULAR, TEXT_2)))
+        if link != "" { text_link("link", link, link, 13.0, msg, mut v) }
+    }
+}
+
+pub fn text_link(key: str, text: str, label: str, pt: f32, msg: Msg, mut v: ui.View<Msg>) {
+    v.row(key, ui.Box { w: .Hug, h: fixed(24.0), align: .Center }) { mut v =>
+        v.on_click(msg.clone())
+        v.describe_label(label)
+        v.text("t", text, v.style(font(pt, ui.FACE_MEDIUM, LINK)))
+    }
+}
+
+pub fn old_events(s: State, a: Account) -> str {
+    let (first, weeks) = s.span()
+    let oldest = a.loaded_at(first, weeks) ?? return "These events may be old."
+    if a.problem is .SignedOut { return "Its events are from ${since(s, oldest)}." }
+    for b in s.accounts {
+        let .Some(at) = b.loaded_at(first, weeks) else { return "A part of this ${if s.view is .Month { "month" } else { "week" }} is not loaded." }
+        if b.problem is .Offline { oldest = std.num.min(oldest, at) }
+    }
+    "These events are from ${since(s, oldest)}."
+}
+
+pub fn connecting(s: State) -> bool { s.accounts.len() == 0 && s.keys is .Ready | .Unsaved }
+
+pub fn on_card(s: State) -> bool { connecting(s) && edit_line(s) is .None && notice(s) is .Some(n) && n.2 is .SignIn | .CopySignIn | .Cancel }
+
+priv fn first_words(s: State) -> (str, str, str, Msg) {
+    match s.sign_in {
+        .Idle => ("Connect your Google Calendar", "Your browser opens and Google asks for your permission. You can add more accounts later.", "Sign in with Google", .SignIn)
+        .Waiting => ("Finish the sign-in in your browser", match s.way {
+            .Browser => "Dcalendar goes on by itself when you are done."
+            .Copying => "Copying the sign-in link…"
+            .Copied | .Link => "Open the copied link in a browser on this Mac. It works for ${WAIT_NS / 60_000_000_000} minutes."
+        }, "Cancel", .Cancel)
+        .Finishing => ("Finishing the sign-in…", "Google has answered. This takes a moment.", "Cancel", .Cancel)
+        .Failed { why } => ("The sign-in did not finish", "${why} Nothing was saved.", "Try again", .SignIn)
+    }
+}
+
+pub fn first_start(s: State, mut v: ui.View<Msg>) {
+    let (title, text, button, msg) = first_words(s)
+    let stop = msg is .Cancel
+    let card = v.style(ui.Style { shadow_blur: 50.0, shadow_dy: 18.0, shadow_alpha: if s.light { 0.18 } else { 0.4 }, pad: ui.Insets { left: 29.0, top: 29.0, right: 29.0, bottom: 25.0 }, ..sheet_style(POPOVER) })
+    let back = v.style(ui.Style { corners: .Capsule, bg: .Some(rgb(if stop { CONTROL } else { ACTION })) })
+    v.col("connect", ui.Box { h: .Fill, align: .Center, justify: .Center, pad: ui.Insets { left: 0.0, top: 145.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+        v.col("card", ui.Box { w: fixed(400.0), h: .Hug, style: card }) { mut v =>
+            v.describe_live_polite()
+            v.col("title", line_box(0.0, 26.0)) { mut v => v.text("t", title, v.style(words(20.0, 26.0, ui.FACE_SEMIBOLD, TEXT))) }
+            v.col("text", line_box(6.0, 20.0)) { mut v => v.text("t", text, v.style(words(14.0, 20.0, ui.FACE_REGULAR, TEXT_2))) }
+            v.spacer("g", fixed(1.0), fixed(22.0))
+            v.row("buttons", ui.Box { h: fixed(32.0), align: .Center, gap: 13.0 }) { mut v =>
+                v.row("main", ui.Box { w: .Hug, h: fixed(32.0), align: .Center, pad: ui.Insets.xy(16.0, 0.0), style: back }) { mut v =>
+                    v.on_click(msg.clone())
+                    v.text("t", button, v.style(font(13.5, if stop { ui.FACE_MEDIUM } else { ui.FACE_SEMIBOLD }, if stop { TEXT } else { ON_ACTION })))
+                }
+                if !(s.sign_in is .Finishing) { copy_sign_in(s, "copy", mut v) }
+            }
+        }
+    }
+}

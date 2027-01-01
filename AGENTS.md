@@ -11,11 +11,12 @@ A simple calendar for one person, written in [Blood](https://github.com/anomalyc
 ```sh
 export PATH="$HOME/.blood/bin:$PATH"
 scripts/check          # types, lint, tests, build, and a picture of the real app
-.build/dcalendar             # the sample week; `--sample busy|panel|settings|settings-empty|settings-many|settings-copied|settings-nameless|details-guests|settings-removed|start|waiting|offline|unloaded|unreadable|signed-out|mini|month|month-full|month-details|month-long|month-long-offline|month-panel|month-part|month-loading|month-offline|month-signed-out|search|search-month|search-many|search-open|search-none|search-part|search-offline|update|update-failed|update-newest|keys|keys-month|keys-panel|create|create-more|create-month|create-calendars|create-days|create-failed|create-clock|create-old-login|edit|edit-month|move|delete|deleted|unsure|unsure-move|whats-new|whats-new-many|whats-new-one|whats-new-bar|whats-new-create|settings-version` shows other states. It follows the Mac; `--headless-render FILE` makes a dark picture, and a light one with `--light`
+.build/dcalendar             # the sample week; `--sample busy|panel|settings|settings-empty|settings-many|settings-copied|settings-nameless|details-guests|settings-removed|start|waiting|offline|unloaded|unreadable|signed-out|signed-out-panel|offline-week|empty|empty-alone|hidden|start-copied|start-failed|mini|month|month-full|month-details|month-long|month-long-offline|month-panel|month-part|month-loading|month-offline|month-signed-out|search|search-month|search-many|search-open|search-none|search-part|search-offline|update|update-failed|update-newest|keys|keys-month|keys-panel|create|create-more|create-month|create-calendars|create-days|create-failed|create-clock|create-old-login|edit|edit-month|move|delete|deleted|unsure|unsure-move|whats-new|whats-new-many|whats-new-one|whats-new-bar|whats-new-create|settings-version` shows other states. It follows the Mac; `--headless-render FILE` makes a dark picture, and a light one with `--light`
 scripts/check-lock     # proves that a build outside /Applications never asks for the real logins
 scripts/try-google     # tests the real Google with a test calendar. It opens the browser, so ask the owner first
 scripts/app            # build .build/Dcalendar.app, with the icon and the number in the Dock
-scripts/release patch  # after a merge: build `main`, tag it, and offer it to the installed app; `minor` for a new feature
+gh workflow run release.yml -f bump=patch -f publish=true  # build, check, sign and publish the newest `main` on GitHub; `minor` for a new feature, and without `publish=true` nothing is published
+scripts/release patch  # only in an emergency: the same on this Mac, offered to the installed app
 scripts/check-update   # proves the updater with test copies and sample data, needs scripts/app first
 scripts/check-release  # proves `scripts/release` with a local copy of the repository, needs scripts/app first
 ```
@@ -27,6 +28,8 @@ scripts/check-release  # proves `scripts/release` with a local copy of the repos
 - `month.blood`: the month view, and how the app moves between weeks, months and dates
 - `mini.blood`: the two small months at the top of the panel
 - `panel.blood`: accounts and calendars at the left, and the line for problems
+- `empty.blood`: the card of the first start, and the quiet line of a week without events or with every calendar hidden
+- `loaded.blood`: when a week was last loaded, and the words for it: “09:12”, “yesterday, 09:12”. Everything that says how old events are uses it
 - `people.blood`: the names of guests: asks Google for contacts, and decides which name shows and if it is proven
 - `search.blood`: the search panel, its results and the jump to an event
 - `search_google.blood`: asks Google for matching events
@@ -50,10 +53,11 @@ scripts/check-release  # proves `scripts/release` with a local copy of the repos
 - `menu.m`: adds About, Check for Updates, Settings and Services to the Dcalendar menu of macOS. Blood makes the rest of it. `fake_menu.m` is the menu bar of the end-to-end tests
 - `sample.blood`: the sample week from the design, and harder cases
 - `sample_month.blood`: the sample month from the design, and harder cases
+- `sample_empty.blood`: the first start and the empty states with sample data
 - `sample_search.blood`: the search panel with sample events
 - `sample_whats_new.blood`: the panel with what is new, with sample versions
 - `fake.blood`: the fake Google, logins, files, clock and browser behind `.build/dcalendar --headless-daemon --sample fake-google <folder> <port>`. It opens no window and cannot reach real data. Always keep `--sample` in it: an older build without the fakes then shows the sample week, not the real one
-- `e2e_tests.blood`: starts the built app with those fakes, and clicks and reads it from outside. `e2e_search_tests.blood` does the same for search, `e2e_shortcut_tests.blood` for the keys, `e2e_guest_tests.blood` for the names of guests, `e2e_whats_new_tests.blood` for what is new. `e2e_driver_tests.blood` has the fake Google and the clicks for all
+- `e2e_tests.blood`: starts the built app with those fakes, and clicks and reads it from outside. `e2e_search_tests.blood` does the same for search, `e2e_shortcut_tests.blood` for the keys, `e2e_guest_tests.blood` for the names of guests, `e2e_empty_tests.blood` for the first start and the empty states, `e2e_whats_new_tests.blood` for what is new. `e2e_driver_tests.blood` has the fake Google and the clicks for all
 - `scripts/rules.blood`: fails on comments, long files and colors outside `theme.blood`
 - `scripts/contrast.blood`: fails on text and icons that are hard to read on their background, in dark or light. New pairs go in its list
 - `scripts/toolchain`: installs the pinned Blood for CI. A new version needs its hashes there
@@ -84,9 +88,8 @@ scripts/check-release  # proves `scripts/release` with a local copy of the repos
 - The version number lives only in the git tags (`v0.2.0`). `scripts/release` raises it, so never write it in a file or a pull request.
 - Every pull request text has a line of its own that starts with `What's new: ` and says in simple English what the owner can now see or do. Use more such lines for more news, and `What's new: nothing` when the owner can't notice the change. `scripts/release` stops without it, and the app shows the lines after the update.
 - A pull request with a big new feature may bring a picture for its news: a function in `news_pictures.blood`, found by the exact text of the line. Nobody has to. When the text does not match, or a newer version has other news, the app shows no picture.
-- A release can also come from GitHub, with `.github/workflows/release.yml`. `gh workflow run release.yml -f bump=patch` builds, checks and signs the newest `main` and publishes nothing. With `-f publish=true` it also makes the tag and the release, and the app finds it within an hour. Start the first published one only when the owner is awake, because macOS may ask for their password.
-- Once the owner's app is a version from GitHub, release only that way: the app then refuses versions signed on a Mac, and `scripts/release` stops before it makes a tag.
-- The agent that merges runs `scripts/release` after the merge, from any checkout. It builds `main` from GitHub in a folder of its own. Nobody copies an app into /Applications by hand.
+- Releases come from GitHub, with `.github/workflows/release.yml`, and one agent starts them. Pull requests with news that are merged within about an hour go out together. The app finds a new version within an hour. Nobody copies an app into /Applications by hand.
+- `scripts/release` on the owner's Mac is only for an emergency. Once the owner's app is a version from GitHub, it refuses versions signed on a Mac, and the script stops before it makes a tag.
 - The app restarts only after a click on Restart, and that button hides while something is being saved or can be undone. Work that saves in a new way must raise `saving` in `state.blood`, like the logins do.
 - No color outside `theme.blood`. No file over 800 lines.
 - A visible change and its new comparison with the design belong in the same branch.
