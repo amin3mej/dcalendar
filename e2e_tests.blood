@@ -651,6 +651,23 @@ test "a new version waits for a sign-in, a running save and Undo, and restarts o
     }
 }
 
+test "a new version can be taken when macOS refuses the saved logins, and they stay as they are" {
+    provide { std.sys.Host } {
+        let a = App.new("2027-01-06T09:20:00Z")?
+        a.signed_in_as(["ana"])
+        let saved = a.read("logins")
+        a.write("keychain", "locked")
+        a.start()
+        a.sees("macOS did not let Dcalendar read your saved logins.")
+        a.write("offer", "0.10.0")
+        a.sees("Dcalendar 0.10.0 is ready.")
+        a.write("order", "Restart")
+        a.gives("replaced", "0.10.0")
+        a.must(a.read("logins") == saved, "the saved logins are untouched")
+        a.done()
+    }
+}
+
 test "Check for Updates looks at once, answers below every other message, and installs nothing" {
     provide { std.sys.Host } {
         let a = App.new("2027-01-06T09:20:00Z")?
@@ -663,8 +680,10 @@ test "Check for Updates looks at once, answers below every other message, and in
         a.tell("Check for Updates…")
         a.sees("Dcalendar 0.9.0 is the newest version.")
         a.loses("is the newest version")
-        a.write("github", "down")
+        a.write("github", "slow")
         a.tell("Check for Updates…")
+        a.sees("Looking for a new version…")
+        a.write("github", "down")
         a.sees("Dcalendar could not look for a new version. Try again later.")
         a.must(!a.shows("is the newest version"), "it does not claim to be the newest without an answer")
         a.loses("could not look")

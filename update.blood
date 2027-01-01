@@ -10,14 +10,17 @@ priv const UNREACHED: str = "?"
 priv const ANSWER_S: i64 = 30
 priv const DOWNLOAD_S: i64 = 900
 priv const LARGEST: str = "200000000"
+priv const UNPACK: str = r#"[ "$(/usr/bin/gunzip -c "$1" | /usr/bin/head -c 300000001 | /usr/bin/wc -c)" -le 300000000 ] && exec /usr/bin/tar -xzf "$1" -C "$2""#
 
 pub const RELEASES: str = "https://github.com/amin3mej/dcalendar/releases"
 pub const GITHUB: str = r#"identifier "dev.djawadi.dcalendar" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] /* exists */ and certificate leaf[field.1.2.840.113635.100.6.1.13] /* exists */ and certificate leaf[subject.OU] = "63L4VWD38K""#
 
+@derive(Copy) pub enum Found { Nothing, Kept, Unreached }
+
 pub shareable service Updates {
     fn version() -> str
     fn newest() -> str
-    fn fetch() -> bool
+    fn fetch() -> Found
     fn acceptable(version: str) -> bool
     fn confirm(token: str)
     fn replace(version: str)
@@ -35,7 +38,7 @@ pub fn home(app: str, updates: str, move open: Vec<str>, pause_ms: i64, releases
 pub layer FolderUpdates(h: Home): Updates needs { std.tasks.Tasks, std.sys.Process, std.sys.Fs, std.sys.Random, std.sys.Stdio } {
     fn version() -> str { h.version.clone() }
     fn newest() -> str { newest(h) }
-    fn fetch() -> bool { fetch(h) }
+    fn fetch() -> Found { fetch(h) }
     fn acceptable(version: str) -> bool {
         let ok = acceptable(h, "${h.updates}/${version}", version)
         if !ok { std.sys.Stdio.eprintln("Dcalendar ${h.version} did not take the update ${version}.") }
@@ -60,9 +63,10 @@ pub fn watch_updates(ready: std.sync.Channel<str>, checks: std.sync.Channel<bool
     while true {
         offer(mut judged, ready)
         if asked || round % LOOK_ROUNDS == 0 {
-            let reached = Updates.fetch()
+            let found = Updates.fetch()
+            if found is .Kept { judged = "" }
             offer(mut judged, ready)
-            let answer = if reached { "" } else { UNREACHED.clone() }
+            let answer = if found is .Unreached { UNREACHED.clone() } else { "" }
             if asked { let _ = ready.send(move answer) }
         }
         round += 1
@@ -92,9 +96,9 @@ pub fn take_update(mut s: State, ready: std.sync.Channel<str>, now_ns: u64) need
     }
 }
 
-priv fn fetch(h: Home) -> bool needs { std.tasks.Tasks, std.sys.Process, std.sys.Fs, std.sys.Stdio } {
+priv fn fetch(h: Home) -> Found needs { std.tasks.Tasks, std.sys.Process, std.sys.Fs, std.sys.Stdio } {
     let room = "${h.updates}/download"
-    let found = false
+    let found: Found = .Unreached
     let _ = (try std.sys.Fs.remove_tree(room)).is_ok()
     if (try std.sys.Fs.make_dir_all("${room}/new")).is_ok() {
         found = download(h, room)
@@ -103,26 +107,31 @@ priv fn fetch(h: Home) -> bool needs { std.tasks.Tasks, std.sys.Process, std.sys
     found
 }
 
-priv fn download(h: Home, room: str) -> bool needs { std.tasks.Tasks, std.sys.Process, std.sys.Fs, std.sys.Stdio } {
+priv fn download(h: Home, room: str) -> Found needs { std.tasks.Tasks, std.sys.Process, std.sys.Fs, std.sys.Stdio } {
     let to = "${room}/answer"
-    if !work("/usr/bin/curl", ["-q", "-fsS", "--proto", "=https", "--max-time", "${ANSWER_S}", "-o", "/dev/null", "-w", "%output{${to}}%{redirect_url}", "${h.releases}/latest"], ANSWER_S) { return false }
-    let place = std.sys.Fs.read_text(to) ?? return false
-    let offered = std.text.strip_prefix(place, "${h.releases}/tag/v") ?? ""
-    if offered == "" { return place == h.releases }
-    if !newer(offered, h.version) || (std.sys.Fs.exists("${h.updates}/${offered}") ?? true) { return true }
+    if !work("/usr/bin/curl", ["-q", "-fsS", "--proto", "=https", "--max-time", "${ANSWER_S}", "-o", "/dev/null", "-w", "%output{${to}}%{redirect_url}", "${h.releases}/latest"], ANSWER_S) { return .Unreached }
+    let answer = std.sys.Fs.read_text(to) ?? return .Unreached
+    let offered = std.text.strip_prefix(answer, "${h.releases}/tag/v") ?? ""
+    if offered == "" { return if answer == h.releases { .Nothing } else { .Unreached } }
+    let place = "${h.updates}/${offered}"
+    if !newer(offered, h.version) || intact(h, place, offered) { return .Nothing }
     let file = "${room}/app.tar.gz"
-    if !work("/usr/bin/curl", ["-q", "-fsSL", "--proto", "=https", "--max-time", "${DOWNLOAD_S}", "--max-filesize", LARGEST, "-o", file.clone(), "${h.releases}/download/v${offered}/Dcalendar-${offered}.tar.gz"], DOWNLOAD_S) { return false }
+    if !work("/usr/bin/curl", ["-q", "-fsSL", "--proto", "=https", "--max-time", "${DOWNLOAD_S}", "--max-filesize", LARGEST, "-o", file.clone(), "${h.releases}/download/v${offered}/Dcalendar-${offered}.tar.gz"], DOWNLOAD_S) { return .Unreached }
     let app = "${room}/new/Dcalendar.app"
-    if !work("/usr/bin/tar", ["-xzf", file.clone(), "-C", "${room}/new"], ANSWER_S) || version(app) != offered || !sound(app, h.signers) {
+    if !work("/bin/sh", ["-c", UNPACK, "sh", file.clone(), "${room}/new"], ANSWER_S) || !intact(h, app, offered) {
         std.sys.Stdio.eprintln("Dcalendar ${h.version} did not keep the download of ${offered}.")
-        return false
+        return .Unreached
     }
-    let .Some(held) = lock(h) else { return false }
-    let kept = (std.sys.Fs.exists("${h.updates}/${offered}") ?? true) || (try std.sys.Fs.rename(app, "${h.updates}/${offered}")).is_ok()
+    if !work("/bin/sync", [], ANSWER_S) { return .Unreached }
+    let .Some(held) = lock(h) else { return .Unreached }
+    if !intact(h, place, offered) { let _ = (try std.sys.Fs.remove_tree(place)).is_ok() }
+    let kept = (std.sys.Fs.exists(place) ?? true) || (try std.sys.Fs.rename(app, place)).is_ok()
     if kept { for e in std.sys.Fs.list(h.updates) ?? [] { if newer(offered, e.name) { let _ = (try std.sys.Fs.remove_tree("${h.updates}/${e.name}")).is_ok() } } }
     let _ = (try std.sys.Fs.close(move held)).is_ok()
-    kept
+    if kept { .Kept } else { .Unreached }
 }
+
+priv fn intact(h: Home, app: str, wanted: str) -> bool needs { std.sys.Process } { version(app) == wanted && sound(app, h.signers) }
 
 priv fn work(program: str, args: Vec<str>, seconds: i64) -> bool needs { std.tasks.Tasks, std.sys.Process } {
     let spawned: Option<std.sys.IoChild> = try std.sys.spawn_io(std.sys.Command { args: args.clone(), ..std.sys.command(program) }, std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Null, own_group: true, reset_sigpipe: true })

@@ -253,7 +253,20 @@ run_case() {
             expect [ "${took%.*}" -lt 10 ]
             expect is_version 0.9.5
             echo "net-slow: Restart during a slow download took $took s" ;;
-        net-changed|net-adhoc|net-stranger|net-label|net-hostile|net-cut|net-missing|net-none)
+        net-repair)
+            mkdir -p "$updates" "$work/$1.pack"
+            ditto "$new" "$work/$1.pack/Dcalendar.app"
+            tar -czf "$work/web/$1" -C "$work/$1.pack" Dcalendar.app
+            ditto "$new" "$updates/0.10.0"
+            printf x >> "$updates/0.10.0/Contents/Resources/Assets.car"
+            expect eval '! whole "$updates/0.10.0" 2>/dev/null'
+            start
+            wait_for says "did not take the update 0.10.0"
+            wait_for says "Dcalendar 0.10.0 is ready"
+            expect whole "$updates/0.10.0"
+            expect [ ! -e "$updates/download" ]
+            echo "net-repair: a damaged 0.10.0 in the folder was replaced and offered" ;;
+        net-changed|net-adhoc|net-stranger|net-label|net-hostile|net-huge|net-cut|net-missing|net-none)
             sign_as_github "$new"
             case $1 in
                 net-changed) printf x >> "$new/Contents/Resources/Assets.car" ;;
@@ -265,6 +278,7 @@ run_case() {
             ditto "$new" "$work/$1.pack/Dcalendar.app"
             case $1 in
                 net-hostile) echo escaped > "$work/$1.pack/escaped"; tar -czf "$work/web/$1" -C "$work/$1.pack" -s ',^escaped$,../../../escaped,' escaped Dcalendar.app ;;
+                net-huge) mkfile -n 400m "$work/$1.pack/zeros"; tar -czf "$work/web/$1" -C "$work/$1.pack" --no-read-sparse zeros Dcalendar.app; expect [ "$(wc -c < "$work/web/$1")" -lt 100000000 ] ;;
                 net-missing|net-none) ;;
                 *) tar -czf "$work/web/$1" -C "$work/$1.pack" Dcalendar.app ;;
             esac
@@ -384,7 +398,7 @@ run_case() {
 }
 
 jobs=
-for name in ${*:-sample good changed adhoc forged older equal link renamed crash hang cut-before cut-after release-during-restart full-before full-crash full-good net-good net-changed net-adhoc net-stranger net-label net-hostile net-cut net-missing net-none net-slow}; do
+for name in ${*:-sample good changed adhoc forged older equal link renamed crash hang cut-before cut-after release-during-restart full-before full-crash full-good net-good net-changed net-adhoc net-stranger net-label net-hostile net-cut net-missing net-none net-slow net-repair net-huge}; do
     (run_case $name) & jobs="$jobs $!"
 done
 failed=0
