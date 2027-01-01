@@ -45,7 +45,7 @@ pub fn drag(mut s: State, kind: ui.DragKind, days: i64, minutes: i64) {
     save_change(mut s, Change { act: .Update, event, old: .Some(h.from.event.clone()), ..h.from.clone() })
 }
 
-priv fn key_of(c: Change) -> str { "${c.email} ${c.calendar} ${c.event.id}" }
+pub fn key_of(c: Change) -> str { "${c.email} ${c.calendar} ${c.event.id}" }
 
 pub fn open_details(before: Option<Details>, id: str, day: u64) -> Option<Details> {
     if before is .Some(d) && d.id == id { .None } else { .Some(Details { id: id.clone(), day }) }
@@ -74,7 +74,7 @@ pub fn hands_on(s: State, mut all: Vec<Event>, first: i64) {
     }
 }
 
-priv fn dashes(long: f32, across: bool, color: Paint, mut v: ui.View<Msg>) {
+pub fn dashes(long: f32, across: bool, color: Paint, mut v: ui.View<Msg>) {
     let ink = v.style(ui.Style { bg: .Some(rgb(color)) })
     let count = (long / 7.0).to_u64()
     let one = if across { ui.Box { w: fixed(4.0), h: fixed(1.0), style: ink } } else { ui.Box { w: fixed(1.0), h: fixed(4.0), style: ink } }
@@ -87,14 +87,15 @@ pub fn ghost(e: Event, w: f32, h: f32, mut v: ui.View<Msg>) {
     let title = v.style(font(13.2, ui.FACE_SEMIBOLD, c.time))
     let time = v.style(font(12.5, ui.FACE_TABULAR_MONO, c.time))
     v.stack("card", ui.Box { h: fixed(h) }) { mut v =>
-        v.describe_label("${e.title}, the old place")
+        v.describe_label("${e.title}, ${if e.waits is .Some(now) { now.word.clone() } else { "the old place" }}")
         for (key, left, top, long, across) in [("top", 0.0f32, 0.0f32, w, true), ("bottom", 0.0, h - 1.0, w, true), ("left", 0.0, 0.0, h, false), ("right", w - 1.0, 0.0, h, false)] {
             v.col(key, ui.Box { h: .Hug, pad: ui.Insets { left, top, right: 0.0, bottom: 0.0 } }) { mut v => dashes(long, across, c.time, mut v) }
         }
         if h >= 20.0 {
             v.col("text", ui.Box { gap: 3.0, pad: ui.Insets { left: 12.0, top: if h < 40.0 { 4.0 } else { 7.0 }, right: 8.0, bottom: 0.0 } }) { mut v =>
-                v.text("title", fitted(e.title, 13.2, ui.FACE_SEMIBOLD, w - 20.0, mut v), title)
-                if h >= 40.0 { v.text("time", "${clock(e.start)}–${clock(e.end)}", time) }
+                let name = fitted(e.title, 13.2, ui.FACE_SEMIBOLD, w - 20.0, mut v)
+                if e.waits is .Some(_) { struck("title", name, 13.2, ui.FACE_SEMIBOLD, c.time, mut v) } else { v.text("title", name, title) }
+                if h >= 40.0 { v.text("time", time_words(e, 12.5, w - 20.0, mut v), time) }
             }
         }
     }

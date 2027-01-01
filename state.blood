@@ -3,7 +3,7 @@ namespace dcalendar
 @derive(Eq) pub enum Msg {
     Today, Week(i64), Show { account: u64, cal: u64 }, Panel, Settings, SignIn, CopySignIn, SignInPlain, Cancel, Reload, Keys, Remove(u64), Undo, Join { link: str }, JoinOnce { link: str }, Restart, KeepOld, WhatsNew
     View(View), Day(i64), WeekOf(i64), Mini(i64)
-    Details { id: str, day: u64 }, CloseDetails, Copy { link: str }, Edit(EditStep), Reply(ReplyStep)
+    Details { id: str, day: u64 }, CloseDetails, Copy { link: str }, Edit(EditStep), Reply(ReplyStep), Decide(Decision)
     Search, Type(str), Look(u64), Step(i64), Pick(u64)
     Tick
 }
@@ -99,6 +99,7 @@ pub fn visible_in(s: State, first: i64) -> Vec<Event> {
         }
     }
     hands_on(s, mut out, first)
+    waiting_on(s, mut out, first)
     if draft_in(s, first) is .Some(e) { out.push(e.clone()) }
     out
 }
@@ -254,6 +255,7 @@ pub fn arrived(mut s: State, id: u64, first: i64, now_s: i64, move got: Result<L
     }
     s.edit.hold = .None
     reapply(mut s)
+    check_question(mut s)
     if unloaded && s.search is .Some(q) && q.waiting.contains(id) { search_again(mut s) }
 }
 
@@ -288,6 +290,7 @@ pub fn sign_in_line(s: State) -> Option<(str, str, Msg)> {
 }
 
 pub fn notice(s: State) -> Option<(str, str, Msg)> {
+    if s.edit.question is .Some(c) { return .Some((question_words(s, c), "", .Tick)) }
     if s.sample { return if edit_line(s) is .Some(line) { .Some(line) } else { update_notice(s) } }
     if s.sign_in is .Waiting {
         let text = match s.way {
@@ -365,6 +368,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .WeekOf(day) => { s.look_at(.Week); s.jump(day) }
         .Mini(n) => { s.mini += n; if s.edit.draft is .Some(_) { s.details = before } }
         .Edit(step) => edit_step(mut s, step, before, mut cmds)
+        .Decide(d) => { s.details = before; decide(mut s, d) }
         .Reply(step) => reply_step(mut s, step, before, mut cmds)
         .Show { account, cal } => {
             let shown = !s.accounts[account].calendars[cal].shown

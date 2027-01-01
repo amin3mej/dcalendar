@@ -199,6 +199,7 @@ priv fn pulled(from: i64, to: i64) -> (i64, i64) {
 
 pub fn edit_step(mut s: State, move step: EditStep, move before: Option<Details>, mut cmds: ui.Cmds<Msg>) {
     let other = before is .Some(d) && d.id != DRAFT
+    if step is .Day(_) | .Pull { kind: .Start, .. } | .Hold { .. } | .Edit | .Delete | .Undo && s.edit.draft is .None && holds_up(mut s) { s.details = before; return }
     match step {
         .Day(day) => if s.edit.draft is .Some(_) { move_draft(mut s, day, before) } else if !other && begin(mut s, day, 540, 570, false) { show_draft(mut s, before) }
         .Pull { day, kind, from, to } => {
@@ -397,7 +398,7 @@ pub fn form(s: State, mut v: ui.View<Msg>) {
         v.row("create", ui.Box { w: fixed(90.0), h: .Fill, align: .Center, justify: .Center, gap: 7.0, style: back }) { mut v =>
             v.on_click(step(.Save))
             v.describe_label(if d.old is .Some(_) { "Save" } else { "Create" })
-            v.text("t", if d.old is .Some(_) { "Save" } else { "Create" }, v.style(font(13.5, ui.FACE_SEMIBOLD, ON_ACTION)))
+            v.text("t", if d.old is .Some(c) { if c.event.series == "" { "Save" } else { "Save…" } } else { "Create" }, v.style(font(13.5, ui.FACE_SEMIBOLD, ON_ACTION)))
             symbol(mut v, "i", "return", 14.0, 11.5, ON_ACTION)
         }
     }

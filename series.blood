@@ -1,0 +1,177 @@
+namespace dcalendar
+
+priv const ELSEWHERE: str = "Only Google Calendar can move all dates of this one."
+priv const DAY_NAMES: [str; 7] = ["MO", "TU", "WE", "TH", "FR", "SA", "SU"]
+
+priv struct Master { item: EventItem, raw: std.json.Value }
+
+priv fn read_master(c: Change, token: str, zone: str) -> Master needs { http.Client } fails { Problem } {
+    let url = "${API}/calendars/${part(c.calendar)}/events/${part(c.event.series)}${if zone == "" { "" } else { "?timeZone=${part(zone)}" }}"
+    let reply = answer(try http.Client.execute(get(url, token)?.with_timeout(WRITE_TIMEOUT)))?
+    Master { item: read<EventItem>(reply.bytes())?, raw: read<std.json.Value>(reply.bytes())? }
+}
+
+priv fn zoned_master(c: Change, token: str) -> Master needs { http.Client } fails { Problem } {
+    let first = read_master(c, token, "")?
+    if first.item.start.date != "" { return first }
+    read_master(c, token, first.item.start.time_zone)?
+}
+
+priv fn wall_minutes(w: When) -> Option<i64> {
+    let text = if w.date != "" { w.date.clone() } else { w.date_time.clone() }
+    if text.len() < 10 { return .None }
+    let day = std.time.days_from_civil(std.time.parse_date(text[0..10]) ?? return .None)
+    if w.date != "" { return .Some(day * 1440) }
+    if text.len() < 16 { return .None }
+    .Some(day * 1440 + minute_from(text[11..16])?)
+}
+
+priv fn write_when(mut w: std.json.Writer, key: str, at: i64, like: When) {
+    w.key(key)
+    w.begin_object()
+    let day = std.time.format_date(std.time.civil_from_days(std.i64.div_floor(at, 1440)))
+    if like.date != "" { w.field_str("date", day) } else {
+        w.field_str("dateTime", "${day}T${clock(std.i64.rem_floor(at, 1440))}:00")
+        w.field_str("timeZone", like.time_zone)
+    }
+    w.end_object()
+}
+
+priv fn write_lines(mut w: std.json.Writer, lines: Vec<str>) {
+    w.key("recurrence")
+    w.begin_array()
+    for line in lines { w.str(line) }
+    w.end_array()
+}
+
+priv fn later_until(text: str, by: i64) -> Option<str> {
+    if text.len() < 8 { return .None }
+    let day = std.time.days_from_civil(std.time.parse_date("${text[0..4]}-${text[4..6]}-${text[6..8]}") ?? return .None)
+    if text.len() == 8 { return .Some(std.time.format_date(std.time.civil_from_days(day + std.i64.div_floor(by, 1440))).replace("-", "")) }
+    if text.len() < 15 { return .None }
+    let at = day * 1440 + minute_from("${text[9..11]}:${text[11..13]}")? + by
+    .Some("${std.time.format_date(std.time.civil_from_days(std.i64.div_floor(at, 1440))).replace("-", "")}T${clock(std.i64.rem_floor(at, 1440)).replace(":", "")}${text[13..text.len()]}")
+}
+
+pub fn later_rules(lines: Vec<str>, by: i64, days: i64) -> Option<Vec<str>> {
+    let out: Vec<str> = []
+    for line in lines {
+        if !line.starts_with("RRULE:") { return .None }
+        let parts = line[6..line.len()].clone().split(";")
+        let rotates = parts.any({ p => p is "FREQ=WEEKLY" | "FREQ=DAILY" })
+        let next: Vec<str> = []
+        for p in parts {
+            let pair = p.split("=")
+            if pair.len() != 2 { return .None }
+            match pair[0] {
+                "FREQ" | "INTERVAL" | "COUNT" | "WKST" => next.push(p.clone())
+                "UNTIL" => next.push("UNTIL=${later_until(pair[1], by)?}")
+                "BYDAY" if days != 0 => {
+                    if !rotates { return .None }
+                    let names: Vec<str> = []
+                    for d in pair[1].split(",") {
+                        let i = DAY_NAMES.to_vec().find_index({ n => n == d })?
+                        names.push(DAY_NAMES[std.i64.rem_floor(i.to_i64() + days, 7).to_u64()].clone())
+                    }
+                    next.push("BYDAY=${std.text.join(names, ",")}")
+                }
+                _ => if days != 0 { return .None } else { next.push(p.clone()) }
+            }
+        }
+        out.push("RRULE:${std.text.join(next, ";")}")
+    }
+    .Some(out)
+}
+
+priv fn prepared(c: Change, m: Master, alone: bool) -> Verdict {
+    if c.act is .Delete { return .Ready { etag: m.item.etag.clone(), body: r#"{"status":"cancelled"}"#, undo: r#"{"status":"confirmed"}"# } }
+    let old = c.old ?? return .Stale
+    let e = c.event
+    if c.act is .Answer {
+        let i = m.item.attendees.find_index({ a => a.me }) ?? return .Stale
+        let me = m.item.attendees[i]
+        return .Ready { etag: m.item.etag.clone(), body: answer_json(me, e), undo: answer_json(me, old.with_answer(guest_of(me).answer, me.comment.trim())) }
+    }
+    let (w, back) = (std.json.Writer.new(), std.json.Writer.new())
+    w.begin_object()
+    back.begin_object()
+    if e.title != old.title || e.untitled != old.untitled { w.field_str("summary", if e.untitled { "" } else { e.title }); back.field_str("summary", m.item.summary) }
+    if e.place != old.place { w.field_str("location", e.place); back.field_str("location", m.item.location) }
+    if e.notes != old.notes { w.field_str("description", html_text(e.notes)); back.field_str("description", m.item.description) }
+    if !same_times(e, old) {
+        if alone { return .Refused { why: "This date was moved alone before. Move another date to move all." } }
+        if e.whole != old.whole { return .Refused { why: "Only Google Calendar can change all dates to whole days or back." } }
+        let from = wall_minutes(m.item.start) ?? return .Stale
+        let to = wall_minutes(m.item.end) ?? return .Stale
+        if m.item.start.date == "" && m.item.start.time_zone == "" { return .Refused { why: ELSEWHERE } }
+        let by = (e.day - old.day) * 1440 + e.start - old.start
+        let days = std.i64.div_floor(from + by, 1440) - std.i64.div_floor(from, 1440)
+        write_when(mut w, "start", from + by, m.item.start)
+        write_when(mut w, "end", to + (e.day - old.day) * 1440 + e.end - old.end, m.item.end)
+        write_when(mut back, "start", from, m.item.start)
+        write_when(mut back, "end", to, m.item.end)
+        if by != 0 {
+            write_lines(mut w, later_rules(m.item.recurrence, by, days) ?? return .Refused { why: ELSEWHERE })
+            write_lines(mut back, m.item.recurrence)
+        }
+    }
+    w.end_object()
+    back.end_object()
+    .Ready { etag: m.item.etag.clone(), body: w.finish(), undo: back.finish() }
+}
+
+priv fn holds(m: Master, body: str) -> bool {
+    let want = std.json.Value.parse(body) ?? return false
+    let .Object { keys, .. } = want else { return false }
+    for i in 0..keys.len() {
+        let key = keys[i].clone()
+        let v = want.get_view(key) ?? return false
+        let same = match key {
+            "attendeesOmitted" => true
+            "attendees" => m.item.attendees.any({ a => a.me && body.contains("\"responseStatus\":\"${a.response_status}\"") })
+            "start" | "end" => {
+                let when = std.json.decode<When>(v.encode()) ?? When {}
+                wall_minutes(when) == wall_minutes(if key == "start" { m.item.start } else { m.item.end })
+            }
+            "recurrence" => (m.raw.get_view("recurrence") ?? std.json.Value.Null).encode() == v.encode()
+            _ => text_in(m.raw, key) == (v.as_str() ?? "")
+        }
+        if !same { return false }
+    }
+    true
+}
+
+pub fn send_all(job: Job, c: Change, token: str) -> Verdict needs { http.Client, std.sys.Clock } fails { Problem } {
+    if c.body == "" {
+        let got: Result<Verdict, Problem> = try {
+            let (item, simple) = match request(.Get, job, token, "", "")? {
+                .Ok { item, simple } => (item.clone(), simple)
+                .Status { code } => return if code is 404 | 410 { .Gone } else { .Refused { why: why(refused(code)) } }
+                .Lost { p } => return .Refused { why: why(p) }
+            }
+            if item.status == "cancelled" { return .Gone }
+            let now = absolute(item, simple) ?? return .Stale
+            if item.etag != c.event.etag && !same_event(now, c.old ?? c.event) { return .Now { event: now } }
+            let alone = item.original_start_time.date != item.start.date || item.original_start_time.date_time != item.start.date_time
+            .Ok(prepared(c, zoned_master(c, token)?, alone))
+        } catch { p => .Err(p) }
+        return match got { .Ok(v) => v.clone(), .Err(p) => if p is .SignedOut { fail .SignedOut } else { .Refused { why: why(p) } } }
+    }
+    let series = Job { id: c.event.series.clone(), ..job.clone() }
+    let problem = match request(.Patch, series, token, c.series_etag, c.body)? {
+        .Ok { item } => return .Saved { etag: item.etag.clone() }
+        .Status { code } => if code == 412 || code == 409 || code == 410 { "" } else { return .Refused { why: why(refused(code)) } }
+        .Lost { p } => why(p)
+    }
+    let m = match try zoned_master(c, token) { .Ok(m) => m.clone(), .Err(p) => return .Unsure { why: if problem == "" { why(p) } else { problem } } }
+    if m.item.etag != c.series_etag && holds(m, c.body) { return .Saved { etag: m.item.etag.clone() } }
+    if problem != "" { .Unsure { why: problem } } else { .Stale }
+}
+
+pub fn forget_other_weeks(mut s: State, email: str) {
+    let (first, weeks) = s.span()
+    for a in mut s.accounts {
+        if a.login.email != email { continue }
+        for monday in a.weeks.keys() { if monday < first || monday >= first + weeks * 7 { let _ = a.weeks.remove(monday) } }
+    }
+}

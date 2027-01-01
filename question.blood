@@ -1,0 +1,146 @@
+namespace dcalendar
+
+@derive(Copy, Eq) pub enum Scope { Unasked, One, All }
+
+@derive(Copy, Eq) pub enum Decision { One, All, Cancel }
+
+pub struct Waits { word: str, was_end: i64 }
+
+pub fn must_ask(mut s: State, c: Change) -> bool {
+    if s.edit.question is .Some(_) { s.edit.flash = s.edit.now_s + 2; return true }
+    if c.event.series == "" || !(c.scope is .Unasked) { return false }
+    s.edit.said = .None
+    s.edit.last = .None
+    s.edit.question = .Some(c.clone())
+    true
+}
+
+pub fn holds_up(mut s: State) -> bool {
+    if s.edit.question is .None { return false }
+    s.edit.flash = s.edit.now_s + 2
+    true
+}
+
+pub fn decide(mut s: State, d: Decision) {
+    let c = s.edit.question.take() ?? return
+    s.edit.flash = 0
+    match d {
+        .Cancel => if c.draft is .Some(text) { s.edit.unsaved.push(text.clone()); if s.edit.draft is .None && s.details is .None { reopen(mut s) } }
+        .One => save_change(mut s, Change { scope: .One, ..c })
+        .All => save_change(mut s, Change { scope: .All, ..c })
+    }
+}
+
+pub fn check_question(mut s: State) {
+    let c = s.edit.question.clone() ?? return
+    let seen = c.old ?? c.event
+    for a in s.accounts {
+        if a.login.email != c.email { continue }
+        for monday in a.weeks.keys() {
+            if !touches(seen, monday) || a.partial.contains(monday) { continue }
+            let same = (a.weeks.lookup(monday) ?? []).any({ e => e.id == c.event.id && e.etag == seen.etag })
+            if same { return }
+            s.edit.question = .None
+            s.edit.say("“${seen.title}” changed in Google, so nothing was changed here.")
+            if c.draft is .Some(d) { s.edit.unsaved.push(Draft { why: "Not saved. This event changed in Google.", ..d.clone() }) }
+            return
+        }
+        return
+    }
+    s.edit.question = .None
+}
+
+pub fn question_words(s: State, c: Change) -> str {
+    let old = c.old ?? c.event
+    let name = "“${old.title}”"
+    let e = c.event
+    if c.act is .Delete { return "Delete ${name}?" }
+    if c.act is .Answer { return "Say ${std.text.lower(answer_name(e.mine ?? Answer.Waiting))} to ${name}?" }
+    if c.draft is .Some(_) || same_times(old, e) { return "Save your changes to ${name}?" }
+    if old.day == e.day && old.start == e.start && !e.all_day { return "Change ${name} to ${clock(e.start)}–${clock(e.end)}?" }
+    let date = std.time.civil_from_days(e.day)
+    let (first, weeks) = s.span()
+    let day = if e.all_day || e.day < first || e.day >= first + weeks * 7 { short_day(date) } else { std.time.weekday_short(std.time.weekday(date)) }
+    if e.all_day { "Move ${name} to ${day}?" } else { "Move ${name} to ${day}, ${clock(e.start)}?" }
+}
+
+pub fn waiting_on(s: State, mut all: Vec<Event>, first: i64) {
+    let c = s.edit.question.clone() ?? return
+    let key = key_of(c)
+    let old = c.old ?? c.event
+    let at = all.find_index({ e => e.id == key })
+    if c.act is .Delete { if at is .Some(i) { all[i].waits = .Some(Waits { word: "not deleted", was_end: old.end }) }; return }
+    if !(c.act is .Update) { return }
+    let color = if at is .Some(i) { all[i].color } else { c.event.color }
+    let next = Event { id: key.clone(), day: c.event.day - first, color, waits: .Some(Waits { word: "not saved", was_end: old.end }), ..c.event.clone() }
+    if old.day == c.event.day && old.start == c.event.start && old.all_day == c.event.all_day {
+        if at is .Some(i) { all[i] = next }
+        return
+    }
+    if at is .Some(i) { all[i].id = GHOST }
+    if touches(c.event, first) { all.push(Event { id: if c.event.all_day { key } else { HELD }, ..next }) }
+}
+
+pub fn waiting_edge(e: Event, w: f32, h: f32, mut v: ui.View<Msg>) {
+    let .Some(now) = e.waits else { return }
+    if now.word == "not deleted" { return }
+    let c = ink(e.color ?? PLAIN, false)
+    v.stack("waiting", ui.Box { w: fixed(w), h: fixed(h) }) { mut v =>
+        for (key, left, top, long, across) in [("top", 0.0f32, 0.0f32, w, true), ("bottom", 0.0, h - 1.0, w, true), ("left", 0.0, 0.0, h, false), ("right", w - 1.0, 0.0, h, false)] {
+            v.col(key, ui.Box { h: .Hug, pad: ui.Insets { left, top, right: 0.0, bottom: 0.0 } }) { mut v => dashes(long, across, c.strong, mut v) }
+        }
+        if e.id != HELD && now.was_end != e.end && now.was_end > e.start && now.was_end < e.end {
+            v.col("old-end", ui.Box { h: .Hug, pad: ui.Insets { left: 0.0, top: y_of(now.was_end - e.start) - 1.0, right: 0.0, bottom: 0.0 } }) { mut v => dashes(w, true, c.strong, mut v) }
+        }
+    }
+}
+
+pub fn struck(key: str, text: str, size: f32, face: u8, color: Paint, mut v: ui.View<Msg>) {
+    let wide = v.measure_text(text, ui.Font.sized(size, face))
+    v.stack(key, ui.Box { w: fixed(wide), h: fixed(size + 3.0) }) { mut v =>
+        v.text("t", text, v.style(font(size, face, color)))
+        v.col("strike", ui.Box { h: .Hug, pad: ui.Insets { left: 0.0, top: (size + 3.0) / 2.0 + 0.5, right: 0.0, bottom: 0.0 } }) { mut v => v.rect("line", ui.Box { w: fixed(wide), h: fixed(1.0), style: v.style(ui.Style { bg: .Some(rgb(color)) }) }) }
+    }
+}
+
+pub fn question_bar(s: State, c: Change, mut v: ui.View<Msg>) {
+    let words = v.style(font(13.5, ui.FACE_MEDIUM, TEXT))
+    let quiet = v.style(font(13.5, ui.FACE_MEDIUM, TEXT_2))
+    let bar = v.style(ui.Style { overlay: s.settings || s.whats_new is .Some(_), border_w: if s.edit.flash > s.edit.now_s { 2.0 } else { 1.0 }, border: .Some(rgb(if s.edit.flash > s.edit.now_s { LINK } else { EDGE })), ..pill(v, 6.0) })
+    let tap = v.style(ui.Style { corners: .Capsule, bg: .Some(rgb(SELECTED)), hover_bg: .Some(rgb(TRACK)), pressed_bg: .Some(rgb(TRACK)) })
+    let bare = v.style(ui.Style { corners: .Capsule, hover_bg: .Some(rgb(TRACK)), pressed_bg: .Some(rgb(TRACK)) })
+    let color = PLAIN
+    for a in s.accounts { for k in a.calendars { if a.login.email == c.email && k.id == c.calendar { color = c.event.color ?? k.color } } }
+    v.col("notice", ui.Box { h: .Fill, align: .Center, justify: .End, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 22.0 } }) { mut v =>
+        v.row("bar", ui.Box { w: .Hug, h: fixed(40.0), align: .Center, gap: 8.0, style: bar }) { mut v =>
+            v.describe_live_polite()
+            v.row("words", ui.Box { w: .Hug, align: .Center, gap: 8.0, pad: ui.Insets { left: 10.0, top: 0.0, right: 10.0, bottom: 0.0 } }) { mut v =>
+                v.rect("color", ui.Box { w: fixed(11.5), h: fixed(11.5), style: v.style(ui.Style { radius: 3.5, bg: .Some(rgb(ink(color, false).bar)) }) })
+                v.text("t", question_text(s, c, v.width() - 420.0, mut v), words)
+            }
+            v.row("one", ui.Box { w: .Hug, h: fixed(28.0), align: .Center, gap: 8.0, pad: ui.Insets.xy(14.0, 0.0), style: tap }) { mut v =>
+                v.on_click(.Decide(.One))
+                v.text("t", "Only this one", words)
+                symbol(mut v, "i", "return", 14.0, 11.5, TEXT)
+            }
+            v.row("all", ui.Box { w: .Hug, h: fixed(28.0), align: .Center, pad: ui.Insets.xy(14.0, 0.0), style: tap }) { mut v =>
+                v.on_click(.Decide(.All))
+                v.text("t", "All", words)
+            }
+            v.row("cancel", ui.Box { w: .Hug, h: fixed(28.0), align: .Center, pad: ui.Insets.xy(12.0, 0.0), style: bare }) { mut v =>
+                v.on_click(.Decide(.Cancel))
+                v.text("t", "Cancel", quiet)
+            }
+        }
+    }
+}
+
+priv fn question_text(s: State, c: Change, room: f32, mut v: ui.View<Msg>) -> str {
+    let f = ui.Font.sized(13.5, ui.FACE_MEDIUM)
+    let whole = question_words(s, c)
+    let wide = v.measure_text(whole, f)
+    if wide <= room { return whole }
+    let old = c.old ?? c.event
+    let short = fitted(old.title, 13.5, ui.FACE_MEDIUM, std.num.max(room - wide + v.measure_text(old.title, f), 60.0), mut v)
+    whole.replace("“${old.title}”", "“${short}”")
+}

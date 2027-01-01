@@ -317,7 +317,7 @@ priv fn shell(s: State, mut sh: ui.app.Shell<ui.app.Main, Msg>) {
         sh.on_close(.Edit(.Quit))
         sh.on_quit(.Edit(.Quit))
     }
-    if !s.sample { sh.every("tick", std.time.millis(if busy || s.loading || s.checking || s.sign_in is .Waiting | .Finishing || s.keys is .Reading || (s.search is .Some(q) && q.waiting.len() > 0) || (s.details is .Some(d) && d.copied != "") { 100 } else { 2000 }), .Tick) }
+    if !s.sample { sh.every("tick", std.time.millis(if busy || s.loading || s.checking || s.edit.flash > s.edit.now_s || s.sign_in is .Waiting | .Finishing || s.keys is .Reading || (s.search is .Some(q) && q.waiting.len() > 0) || (s.details is .Some(d) && d.copied != "") { 100 } else { 2000 }), .Tick) }
 }
 
 priv fn pretend(mut s: State) {

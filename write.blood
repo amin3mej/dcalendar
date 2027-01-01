@@ -2,11 +2,12 @@ namespace dcalendar
 
 @derive(Copy, Eq) pub enum Act { Create, Delete, Restore, Update, Answer }
 
-pub struct Job { act: Act, login: Login, calendar: str, id: str, etag: str = "", body: str = "", lost: bool = false, reply: Option<Event> = .None }
+pub struct Job { act: Act, login: Login, calendar: str, id: str, etag: str = "", body: str = "", lost: bool = false, reply: Option<Event> = .None, all: Option<Change> = .None }
 
 pub enum Verdict {
     Saved { etag: str, began: str = "", ended: str = "" }
     Now { event: Event }
+    Ready { etag: str, body: str, undo: str }
     Gone
     Stale
     Refused { why: str }
@@ -77,6 +78,7 @@ priv fn read_after(job: Job, token: str, lost: Option<Problem>) -> Verdict needs
 
 priv fn send(job: Job, token: Token) -> Verdict needs { http.Client, std.sys.Clock } fails { Problem } {
     if !token.writes { return .NotAllowed }
+    if job.all is .Some(c) { return send_all(job, c, token.value)? }
     let heard = match job.act {
         .Create => request(.Post, job, token.value, "", job.body)?
         .Delete => request(.Patch, job, token.value, job.etag, r#"{"status":"cancelled"}"#)?

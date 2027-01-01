@@ -4,6 +4,7 @@ pub struct Change {
     act: Act, email: str, calendar: str, event: Event
     draft: Option<Draft> = .None, old: Option<Event> = .None
     undoes: bool = false, again: bool = false, sent: bool = false, lost: bool = false, unsure: str = "", body: str = "", hidden: bool = false
+    scope: Scope = .Unasked, series_etag: str = "", undo: str = ""
 }
 
 @derive(Copy, Eq) pub enum Offer { Nothing, Warning, Undo, SignIn }
@@ -11,6 +12,7 @@ pub struct Change {
 pub struct Said { text: str, offer: Offer = .Nothing, until: i64 }
 
 pub struct Edits {
+    question: Option<Change> = .None, flash: i64 = 0
     draft: Option<Draft> = .None
     unsaved: Vec<Draft> = []
     now: Option<Change> = .None
@@ -58,7 +60,7 @@ priv fn put_back(mut s: State, c: Change) {
 pub fn reapply(mut s: State) { if s.edit.now.clone() is .Some(c) && !c.hidden { show_result(mut s, c) } }
 
 priv fn back(c: Change) -> Change {
-    let plain = Change { undoes: true, sent: false, draft: .None, body: "", ..c.clone() }
+    let plain = Change { undoes: true, sent: false, draft: .None, body: c.undo.clone(), ..c.clone() }
     match c.act {
         .Create | .Restore => Change { act: .Delete, ..plain }
         .Delete => Change { act: .Restore, ..plain }
@@ -84,7 +86,7 @@ pub fn let_undo_end(mut s: State) {
     if s.edit.now_s >= said.until { s.edit.said = .None; s.edit.last = .None }
 }
 
-pub fn save_change(mut s: State, move c: Change) { if s.edit.now is .None { begin_change(mut s, move c) } }
+pub fn save_change(mut s: State, move c: Change) { if s.edit.now is .None && !must_ask(mut s, c) { begin_change(mut s, move c) } }
 
 pub fn changeable(s: State, key: str, monday: i64) -> Option<Change> { change_of(s, key, monday, .Delete, may_change) }
 
@@ -100,7 +102,7 @@ pub fn change_of(s: State, key: str, monday: i64, act: Act, may: (Account, Calen
     .None
 }
 
-pub fn delete_event(mut s: State, key: str, monday: i64) { if s.edit.now is .None && changeable(s, key, monday) is .Some(c) { begin_change(mut s, c.clone()) } }
+pub fn delete_event(mut s: State, key: str, monday: i64) { if s.edit.now is .None && changeable(s, key, monday) is .Some(c) { save_change(mut s, c.clone()) } }
 
 pub fn undo_change(mut s: State) {
     let_undo_end(mut s)
@@ -220,7 +222,7 @@ pub fn mind_the_clock(mut s: State) needs { std.sys.Clock } {
 pub fn next_job(mut s: State) -> Option<Job> needs { std.sys.Clock } {
     let c = s.edit.now.clone()?
     if c.sent || c.unsure != "" { return .None }
-    if c.act is .Create | .Update && c.body == "" {
+    if c.act is .Create | .Update && c.body == "" && !(c.scope is .All) {
         if !c.event.whole && c.event.began == "" {
             let (start, end) = real(c.event.day, c.event.start, c.event.end)
             c.event = Event { start, end, ..c.event.clone() }
@@ -238,7 +240,7 @@ pub fn next_job(mut s: State) -> Option<Job> needs { std.sys.Clock } {
         google_answered(mut s, .Refused { why: "It may not be changed here." })
         return .None
     }
-    .Some(Job { act: c.act, login: s.accounts[a].login.clone(), calendar: c.calendar.clone(), id: c.event.id.clone(), etag: if c.act is .Create { "" } else { c.event.etag.clone() }, body: c.body.clone(), lost: c.lost, reply: if c.act is .Answer { .Some(c.event.clone()) } else { .None } })
+    .Some(Job { act: c.act, login: s.accounts[a].login.clone(), calendar: c.calendar.clone(), id: c.event.id.clone(), etag: if c.act is .Create { "" } else { c.event.etag.clone() }, body: c.body.clone(), lost: c.lost, reply: if c.act is .Answer { .Some(c.event.clone()) } else { .None }, all: if c.scope is .All { .Some(c.clone()) } else { .None } })
 }
 
 priv const SIGN_IN_MORE: str = "Sign in once more, so that Dcalendar may change events."
@@ -256,6 +258,7 @@ priv fn open_question(c: Change, got: Verdict) -> str {
 pub fn google_answered(mut s: State, move got: Verdict) {
     let .Some(c) = s.edit.now.clone() else { return }
     if !c.sent || c.unsure != "" { return }
+    if got is .Ready { etag, body, undo } { s.edit.now = .Some(Change { sent: false, body: body.clone(), series_etag: etag.clone(), undo: undo.clone(), ..c }); return }
     if got is .Refused { why } && why == SIGNED_OUT { for a in mut s.accounts { if a.login.email == c.email { a.problem = .SignedOut } } }
     let question = open_question(c, got)
     if question != "" {
@@ -270,7 +273,8 @@ pub fn google_answered(mut s: State, move got: Verdict) {
     if got is .Saved { etag, began, ended } {
         let event = Event { etag: etag.clone(), ..c.event.clone() }
         if began != "" { event = Event { began: began.clone(), ended: ended.clone(), ..event } }
-        let done = Change { event, ..c.clone() }
+        let done = Change { event: if c.scope is .All { c.event.clone() } else { event }, series_etag: etag.clone(), ..c.clone() }
+        if c.scope is .All { ask_again(mut s, c.email); forget_other_weeks(mut s, c.email) }
         if c.hidden || c.act is .Answer { ask_again(mut s, c.email) }
         if !c.hidden { show_result(mut s, done) }
         let here = s.accounts.any({ a => a.login.email == c.email })
@@ -330,7 +334,7 @@ pub fn google_answered(mut s: State, move got: Verdict) {
                 if c.undoes && !(got is .NotAllowed) { s.edit.last = .Some(Change { sent: false, ..c.clone() }) }
             }
         }
-        .Saved { .. } | .Unsure { .. } => ()
+        .Saved { .. } | .Ready { .. } | .Unsure { .. } => ()
     }
 }
 
