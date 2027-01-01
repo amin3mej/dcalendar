@@ -13,6 +13,7 @@ export PATH="$HOME/.blood/bin:$PATH"
 scripts/check          # types, lint, tests, build, and a picture of the real app
 .build/dcalendar             # open the app (only when the owner wants to see it)
 .build/dcalendar --sample    # the sample week; `--sample busy|panel|start|waiting|offline|unloaded|signed-out` shows other states
+scripts/app            # build .build/Dcalendar.app, with the icon and the number in the Dock
 ```
 
 ## Map
@@ -25,6 +26,7 @@ scripts/check          # types, lint, tests, build, and a picture of the real ap
 - `keychain.blood`: the saved logins
 - `theme.blood`: every color, and how a Google color becomes one of ours
 - `sample.blood`: the sample week from the design, and harder cases
+- `icon/`: the icon in Swift. `draw.swift` draws it, `dock.swift` is the plug-in that shows today's number in the Dock
 
 ## Rules
 - Use the `ponytail` skill for every change and `ponytail-review` for every review.
