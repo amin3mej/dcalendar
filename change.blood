@@ -16,7 +16,7 @@ pub struct Edits {
     now: Option<Change> = .None
     last: Option<Change> = .None
     said: Option<Said> = .None
-    hold: Option<Hold> = .None, aside: Vec<(Change, i64)> = []
+    hold: Option<Hold> = .None, unpulled: Option<Draft> = .None, aside: Vec<(Change, i64)> = []
     stale: bool = false
     last_email: str = "", last_calendar: str = ""
     seed: str = "", drafts: u64 = 0, now_s: i64 = 0
@@ -310,7 +310,7 @@ pub fn google_answered(mut s: State, move got: Verdict) {
         }
         s.edit.say(words, if next is .Some(_) { .Undo } else { .Nothing })
         s.edit.last = next
-        if !(c.act is .Delete) { renew_drafts(mut s, { old => if old.event.id == c.event.id && old.email == c.email && old.calendar == c.calendar { .Some(done.event.clone()) } else { .None } }) }
+        if !(c.act is .Delete) { renew_drafts(mut s, { old => if old.event.id == c.event.id && old.event.etag == c.event.etag && old.email == c.email && old.calendar == c.calendar { .Some(done.event.clone()) } else { .None } }) }
         keep_text(mut s, c, c.event)
         return
     }
