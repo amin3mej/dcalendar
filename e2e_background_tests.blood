@@ -211,7 +211,7 @@ test "a sign-in that ends while the window is closed is saved" {
     provide { std.sys.Host } {
         let a = App.new("2027-01-06T10:20:00+01:00")?
         a.account("ana", PLAIN_WORK)
-        a.accept_sign_in("ana", "${SCOPE_CALENDARS} ${SCOPE_EVENTS}")
+        a.accept_sign_in("ana", ALL_SCOPES)
         a.start()
         a.gives("bar", "Sign in with Google…")
         a.tell("Sign in with Google")

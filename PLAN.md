@@ -15,7 +15,7 @@ The Mac week view works, light or dark as the Mac is or as the owner chooses, wi
 - Google does not tell apps the usual reminders of all-day events. Such an event only reminds when it has a reminder of its own.
 - An event that is new or changed in Google reminds after the next load, at most about 16 minutes later.
 - While another week or month is open, today is loaded too, every 15 minutes. That is one more request for each calendar.
-- When a reminder comes due while the Mac sleeps, it comes after waking: with a call until the event ends, without one until 10 minutes after the start. Several for the same event become one.
+- When a reminder comes due while the Mac sleeps, it comes after waking: with a call until the event ends, without one until 10 minutes after the start. Several for the same event become one. Without internet it waits two minutes for Google first, because the event can have moved.
 - Events are not saved on the Mac. After a start without internet no reminder can come before Google answers. The menu says that today is not loaded.
 - macOS does not tell the app when a Focus hides its messages.
 - A calendar with a problem is asked again after 1, 2, 4, 8 and then every 15 minutes. Without internet the app tries every minute.
