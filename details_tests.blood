@@ -90,7 +90,7 @@ priv fn long_notes() -> str {
 }
 
 test "a click on an event shows everything Google sent, as plain text" {
-    let more = r#","location":"Example Hall","hangoutLink":"https://meet.google.com/sample","attendees":[{"self":true,"email":"me@example.com","responseStatus":"accepted"},{"displayName":"Maya Patel","responseStatus":"declined"},{"email":"jo@example.com","responseStatus":"tentative"},{"displayName":"Nora","responseStatus":"something new"},{},{"displayName":"Room 4","resource":true}],"description":"<p>Bring <b>snacks</b> &amp; water</p><script>alert(1)</script><ul><li>One</li><li><a href=\"https://example.com/plan\">Plan</a></li><li><a href=\"javascript:alert(2)\">Trap</a></li></ul>Ask <maya@example.com> or a < b <i"}"#
+    let more = r#","location":"Example Hall","hangoutLink":"https://meet.google.com/sample","attendees":[{"self":true,"email":"me@example.com","responseStatus":"accepted"},{"displayName":"Maya Patel","responseStatus":"declined"},{"email":"jo@example.com","responseStatus":"tentative"},{"displayName":"Nora","responseStatus":"something new"},{},{"displayName":"Room 4","resource":true}],"description":"<p>Bring <b>snacks</b> &amp; water   </p><script>alert(1)</script><ul><li>One</li><li><a href=\"https://example.com/plan\">Plan</a></li><li><a href=\"javascript:alert(2)\">Trap</a></li></ul>Ask <maya@example.com> or a < b <i"}"#
     let it = with_google(1384.0, 852.0, google_event("full", "2027-01-07T11:00", "2027-01-07T12:00", more[0..more.len() - 1]))
     it.click_on(timed_card(3, 0))
     for text in ["Title full", "My work", "Thursday, January 7", "11:00–12:00", "Example Hall", "Google Meet", "5 guests", "You", "Accepted", "Maya Patel", "Declined", "jo@example.com", "Maybe", "Nora", "Awaiting reply", "Unnamed guest"] {
@@ -320,4 +320,51 @@ test "Copy link puts the link that Join opens on the clipboard, says so, and kee
         it.click_on(inside("call").child("join"))
         assert it.s.asks == [Ask.Open { link: Pasteboard.text() }]
     }
+}
+
+priv fn Screen.sync(mut it: Screen, event: Event) {
+    let first = it.s.first()
+    let calendars = it.s.accounts[0].calendars.clone()
+    arrived(mut it.s, 1, first, 0, .Ok(Loaded { calendars, events: [event.clone()] }))
+    it.show()
+}
+
+test "a long call address keeps its end, which says who controls it" {
+    let it = with_google(1384.0, 852.0, google_event("call", "2027-01-06T11:00", "2027-01-06T12:00", r#","hangoutLink":"https://meet.google.com.department.example.org/room""#))
+    it.click_on(timed_card(2, 0))
+    assert it.says("example.org") && !it.says("meet.google.com") && !it.says("Google Meet")
+}
+
+test "Copied is only said about the link that is on the clipboard" {
+    let it = with_google(1384.0, 852.0, google_event("call", "2027-01-06T11:00", "2027-01-06T12:00", r#","hangoutLink":"https://meet.google.com/one""#))
+    let copy = inside("call").child("copy")
+    provide { MemoryPasteboard } {
+        it.click_on(timed_card(2, 0))
+        provide { FakeClipboard(true) } { it.click_on(copy); it.do_copies() }
+        assert it.says("Copied")
+        it.sync(Event { day: 2, start: 660, end: 720, title: "Call", cal: 0, id: "call", link: "https://meet.google.com/two" })
+        assert it.popover() is .Some(_) && it.says("Copy link") && !it.says("Copied")
+        provide { FakeClipboard(true) } { it.click_on(copy); it.do_copies() }
+        assert it.says("Copied") && Pasteboard.text() == "https://meet.google.com/two"
+    }
+}
+
+test "a copy that is refused after one that worked no longer says Copied" {
+    let it = with_google(1384.0, 852.0, google_event("call", "2027-01-06T11:00", "2027-01-06T12:00", r#","hangoutLink":"https://meet.google.com/one""#))
+    let copy = inside("call").child("copy")
+    provide { MemoryPasteboard } {
+        it.click_on(timed_card(2, 0))
+        provide { FakeClipboard(true) } { it.click_on(copy); it.do_copies() }
+        assert it.says("Copied")
+        provide { FakeClipboard(false) } { it.click_on(copy); it.do_copies() }
+        assert it.popover() is .Some(_) && it.says("Copy link") && !it.says("Copied")
+    }
+}
+
+test "the details close when the event moves to another day" {
+    let it = with_google(1384.0, 852.0, google_event("a", "2027-01-05T11:00", "2027-01-05T12:00", ""))
+    it.click_on(timed_card(1, 0))
+    assert it.popover() is .Some(_)
+    it.sync(Event { day: 2, start: 660, end: 720, title: "Moved", cal: 0, id: "a" })
+    assert it.popover() is .None && it.s.details is .None
 }

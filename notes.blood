@@ -42,7 +42,7 @@ pub fn plain(notes: str) -> str {
         out.push(piece[end + 1..piece.len()])
     }
     let text = html.decode_entities_in(out, .Attribute).replace("\u{A0}", " ")
-    while text.contains(" \n") { text = text.replace(" \n", "\n") }
+    text = std.text.join(text.split("\n").map({ l => std.text.trim_end(l) }), "\n")
     while text.contains("\n\n\n") { text = text.replace("\n\n\n", "\n\n") }
     text.trim()
 }

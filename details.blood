@@ -4,7 +4,7 @@ pub struct Details {
     id: str, day: u64
     anchor: ui.Rect = ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
     content_h: f32 = 0.0
-    copied: bool = false
+    copied: str = ""
 }
 
 pub service Clipboard { fn write(text: str) -> bool }
@@ -15,7 +15,7 @@ pub layer MacClipboard(window: u64): Clipboard needs { ui.WindowHost } {
 
 pub fn copy_link(mut s: State, link: str) -> bool needs { Clipboard } {
     let ok = Clipboard.write(link)
-    if ok && s.details is .Some(d) { s.details = .Some(Details { copied: true, ..d.clone() }) }
+    if s.details is .Some(d) { s.details = .Some(Details { copied: if ok { link.clone() } else { "" }, ..d.clone() }) }
     ok
 }
 
@@ -41,6 +41,7 @@ pub fn follow_event(scene: ui.Scene<Msg>, mut s: State) -> bool {
     let .Some(d) = s.details.clone() else { return false }
     let events = visible(s)
     let .Some(ix) = events.find_index({ e => e.id == d.id }) else { s.details = .None; return true }
+    if !events[ix].all_day && part_of(events[ix], d.day.to_i64()) is .None { s.details = .None; return true }
     let .Some(anchor) = scene.rect_of(event_id(events[ix], ix, d.day)) else { return false }
     if !events[ix].all_day {
         let .Some(grid) = scene.rect_of(grid_id()) else { return false }
@@ -101,7 +102,7 @@ pub fn details(s: State, mut v: ui.View<Msg>) {
                 v.describe_dialog()
                 v.describe_label(e.title)
                 v.scroll("scroll", ui.Box { h: .Fill }) { mut v =>
-                    v.col("content", ui.Box { pad: ui.Insets.all(PAD) }) { mut v => content(s, e, calendar, c, d.copied, mut v) }
+                    v.col("content", ui.Box { pad: ui.Insets.all(PAD) }) { mut v => content(s, e, calendar, c, d.copied == e.link, mut v) }
                 }
                 close_button(mut v)
             }
@@ -204,6 +205,20 @@ priv fn when(first: i64, e: Event) -> (str, str) {
     (days, if whole_days { "All day" } else { "${clock(e.start)}–${clock(e.end)}" })
 }
 
+priv fn fitted_end(host: str, w: f32, mut v: ui.View<Msg>) -> str {
+    let f = ui.Font.sized(13.5, ui.FACE_REGULAR)
+    if v.measure_text(host, f) <= w { return host.clone() }
+    let from: u64 = 1
+    while from < host.len() {
+        if host.is_char_boundary(from) {
+            let cut = "…${host[from..host.len()]}"
+            if v.measure_text(cut, f) <= w { return cut }
+        }
+        from += 1
+    }
+    ""
+}
+
 priv fn call(e: Event, c: Ink, copied: bool, mut v: ui.View<Msg>) {
     let words = v.style(font(13.5, ui.FACE_REGULAR, TEXT))
     let blue = v.style(font(13.5, ui.FACE_MEDIUM, LINK))
@@ -214,7 +229,7 @@ priv fn call(e: Event, c: Ink, copied: bool, mut v: ui.View<Msg>) {
     v.row("call", ui.Box { h: fixed(36.0), align: .Center }) { mut v =>
         symbol(mut v, "i", "video.fill", 18.0, 13.0, TEXT_2)
         v.spacer("g", fixed(TEXT_LEFT - 18.0), fixed(1.0))
-        v.text("name", fitted(name, 13.5, ui.FACE_REGULAR, 125.0, mut v), words)
+        v.text("name", fitted_end(name, 125.0, mut v), words)
         v.space()
         v.row("copy", ui.Box { w: .Hug, h: fixed(27.0), align: .Center, gap: 5.0 }) { mut v =>
             v.on_click(.Copy { link: e.link.clone() })
