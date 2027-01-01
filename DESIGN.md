@@ -137,6 +137,14 @@ Pictures in `design/mac/`: `events-questions`, `events-question-dark`, `events-q
 - When the event changes in Google while the question is open, the question goes away and the line says so.
 - **Sizes:** 40 high, or 54 with a second line of 12 pt in `TEXT_2`. Buttons 28 high, Send 30. 8 between the buttons, and Cancel has no background. The widest question, with "This and all following", fits at 1180.
 
+- **Dates changed alone:** when All would take away an own time or title of some dates, the line asks once more: "Change all dates of “Team lunch”?", below it "2 dates have an own time or title and will lose it. Undo is not possible.", with Change all and Cancel. Return does nothing there.
+
+What the real Google does with All, tried on 2027-01-01:
+- A new time resets every date that was moved or renamed alone, and **brings back dates that were deleted alone**. Moving all back does not restore them. So the app writes the deleted dates into the same request as `EXDATE`, and then they stay deleted, also after Undo.
+- A new title, place or text replaces the own one of a date, and keeps its time. Deleted dates stay deleted.
+- A deleted series comes back with "confirmed", with the dates that were moved or renamed alone. Dates that were deleted alone come back too, so Undo sends `EXDATE` here as well.
+- When a date lands on the same day and hour where one was deleted alone, Google keeps it hidden. The app refuses that move.
+
 ### Email to guests
 - **No email** is there when an event that already exists changes: time, place, text, guests, or delete. One short sentence says what can still happen. For a change: "Without an email, the change can still show up in their calendars." For a new guest: "Without an email, Jo may never see the event." For delete: "Without an email, it can just disappear from their calendars."
 - **A new event with guests has only Send and Cancel, no No email.** The owner decided this on 2027-01-01, because Google warns that events made without an email can be lost for some guests. In the form, the X and Escape are Cancel.

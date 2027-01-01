@@ -121,6 +121,7 @@ pub fn World.answer(mut w: World, req: http.ClientRequest) -> (u16, str) {
     let doc = with_offsets(doc)
     let i = w.rows.find_index({ r => r.calendar == calendar && r.id == id }) ?? return (500, "")
     w.rows[i].doc = merged(w.rows[i].doc, if doc.get_view("attendeesOmitted") is .Some(_) { one_answer(w.rows[i].doc, doc) } else { doc }, req.method is .Put)
+    w.drop_lost_dates(calendar, id)
     w.tell_guests(calendar, id, doc.get_view("start") is .Some(_))
     (200, w.rows[i].text())
 }

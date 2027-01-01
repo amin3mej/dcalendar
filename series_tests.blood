@@ -68,6 +68,12 @@ test "moving all keeps the dates that were deleted alone deleted, also after Und
             assert d.lunches().len() == 0 && d.shows("Deleted all dates of “Lunch”.")
             d.step("Undo")
             std.test.assert_eq("all back after a delete", d.lunches(), ["2 13:00–14:00 Lunch", "4 13:00–14:00 Lunch"])
+            let _ = Fake.sent()
+            let onto = d.carry("Lunch, 13:00–14:00", -2, 0)
+            d.drop(onto)
+            d.step("All")
+            sent("no date lands on a deleted one", [])
+            assert d.shows("“Lunch” is not changed. A date that was deleted or changed alone is in the way. Try another time of the day.")
         } }
     }
 }
@@ -216,6 +222,20 @@ test "a repeated invitation can be answered once or for all dates" {
             d.step("Undo")
             assert visible(d.s).all({ e => e.mine == .Some(.Yes) })
             for line in Fake.sent() { std.test.assert_eq(line, line.contains("sendUpdates=all") && !line.contains("nora"), true) }
+        } }
+    }
+}
+
+test "a repeated event that ends on a plain day keeps its last date when all move to an earlier hour" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, lunch_series("RRULE:FREQ=DAILY;UNTIL=20270106"))
+            let d = start()
+            defer d.r.close()
+            let at = d.carry("Lunch, 13:00–14:00", 0, -60)
+            d.drop(at)
+            d.step("All")
+            std.test.assert_eq("three dates", d.lunches(), ["0 12:00–13:00 Lunch", "1 12:00–13:00 Lunch", "2 12:00–13:00 Lunch"])
         } }
     }
 }

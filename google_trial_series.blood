@@ -25,6 +25,8 @@ priv fn finish_app(client: Client, mut s: State, mut token: Option<Token>) -> bo
     s.edit.now is .None && s.edit.question is .None && s.edit.last is .Some(_)
 }
 
+priv fn app_says(s: State) -> str { (edit_line(s) ?? ("The app says nothing.", "", Msg.Tick)).0 }
+
 pub fn series_steps(client: Client, a: TestAccount, calendar: str, seed: str) -> bool needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Problem } {
     let day = now_s() / 86400 + 1
     let token = Option.Some(a.token.clone())
@@ -33,7 +35,7 @@ pub fn series_steps(client: Client, a: TestAccount, calendar: str, seed: str) ->
     let name = DAY_NAMES[std.i64.rem_floor(day + 3, 7).to_u64()]
     let kinds: [(str, str, str, i64, i64); 2] = [
         ("b1", "a weekly event", "${at_body(day, 10, 11)},\"recurrence\":[\"RRULE:FREQ=WEEKLY;UNTIL=${stamp((day + 35) * 1440, true)}T225959Z;BYDAY=${name}\"]", 1, 60)
-        ("b2", "a daily event of a whole day", "\"start\":{\"date\":\"${day_text(day)}\"},\"end\":{\"date\":\"${day_text(day + 1)}\"},\"recurrence\":[\"RRULE:FREQ=DAILY;COUNT=5\"]", 2, 0)
+        ("b2", "a daily event of a whole day", "\"start\":{\"date\":\"${day_text(day)}\"},\"end\":{\"date\":\"${day_text(day + 1)}\"},\"recurrence\":[\"RRULE:FREQ=DAILY;INTERVAL=2;COUNT=5\"]", 1, 0)
     ]
     for (end, kind, body, days, minutes) in kinds {
         let id = "${seed}${end}"
@@ -54,14 +56,15 @@ pub fn series_steps(client: Client, a: TestAccount, calendar: str, seed: str) ->
         let after = trial_dates(calendar, id, value)?
         let right = after.len() == before.len()
         if right { for i in 0..after.len() { right = right && (wall_minutes(after[i].start) ?? 0) == (wall_minutes(before[i].start) ?? 0) + days * 1440 + minutes } }
-        good = tell("the app: move all dates of ${kind}, and the deleted date stays deleted", moved && right) && good
+        good = tell("the app: move all dates of ${kind}, and the deleted date stays deleted${if moved && right { "" } else { ". ${app_says(all)} Before: ${told_dates(before)}. After: ${told_dates(after)}" }}", moved && right) && good
         undo_change(mut all)
         let _ = finish_app(client, mut all, mut token)
         good = tell("the app: Undo moves all back, and the deleted date stays deleted", told_dates(trial_dates(calendar, id, value)?) == told_dates(before)) && good
 
         let gone = asked_by_app(a, calendar, trial_dates(calendar, id, value)?[0], .Delete, 0, 0, .All) ?? return false
         let deleted = finish_app(client, mut gone, mut token)
-        good = tell("the app: delete all dates of ${kind}", deleted && trial_dates(calendar, id, value)?.len() == 0) && good
+        let none = trial_dates(calendar, id, value)?
+        good = tell("the app: delete all dates of ${kind}${if deleted && none.len() == 0 { "" } else { ". ${app_says(gone)} After: ${told_dates(none)}" }}", deleted && none.len() == 0) && good
         undo_change(mut gone)
         let _ = finish_app(client, mut gone, mut token)
         good = tell("the app: Undo brings all back, without the deleted date", told_dates(trial_dates(calendar, id, value)?) == told_dates(before)) && good
@@ -73,6 +76,11 @@ pub fn series_steps(client: Client, a: TestAccount, calendar: str, seed: str) ->
     good = tell("the app: move one date of a repeated event", wall_minutes(kept[0].start) != wall_minutes(kept[0].original_start_time)) && good
     let all = asked_by_app(a, calendar, kept[1], .Update, 0, 60, .All) ?? return false
     let _ = finish_app(client, mut all, mut token)
+    let id_2 = "${seed}b2"
+    let back = trial_dates(calendar, id_2, value)?
+    let onto = asked_by_app(a, calendar, back[0], .Update, 2, 0, .All) ?? return false
+    let _ = finish_app(client, mut onto, mut token)
+    good = tell("the app: refuses to move all dates onto one that was deleted alone", app_says(onto).contains("is in the way") && told_dates(trial_dates(calendar, id_2, value)?) == told_dates(back)) && good
     good = tell("the app: says first that one date loses its own time, and changes nothing until then", all.edit.question is .Some(q) && q.alone == 1 && told_dates(trial_dates(calendar, id, value)?) == told_dates(kept)) && good
     good
 }

@@ -54,12 +54,15 @@ priv fn gone_lines(gone: Vec<i64>, like: When) -> Vec<str> {
     ["EXDATE;${if like.date != "" { "VALUE=DATE" } else { "TZID=${like.time_zone}" }}:${std.text.join(gone.map({ at => stamp(at, like.date != "") }), ",")}"]
 }
 
-priv struct Alone { gone: Vec<i64> = [], timed: u64 = 0, worded: u64 = 0, answered: u64 = 0 }
+priv struct Alone { starts: Vec<i64> = [], own: Vec<i64> = [], gone: Vec<i64> = [], timed: u64 = 0, sized: u64 = 0, worded: u64 = 0, answered: u64 = 0 }
 
 priv fn own_answer(item: EventItem) -> str { if item.attendees.find_index({ a => a.me }) is .Some(i) { item.attendees[i].response_status.clone() } else { "" } }
 
 priv fn changed_alone(c: Change, m: Master, token: str) -> Option<Alone> needs { http.Client } fails { Problem } {
     let out = Alone {}
+    for line in m.item.recurrence {
+        if line.starts_with("EXDATE") { for d in line.split(":")[1].split(",") { if stamp_minutes(d) is .Some(at) { out.own.push(at) } } }
+    }
     let long = wall_minutes(m.item.end) ?? 0
     long -= wall_minutes(m.item.start) ?? 0
     let usual = own_answer(m.item)
@@ -69,12 +72,14 @@ priv fn changed_alone(c: Change, m: Master, token: str) -> Option<Alone> needs {
         let page = read<EventPage>(reply.bytes())?
         for e in page.items {
             let was = wall_minutes(e.original_start_time) ?? continue
-            if e.status == "cancelled" { out.gone.push(was); continue }
+            out.starts.push(was)
+            if e.status == "cancelled" { out.gone.push(was); out.own.push(was); continue }
             let (from, to) = (wall_minutes(e.start) ?? continue, wall_minutes(e.end) ?? continue)
             let old = c.old ?? c.event
             let worded = (c.event.title != old.title && e.summary != m.item.summary) || (c.event.place != old.place && e.location != m.item.location) || (c.event.notes != old.notes && e.description != m.item.description)
             if worded { out.worded += 1 }
-            if from != was || to - from != long || e.summary != m.item.summary || e.location != m.item.location || e.description != m.item.description { out.timed += 1 }
+            if to - from != long { out.sized += 1 }
+            if from != was || to - from != long || e.summary != m.item.summary || e.location != m.item.location || e.description != m.item.description { out.timed += 1; out.own.push(was) }
             if own_answer(e) != usual { out.answered += 1 }
         }
         next = page.next_page_token.clone()
@@ -91,13 +96,17 @@ priv fn later_dates(line: str, by: i64) -> Option<str> {
     .Some("${halves[0]}:${std.text.join(out, ",")}")
 }
 
-priv fn later_until(text: str, by: i64) -> Option<str> {
+priv fn stamp_minutes(text: str) -> Option<i64> {
     if text.len() < 8 { return .None }
-    let day = std.time.days_from_civil(std.time.parse_date("${text[0..4]}-${text[4..6]}-${text[6..8]}") ?? return .None)
-    if text.len() == 8 { return .Some(std.time.format_date(std.time.civil_from_days(day + std.i64.div_floor(by, 1440))).replace("-", "")) }
+    let day = std.time.days_from_civil(std.time.parse_date("${text[0..4]}-${text[4..6]}-${text[6..8]}") ?? return .None) * 1440
+    if text.len() == 8 { return .Some(day) }
     if text.len() < 15 { return .None }
-    let at = day * 1440 + minute_from("${text[9..11]}:${text[11..13]}")? + by
-    .Some("${std.time.format_date(std.time.civil_from_days(std.i64.div_floor(at, 1440))).replace("-", "")}T${clock(std.i64.rem_floor(at, 1440)).replace(":", "")}${text[13..text.len()]}")
+    .Some(day + minute_from("${text[9..11]}:${text[11..13]}")?)
+}
+
+priv fn later_until(text: str, by: i64) -> Option<str> {
+    let at = stamp_minutes(text)? + by
+    .Some("${stamp(at, text.len() == 8)[0..if text.len() == 8 { 8u64 } else { 13 }]}${if text.len() == 8 { "" } else { text[13..text.len()].clone() }}")
 }
 
 pub fn later_rules(lines: Vec<str>, by: i64, days: i64) -> Option<Vec<str>> {
@@ -113,7 +122,7 @@ pub fn later_rules(lines: Vec<str>, by: i64, days: i64) -> Option<Vec<str>> {
             if pair.len() != 2 { return .None }
             match pair[0] {
                 "FREQ" | "INTERVAL" | "COUNT" | "WKST" => next.push(p.clone())
-                "UNTIL" => next.push("UNTIL=${later_until(pair[1], by)?}")
+                "UNTIL" => next.push("UNTIL=${later_until(pair[1], if pair[1].len() == 8 { days * 1440 } else { by })?}")
                 "BYDAY" if days != 0 => {
                     if !rotates { return .None }
                     let names: Vec<str> = []
@@ -150,6 +159,7 @@ priv fn prepared(c: Change, m: Master, alone: bool, all: Alone) -> Verdict {
         return .Ready { etag: m.item.etag.clone(), body: answer_json(me, e), undo: if all.answered > 0 { "" } else { answer_json(me, old.with_answer(guest_of(me).answer, me.comment.trim())) }, alone: 0 }
     }
     let (w, back) = (std.json.Writer.new(), std.json.Writer.new())
+    let by = (e.day - old.day) * 1440 + e.start - old.start
     w.begin_object()
     back.begin_object()
     if e.title != old.title || e.untitled != old.untitled { w.field_str("summary", if e.untitled { "" } else { e.title }); back.field_str("summary", m.item.summary) }
@@ -161,7 +171,7 @@ priv fn prepared(c: Change, m: Master, alone: bool, all: Alone) -> Verdict {
         let from = wall_minutes(m.item.start) ?? return .Stale
         let to = wall_minutes(m.item.end) ?? return .Stale
         if m.item.start.date == "" && m.item.start.time_zone == "" { return .Refused { why: ELSEWHERE } }
-        let by = (e.day - old.day) * 1440 + e.start - old.start
+        if by != 0 && all.own.any({ at => all.starts.contains(at - by) }) { return .Refused { why: "A date that was deleted or changed alone is in the way. Try another time of the day." } }
         let days = std.i64.div_floor(from + by, 1440) - std.i64.div_floor(from, 1440)
         write_when(mut w, "start", from + by, m.item.start)
         write_when(mut w, "end", to + (e.day - old.day) * 1440 + e.end - old.end, m.item.end)
@@ -172,7 +182,7 @@ priv fn prepared(c: Change, m: Master, alone: bool, all: Alone) -> Verdict {
     }
     w.end_object()
     back.end_object()
-    let lost = if same_times(e, old) { all.worded } else { all.timed }
+    let lost = std.num.max(all.worded, if same_times(e, old) { 0 } else if by == 0 { all.sized } else { all.timed })
     .Ready { etag: m.item.etag.clone(), body: w.finish(), undo: if lost > 0 { "" } else { back.finish() }, alone: lost }
 }
 
