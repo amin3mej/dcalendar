@@ -58,6 +58,7 @@ clang -w -dynamiclib "$work/fake.c" -framework Security -framework CoreFoundatio
 signer=$(git config dcalendar.identity || security find-identity -v -p codesigning | awk '/"Apple Development: / { print $2 }')
 ditto .build/Dcalendar.app "$work/source"
 plutil -remove NSDockTilePlugIn "$work/source/Contents/Info.plist"
+plutil -replace CFBundleIdentifier -string "dev.djawadi.dcalendar.test.$$" "$work/source/Contents/Info.plist"
 LC_ALL=C perl -pi -e 's/google-logins/sample-logins/g' "$work/source/$program"
 if LC_ALL=C grep -aq google-logins "$work/source/$program"; then echo "The test could reach the real logins." >&2; exit 1; fi
 codesign --force --sign "${signer:--}" "$work/source" 2>/dev/null

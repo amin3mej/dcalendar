@@ -151,9 +151,11 @@ run_case() {
             owner=$dir/Dcalendar.app
             ditto "$real" "$owner"
             plutil -replace CFBundleShortVersionString -string 0.9.0 "$owner/Contents/Info.plist"
+            plutil -replace CFBundleIdentifier -string "$id" "$owner/Contents/Info.plist"
             sign "$owner"
             ditto "$real" "$work/$1.real"
             plutil -replace CFBundleShortVersionString -string 0.10.0 "$work/$1.real/Contents/Info.plist"
+            plutil -replace CFBundleIdentifier -string "$id" "$work/$1.real/Contents/Info.plist"
             sign "$work/$1.real"
             "$here/scripts/stage" "$work/$1.real" 0.10.0 "$owner" "$updates" >/dev/null
             touch "$dir/go"
