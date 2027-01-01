@@ -5,6 +5,7 @@ pub struct Details {
     anchor: ui.Rect = ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
     content_h: f32 = 0.0
     copied: str = ""
+    crowded: bool = false
 }
 
 pub service Clipboard { fn write(text: str) -> bool }
@@ -43,9 +44,15 @@ priv fn event_id(s: State, e: Event, ix: u64, day: u64) -> ui.Id {
 pub fn follow_event(scene: ui.Scene<Msg>, mut s: State) -> bool {
     let .Some(d) = s.details.clone() else { return false }
     let events = visible_in(s, d.monday(s))
-    let .Some(ix) = events.find_index({ e => e.id == d.id }) else { s.details = .None; return true }
+    let .Some(ix) = events.find_index({ e => e.id == d.id }) else {
+        if s.accounts.any({ a => d.id.starts_with("${a.login.email} ") && !a.weeks.contains(d.monday(s)) }) { return false }
+        s.details = .None
+        return true
+    }
     if !events[ix].all_day && part_of(events[ix], (d.day % 7).to_i64()) is .None { s.details = .None; return true }
-    let .Some(anchor) = scene.rect_of(event_id(s, events[ix], ix, d.day)) else {
+    let drawn = scene.rect_of(event_id(s, events[ix], ix, d.day))
+    let crowded = drawn is .None && s.view is .Month && (d.anchor.w == 0.0 || d.crowded)
+    let .Some(anchor) = (if crowded { scene.rect_of(month_day_id(d.day)) } else { drawn }) else {
         if s.view is .Week || d.anchor.w == 0.0 { return false }
         s.details = .None
         return true
@@ -59,7 +66,7 @@ pub fn follow_event(scene: ui.Scene<Msg>, mut s: State) -> bool {
     }
     let content_h = if scene.rect_of(content_id()) is .Some(r) { r.h } else { 0.0 }
     if anchor == d.anchor && content_h == d.content_h { return false }
-    s.details = .Some(Details { anchor, content_h, ..d })
+    s.details = .Some(Details { anchor, content_h, crowded, ..d })
     true
 }
 

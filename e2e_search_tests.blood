@@ -1,0 +1,378 @@
+namespace dcalendar
+
+priv fn entry(id: str, title: str, from: str, to: str, more: str) -> str { item(title, "${from}:00+01:00", "${to}:00+01:00", ",\"id\":\"${id}\"${more}") }
+
+priv fn demo() -> str { entry("demo", "Demo", "2027-01-08T15:00", "2027-01-08T16:00", "") }
+
+priv fn movie() -> str { entry("late", "Movie night", "2027-03-12T22:30", "2027-03-12T23:45", ",\"location\":\"Demo cinema\"") }
+
+priv fn run() -> str { entry("run", "Long run", "2027-05-02T10:00", "2027-05-02T11:00", "") }
+
+priv const MOVIE: str = "Movie night, Fri, Mar 12 · 22:30–23:45 · Home"
+
+priv fn library() -> App needs { std.sys.Host } fails { std.sys.IoError } {
+    let a = App.new("2027-01-06T09:20:00Z")?
+    a.signed_in_as(["ana", "ben"])
+    a.account("ana", r#"{"items":[{"id":"work","summary":"Work","selected":true},{"id":"home","summary":"Home","selected":true},{"id":"secret","summary":"Secret"}]}"#)
+    a.account("ben", r#"{"items":[{"id":"club","summary":"Club","selected":true}]}"#)
+    a.events("ana /work/ timeMin=2027-01-03", [demo()])
+    a.events("ana /home/ timeMin=2027-03-07", [movie()])
+    a.events("ana /work/ q=demo", [entry("old", "Budget <b>demo</b> & more", "2025-06-03T09:00", "2025-06-03T10:00", ""), demo()])
+    a.events("ana /home/ q=demo", [movie()])
+    a.events("ben /club/ q=demo", [entry("lunch", "Lunch", "2026-11-04T12:00", "2026-11-04T13:00", ""), run()])
+    a.events("ana /home/ q=cinema", [movie()])
+    a
+}
+
+priv fn App.opens(mut a: App) needs { std.sys.Host } {
+    a.start()
+    a.sees("Demo, 15:00–16:00")
+    a.loses("Loading this week…")
+}
+
+priv fn App.finds(mut a: App, text: str) needs { std.sys.Host } {
+    a.tell("type /")
+    a.sees("Finds titles, places, notes and guests from January 2025 to January 2028.")
+    a.tell("type ${text}")
+}
+
+priv fn App.erases(mut a: App, times: u64) needs { std.sys.Host } { for _ in 0..times { a.tell("erase") } }
+
+priv fn App.hangs_up(mut a: App) needs { std.sys.Host } {
+    let start = std.sys.Clock.now()
+    let gone = false
+    while !gone && std.sys.Clock.now() - start < PATIENCE_NS {
+        let raw = std.bytes.Bytes.new()
+        if a.held is .Some((fd, _)) { gone = (try std.sys.Net.recv_upto(fd, mut raw, 16)) is .Ok(0) }
+        a.serve()
+        std.time.sleep(std.time.millis(5))
+    }
+    a.must(gone, "the app stops asking Google")
+    if a.held.take() is .Some((fd, _)) { std.sys.Net.close_quiet(move fd) }
+}
+
+test "search finds past and future events of every account, asks once for each shown calendar, and shows plain text" {
+    provide { std.sys.Host } {
+        let a = library()?
+        a.opens()
+        a.tell("Search")
+        a.tell("type demo")
+        let rows = [
+            "Coming up", "Demo, Fri, Jan 8 · 15:00–16:00 · Work", MOVIE, "Long run, Sun, May 2 · 11:00–12:00 · Club"
+            "Past", "Lunch, Wed, Nov 4, 2026 · 12:00–13:00 · Club", "Budget <b>demo</b> & more, Tue, Jun 3, 2025 · 10:00–11:00 · Work"
+        ]
+        for row in rows { a.sees(row) }
+        a.loses("Searching…")
+        for i in 1..rows.len() { let (above, below) = (a.box(rows[i - 1]), a.box(rows[i])); a.must(above.y < below.y, "“${rows[i]}” stands below “${rows[i - 1]}”") }
+        let asked = a.asked.filter({ k => k.contains("events?q=") })
+        a.must(asked.len() == 3 && !asked.any({ k => k.contains("secret") }), "Google is asked once for each shown calendar")
+        for k in asked { a.must(k.contains("q=demo&") && k.contains("timeMin=2025-01-06T00:00:00Z&timeMax=2028-01-06T00:00:00Z") && k.contains("fields=") && !k.contains("description"), "the question is small: ${k}") }
+        a.done()
+    }
+}
+
+test "without a connection, search finds part of a title, place, note and guest in loaded weeks" {
+    provide { std.sys.Host } {
+        let a = library()?
+        a.events("ana /work/ timeMin=2027-01-03", [demo(), entry("dentist", "Dentist", "2027-01-07T09:00", "2027-01-07T10:00", ",\"location\":\"Canal street\",\"description\":\"<p>Bring the card</p>\",\"attendees\":[{\"displayName\":\"Maya Patel\"}]")])
+        a.opens()
+        a.google_down()
+        for text in ["ENTIS", "canal str", "the car", "patel"] {
+            a.finds(text)
+            a.sees("Dentist, Thu, Jan 7 · 09:00–10:00 · Work")
+            a.sees("No connection. Shows loaded weeks only.")
+            a.must(!a.shows("Demo, Fri, Jan 8"), "only the match shows for “${text}”")
+            a.tell("escape")
+        }
+        a.done()
+    }
+}
+
+test "Return opens a late event of another week with its details, also in the smallest window" {
+    provide { std.sys.Host } {
+        for bottom in [852.0f64, 480.0] {
+            let a = library()?
+            a.opens()
+            if bottom < 500.0 { a.tell("smallest window") }
+            a.finds("cinema")
+            a.sees(MOVIE)
+            a.tell("return")
+            a.sees("Friday, March 12")
+            a.must(a.shows("Demo cinema") && !a.shows("Close search"), "the details are open and search is closed")
+            let card = a.box("Movie night, 22:30–23:45")
+            let close = a.box("Close")
+            a.must(card.y > 62.0 && card.y < bottom && close.y > 0.0 && close.y + close.h < bottom, "the event and its details are in the window")
+            a.done()
+        }
+    }
+}
+
+test "a click opens the event in the month, also on a day that is too full to show it" {
+    provide { std.sys.Host } {
+        for small in [false, true] {
+            let a = library()?
+            let full: Vec<str> = [movie()]
+            for h in 10..20 { full.push(entry("busy${h}", "Busy ${h}", "2027-03-12T${h}:00", "2027-03-12T${h}:30", "")) }
+            a.events("ana /home/ timeMin=2027-02-28", full)
+            a.opens()
+            if small { a.tell("smallest window") }
+            a.tell("Month")
+            a.finds("cinema")
+            a.sees(MOVIE)
+            a.tell(MOVIE)
+            a.sees("Friday, March 12")
+            a.must(a.shows("Demo cinema") && a.shows("more on March 12, open the week") && !a.shows("Movie night, 22:30–23:45"), "the details of the hidden event are open in the month")
+            a.tell("escape")
+            a.loses("Friday, March 12")
+            a.done()
+        }
+    }
+}
+
+test "search closes in every promised way, and its keys do not move the calendar" {
+    provide { std.sys.Host } {
+        let a = library()?
+        a.opens()
+        for way in ["escape", "Search", "Close search", "Monday"] {
+            a.tell("type /")
+            a.sees("Finds titles")
+            a.tell(way)
+            a.loses("Finds titles")
+        }
+        a.tell("right")
+        a.loses("Demo, 15:00–16:00")
+        a.finds("t/demo")
+        a.tell("left")
+        a.must(!a.shows("Demo, 15:00–16:00") && a.shows("Close search"), "the keys stay in the field")
+        a.tell("escape")
+        a.tell("t")
+        a.sees("Demo, 15:00–16:00")
+        a.done()
+    }
+}
+
+test "the arrow keys choose a result, and in the smallest window the last one can be reached" {
+    provide { std.sys.Host } {
+        let a = library()?
+        let all: Vec<str> = []
+        for day in 10..28 { all.push(entry("s_1_${day}", "Standup meeting", "2026-12-${day}T09:00", "2026-12-${day}T09:15", ",\"recurringEventId\":\"s\"")) }
+        for day in 10..28 { all.push(entry("s_2_${day}", "Standup meeting", "2027-01-${day}T09:00", "2027-01-${day}T09:15", ",\"recurringEventId\":\"s\"")) }
+        for m in 2..8 { for day in 10..20 { all.push(entry("m_${m}_${day}", "Meeting ${m} ${day}", "2027-0${m}-${day}T09:00", "2027-0${m}-${day}T10:00", "")) } }
+        a.events("ana /work/ q=meeting", all)
+        a.events("ana /work/ timeMin=2026-12-20", [all[17].clone()])
+        a.opens()
+        a.tell("smallest window")
+        a.finds("meeting")
+        a.sees("More events match. Add a word to see fewer.")
+        a.must(a.boxes("Standup meeting, ").len() == 2, "a repeated event shows its nearest dates only")
+        a.must(a.boxes("Meeting ").len() == 98, "at most 50 coming events show")
+        let more = a.box("More events match")
+        a.must(more.y + more.h < 480.0 && more.x + more.w <= 1180.0, "the panel fits")
+        a.tell("down")
+        a.tell("up")
+        for _ in 0..52 { a.tell("down") }
+        let last = a.box("Standup meeting, Sun, Dec 27, 2026 · 09:00–09:15 · Work")
+        a.must(last.y > 100.0 && last.y + last.h < more.y + 1.0, "the last result is in sight")
+        a.tell("return")
+        a.sees("Sunday, December 27")
+        a.done()
+    }
+}
+
+test "a slow answer to older text neither holds up nor replaces the answer to newer text" {
+    provide { std.sys.Host } {
+        let a = library()?
+        a.events("ana /home/ q=lunch", [entry("x", "Old lunch", "2027-02-02T12:00", "2027-02-02T13:00", "")])
+        a.opens()
+        a.hold = "/home/ q=lunch"
+        a.finds("lunch")
+        a.holds()
+        a.sees("Searching…")
+        a.erases(5)
+        a.tell("type cinema")
+        a.sees(MOVIE)
+        a.loses("Searching…")
+        a.release()
+        a.settle()
+        a.must(a.shows(MOVIE) && !a.shows("Old lunch"), "the old answer changes nothing")
+        a.done()
+    }
+}
+
+test "closing or clearing search stops the question to Google" {
+    provide { std.sys.Host } {
+        let a = library()?
+        a.opens()
+        for closes in [true, false] {
+            a.hold = "/home/ q=demo"
+            a.finds("demo")
+            a.holds()
+            if closes { a.tell("escape") } else { a.erases(4) }
+            a.hangs_up()
+            a.must(!a.shows("Searching…"), "nothing waits")
+        }
+        a.done()
+    }
+}
+
+test "no result, an ended login, a failing calendar and no connection each say so, and Try again asks again" {
+    provide { std.sys.Host } {
+        let a = library()?
+        a.opens()
+        a.tell("smallest window")
+        a.finds("nothing")
+        a.sees("No events found from January 2025 to January 2028. Try a whole word.")
+        a.erases(7)
+        a.on("ben q=demo", 401, "{}")
+        a.on("ana /home/ q=demo", 500, "{}")
+        a.tell("type demo")
+        a.sees("Signed out: ben@example.com")
+        a.sees("Could not search “Home”.")
+        a.sees("Budget <b>demo</b> & more, Tue")
+        a.must(a.shows("Sign in") && !a.shows("No events found") && !a.shows("Movie night"), "the other calendars still show")
+        a.google_down()
+        a.tell("Try again")
+        a.sees("No connection. Shows loaded weeks only.")
+        a.must(a.shows("Demo, Fri, Jan 8") && !a.shows("Budget"), "only loaded weeks show")
+        a.google_up()
+        a.events("ana /home/ q=demo", [movie()])
+        a.events("ben /club/ q=demo", [run()])
+        a.tell("Try again")
+        a.sees(MOVIE)
+        a.sees("Long run")
+        a.must(!a.shows("No connection") && !a.shows("Could not search") && !a.shows("Signed out"), "no problem is left")
+        a.done()
+    }
+}
+
+test "Try again drops results that Google no longer has" {
+    provide { std.sys.Host } {
+        let a = library()?
+        a.opens()
+        a.on("ben q=demo", 500, "{}")
+        a.finds("demo")
+        a.sees("Could not search “Club”.")
+        a.sees(MOVIE)
+        a.events("ana /home/ q=demo", [])
+        a.events("ben /club/ q=demo", [run()])
+        a.tell("Try again")
+        a.sees("Long run")
+        a.loses("Searching…")
+        a.must(!a.shows("Movie night") && a.shows("Demo, Fri, Jan 8"), "only what Google still has")
+        a.done()
+    }
+}
+
+test "an event that is new or moved since its week was loaded opens on its real day" {
+    provide { std.sys.Host } {
+        let a = library()?
+        a.events("ana /work/ timeMin=2027-01-03", [demo(), entry("plan", "Yearly plan", "2027-01-04T09:00", "2027-01-04T10:00", "")])
+        a.opens()
+        let moved = entry("plan", "Yearly plan", "2027-01-05T14:00", "2027-01-05T15:00", "")
+        let fresh = entry("fresh", "Fresh idea", "2027-01-07T12:00", "2027-01-07T13:00", "")
+        a.events("ana /work/ q=yearly", [moved.clone()])
+        a.events("ana /work/ q=fresh", [fresh.clone()])
+        a.events("ana /work/ timeMin=2027-01-03", [demo(), moved.clone()])
+        a.hold = "q=yearly"
+        a.finds("yearly")
+        a.sees("Yearly plan, Mon, Jan 4 · 09:00–10:00")
+        a.holds()
+        a.release()
+        a.sees("Yearly plan, Tue, Jan 5 · 14:00–15:00")
+        a.tell("return")
+        a.sees("Tuesday, January 5")
+        a.must(a.shows("Yearly plan, 14:00–15:00") && !a.shows("Yearly plan, 09:00–10:00"), "the week shows the new time")
+        a.tell("escape")
+        a.events("ana /work/ timeMin=2027-01-03", [demo(), moved.clone(), fresh.clone()])
+        a.finds("fresh")
+        a.sees("Fresh idea, Thu, Jan 7")
+        a.tell("return")
+        a.sees("Thursday, January 7")
+        a.done()
+    }
+}
+
+test "a sign-in that ends while search is open searches again, also in a new account" {
+    provide { std.sys.Host } {
+        let a = library()?
+        a.opens()
+        a.on("ben q=demo", 401, "{}")
+        a.finds("demo")
+        a.sees("Signed out: ben@example.com")
+        a.tell("Sign in")
+        a.gives("visited", "state=")
+        a.must(!a.shows("Close search"), "the sign-in closes search")
+        a.finds("demo")
+        a.sees("Signed out: ben@example.com")
+        a.events("ben /club/ q=demo", [run()])
+        a.accept_sign_in("ben", "${SCOPE_EVENTS} ${SCOPE_CALENDARS}")
+        a.on("ben /calendarList/primary", 200, r#"{"id":"ben@example.com"}"#)
+        let _ = a.browser("code=again", true)
+        a.sees("Long run")
+        a.loses("Signed out")
+        a.tell("escape")
+        a.write("visited", "")
+        a.tell("Settings")
+        a.tell("Add a Google account")
+        a.gives("visited", "state=")
+        a.tell("Close settings")
+        a.finds("demo")
+        a.sees("Long run")
+        a.account("cy", r#"{"items":[{"id":"choir","summary":"Choir","selected":true}]}"#)
+        a.events("cy /choir/ q=demo", [entry("sing", "Choir demo", "2027-06-10T19:00", "2027-06-10T20:00", "")])
+        a.accept_sign_in("cy", "${SCOPE_EVENTS} ${SCOPE_CALENDARS}")
+        a.on("cy /calendarList/primary", 200, r#"{"id":"cy@example.com"}"#)
+        let _ = a.browser("code=new", true)
+        a.sees("Choir demo, Thu, Jun 10")
+        a.sees("Long run")
+        a.loses("Searching…")
+        a.must(!a.shows("Try again"), "no problem is left")
+        a.done()
+    }
+}
+
+test "a week that was loaded long ago is not searched" {
+    provide { std.sys.Host } {
+        let a = library()?
+        a.write("now", "2024-06-05T09:20:00Z")
+        a.events("ana /work/ timeMin=2024-06-02", [entry("ancient", "Ancient demo", "2024-06-04T09:00", "2024-06-04T10:00", "")])
+        a.start()
+        a.sees("Ancient demo, 10:00–11:00")
+        a.write("now", "2027-01-06T09:20:00Z")
+        a.sees("Demo, 15:00–16:00")
+        a.finds("demo")
+        a.sees("Long run")
+        a.must(!a.shows("Ancient demo"), "only the promised time is searched")
+        a.done()
+    }
+}
+
+test "unusual characters reach Google as they were typed" {
+    provide { std.sys.Host } {
+        let a = library()?
+        let text = "café & 50% #1+2?=\\'ü/日本"
+        a.events("ana /home/ q=${std.enc.percent_encode(text, .Component)}&", [movie()])
+        a.opens()
+        a.finds(text)
+        a.sees(MOVIE)
+        a.must(a.asked_times("q=") == 3, "Google is asked once for each calendar")
+        a.done()
+    }
+}
+
+test "a restart for a new version does not wait for a search" {
+    provide { std.sys.Host } {
+        let a = library()?
+        a.opens()
+        a.write("offer", "0.10.0")
+        a.sees("Dcalendar 0.10.0 is ready.")
+        a.hold = "/home/ q=demo"
+        a.finds("demo")
+        a.holds()
+        a.write("order", "Restart")
+        a.hangs_up()
+        if a.read("replaced") == "" { a.write("order", "Restart") }
+        a.gives("replaced", "0.10.0")
+        a.done()
+    }
+}

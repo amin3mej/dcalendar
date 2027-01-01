@@ -1,0 +1,27 @@
+namespace dcalendar
+
+pub fn sample_answer(mut s: State) {
+    let q = question(s)
+    for a in q.accounts { found(mut s, q.number, a.id, .Ok(Hits {})) }
+}
+
+pub fn search_scene(name: str) -> Option<State> {
+    let s = month_scene("month") ?? return .None
+    s.view = .Week
+    if name == "search-month" { s.view = .Month }
+    if name is "search-offline" | "search-part" { s.accounts.push(Account { id: 2, login: Login { email: "second@example.com", refresh: "" } }) }
+    let first = s.accounts[0].id
+    match name {
+        "search-open" => s.search = .Some(Search {})
+        "search" | "search-month" | "search-part" | "search-offline" | "search-none" | "search-many" => {
+            let q = Search { text: match name { "search-none" => "dentists", "search-many" => "n", _ => "with" }, number: 1, waiting: s.accounts.map({ a => a.id }) }
+            take_in(s, mut q, loaded_hits(s, q.text))
+            s.search = .Some(q)
+        }
+        _ => return .None
+    }
+    if name == "search-offline" { for a in s.accounts.clone() { found(mut s, 1, a.id, .Err(.Offline)) } }
+    if name == "search-part" { found(mut s, 1, 2, .Err(.SignedOut)) }
+    found(mut s, 1, first, .Ok(Hits {}))
+    .Some(move s)
+}

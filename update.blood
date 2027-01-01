@@ -70,7 +70,7 @@ priv fn restart(h: Home, chosen: str) needs { std.tasks.Tasks, std.sys.Process, 
     }
     match outcome {
         .New => ()
-        .Old => { let _ = run("/usr/bin/open", opening(h, FAILED)) }
+        .Old => { let _ = tool("/usr/bin/open", opening(h, FAILED)) }
         .Neither => std.sys.Stdio.eprintln("Dcalendar could not go back to ${h.version}. It is in ${h.updates}/spare.")
     }
 }
@@ -94,10 +94,10 @@ priv fn replace(h: Home, chosen: str) -> Outcome needs { std.tasks.Tasks, std.sy
     let token = one_time() ?? return .Old
     let _ = (try std.sys.Fs.remove_tree(spare)).is_ok()
     if std.sys.Fs.exists(spare) ?? true { return .Old }
-    if run("/bin/cp", ["-cR", "${h.updates}/${chosen}", spare.clone()]) is .None || !acceptable(h, spare, chosen) { return .Old }
+    if tool("/bin/cp", ["-cR", "${h.updates}/${chosen}", spare.clone()]) is .None || !acceptable(h, spare, chosen) { return .Old }
     if (try std.sys.Fs.write(reserve, Vec.filled<u8>(RESERVE, 1))).is_err() { let _ = (try std.sys.Fs.remove(reserve)).is_ok(); return .Old }
     if (try std.sys.Fs.write_atomic(attempt, "${chosen} ${token}")).is_err() { let _ = (try std.sys.Fs.remove(reserve)).is_ok(); return .Old }
-    let _ = run("/usr/bin/defaults", ["write", detail(h.app, "CFBundleIdentifier"), "ApplePersistenceIgnoreState", "-bool", "true"])
+    let _ = tool("/usr/bin/defaults", ["write", detail(h.app, "CFBundleIdentifier"), "ApplePersistenceIgnoreState", "-bool", "true"])
     if (try std.sys.Fs.exchange(spare, h.app)).is_err() {
         let _ = (try std.sys.Fs.remove(attempt)).is_ok()
         let _ = (try std.sys.Fs.remove(reserve)).is_ok()
@@ -126,7 +126,7 @@ priv fn starts(h: Home, token: str) -> bool needs { std.tasks.Tasks, std.sys.Pro
         if (try std.tasks.sleep(std.time.millis(100))).is_err() { break }
     }
     confirmed = !(std.sys.Fs.exists("${h.updates}/attempt") ?? true)
-    if !confirmed { for pid in std.text.lines(run("/usr/bin/pgrep", ["-f", "update-check=${token}"]) ?? "") { let _ = run("/bin/kill", ["-KILL", pid.clone()]) } }
+    if !confirmed { for pid in std.text.lines(tool("/usr/bin/pgrep", ["-f", "update-check=${token}"]) ?? "") { let _ = tool("/bin/kill", ["-KILL", pid.clone()]) } }
     child.abort()
     confirmed
 }
@@ -149,22 +149,22 @@ priv fn acceptable(h: Home, app: str, wanted: str) -> bool needs { std.sys.Proce
     let refused = (std.sys.Fs.read_text("${h.updates}/attempt") ?? "").starts_with("${wanted} ")
     !refused && (try std.sys.Fs.stat(app)) is .Ok(f) && f.kind is .Dir
         && newer(wanted, h.version) && version(app) == wanted && sound(app, requirement(h.app))
-        && run("${app}${PROGRAM}", ["--headless-render", "${h.updates}/trial.png", "--frames", "2"]) is .Some(_)
+        && tool("${app}${PROGRAM}", ["--headless-render", "${h.updates}/trial.png", "--frames", "2"]) is .Some(_)
 }
 
 priv fn sound(app: str, signer: str) -> bool needs { std.sys.Process } {
     signer != "" && requirement(app) == signer
-        && run("/usr/bin/codesign", ["--verify", "--deep", "--strict", "-R", "=${signer}", app.clone()]) is .Some(_)
+        && tool("/usr/bin/codesign", ["--verify", "--deep", "--strict", "-R", "=${signer}", app.clone()]) is .Some(_)
 }
 
 priv fn requirement(app: str) -> str needs { std.sys.Process } {
-    std.text.strip_prefix(run("/usr/bin/codesign", ["-d", "-r-", app.clone()]) ?? "", "designated => ") ?? ""
+    std.text.strip_prefix(tool("/usr/bin/codesign", ["-d", "-r-", app.clone()]) ?? "", "designated => ") ?? ""
 }
 
 priv fn version(app: str) -> str needs { std.sys.Process } { detail(app, "CFBundleShortVersionString") }
 
 priv fn detail(app: str, key: str) -> str needs { std.sys.Process } {
-    run("/usr/bin/plutil", ["-extract", key.clone(), "raw", "${app}/Contents/Info.plist"]) ?? ""
+    tool("/usr/bin/plutil", ["-extract", key.clone(), "raw", "${app}/Contents/Info.plist"]) ?? ""
 }
 
 priv fn one_time() -> Option<str> needs { std.sys.Random } {
@@ -190,7 +190,7 @@ priv fn parts(version: str) -> Option<Vec<u64>> {
     if out.len() == 3 { .Some(out) } else { .None }
 }
 
-priv fn run(program: str, args: Vec<str>) -> Option<str> needs { std.sys.Process } {
+priv fn tool(program: str, args: Vec<str>) -> Option<str> needs { std.sys.Process } {
     let cmd = std.sys.Command { args: args.clone(), ..std.sys.command(program) }
     std.sys.timeout(mut cmd, 20_000_000_000)
     let got: Option<std.sys.Output> = try std.sys.Process.run(cmd)

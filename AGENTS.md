@@ -11,7 +11,7 @@ A simple calendar for one person, written in [Blood](https://github.com/anomalyc
 ```sh
 export PATH="$HOME/.blood/bin:$PATH"
 scripts/check          # types, lint, tests, build, and a picture of the real app
-.build/dcalendar             # the sample week; `--sample busy|panel|settings|settings-empty|settings-many|settings-copied|settings-removed|start|waiting|offline|unloaded|unreadable|signed-out|mini|month|month-full|month-details|month-long|month-long-offline|month-panel|month-part|month-loading|month-offline|month-signed-out|update|update-failed` shows other states. It follows the Mac; `--headless-render FILE` makes a dark picture, and a light one with `--light`
+.build/dcalendar             # the sample week; `--sample busy|panel|settings|settings-empty|settings-many|settings-copied|settings-removed|start|waiting|offline|unloaded|unreadable|signed-out|mini|month|month-full|month-details|month-long|month-long-offline|month-panel|month-part|month-loading|month-offline|month-signed-out|search|search-month|search-many|search-open|search-none|search-part|search-offline|update|update-failed` shows other states. It follows the Mac; `--headless-render FILE` makes a dark picture, and a light one with `--light`
 scripts/check-lock     # proves that a build outside /Applications never asks for the real logins
 scripts/app            # build .build/Dcalendar.app, with the icon and the number in the Dock
 scripts/release patch  # after a merge: build `main`, tag it, and offer it to the installed app; `minor` for a new feature
@@ -20,12 +20,14 @@ scripts/check-release  # proves `scripts/release` with a local copy of the repos
 ```
 
 ## Map
-- `main.blood`: window, main loop, and everything outside the window: clock, browser, and the three workers
+- `main.blood`: window, main loop, and everything outside the window: clock, browser, and the four workers
 - `state.blood`: what the app knows, and what each message changes
 - `week.blood`: the week view
 - `month.blood`: the month view, and how the app moves between weeks, months and dates
 - `mini.blood`: the two small months at the top of the panel
 - `panel.blood`: accounts and calendars at the left, and the line for problems
+- `search.blood`: the search panel, its results and the jump to an event
+- `search_google.blood`: asks Google for matching events
 - `settings.blood`: the Settings panel: add and remove Google accounts, show and hide calendars
 - `google.blood`: reads calendars and events
 - `signin.blood`: Google sign-in in the browser
@@ -36,8 +38,9 @@ scripts/check-release  # proves `scripts/release` with a local copy of the repos
 - `look.m`: tells whether the Mac is light or dark, and wakes the window when that changes
 - `sample.blood`: the sample week from the design, and harder cases
 - `sample_month.blood`: the sample month from the design, and harder cases
+- `sample_search.blood`: the search panel with sample events
 - `fake.blood`: the fake Google, logins, files, clock and browser behind `.build/dcalendar --headless-daemon --sample fake-google <folder> <port>`. It opens no window and cannot reach real data. Always keep `--sample` in it: an older build without the fakes then shows the sample week, not the real one
-- `e2e_tests.blood`: starts the built app with those fakes, and clicks and reads it from outside. `e2e_driver_tests.blood` has the fake Google and the clicks for it
+- `e2e_tests.blood`: starts the built app with those fakes, and clicks and reads it from outside. `e2e_search_tests.blood` does the same for search. `e2e_driver_tests.blood` has the fake Google and the clicks for both
 - `scripts/rules.blood`: fails on comments, long files and colors outside `theme.blood`
 - `scripts/contrast.blood`: fails on text and icons that are hard to read on their background, in dark or light. New pairs go in its list
 - `scripts/toolchain`: installs the pinned Blood for CI. A new version needs its hashes there

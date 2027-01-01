@@ -1,11 +1,11 @@
 # Plan
 
 ## Where we are
-The Mac week view works, light or dark as the Mac is, with real Google calendars, from more than one account. The month view and the mini month work too. Settings adds and removes accounts and remembers which calendars you show. Day, search and create are drawn but do nothing yet.
+The Mac week view works, light or dark as the Mac is, with real Google calendars, from more than one account. The month view and the mini month work too. Settings adds and removes accounts and remembers which calendars you show. Search finds events in every account. Day and create are drawn but do nothing yet.
 
 ## Next
 1. Event details, create, edit, move, Undo. Edit also adds "Repeats" and the reminder to the details.
-2. Search, all shortcuts.
+2. All shortcuts.
 3. iPhone.
 
 ## Known limits
@@ -15,6 +15,9 @@ The Mac week view works, light or dark as the Mac is, with real Google calendars
 - Loaded weeks stay in memory until the app quits, with their notes and guests. Keep only the newest ones if the app gets too large after long browsing.
 - Google is asked once for a whole month, with one request for each calendar. Ask for the months before and after in advance if moving feels slow.
 - Tinted and clear Dock icons show as light or dark. Draw them when the owner uses that style.
+- Search looks two years back and one year ahead. It asks Google once for each shown calendar after a pause of 0.3 seconds in typing.
+- Google does not document how it matches parts of words. Parts of words are only sure to match in weeks that are already loaded. Try it with a real calendar before changing this.
+- Search shows at most 50 coming and 50 past events.
 - Blood has no function for the name of a time zone, so `date` gives it.
 - Blood has no command to scroll the grid, so the app sets the offset on the open window.
 - Web addresses in the notes of an event are text: they cannot be clicked or copied.
@@ -40,7 +43,7 @@ Add the next stage only when the current one rarely needs correction.
 No timers or automatic replies until the owner says so.
 
 ## Google setup (checked in Google's help pages on 2027-01-01)
-- The Google Cloud project is "Dcalendar". It has no billing account, and the free limit from April 2027 is 5,000 requests a day.
+- The Google Cloud project is "Dcalendar". It has no billing account. The Calendar API allows 600 requests a minute for each user and 10,000 for the project. The page names no daily limit for it: the 5,000 a day there is for Google's MCP servers, which the app does not use. Source: "Calendar API and MCP server quotas", developers.google.com/workspace/calendar/api/guides/quotas.
 - The client file is `~/Library/Application Support/Dcalendar/google-client.json`. Logins are in the Keychain under "Dcalendar".
 - The project is "External" and "In production" since 2027-01-01, and not verified. Any Google account can sign in, after a warning to click through. Limit: 100 users over the life of the project.
 - Google only allows "In production" with a public home page, a privacy page and their domain on the Branding page. Ours are https://calendar.djawadi.dev/ and https://calendar.djawadi.dev/privacy. Keep them true when the app changes what it does with Google data.
