@@ -102,7 +102,7 @@ priv fn Open.emails(o: Open) -> Vec<str> { o.s.accounts.map({ a => a.login.email
 
 priv fn Open.shows(o: Open, id: ui.Id) -> bool { o.scene.rect_of(id) is .Some(_) }
 
-priv fn gear() -> ui.Id { ui.key("root").child("app").child("toolbar").child("tools").child("settings") }
+priv fn Open.comma(mut o: Open) { o.send(.Key { key: .Char { ch: ',' }, mods: ui.Mods { cmd: true } }) }
 priv fn overlay() -> ui.Id { ui.key("root").child("settings") }
 priv fn sheet() -> ui.Id { overlay().child("center").child("sheet") }
 priv fn card_of(i: u64) -> ui.Id { sheet().child("list").child("all").index(i) }
@@ -122,21 +122,20 @@ priv fn all_shown(s: State, i: u64) -> Result<Loaded, Problem> {
     .Ok(Loaded { calendars, events: [] })
 }
 
-test "Settings opens with the gear and Command-comma, and closes in every promised way" {
+test "Settings opens with Command-comma, and closes in every promised way" {
     let o = open(two_accounts())
-    o.click(gear())
+    o.comma()
     assert o.shows(sheet())
     o.click(sheet().child("top").child("close"))
     assert !o.shows(sheet())
-    let comma = ui.Input.Key { key: .Char { ch: ',' }, mods: ui.Mods { cmd: true } }
-    o.send(comma)
+    o.comma()
     assert o.shows(sheet())
-    o.send(comma)
+    o.comma()
     assert !o.shows(sheet())
-    o.click(gear())
+    o.comma()
     o.press(.Escape)
     assert !o.shows(sheet())
-    o.click(gear())
+    o.comma()
     o.click(sheet().child("top").child("t"))
     assert o.shows(sheet())
     o.click_at(20.0, 500.0)
@@ -145,7 +144,7 @@ test "Settings opens with the gear and Command-comma, and closes in every promis
 
 test "keys and clicks do not reach the week behind Settings" {
     let o = open(two_accounts())
-    o.click(gear())
+    o.comma()
     o.s.to_morning = false
     o.press(.Left)
     o.press(.Right)
@@ -168,7 +167,7 @@ test "a calendar hidden in Settings stays hidden after a reload, a restart and a
         let o = launch()
         arrived(mut o.s, o.s.accounts[0].id, o.s.first(), 0, all_shown(loaded, 0))
         o.show()
-        o.click(gear())
+        o.comma()
         assert o.s.accounts[0].login.refresh == "1" && o.s.accounts[0].calendars[1].shown
         o.click(card_of(0).index(1))
         o.store()
@@ -179,7 +178,7 @@ test "a calendar hidden in Settings stays hidden after a reload, a restart and a
         arrived(mut p.s, p.s.accounts[0].id, p.s.first(), 0, all_shown(loaded, 0))
         p.show()
         assert p.emails() == ["a@example.com", "b@example.com"] && p.s.accounts[0].calendars[0].shown && !p.s.accounts[0].calendars[1].shown
-        p.click(gear())
+        p.comma()
         p.click(sheet().child("accounts").child("add"))
         signed_in(mut p.s, p.s.attempt, .Ok(Login { email: "a@example.com", refresh: "new" }))
         p.store()
@@ -188,7 +187,7 @@ test "a calendar hidden in Settings stays hidden after a reload, a restart and a
         arrived(mut q.s, q.s.accounts[0].id, q.s.first(), 0, all_shown(loaded, 0))
         q.show()
         assert q.s.accounts.len() == 2 && q.s.accounts[0].login.refresh == "new" && !q.s.accounts[0].calendars[1].shown
-        q.click(gear())
+        q.comma()
         q.click(card_of(0).index(1))
         assert q.s.accounts[0].calendars[1].shown
     }
@@ -198,7 +197,7 @@ test "a removal that was not saved says so, can be saved again, and can still be
     provide { MemoryDrawer, FakeSafe } {
         Drawer.put(TWO)
         let o = launch()
-        o.click(gear())
+        o.comma()
         Drawer.break_saves(true)
         o.click(remove_of(0))
         o.store()
@@ -218,7 +217,7 @@ test "saved logins that cannot be read stay untouched until the owner starts aga
         let damaged = TWO[0..60].clone()
         Drawer.put(damaged)
         let o = launch()
-        o.click(gear())
+        o.comma()
         o.click(sheet().child("accounts").child("add"))
         signed_in(mut o.s, o.s.attempt, .Ok(Login { email: "c@example.com", refresh: "3" }))
         o.store()
@@ -237,7 +236,7 @@ test "a second click on Add account during a sign-in does not take away Undo" {
     provide { MemoryDrawer, FakeSafe } {
         Drawer.put(TWO)
         let o = launch()
-        o.click(gear())
+        o.comma()
         o.click(sheet().child("accounts").child("add"))
         o.click(remove_of(0))
         o.click(sheet().child("accounts").child("add"))
@@ -252,7 +251,7 @@ test "a second click on Add account during a sign-in does not take away Undo" {
 test "Undo brings back every removed account in its place, also after a late answer from Google" {
     let o = open(two_accounts())
     o.s.loading = true
-    o.click(gear())
+    o.comma()
     o.click(remove_of(0))
     assert o.s.accounts.len() == 1 && o.shows(notice_button())
     arrived(mut o.s, 1, o.s.first(), 100, .Err(.SignedOut))
@@ -268,7 +267,7 @@ test "Undo brings back every removed account in its place, also after a late ans
 
 test "signing in again to a removed account does not leave an Undo that would add it twice" {
     let o = open(two_accounts())
-    o.click(gear())
+    o.comma()
     o.click(sheet().child("accounts").child("add"))
     o.click(remove_of(1))
     signed_in(mut o.s, o.s.attempt, .Ok(Login { email: "second@example.com", refresh: "new" }))
@@ -278,7 +277,7 @@ test "signing in again to a removed account does not leave an Undo that would ad
 
 test "the buttons of the notice work while Settings is open, and its text does not close Settings" {
     let o = open(two_accounts())
-    o.click(gear())
+    o.comma()
     o.click(remove_of(1))
     o.click(overlay().child("notice").child("bar").child("words"))
     assert o.shows(sheet())
@@ -297,9 +296,9 @@ test "at the smallest window, Settings and the toolbar fit and the last calendar
     let s = scene("settings-many")
     s.settings = false
     let o = open_at(move s, 1180.0, 480.0)
-    let .Some(tools) = o.scene.rect_of(gear()) else { assert false; return }
+    let .Some(tools) = o.scene.rect_of(ui.key("root").child("app").child("toolbar").child("tools")) else { assert false; return }
     assert tools.x + tools.w <= 1180.0
-    o.click(gear())
+    o.comma()
     let .Some(panel) = o.scene.rect_of(sheet()) else { assert false; return }
     let .Some(bar) = o.scene.rect_of(overlay().child("notice").child("bar")) else { assert false; return }
     assert panel.y >= 0.0 && panel.y + panel.h <= bar.y
@@ -372,7 +371,7 @@ priv fn with_app(steps: (mut Open, Lines) -> ()) needs { std.test.Asserts, http.
     scope {
         let worker = fork { sign_worker("client.json", c.signs, c.news) }
         let o = open(two_accounts())
-        o.click(gear())
+        o.comma()
         steps(mut o, c)
         c.signs.close()
         worker.cancel()

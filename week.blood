@@ -95,18 +95,12 @@ priv fn toolbar(s: State, mut v: ui.View<Msg>) {
         }
         v.spacer("g4", fixed(13.0), fixed(1.0))
         let tools = v.style(pill(v, 12.0))
-        v.row("tools", ui.Box { w: .Hug, h: fixed(34.0), align: .Center, gap: 18.0, style: tools }) { mut v =>
+        v.row("tools", ui.Box { w: .Hug, h: fixed(34.0), align: .Center, style: tools }) { mut v =>
             v.row("search", ui.Box { w: fixed(26.0), h: fixed(26.0), align: .Center, justify: .Center, style: if s.search is .Some(_) { v.style(ui.Style { corners: .Capsule, bg: .Some(rgb(SELECTED)) }) } else { tap } }) { mut v =>
                 v.on_click(.Search)
                 v.describe_label("Search")
                 symbol(mut v, "i", "magnifyingglass", 20.0, 16.0, TEXT)
                 key_below(s, "/", -10.0, mut v)
-            }
-            symbol(mut v, "add", "plus", 20.0, 17.0, TEXT)
-            v.row("settings", ui.Box { w: fixed(26.0), h: fixed(26.0), align: .Center, justify: .Center, style: tap }) { mut v =>
-                v.on_click(.Settings)
-                v.describe_label("Settings")
-                symbol(mut v, "i", "gearshape", 20.0, 16.0, TEXT)
             }
         }
     }
@@ -116,7 +110,7 @@ priv fn fits(s: State, mut v: ui.View<Msg>) -> bool {
     if s.panel || s.accounts.len() != 1 { return false }
     let wide: f32 = 0.0
     for c in s.accounts[0].calendars { wide += v.measure_text(c.name, ui.Font.sized(13.5, ui.FACE_MEDIUM)) + 42.0 }
-    wide < v.width() - 904.0
+    wide < v.width() - 822.0
 }
 
 pub fn calendars(s: State, account: u64, w: f32, mut v: ui.View<Msg>) {

@@ -4,6 +4,7 @@ priv const PROGRAM: str = "/Contents/MacOS/Dcalendar"
 priv const CHECK: str = "--update-check="
 priv const FAILED: str = "--update-failed"
 priv const RESERVE: u64 = 16_777_216
+priv const CHECKED_NS: u64 = 5_000_000_000
 
 pub shareable service Updates {
     fn version() -> str
@@ -42,24 +43,33 @@ pub fn update_state(args: Vec<str>) -> Update {
     if args.contains(FAILED) { .Failed } else { .No }
 }
 
-pub fn watch_updates(ready: std.sync.Channel<str>) needs { std.tasks.Tasks, Updates } {
+pub fn watch_updates(ready: std.sync.Channel<str>, checks: std.sync.Channel<bool>) needs { Updates } {
     let judged = ""
+    let asked = false
     while true {
         let offered = Updates.newest()
         if offered != judged {
             judged = offered.clone()
             if offered != "" && Updates.acceptable(offered) { let _ = ready.send(offered.clone()) }
         }
-        if (try std.tasks.sleep(std.time.millis(Updates.pause_ms()))).is_err() { return }
+        if asked { let _ = ready.send("") }
+        asked = match checks.recv_timeout(Updates.pause_ms().to_u64() * 1_000_000) {
+            .Ok(_) => true
+            .Err(.Timeout) => false
+            .Err(.Closed) => return
+        }
     }
 }
 
-pub fn take_update(mut s: State, ready: std.sync.Channel<str>) needs { Updates } {
+pub fn take_update(mut s: State, ready: std.sync.Channel<str>, now_ns: u64) needs { Updates } {
     if s.update is .Starting { token } {
         Updates.confirm(token)
         s.update = .No
     }
-    if ready.try_recv() is .Ok(v) { s.update = .Ready { version: v.clone() } }
+    if now_ns - s.checked_ns >= CHECKED_NS { s.checked_ns = 0 }
+    while ready.try_recv() is .Ok(v) {
+        if v == "" { s.checking = false; s.checked_ns = now_ns } else { s.update = .Ready { version: v.clone() } }
+    }
 }
 
 priv fn restart(h: Home, chosen: str) needs { std.tasks.Tasks, std.sys.Process, std.sys.Fs, std.sys.Random, std.sys.Stdio } {

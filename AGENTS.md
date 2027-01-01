@@ -11,7 +11,7 @@ A simple calendar for one person, written in [Blood](https://github.com/anomalyc
 ```sh
 export PATH="$HOME/.blood/bin:$PATH"
 scripts/check          # types, lint, tests, build, and a picture of the real app
-.build/dcalendar             # the sample week; `--sample busy|panel|settings|settings-empty|settings-many|settings-copied|settings-removed|start|waiting|offline|unloaded|unreadable|signed-out|mini|month|month-full|month-details|month-long|month-long-offline|month-panel|month-part|month-loading|month-offline|month-signed-out|search|search-month|search-many|search-open|search-none|search-part|search-offline|update|update-failed|keys|keys-month|keys-panel|whats-new|whats-new-many|whats-new-one|whats-new-bar|settings-version` shows other states. It follows the Mac; `--headless-render FILE` makes a dark picture, and a light one with `--light`
+.build/dcalendar             # the sample week; `--sample busy|panel|settings|settings-empty|settings-many|settings-copied|settings-removed|start|waiting|offline|unloaded|unreadable|signed-out|mini|month|month-full|month-details|month-long|month-long-offline|month-panel|month-part|month-loading|month-offline|month-signed-out|search|search-month|search-many|search-open|search-none|search-part|search-offline|update|update-failed|update-newest|keys|keys-month|keys-panel|whats-new|whats-new-many|whats-new-one|whats-new-bar|settings-version` shows other states. It follows the Mac; `--headless-render FILE` makes a dark picture, and a light one with `--light`
 scripts/check-lock     # proves that a build outside /Applications never asks for the real logins
 scripts/app            # build .build/Dcalendar.app, with the icon and the number in the Dock
 scripts/release patch  # after a merge: build `main`, tag it, and offer it to the installed app; `minor` for a new feature
@@ -40,6 +40,7 @@ scripts/check-release  # proves `scripts/release` with a local copy of the repos
 - `trial/`: the small program that `scripts/check-update` updates. It has no Keychain code
 - `theme.blood`: every color, dark and light, and how a Google color becomes one of ours
 - `look.m`: tells whether the Mac is light or dark, and wakes the window when that changes. It also tells whether Command is held
+- `menu.m`: adds About, Check for Updates, Settings and Services to the Dcalendar menu of macOS. Blood makes the rest of it. `fake_menu.m` is the menu bar of the end-to-end tests
 - `sample.blood`: the sample week from the design, and harder cases
 - `sample_month.blood`: the sample month from the design, and harder cases
 - `sample_search.blood`: the search panel with sample events

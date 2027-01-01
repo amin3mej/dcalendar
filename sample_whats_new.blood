@@ -2,6 +2,7 @@ namespace dcalendar
 
 priv const NEWS: str = "0.6.0 The top bar is simpler: only search is left.
 0.6.0 To open Settings, press Command-comma or choose Settings in the Dcalendar menu.
+0.6.0 The Dcalendar menu has About, Check for Updates and Settings.
 0.6.0 After each update, a window shows what is new.
 0.6.0 To see it again, click the version at the bottom of Settings.
 0.5.1 Copy the sign-in link with one click.
