@@ -70,7 +70,7 @@ test "a sign-in can be stopped, refused or incomplete, and adds nothing" {
         a.must(a.shows("Finish the sign-in") && !a.shows("ana@example.com"), "the answer to the stopped sign-in does not count for the new one")
         a.tell("Cancel")
         a.tell("Settings")
-        a.tell("Copy link")
+        a.tell("Copy sign-in link")
         a.sees("Waiting for your sign-in with the link")
         a.must(a.read("clipboard").starts_with("https://accounts.google.com/"), "the link of the sign-in is copied")
         a.must(a.read("logins") == "", "no login is saved")
