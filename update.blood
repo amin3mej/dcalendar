@@ -5,27 +5,40 @@ priv const CHECK: str = "--update-check="
 priv const FAILED: str = "--update-failed"
 priv const RESERVE: u64 = 16_777_216
 priv const CHECKED_NS: u64 = 5_000_000_000
+priv const LOOK_ROUNDS: u64 = 60
+priv const UNREACHED: str = "?"
+priv const ANSWER_S: i64 = 30
+priv const DOWNLOAD_S: i64 = 900
+priv const LARGEST: str = "200000000"
+priv const UNPACK: str = r#"[ "$(/usr/bin/tar -cf - "@$1" | /usr/bin/head -c 300000001 | /usr/bin/wc -c)" -le 300000000 ] && exec /usr/bin/tar -xzf "$1" -C "$2""#
+
+pub const RELEASES: str = "https://github.com/amin3mej/dcalendar/releases"
+pub const GITHUB: str = r#"identifier "dev.djawadi.dcalendar" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] /* exists */ and certificate leaf[field.1.2.840.113635.100.6.1.13] /* exists */ and certificate leaf[subject.OU] = "63L4VWD38K""#
+
+@derive(Copy) pub enum Found { Nothing, Kept, Unreached }
 
 pub shareable service Updates {
     fn version() -> str
     fn newest() -> str
+    fn fetch() -> Found
     fn acceptable(version: str) -> bool
     fn confirm(token: str)
     fn replace(version: str)
     fn pause_ms() -> i64
 }
 
-pub struct Home { app: str, updates: str, version: str, open: Vec<str>, pause_ms: i64 }
+pub struct Home { app: str, updates: str, version: str, open: Vec<str>, pause_ms: i64, releases: str, signers: Vec<str> }
 
 @derive(Copy) priv enum Outcome { New, Old, Neither }
 
-pub fn home(app: str, updates: str, move open: Vec<str>, pause_ms: i64) -> Home needs { std.sys.Process } {
-    Home { app: app.clone(), updates: updates.clone(), version: version(app), open, pause_ms }
+pub fn home(app: str, updates: str, move open: Vec<str>, pause_ms: i64, releases: str, signer: str) -> Home needs { std.sys.Process } {
+    Home { app: app.clone(), updates: updates.clone(), version: version(app), open, pause_ms, releases: releases.clone(), signers: [requirement(app), signer.clone()] }
 }
 
 pub layer FolderUpdates(h: Home): Updates needs { std.tasks.Tasks, std.sys.Process, std.sys.Fs, std.sys.Random, std.sys.Stdio } {
     fn version() -> str { h.version.clone() }
     fn newest() -> str { newest(h) }
+    fn fetch() -> Found { fetch(h) }
     fn acceptable(version: str) -> bool {
         let ok = acceptable(h, "${h.updates}/${version}", version)
         if !ok { std.sys.Stdio.eprintln("Dcalendar ${h.version} did not take the update ${version}.") }
@@ -46,19 +59,30 @@ pub fn update_state(args: Vec<str>) -> Update {
 pub fn watch_updates(ready: std.sync.Channel<str>, checks: std.sync.Channel<bool>) needs { Updates } {
     let judged = ""
     let asked = false
+    let round: u64 = 0
     while true {
-        let offered = Updates.newest()
-        if offered != judged {
-            judged = offered.clone()
-            if offered != "" && Updates.acceptable(offered) { let _ = ready.send(offered.clone()) }
+        offer(mut judged, ready)
+        if asked || round % LOOK_ROUNDS == 0 {
+            let found = Updates.fetch()
+            if found is .Kept { judged = "" }
+            offer(mut judged, ready)
+            let answer = if found is .Unreached { UNREACHED.clone() } else { "" }
+            if asked { let _ = ready.send(move answer) }
         }
-        if asked { let _ = ready.send("") }
+        round += 1
         asked = match checks.recv_timeout(Updates.pause_ms().to_u64() * 1_000_000) {
             .Ok(_) => true
             .Err(.Timeout) => false
             .Err(.Closed) => return
         }
     }
+}
+
+priv fn offer(mut judged: str, ready: std.sync.Channel<str>) needs { Updates } {
+    let offered = Updates.newest()
+    if offered == judged { return }
+    judged = offered.clone()
+    if offered != "" && Updates.acceptable(offered) { let _ = ready.send(offered.clone()) }
 }
 
 pub fn take_update(mut s: State, ready: std.sync.Channel<str>, now_ns: u64) needs { Updates } {
@@ -68,8 +92,58 @@ pub fn take_update(mut s: State, ready: std.sync.Channel<str>, now_ns: u64) need
     }
     if now_ns - s.checked_ns >= CHECKED_NS { s.checked_ns = 0 }
     while ready.try_recv() is .Ok(v) {
-        if v == "" { s.checking = false; s.checked_ns = now_ns } else { s.update = .Ready { version: v.clone() } }
+        if v == "" || v == UNREACHED { s.checking = false; s.checked_ns = now_ns; s.unreached = v != "" } else { s.update = .Ready { version: v.clone() } }
     }
+}
+
+priv fn fetch(h: Home) -> Found needs { std.tasks.Tasks, std.sys.Process, std.sys.Fs, std.sys.Stdio } {
+    let room = "${h.updates}/download"
+    let found: Found = .Unreached
+    let _ = (try std.sys.Fs.remove_tree(room)).is_ok()
+    if (try std.sys.Fs.make_dir_all("${room}/new")).is_ok() {
+        found = download(h, room)
+        let _ = (try std.sys.Fs.remove_tree(room)).is_ok()
+    }
+    found
+}
+
+priv fn download(h: Home, room: str) -> Found needs { std.tasks.Tasks, std.sys.Process, std.sys.Fs, std.sys.Stdio } {
+    let to = "${room}/answer"
+    if !work("/usr/bin/curl", ["-q", "-fsS", "--proto", "=https", "--max-time", "${ANSWER_S}", "-o", "/dev/null", "-w", "%output{${to}}%{redirect_url}", "${h.releases}/latest"], ANSWER_S) { return .Unreached }
+    let answer = std.sys.Fs.read_text(to) ?? return .Unreached
+    let offered = std.text.strip_prefix(answer, "${h.releases}/tag/v") ?? ""
+    if offered == "" { return if answer == h.releases { .Nothing } else { .Unreached } }
+    let place = "${h.updates}/${offered}"
+    if !newer(offered, h.version) || intact(h, place, offered) { return .Nothing }
+    let file = "${room}/app.tar.gz"
+    if !work("/usr/bin/curl", ["-q", "-fsSL", "--proto", "=https", "--max-time", "${DOWNLOAD_S}", "--max-filesize", LARGEST, "-o", file.clone(), "${h.releases}/download/v${offered}/Dcalendar-${offered}.tar.gz"], DOWNLOAD_S) { return .Unreached }
+    let app = "${room}/new/Dcalendar.app"
+    if !work("/bin/sh", ["-c", UNPACK, "sh", file.clone(), "${room}/new"], ANSWER_S) || !intact(h, app, offered) {
+        std.sys.Stdio.eprintln("Dcalendar ${h.version} did not keep the download of ${offered}.")
+        return .Unreached
+    }
+    if !work("/bin/sync", [], ANSWER_S) { return .Unreached }
+    let .Some(held) = lock(h) else { return .Unreached }
+    if !intact(h, place, offered) { let _ = (try std.sys.Fs.remove_tree(place)).is_ok() }
+    let kept = (std.sys.Fs.exists(place) ?? true) || (try std.sys.Fs.rename(app, place)).is_ok()
+    if kept { for e in std.sys.Fs.list(h.updates) ?? [] { if newer(offered, e.name) { let _ = (try std.sys.Fs.remove_tree("${h.updates}/${e.name}")).is_ok() } } }
+    let _ = (try std.sys.Fs.close(move held)).is_ok()
+    if kept { .Kept } else { .Unreached }
+}
+
+priv fn intact(h: Home, app: str, wanted: str) -> bool needs { std.sys.Process } { version(app) == wanted && sound(app, h.signers) }
+
+priv fn work(program: str, args: Vec<str>, seconds: i64) -> bool needs { std.tasks.Tasks, std.sys.Process } {
+    let spawned: Option<std.sys.IoChild> = try std.sys.spawn_io(std.sys.Command { args: args.clone(), ..std.sys.command(program) }, std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Null, own_group: true, reset_sigpipe: true })
+    let .Some(child) = move spawned else { return false }
+    let good = false
+    for _ in 0..(seconds + 5) * 10 {
+        let ended: Option<Option<std.sys.Exit>> = try child.try_wait()
+        if ended is .Some(.Some(exit)) { good = exit is .Code { code } && code == 0; break }
+        if ended is .None || (try std.tasks.sleep(std.time.millis(100))).is_err() { break }
+    }
+    child.abort()
+    good
 }
 
 priv fn restart(h: Home, chosen: str) needs { std.tasks.Tasks, std.sys.Process, std.sys.Fs, std.sys.Random, std.sys.Stdio } {
@@ -100,7 +174,6 @@ priv fn replace(h: Home, chosen: str) -> Outcome needs { std.tasks.Tasks, std.sy
     let spare = "${h.updates}/spare"
     let reserve = "${h.updates}/reserve"
     let attempt = "${h.updates}/attempt"
-    let signer = requirement(h.app)
     let token = one_time() ?? return .Old
     let _ = (try std.sys.Fs.remove_tree(spare)).is_ok()
     if std.sys.Fs.exists(spare) ?? true { return .Old }
@@ -113,14 +186,14 @@ priv fn replace(h: Home, chosen: str) -> Outcome needs { std.tasks.Tasks, std.sy
         let _ = (try std.sys.Fs.remove(reserve)).is_ok()
         return .Old
     }
-    let started = version(h.app) == chosen && sound(h.app, signer) && starts(h, token)
+    let started = version(h.app) == chosen && sound(h.app, h.signers) && starts(h, token)
     let _ = (try std.sys.Fs.remove(reserve)).is_ok()
     if started { return .New }
     for _ in 0..120 {
         if (try std.sys.Fs.exchange(spare, h.app)).is_ok() { break }
         if (try std.tasks.sleep(std.time.millis(500))).is_err() { break }
     }
-    if version(h.app) == h.version && sound(h.app, signer) { .Old } else { .Neither }
+    if version(h.app) == h.version && sound(h.app, h.signers) { .Old } else { .Neither }
 }
 
 priv fn starts(h: Home, token: str) -> bool needs { std.tasks.Tasks, std.sys.Process, std.sys.Fs } {
@@ -158,12 +231,13 @@ priv fn newest(h: Home) -> str needs { std.sys.Fs } {
 priv fn acceptable(h: Home, app: str, wanted: str) -> bool needs { std.sys.Process, std.sys.Fs } {
     let refused = (std.sys.Fs.read_text("${h.updates}/attempt") ?? "").starts_with("${wanted} ")
     !refused && (try std.sys.Fs.stat(app)) is .Ok(f) && f.kind is .Dir
-        && newer(wanted, h.version) && version(app) == wanted && sound(app, requirement(h.app))
+        && newer(wanted, h.version) && version(app) == wanted && sound(app, h.signers)
         && tool("${app}${PROGRAM}", ["--headless-render", "${h.updates}/trial.png", "--frames", "2"]) is .Some(_)
 }
 
-priv fn sound(app: str, signer: str) -> bool needs { std.sys.Process } {
-    signer != "" && requirement(app) == signer
+priv fn sound(app: str, signers: Vec<str>) -> bool needs { std.sys.Process } {
+    let signer = requirement(app)
+    signer != "" && signers.contains(signer)
         && tool("/usr/bin/codesign", ["--verify", "--deep", "--strict", "-R", "=${signer}", app.clone()]) is .Some(_)
 }
 

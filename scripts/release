@@ -5,6 +5,7 @@ cd "$(dirname "$0")/.."
 bump=${1:-}
 installed=${2:-/Applications/Dcalendar.app}
 updates=${3:-$HOME/Library/Application Support/Dcalendar/Update}
+pack=${PACK:-}
 fail() { echo "$*" >&2; exit 1; }
 case $bump in patch|minor) ;; *) fail "Usage: scripts/release patch (fixes) | minor (a new feature)" ;; esac
 
@@ -20,8 +21,12 @@ since=${last#* }
 last=${last% *}
 if [ -n "$tagged" ]; then
     VERSION=$tagged
-    now=$(plutil -extract CFBundleShortVersionString raw "$installed/Contents/Info.plist")
-    if [ -e "$updates/$VERSION" ] || [ "$(printf '%s\n' "$now" "$VERSION" | sort -V | tail -1)" = "$now" ]; then
+    if [ -n "$pack" ]; then
+        if gh release view "v$VERSION" >/dev/null 2>&1; then fail "$commit is already released as $VERSION."; fi
+    else
+        now=$(plutil -extract CFBundleShortVersionString raw "$installed/Contents/Info.plist")
+    fi
+    if [ -z "$pack" ] && { [ -e "$updates/$VERSION" ] || [ "$(printf '%s\n' "$now" "$VERSION" | sort -V | tail -1)" = "$now" ]; }; then
         fail "$commit is already released as $VERSION."
     fi
     echo "$VERSION was tagged but never offered. Finishing it."
@@ -59,6 +64,15 @@ git worktree add -q --detach "$room/code" "$commit"
 [ "$(git -C "$room/code" rev-parse HEAD)" = "$commit" ] && [ -z "$(git -C "$room/code" status --porcelain)" ] || fail "The private checkout changed."
 cat "$NEWS" "$room/code/whats-new.txt" | cmp - "$room/code/.build/Dcalendar.app/Contents/Resources/whats-new.txt" || fail "The app does not have the news of $VERSION."
 
+if [ -n "$pack" ]; then
+    mkdir "$pack"
+    tar --no-mac-metadata -czf "$pack/Dcalendar.tar.gz" -C "$room/code/.build" Dcalendar.app
+    echo "$VERSION" > "$pack/version"
+    echo "$commit" > "$pack/commit"
+    printf 'Dcalendar %s\n\n%s\n' "$VERSION" "${notes:-}" > "$pack/notes"
+    echo "Dcalendar $VERSION is packed in $pack. Nothing is tagged or offered."
+    exit
+fi
 set --
 if [ -z "$tagged" ]; then
     object=$(printf 'object %s\ntype commit\ntag v%s\ntagger %s\n\nDcalendar %s\n\n%s\n' "$commit" "$VERSION" "$(git var GIT_COMMITTER_IDENT)" "$VERSION" "$notes" | git mktag)
