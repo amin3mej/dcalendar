@@ -1,0 +1,31 @@
+namespace dcalendar
+
+priv const GUEST: str = "guest@example.com"
+
+priv fn seen_from(doc: std.json.Value, calendar: str, home: str) -> std.json.Value {
+    let people = list_of(doc, "attendees").map({ a => merged(a, std.json.Value.parse("{\"self\":${field_of(a, "email") == calendar}}") ?? a.clone(), false).encode() })
+    merged(doc, std.json.Value.parse("{\"organizer\":{\"email\":\"${home}\",\"self\":${calendar == home}},\"attendees\":[${std.text.join(people, ",")}]}") ?? doc.clone(), false)
+}
+
+pub fn World.tell_guests(mut w: World, calendar: str, id: str, timed: bool) {
+    let i = w.rows.find_index({ r => r.calendar == calendar && r.id == id }) ?? return
+    let doc = w.rows[i].doc.clone()
+    if calendar == GUEST {
+        let mine = list_of(doc, "attendees").filter({ a => field_of(a, "email") == GUEST }).map({ a => a.encode() })
+        let sent = std.json.Value.parse("{\"attendees\":[${std.text.join(mine, ",")}]}") ?? return
+        for k in 0..w.rows.len() {
+            if w.rows[k].id != id || w.rows[k].calendar == GUEST { continue }
+            w.versions += 1
+            w.rows[k].version = w.versions
+            let home = w.rows[k].calendar.clone()
+            w.rows[k].doc = seen_from(merged(w.rows[k].doc, one_answer(w.rows[k].doc, sent), false), home, home)
+        }
+        return
+    }
+    if !list_of(doc, "attendees").any({ a => field_of(a, "email") == GUEST }) { return }
+    if timed { doc = merged(doc, one_answer(doc, std.json.Value.parse("{\"attendees\":[{\"email\":\"${GUEST}\",\"responseStatus\":\"needsAction\",\"comment\":\"\"}]}") ?? return), false) }
+    w.rows[i].doc = seen_from(doc, calendar, calendar)
+    w.versions += 1
+    let copy = Row { calendar: GUEST, id: id.clone(), version: w.versions, doc: seen_from(doc, GUEST, calendar) }
+    if w.rows.find_index({ r => r.calendar == GUEST && r.id == id }) is .Some(k) { w.rows[k] = copy } else { w.rows.push(copy) }
+}
