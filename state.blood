@@ -30,7 +30,7 @@ pub struct Account {
     partial: Vec<i64> = []
     problem: Problem = .None
     asked: i64 = 0, asked_s: i64 = 0, asked_weeks: i64 = 1
-    names: Map<str, Known> = Map.new(), nameless: bool = false, names_due_s: i64 = 0
+    names: Map<str, Known> = Map.new(), nameless: bool = false, reads_only: bool = false, names_due_s: i64 = 0
 }
 
 pub struct State {
@@ -206,6 +206,7 @@ pub fn signed_in(mut s: State, attempt: u64, move got: Result<Login, Problem>) {
                 s.accounts[i].problem = .None
                 s.accounts[i].asked_s = 0
                 s.accounts[i].names_due_s = 0
+                s.accounts[i].reads_only = false
             } else { s.accounts.push(Account { id, login }) }
             s.asks.push(.SaveKeys)
             search_again(mut s)
@@ -225,7 +226,8 @@ pub fn arrived(mut s: State, id: u64, first: i64, now_s: i64, move got: Result<L
     match move got {
         .Err(p) => s.accounts[i].problem = move p
         .Ok(loaded) => {
-            let Loaded { calendars, events, failed, later } = move loaded
+            let Loaded { calendars, events, failed, later, writes } = move loaded
+            s.accounts[i].reads_only = !writes
             later.insert(0, move events) catch { std.NotFound {} => return }
             let old = std.mem.take(mut s.accounts[i].calendars)
             let same = calendars.len() == old.len()

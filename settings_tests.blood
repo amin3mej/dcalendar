@@ -351,7 +351,7 @@ priv layer SlowGoogle: http.Client needs { http.Client, Stage, std.sys.Clock } {
 }
 
 priv fn google_accepts() needs { http.ClientStubCtrl } {
-    http.ClientStubCtrl.on_post("/token", 200, "{\"access_token\":\"t\",\"expires_in\":3600,\"refresh_token\":\"r\",\"scope\":\"${SCOPE_EVENTS} ${SCOPE_CALENDARS}\"}")
+    http.ClientStubCtrl.on_post("/token", 200, "{\"access_token\":\"t\",\"expires_in\":3600,\"refresh_token\":\"r\",\"scope\":\"${SCOPE_CALENDAR}\"}")
     http.ClientStubCtrl.on_get("/calendar/v3/users/me/calendarList/primary", 200, r#"{"id":"third@example.com"}"#)
 }
 
