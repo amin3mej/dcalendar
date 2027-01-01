@@ -10,8 +10,10 @@ case $bump in patch|minor) ;; *) fail "Usage: scripts/release patch (fixes) | mi
 
 commit=$(git ls-remote origin refs/heads/main | cut -f1)
 [ -n "$commit" ] || fail "GitHub did not say what main is."
-git fetch -q --no-tags origin "$commit"
-tags=$(git ls-remote --tags origin 'v*' | sed -nE 's,^([0-9a-f]+)[[:space:]]refs/tags/v([0-9]+\.[0-9]+\.[0-9]+)(\^\{\})?$,\2 \1,p' | sort -s -t ' ' -k 1,1V | awk '{ at[$1] = $2; if (!($1 in seen)) { seen[$1] = 1; order[++n] = $1 } } END { for (i = 1; i <= n; i++) print order[i], at[order[i]] }')
+pushed=$(git ls-remote --tags origin 'v*')
+notes_at=$(echo "$pushed" | sed -nE 's,^([0-9a-f]+)[[:space:]]refs/tags/v([0-9]+\.[0-9]+\.[0-9]+)$,\2 \1,p' | sort -rV)
+git fetch -q --no-tags origin "$commit" $(echo "$notes_at" | cut -d ' ' -f 2)
+tags=$(echo "$pushed" | sed -nE 's,^([0-9a-f]+)[[:space:]]refs/tags/v([0-9]+\.[0-9]+\.[0-9]+)(\^\{\})?$,\2 \1,p' | sort -s -t ' ' -k 1,1V | awk '{ at[$1] = $2; if (!($1 in seen)) { seen[$1] = 1; order[++n] = $1 } } END { for (i = 1; i <= n; i++) print order[i], at[order[i]] }')
 tagged=$(echo "$tags" | awk -v c="$commit" '$2 == c { print $1 }' | tail -1)
 last=$(echo "$tags" | tail -1)
 since=${last#* }
@@ -30,6 +32,14 @@ END
     if [ "$bump" = minor ]; then minor=$((minor + 1)); patch=0; else patch=$((patch + 1)); fi
     VERSION=$major.$minor.$patch
 fi
+if [ -z "$tagged" ]; then
+    notes=$(git log --first-parent --format=%s ${since:+"$since.."}"$commit" | sed -nE 's/^Merge pull request #([0-9]+) .*/\1/p' | while read -r number; do
+        text=$(gh pr view "$number" --json title,body --jq '.title, .body' </dev/null | tr -d '\r')
+        printf -- '- #%s %s\n' "$number" "$(printf '%s\n' "$text" | sed -n 1p)"
+        printf '%s\n' "$text" | grep "^What's new: *[^ ]" || { echo "#$number has no line \"What's new: ...\" or \"What's new: nothing\". Add it with: gh pr edit $number" >&2; exit 1; }
+    done) || fail "Nothing is released."
+fi
+news() { sed -n "s/^What's new: *//p" | grep -ivEx 'nothing\.? *' | sed "s/^/$1 /"; }
 export VERSION
 echo "Building $VERSION from $commit."
 
@@ -37,16 +47,18 @@ mkdir -p .build
 room=$(mktemp -d "$PWD/.build/release.XXXXXX")
 [ -d "$room" ]
 trap 'git worktree remove --force "$room/code" 2>/dev/null || true; rm -rf "$room"' EXIT
+export NEWS="$room/news"
+{
+    printf '%s\n' "${notes:-}" | news "$VERSION"
+    echo "$notes_at" | while read -r version object; do git cat-file tag "$object" 2>/dev/null | news "$version"; done
+} > "$NEWS"
 git worktree add -q --detach "$room/code" "$commit"
 "$room/code/scripts/check"
 [ "$(git -C "$room/code" rev-parse HEAD)" = "$commit" ] && [ -z "$(git -C "$room/code" status --porcelain)" ] || fail "The private checkout changed."
+cat "$NEWS" "$room/code/whats-new.txt" | cmp - "$room/code/.build/Dcalendar.app/Contents/Resources/whats-new.txt" || fail "The app does not have the news of $VERSION."
 
 set --
 if [ -z "$tagged" ]; then
-    notes=$(git log --first-parent --format=%s ${since:+"$since.."}"$commit" | sed -nE 's/^Merge pull request #([0-9]+) .*/\1/p' | while read -r number; do
-        title=$(gh pr view "$number" --json title --jq .title 2>/dev/null </dev/null) || title=
-        echo "- #$number${title:+ $title}"
-    done)
     object=$(printf 'object %s\ntype commit\ntag v%s\ntagger %s\n\nDcalendar %s\n\n%s\n' "$commit" "$VERSION" "$(git var GIT_COMMITTER_IDENT)" "$VERSION" "$notes" | git mktag)
     set -- git push -q origin "$object:refs/tags/v$VERSION"
 fi

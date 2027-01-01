@@ -1,0 +1,118 @@
+namespace dcalendar
+
+pub const PICTURE_H: f32 = 172.0
+
+pub fn has_picture(news: str) -> bool { news is "Hold Command to see every shortcut." | "The top bar is simpler: only search is left." | "Drag in the week to create an event." }
+
+pub fn news_picture(news: str, mut v: ui.View<Msg>) {
+    match news {
+        "Hold Command to see every shortcut." => keys_picture(mut v)
+        "The top bar is simpler: only search is left." => top_bar_picture(mut v)
+        "Drag in the week to create an event." => create_picture(mut v)
+        _ => ()
+    }
+}
+
+priv fn spot(key: str, x: f32, y: f32, w: f32, h: f32, paint: Paint, mut v: ui.View<Msg>) {
+    v.col(key, ui.Box { pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0 } }) { mut v => v.rect("r", ui.Box { w: fixed(w), h: fixed(h), style: v.style(ui.Style { bg: .Some(rgb(paint)) }) }) }
+}
+
+priv fn keys_picture(mut v: ui.View<Msg>) {
+    let medium = v.style(font(13.5, ui.FACE_MEDIUM, TEXT))
+    spot("line", 0.0, 143.0, SHEET, 1.0, LINE, mut v)
+    for (key, x) in [("left", 21.0f32), ("middle", 241.0f32), ("right", 461.0f32)] { spot(key, x, 144.0, 1.0, PICTURE_H - 144.0, LINE, mut v) }
+    v.row("days", ui.Box { h: fixed(136.0), align: .End, pad: ui.Insets { left: 21.0, top: 104.0, right: 18.0, bottom: 0.0 } }) { mut v =>
+        for (key, day) in [("today", std.time.Date { year: 2027, month: 1, day: 6 }), ("tomorrow", std.time.Date { year: 2027, month: 1, day: 7 })] { v.row(key, ui.Box { w: fixed(220.0), h: fixed(32.0) }) { mut v => day_name(day, key == "today", TEXT, mut v) } }
+    }
+    v.row("bar", ui.Box { h: fixed(60.0), align: .Center, pad: ui.Insets { left: 29.0, top: 26.0, right: 29.0, bottom: 0.0 } }) { mut v =>
+        v.row("nav", ui.Box { w: .Hug, h: fixed(34.0), align: .Center, style: v.style(pill(v, 6.0)) }) { mut v =>
+            for (key, icon, letter) in [("prev", "chevron.left", "←"), ("today", "", "T"), ("next", "chevron.right", "→")] {
+                v.row(key, ui.Box { w: fixed(if icon == "" { 50.0 } else { 24.0 }), h: fixed(26.0), align: .Center, justify: .Center }) { mut v =>
+                    if icon == "" { v.text("t", "Today", medium) } else { symbol(mut v, "i", icon, 14.0, 12.0, TEXT) }
+                    key_under(letter, if icon == "" { word_width("Today", mut v) / -2.0 } else { -7.0 }, mut v)
+                }
+            }
+        }
+        v.space()
+        views(true, mut v)
+        v.space()
+        find(true, mut v)
+    }
+}
+
+priv fn views(keys: bool, mut v: ui.View<Msg>) {
+    let medium = v.style(font(13.5, ui.FACE_MEDIUM, TEXT))
+    let plain = v.style(font(13.5, ui.FACE_MEDIUM, TEXT_2))
+    let track = v.style(ui.Style { corners: .Capsule, bg: .Some(rgb(TRACK)), pad: ui.Insets.all(3.0) })
+    let chosen = v.style(ui.Style { corners: .Capsule, bg: .Some(rgb(CHOSEN)) })
+    v.row("views", ui.Box { w: .Hug, h: fixed(34.0), align: .Center, style: track }) { mut v =>
+        for (name, w, letter) in [("Day", 60.0f32, ""), ("Week", 64.0f32, "W"), ("Month", 69.0f32, "M")] {
+            v.row(name, ui.Box { w: fixed(w), h: .Fill, align: .Center, justify: .Center, style: if name == "Week" { chosen } else { ui.StyleId.none() } }) { mut v =>
+                v.text("t", name, if name == "Week" { medium } else { plain })
+                if keys && letter != "" { key_under(letter, word_width(name, mut v) / -2.0, mut v) }
+            }
+        }
+    }
+}
+
+priv fn find(keys: bool, mut v: ui.View<Msg>) {
+    v.row("find", ui.Box { w: fixed(52.0), h: fixed(34.0), align: .Center, justify: .Center, style: v.style(pill(v, 0.0)) }) { mut v =>
+        symbol(mut v, "i", "magnifyingglass", 20.0, 16.0, TEXT)
+        if keys { key_under("/", -10.0, mut v) }
+    }
+}
+
+priv fn top_bar_picture(mut v: ui.View<Msg>) {
+    v.row("bar", ui.Box { h: fixed(72.0), align: .Center, pad: ui.Insets { left: 29.0, top: 10.0, right: 29.0, bottom: 0.0 } }) { mut v =>
+        v.text("month", "January", v.style(font(22.0, ui.FACE_BOLD, TEXT)))
+        v.spacer("g", fixed(6.0), fixed(1.0))
+        v.text("year", "2027", v.style(font(22.0, ui.FACE_REGULAR, TEXT_2)))
+        v.space()
+        views(false, mut v)
+        v.spacer("g2", fixed(13.0), fixed(1.0))
+        find(false, mut v)
+    }
+    spot("line", 0.0, 83.0, SHEET, 1.0, LINE, mut v)
+    v.row("settings", ui.Box { h: fixed(PICTURE_H - 1.0), align: .Center, justify: .Center, gap: 10.0, pad: ui.Insets { left: 0.0, top: 84.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+        v.text("t", "Settings", v.style(font(14.0, ui.FACE_MEDIUM, TEXT)))
+        key_label("⌘,", mut v)
+    }
+}
+
+priv fn create_picture(mut v: ui.View<Msg>) {
+    let hour = v.style(font(12.0, ui.FACE_TABULAR_MONO, HOUR))
+    let words = v.style(font(13.5, ui.FACE_MEDIUM, TEXT))
+    let blue = ink(LINK.dark, false)
+    let top = 26.0 - y_of(30)
+    for h in 1..4i64 {
+        spot("line${h}", 62.0, top + y_of(h * 60), SHEET - 62.0, 1.0, LINE, mut v)
+        v.col("hour${h}", ui.Box { pad: ui.Insets { left: 21.0, top: top + y_of(h * 60) - 8.0, right: 0.0, bottom: 0.0 } }) { mut v => v.text("t", clock(780 + h * 60), hour) }
+    }
+    for (key, x) in [("left", 62.0f32), ("right", 236.0f32)] { spot(key, x, 0.0, 1.0, PICTURE_H, LINE, mut v) }
+    v.col("new", ui.Box { pad: ui.Insets { left: 66.0, top: 27.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+        v.col("w", ui.Box { w: fixed(166.0) }) { mut v => event(Event { day: 0, start: 810, end: 900, title: "Coffee with Sam", cal: 0, id: DRAFT, color: .Some(LINK.dark) }, 166.0, 0.0, 90, 0, false, false, mut v) }
+    }
+    for (key, x, y) in [("from", 78.0f32, 22.0f32), ("to", 210.0f32, 21.0 + y_of(90))] {
+        v.col(key, ui.Box { pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0 } }) { mut v => v.rect("r", ui.Box { w: fixed(10.0), h: fixed(10.0), style: v.style(ui.Style { corners: .Circle, bg: .Some(rgb(GRID)), border_w: 1.5, border: .Some(rgb(blue.strong)) }) }) }
+    }
+    let sheet = v.style(ui.Style { radius: 14.0, bg: .Some(rgb(POPOVER)), border_w: 1.0, border: .Some(rgb(EDGE)) })
+    v.col("form", ui.Box { pad: ui.Insets { left: 248.0, top: 20.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+        v.col("sheet", ui.Box { w: fixed(212.0), h: fixed(132.0), pad: ui.Insets.all(13.0), style: sheet }) { mut v =>
+            v.row("title", ui.Box { h: fixed(36.0), align: .Center, pad: ui.Insets.xy(9.0, 0.0), style: v.style(ui.Style { radius: 9.0, bg: .Some(rgb(GRID)), border_w: 2.0, border: .Some(rgb(LINK)) }) }) { mut v => v.text("t", "Coffee with Sam", v.style(font(16.0, ui.FACE_SEMIBOLD, TEXT))) }
+            v.spacer("g", fixed(1.0), fixed(10.0))
+            v.row("when", ui.Box { h: fixed(20.0), align: .Center }) { mut v =>
+                v.text("day", "Thu 7 Jan", words)
+                v.space()
+                v.text("time", "13:30–15:00", words)
+            }
+            v.spacer("g2", fixed(1.0), fixed(11.0))
+            v.row("end", ui.Box { h: fixed(28.0), align: .Center }) { mut v =>
+                v.space()
+                v.row("create", ui.Box { w: fixed(84.0), h: .Fill, align: .Center, justify: .Center, gap: 7.0, style: v.style(ui.Style { corners: .Capsule, bg: .Some(rgb(ACTION)) }) }) { mut v =>
+                    v.text("t", "Create", v.style(font(13.0, ui.FACE_SEMIBOLD, ON_ACTION)))
+                    symbol(mut v, "i", "return", 14.0, 11.0, ON_ACTION)
+                }
+            }
+        }
+    }
+}

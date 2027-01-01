@@ -52,6 +52,7 @@ pub fn sample() -> State {
 pub fn scene(name: str) -> State {
     if month_scene(name) is .Some(month) { return month.clone() }
     if search_scene(name) is .Some(found) { return found.clone() }
+    if news_scene(name) is .Some(news) { return news.clone() }
     let s = sample()
     match name {
         "create" | "create-more" | "create-month" | "create-calendars" | "create-days" | "create-failed" | "create-clock" => { draft_scene(mut s, name); return s }
@@ -64,6 +65,7 @@ pub fn scene(name: str) -> State {
         "deleted" => { delete_event(mut s, id_of(s, "Dinner with parents"), s.first()); return s }
         "keys" => { s.command = true; return s }
         "details-guests" => { strangers(mut s); return s }
+        "update-newest" => { s.sample = false; s.version = "0.6.0"; s.checked_ns = 1; return s }
         "details" => { s.details = .Some(Details { id: id_of(s, "Product sync"), day: 2 }); return s }
         "busy" | "details-long" | "details-all-day" | "panel" | "keys-panel" | "start" | "waiting" | "offline" | "unloaded" | "signed-out" | "settings" | "settings-removed" | "settings-empty" | "settings-many" | "settings-copied" | "settings-nameless" | "unreadable" | "update" | "update-failed" => ()
         _ => return s

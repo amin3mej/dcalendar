@@ -117,6 +117,11 @@ pub fn Desk.turns(mut d: Desk) -> bool needs { ui.WindowHost } {
     d.r.next(mut d.s, shell, |_, s, mut v| { draw(s, mut v) }, on)
 }
 
+pub fn Desk.comma(mut d: Desk) needs { ui.WindowHost } {
+    d.post(ui.engine.EV_KEY, 1, 44, 0)
+    d.settle()
+}
+
 pub fn Desk.undo_key(mut d: Desk) needs { ui.WindowHost } {
     d.post(ui.engine.EV_KEY, 1, 122, 0)
     d.settle()
@@ -535,9 +540,9 @@ test "typed text survives a click somewhere else" {
             defer d.r.close()
             d.pull(3, 965, 965)
             d.write_text("Coffee with Sam")
-            d.click("Settings")
+            d.comma()
             d.type_key(ui.engine.HOST_KEY_ESCAPE)
-            assert d.says("“Coffee with Sam” is not saved.")
+            assert d.says("Your text for “Coffee with Sam” is not saved.")
             d.click("Open")
             assert d.s.edit.draft is .Some(x) && x.title == "Coffee with Sam" && d.shows("Create")
             d.pull(4, 965, 965)
