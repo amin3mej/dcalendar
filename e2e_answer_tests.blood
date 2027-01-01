@@ -1,0 +1,125 @@
+namespace dcalendar
+
+priv const INVITED: str = r#"{"id":"plan","status":"confirmed","summary":"Planning","eventType":"default","organizer":{"email":"nora@example.com","displayName":"Nora"},"creator":{"email":"nora@example.com"},"start":{"dateTime":"2027-01-06T12:00:00+01:00"},"end":{"dateTime":"2027-01-06T13:00:00+01:00"},"attendees":[{"email":"nora@example.com","organizer":true,"responseStatus":"accepted"},{"email":"me@example.com","self":true,"responseStatus":"needsAction"},{"email":"sam@example.com","responseStatus":"needsAction"}]}"#
+
+priv fn row(calendar: str, id: str, doc: str) -> Row { Row { calendar: calendar.clone(), id: id.clone(), version: 1, doc: std.json.Value.parse(doc) ?? std.json.Value.Null } }
+
+priv fn invited_app() -> App needs { std.sys.Host } fails { std.sys.IoError } {
+    let a = App.new("2027-01-06T09:20:00Z")?
+    let theirs = INVITED.replace("\"plan\"", "\"theirs\"").replace("Planning", "Not mine").replace("2027-01-06T", "2027-01-07T").replace("me@example.com", "partner@example.com")
+    let w = World { calendars: r##"{"id":"me@example.com","summary":"Me","selected":true,"accessRole":"owner"},{"id":"partner@example.com","summary":"Partner","selected":true,"accessRole":"writer"}"##, rows: [row("me@example.com", "plan", INVITED), row("partner@example.com", "theirs", theirs)], troubles: [], log: [], versions: 1, scope: scopes_asked(true) }
+    a.world = .Some(w)
+    a.signed_in_as(["me"])
+    a.start()
+    a.sees("Planning, 12:00–13:00")
+    a.tell("Planning, 12:00–13:00")
+    a.sees("Invited by nora@example.com")
+    a
+}
+
+priv fn App.at_google(mut a: App, who: str) -> str {
+    let out = ""
+    if a.world.take() is .Some(w) {
+        for r in w.rows { if r.id == "plan" { for g in list_of(r.doc, "attendees") { if field_of(g, "email") == who { out = "${field_of(g, "responseStatus")} ${field_of(g, "comment")}".trim() } } } }
+        a.world = .Some(w)
+    }
+    out
+}
+
+priv fn App.changes_plan(mut a: App, doc: str) needs { std.sys.Host } {
+    if a.world.take() is .Some(w) {
+        w.versions += 1
+        for i in 0..w.rows.len() { if w.rows[i].id == "plan" { w.rows[i].version = w.versions; w.rows[i].doc = merged(w.rows[i].doc, std.json.Value.parse(doc) ?? std.json.Value.Null, false) } }
+        a.world = .Some(w)
+    }
+}
+
+priv fn App.patches(a: App) -> Vec<str> { a.asked.filter({ k => k.contains(" PATCH ") }) }
+
+test "one click answers an invitation, with a note, tells only the organizer, and Undo takes it back" {
+    provide { std.sys.Host } {
+        let a = invited_app()?
+        a.must(a.shows("Not answered") && !a.shows("Awaiting reply"), "an open invitation says so")
+        a.tell("Answer Yes")
+        a.sees("You answered Yes to “Planning”.")
+        a.must(a.at_google("me@example.com") == "accepted", "Google has the answer, not ${a.at_google("me@example.com")}")
+        a.tell("Undo")
+        a.sees("Your answer to “Planning” is taken back.")
+        a.must(a.at_google("me@example.com") == "needsAction", "Undo takes the answer back")
+        a.tell("Add a note")
+        a.tell("type Ten")
+        a.sees("Now click an answer. nora@example.com gets both.")
+        a.tell("Answer Maybe")
+        a.sees("You answered Maybe to “Planning”.")
+        a.sees("“Ten”")
+        a.must(a.at_google("me@example.com") == "tentative Ten", "the note goes with the answer, not ${a.at_google("me@example.com")}")
+        let sent = a.patches()
+        a.must(sent.len() == 3 && sent.all({ k => k.contains("sendUpdates=all") && k.contains("attendeesOmitted") && !k.contains("sam@example.com") && !k.contains("nora@example.com") && !k.contains("if-match: ") }), "an answer changes only the own answer")
+        a.tell("Answer Maybe")
+        a.settle()
+        a.must(a.patches().len() == 3, "the same answer is not sent twice")
+        a.done()
+    }
+}
+
+test "an answer never overwrites what others changed, and a new time is shown before you answer" {
+    provide { std.sys.Host } {
+        let a = invited_app()?
+        a.changes_plan(r#"{"attendees":[{"email":"nora@example.com","responseStatus":"accepted"},{"email":"me@example.com","self":true,"responseStatus":"needsAction"},{"email":"sam@example.com","responseStatus":"declined"}]}"#)
+        a.tell("Answer No")
+        a.sees("You answered No to “Planning”.")
+        a.must(a.at_google("me@example.com") == "declined" && a.at_google("sam@example.com") == "declined", "both answers are at Google")
+        a.tell("Undo")
+        a.sees("is taken back")
+        a.tell("escape")
+        a.sees("Planning, 12:00–13:00")
+        a.tell("Planning, 12:00–13:00")
+        a.sees("Answer Yes")
+        a.changes_plan(r#"{"start":{"dateTime":"2027-01-06T15:00:00+01:00"},"end":{"dateTime":"2027-01-06T16:00:00+01:00"}}"#)
+        let before = a.patches().len()
+        a.tell("Answer Yes")
+        a.sees("“Planning” changed in Google, so your answer was not sent.")
+        a.sees("Planning, 15:00–16:00")
+        a.must(a.patches().len() == before && a.at_google("me@example.com") == "needsAction", "no answer to a time that was not seen")
+        a.tell("Answer Yes")
+        a.sees("You answered Yes to “Planning”.")
+        a.changes_plan(r#"{"status":"cancelled"}"#)
+        a.tell("Answer No")
+        a.sees("Google says that “Planning” is deleted, so your answer was not sent.")
+        a.done()
+    }
+}
+
+test "a refused or lost answer is never shown as sent, and is never sent twice" {
+    provide { std.sys.Host } {
+        let a = invited_app()?
+        a.on("PATCH /events/plan", 403, "{}")
+        a.tell("Add a note")
+        a.tell("type Late")
+        a.tell("Answer Yes")
+        a.sees("“Planning” is not answered. Google had a problem (403).")
+        a.sees("Now click an answer.")
+        a.must(a.at_google("me@example.com") == "needsAction", "nothing changed at Google")
+        a.routes.clear()
+        a.on("PATCH /events/plan", 503, "{}")
+        a.tell("Answer Yes")
+        a.sees("It is not clear if “Planning” is answered.")
+        a.routes.clear()
+        let before = a.patches().len()
+        a.tell("Try again")
+        a.sees("You answered Yes to “Planning”.")
+        a.must(a.patches().len() == before + 1 && a.at_google("me@example.com") == "accepted Late", "the answer is sent once more")
+        a.done()
+    }
+}
+
+test "the calendar of somebody else has no answer buttons" {
+    provide { std.sys.Host } {
+        let a = invited_app()?
+        a.tell("escape")
+        a.tell("Not mine, 12:00–13:00")
+        a.sees("3 guests")
+        a.must(!a.shows("Answer Yes") && !a.shows("Invited by"), "you cannot answer for your partner")
+        a.done()
+    }
+}

@@ -1,8 +1,8 @@
 namespace dcalendar
 
-@derive(Copy, Eq) pub enum Act { Create, Delete, Restore, Update }
+@derive(Copy, Eq) pub enum Act { Create, Delete, Restore, Update, Answer }
 
-pub struct Job { act: Act, login: Login, calendar: str, id: str, etag: str = "", body: str = "", lost: bool = false }
+pub struct Job { act: Act, login: Login, calendar: str, id: str, etag: str = "", body: str = "", lost: bool = false, reply: Option<Event> = .None }
 
 pub enum Verdict {
     Saved { etag: str, began: str = "", ended: str = "" }
@@ -34,7 +34,7 @@ priv fn request(method: http.Method, job: Job, token: str, etag: str, body: str)
     let url = match method {
         .Get => "${events}/${part(job.id)}"
         .Post => "${events}?sendUpdates=none"
-        _ => "${events}/${part(job.id)}?sendUpdates=none"
+        _ => "${events}/${part(job.id)}?sendUpdates=${if job.act is .Answer { "all" } else { "none" }}"
     }
     if job.calendar is "" | "." | ".." || job.id is "" | "." | ".." { return .Status { code: 404 } }
     if method is .Patch && etag == "" { return .Status { code: 412 } }
@@ -82,6 +82,7 @@ priv fn send(job: Job, token: Token) -> Verdict needs { http.Client, std.sys.Clo
         .Delete => request(.Patch, job, token.value, job.etag, r#"{"status":"cancelled"}"#)?
         .Restore => request(.Patch, job, token.value, job.etag, r#"{"status":"confirmed"}"#)?
         .Update => request(.Patch, job, token.value, job.etag, job.body)?
+        .Answer => return send_answer(job, token.value)?
     }
     let want = if job.act is .Delete { "cancelled" } else { "confirmed" }
     match heard {

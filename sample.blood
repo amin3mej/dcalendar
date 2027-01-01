@@ -71,6 +71,7 @@ pub fn scene(name: str) -> State {
         "deleted" => { delete_event(mut s, id_of(s, "Dinner with parents"), s.first()); return s }
         "keys" => { s.command = true; return s }
         "details-guests" => { strangers(mut s); return s }
+        "invitation" | "invitation-note" | "invitation-answered" => { invited(mut s, name); return s }
         "update-newest" => { s.sample = false; s.version = "0.6.0"; s.checked_ns = 1; return s }
         "details" => { s.details = .Some(Details { id: id_of(s, "Product sync"), day: 2 }); return s }
         "busy" | "details-long" | "details-all-day" | "panel" | "keys-panel" | "start" | "waiting" | "offline" | "unloaded" | "signed-out" | "settings" | "settings-removed" | "settings-empty" | "settings-many" | "settings-copied" | "settings-nameless" | "unreadable" | "update" | "update-failed" => ()
@@ -140,6 +141,23 @@ priv fn strangers(mut s: State) {
     }
     s.accounts[0].weeks.insert(s.first(), events)
     s.details = .Some(Details { id: id_of(s, "Product sync"), day: 2 })
+}
+
+priv fn invited(mut s: State, name: str) {
+    let events = s.accounts[0].weeks.lookup(s.first()) ?? []
+    for i in 0..events.len() {
+        if events[i].title == "Roadmap workshop" {
+            let answer = if name == "invitation-answered" { Answer.Yes } else { Answer.Waiting }
+            events[i] = Event {
+                simple: false, creator: "nora@example.com", host: .Some(met("nora", .Yes)), mine: .Some(answer), note: if answer is .Yes { "I’ll be ten minutes late." } else { "" }
+                place: "Harbour House, Room 4", link: "https://meet.google.com/sample", notes: "Bring one idea each. The draft is at docs.example.com/roadmap"
+                guests: [met("nora", .Yes), met("maya", .Maybe), met("daniel", .No), Guest { name: "You", answer }], ..events[i].clone()
+            }
+        }
+    }
+    s.accounts[0].weeks.insert(s.first(), events)
+    s.accounts[0].calendars[0].id = s.accounts[0].login.email.clone()
+    s.details = .Some(Details { id: id_of(s, "Roadmap workshop"), day: 3, note: if name == "invitation-note" { .Some("I’ll be ten minutes late.") } else { .None } })
 }
 
 priv fn with_details(move events: Vec<Event>) -> Vec<Event> {

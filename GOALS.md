@@ -9,6 +9,7 @@ A simple calendar for one person: its owner. It replaces Notion Calendar in dail
 4. Creating, changing and moving an event quickly, with Undo.
 5. Jumping to any date with the mini month.
 6. Working from the keyboard on Mac.
+7. Answering an invitation with one click: Yes, Maybe or No, with Undo.
 
 ## Calendars
 - Google Calendar, with more than one Google account.

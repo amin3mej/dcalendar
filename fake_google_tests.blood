@@ -40,6 +40,22 @@ priv fn merged(base: std.json.Value, over: std.json.Value, clean: bool) -> std.j
     built.finish()
 }
 
+priv fn list_of(v: std.json.Value, key: str) -> Vec<std.json.Value> {
+    let out: Vec<std.json.Value> = []
+    if v.get_view(key) is .Some(.List { items }) { for i in 0..items.len() { out.push(items[i].clone()) } }
+    out
+}
+
+priv fn one_answer(old: std.json.Value, sent: std.json.Value) -> std.json.Value {
+    let mine = list_of(sent, "attendees")
+    let out: Vec<str> = []
+    for a in list_of(old, "attendees") {
+        let new = mine.find_index({ m => field_of(m, "email") == field_of(a, "email") })
+        out.push(if new is .Some(i) { merged(a, mine[i], false).encode() } else { a.encode() })
+    }
+    std.json.Value.parse("{\"attendees\":[${std.text.join(out, ",")}]}") ?? std.json.Value.Null
+}
+
 priv fn Row.text(r: Row) -> str {
     let extra = std.json.Value.parse("{\"id\":\"${r.id}\",\"etag\":\"\\\"v${r.version}\\\"\"}") ?? return ""
     merged(r.doc, extra, false).encode()
@@ -96,7 +112,7 @@ pub fn World.answer(mut w: World, req: http.ClientRequest) -> (u16, str) {
         w.rows[i].doc = merged(w.rows[i].doc, std.json.Value.parse(r#"{"status":"cancelled"}"#) ?? return (500, ""), false)
         return (204, "")
     }
-    w.rows[i].doc = merged(w.rows[i].doc, doc, req.method is .Put)
+    w.rows[i].doc = merged(w.rows[i].doc, if doc.get_view("attendeesOmitted") is .Some(_) { one_answer(w.rows[i].doc, doc) } else { doc }, req.method is .Put)
     (200, w.rows[i].text())
 }
 
