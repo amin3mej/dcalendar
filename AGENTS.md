@@ -11,7 +11,7 @@ A simple calendar for one person, written in [Blood](https://github.com/anomalyc
 ```sh
 export PATH="$HOME/.blood/bin:$PATH"
 scripts/check          # types, lint, tests, build, and a picture of the real app
-.build/dcalendar             # the sample week; `--sample busy|panel|settings|settings-empty|settings-many|settings-copied|settings-removed|start|waiting|offline|unloaded|unreadable|signed-out|mini|month|month-full|month-details|month-long|month-long-offline|month-panel|month-part|month-loading|month-offline|month-signed-out|search|search-month|search-many|search-open|search-none|search-part|search-offline|update|update-failed|keys|keys-month|keys-panel|create|create-more|create-month|create-calendars|create-days|create-failed|create-clock|delete|deleted|unsure` shows other states. It follows the Mac; `--headless-render FILE` makes a dark picture, and a light one with `--light`
+.build/dcalendar             # the sample week; `--sample busy|panel|settings|settings-empty|settings-many|settings-copied|settings-removed|start|waiting|offline|unloaded|unreadable|signed-out|mini|month|month-full|month-details|month-long|month-long-offline|month-panel|month-part|month-loading|month-offline|month-signed-out|search|search-month|search-many|search-open|search-none|search-part|search-offline|update|update-failed|keys|keys-month|keys-panel|create|create-more|create-month|create-calendars|create-days|create-failed|create-clock|edit|move|delete|deleted|unsure` shows other states. It follows the Mac; `--headless-render FILE` makes a dark picture, and a light one with `--light`
 scripts/check-lock     # proves that a build outside /Applications never asks for the real logins
 scripts/try-google     # tests the real Google with a test calendar. It opens the browser, so ask the owner first
 scripts/app            # build .build/Dcalendar.app, with the icon and the number in the Dock
@@ -34,7 +34,8 @@ scripts/check-release  # proves `scripts/release` with a local copy of the repos
 - `google.blood`: reads calendars and events
 - `write.blood`: every request that changes a calendar. It changes only the exact version that the owner saw. After a lost answer it reads, and then repeats only the very same request
 - `change.blood`: the one change on its way to Google, its one Undo, and what the app says. `random_tests.blood` plays it in random orders
-- `create.blood`: the form for a new event
+- `create.blood`: the form for a new event, also used to edit one
+- `move.blood`: dragging an event to another time or length
 - `google_trial.blood` and `google_trial/`: the test program for a real Google test calendar. It opens the browser, so ask the owner first. It has its own login, which is never saved
 - `signin.blood`: Google sign-in in the browser
 - `keychain.blood`: the saved logins

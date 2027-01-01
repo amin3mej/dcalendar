@@ -194,3 +194,20 @@ test "a lost answer to a move ends in a question, and trying again moves it once
         } }
     }
 }
+
+test "a move that Google never got goes back to the old place and says so" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, GYM)
+            let d = start()
+            defer d.r.close()
+            let at = d.carry("Gym, 18:00–19:00", 1, -60)
+            d.drop(at)
+            assert d.titles() == ["Gym 2"]
+            Fake.trouble([.NoConnection])
+            d.save()
+            assert d.titles() == ["Gym 1"] && d.shows("Gym, 18:00–19:00") && !d.shows("Gym, 17:00–18:00")
+            assert d.says("“Gym” is not changed. No connection to Google.") && !d.shows("Undo")
+        } }
+    }
+}
