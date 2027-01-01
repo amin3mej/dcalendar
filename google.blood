@@ -9,8 +9,10 @@ priv const TOKEN_URL: str = "https://oauth2.googleapis.com/token"
 /// The app's own identity at Google, from the client file.
 pub struct Client { id: str, secret: str }
 
-/// One signed-in account, as kept in the Keychain.
-@derive(std.Json) pub struct Login { email: str, refresh: str }
+/// One signed-in account, as kept in the Keychain. `picks` are the calendars the owner showed or hid here; the others follow Google.
+@derive(std.Json) pub struct Login { email: str, refresh: str, picks: Vec<Pick> = [] }
+
+@derive(std.Json) pub struct Pick { id: str, shown: bool }
 
 @derive(Eq) pub enum Problem {
     None

@@ -53,7 +53,7 @@ pub fn sample() -> State {
 pub fn scene(name: str) -> State {
     let s = sample()
     match name {
-        "busy" | "panel" | "start" | "waiting" | "offline" | "unloaded" | "signed-out" => ()
+        "busy" | "panel" | "start" | "waiting" | "offline" | "unloaded" | "signed-out" | "settings" | "settings-removed" => ()
         _ => return s
     }
     let first = s.first()
@@ -61,11 +61,13 @@ pub fn scene(name: str) -> State {
     for e in BUSY { events.push(e.clone()) }
     s.accounts[0].weeks.insert(first, move events)
     match name {
-        "panel" => {
-            s.panel = true
+        "panel" | "settings" | "settings-removed" => {
+            s.panel = name == "panel"
+            s.settings = !s.panel
             s.now_min = 640
             let b = Account { id: 2, login: Login { email: "second@example.com", refresh: "" }, calendars: [Calendar { id: "club", name: "Running club of the whole neighborhood", color: 0xF6BF26 }, Calendar { id: "holidays", name: "Holidays", color: 0x616161, shown: false }] }
             b.weeks.insert(first, [])
+            if name == "settings-removed" { s.sample = false; s.removed = .Some((1, move b)); return s }
             s.accounts.push(move b)
         }
         "start" => { s.sample = false; s.accounts.clear() }
