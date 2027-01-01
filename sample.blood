@@ -51,6 +51,7 @@ pub fn sample() -> State {
 
 /// Pictures of the parts that are not in the design. `--sample` takes one of these names.
 pub fn scene(name: str) -> State {
+    if month_scene(name) is .Some(month) { return month.clone() }
     let s = sample()
     match name {
         "details" => { s.details = .Some(Details { id: id_of(s, "Product sync"), day: 2 }); return s }

@@ -32,18 +32,25 @@ pub fn details_id() -> ui.Id { ui.key("root").child("details").child("place").ch
 
 priv fn content_id() -> ui.Id { details_id().child("scroll").child("content") }
 
-priv fn event_id(e: Event, ix: u64, day: u64) -> ui.Id {
-    if e.all_day { ui.key("root").child("app").child("body").child("week").child("all-day").index(ix).child("event") }
+pub fn Details.monday(d: Details, s: State) -> i64 { s.span().0 + (d.day / 7).to_i64() * 7 }
+
+priv fn event_id(s: State, e: Event, ix: u64, day: u64) -> ui.Id {
+    if s.view is .Month { month_event_id(e, ix, day) }
+    else if e.all_day { ui.key("root").child("app").child("body").child("week").child("all-day").index(ix).child("event") }
     else { grid_id().child("day").child("events").index(day).index(ix).child("lane").child("card") }
 }
 
 pub fn follow_event(scene: ui.Scene<Msg>, mut s: State) -> bool {
     let .Some(d) = s.details.clone() else { return false }
-    let events = visible(s)
+    let events = visible_in(s, d.monday(s))
     let .Some(ix) = events.find_index({ e => e.id == d.id }) else { s.details = .None; return true }
-    if !events[ix].all_day && part_of(events[ix], d.day.to_i64()) is .None { s.details = .None; return true }
-    let .Some(anchor) = scene.rect_of(event_id(events[ix], ix, d.day)) else { return false }
-    if !events[ix].all_day {
+    if !events[ix].all_day && part_of(events[ix], (d.day % 7).to_i64()) is .None { s.details = .None; return true }
+    let .Some(anchor) = scene.rect_of(event_id(s, events[ix], ix, d.day)) else {
+        if s.view is .Week || d.anchor.w == 0.0 { return false }
+        s.details = .None
+        return true
+    }
+    if s.view is .Week && !events[ix].all_day {
         let .Some(grid) = scene.rect_of(grid_id()) else { return false }
         let top = std.num.max(anchor.y, grid.y)
         let bottom = std.num.min(anchor.y + anchor.h, grid.y + grid.h)
@@ -56,9 +63,9 @@ pub fn follow_event(scene: ui.Scene<Msg>, mut s: State) -> bool {
     true
 }
 
-priv fn event_of_key(s: State, id: str) -> Option<(Event, Calendar)> {
+priv fn event_of_key(s: State, monday: i64, id: str) -> Option<(Event, Calendar)> {
     for a in s.accounts {
-        let .Some(events) = a.weeks.get_view(s.first()) else { continue }
+        let .Some(events) = a.weeks.get_view(monday) else { continue }
         for e in events {
             let c = a.calendars[e.cal]
             if c.shown && event_key(a, c, e) == id { return .Some((Event { color: .Some(e.color ?? c.color), ..e.clone() }, c.clone())) }
@@ -81,7 +88,7 @@ priv fn place(at: ui.Rect, h: f32, win_w: f32, win_h: f32) -> (Side, f32, f32) {
 
 pub fn details(s: State, mut v: ui.View<Msg>) {
     let .Some(d) = s.details else { return }
-    let .Some((e, calendar)) = event_of_key(s, d.id) else { return }
+    let .Some((e, calendar)) = event_of_key(s, d.monday(s), d.id) else { return }
     let ready = d.content_h > 0.0 && d.anchor.w > 0.0
     let win_w = v.width()
     let win_h = v.height()
@@ -102,7 +109,7 @@ pub fn details(s: State, mut v: ui.View<Msg>) {
                 v.describe_dialog()
                 v.describe_label(e.title)
                 v.scroll("scroll", ui.Box { h: .Fill }) { mut v =>
-                    v.col("content", ui.Box { pad: ui.Insets.all(PAD) }) { mut v => content(s, e, calendar, c, d.copied == e.link, mut v) }
+                    v.col("content", ui.Box { pad: ui.Insets.all(PAD) }) { mut v => content(d.monday(s), e, calendar, c, d.copied == e.link, mut v) }
                 }
                 close_button(mut v)
             }
@@ -147,7 +154,7 @@ priv fn close_button(mut v: ui.View<Msg>) {
     }
 }
 
-priv fn content(s: State, e: Event, calendar: Calendar, c: Ink, copied: bool, mut v: ui.View<Msg>) {
+priv fn content(monday: i64, e: Event, calendar: Calendar, c: Ink, copied: bool, mut v: ui.View<Msg>) {
     let title = v.style(font(20.0, ui.FACE_BOLD, TEXT))
     let quiet = v.style(font(13.0, ui.FACE_MEDIUM, TEXT_2))
     let words = v.style(font(13.5, ui.FACE_REGULAR, TEXT))
@@ -160,7 +167,7 @@ priv fn content(s: State, e: Event, calendar: Calendar, c: Ink, copied: bool, mu
         v.text("name", fitted(calendar.name, 13.0, ui.FACE_MEDIUM, 300.0, mut v), quiet)
     }
     divider("line-1", mut v)
-    let (days, hours) = when(s.first(), e)
+    let (days, hours) = when(monday, e)
     line("when", "calendar", mut v) { mut v =>
         v.text("days", days, words)
         v.space()
