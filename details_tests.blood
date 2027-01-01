@@ -1,0 +1,254 @@
+namespace dcalendar
+
+priv layer UtcClock: std.sys.Clock {
+    fn now() -> u64 { 0 }
+    fn wall() -> std.time.Timestamp { std.time.Timestamp { ns: 0 } }
+    fn sleep(_d: std.time.Duration) { () }
+    fn zone_offset(_t: std.time.Timestamp) -> i64 fails { std.sys.IoError } { 0 }
+}
+
+priv struct Screen { scene: ui.Scene<Msg>, shell: ui.Window, s: State }
+
+priv fn with_google(w: f32, h: f32, events: str) -> Screen needs { std.test.Asserts } {
+    let s = State { today: std.time.Date { year: 2027, month: 1, day: 6 }, now_min: 620 }
+    s.accounts.push(Account { id: 1, login: Login { email: "me@example.com", refresh: "" } })
+    provide { UtcClock, http.Client.Stub(http.ClientStubConfig.empty()) } {
+        http.ClientStubCtrl.on_get("/calendar/v3/users/me/calendarList", 200, r##"{"items":[{"id":"me@example.com","summary":"My work","backgroundColor":"#9fe1e7","selected":true}]}"##)
+        http.ClientStubCtrl.on_get("/calendar/v3/calendars/me%40example.com/events", 200, "{\"items\":[${events}]}")
+        let first = s.first()
+        arrived(mut s, 1, first, 0, try load_week("t", first))
+    }
+    let assert .None = notice(s)
+    let scene = ui.Scene.open<Msg>(256, w, h)
+    scene.prefer(.Instant)
+    let it = Screen { scene, shell: ui.Window.headless(.Dark), s }
+    it.show()
+    it.scroll_to(MORNING)
+    it
+}
+
+priv fn Screen.show(mut it: Screen) {
+    for _ in 0..6 {
+        it.scene.invalidate()
+        let _ = it.scene.step_with(it.s, mut it.shell, ui.OutlineText {}, draw)
+        let _ = follow_event(it.scene, mut it.s)
+    }
+}
+
+priv fn Screen.scroll_to(mut it: Screen, y: f32) {
+    let _ = it.scene.set_host_scroll(grid_id(), y, .Settled, 0)
+    it.show()
+}
+
+priv fn Screen.send(mut it: Screen, event: ui.Input) {
+    it.scene.input_with(mut it.s, event, draw) { mut s, move msg, move cmds => on(mut s, move msg, mut cmds); move cmds }
+}
+
+priv fn Screen.click(mut it: Screen, x: f32, y: f32) {
+    it.send(.Move { x, y })
+    it.send(.Down { x, y })
+    it.send(.Up { x, y })
+    it.show()
+}
+
+priv fn Screen.click_on(mut it: Screen, id: ui.Id) needs { std.test.Asserts } {
+    let assert .Some(r) = it.scene.rect_of(id)
+    it.click(r.x + r.w / 2.0, r.y + r.h / 2.0)
+}
+
+priv fn Screen.escape(mut it: Screen) {
+    it.send(.Key { key: .Escape })
+    it.show()
+}
+
+priv fn Screen.says(it: Screen, text: str) -> bool {
+    (std.text.from_utf8_slice(it.scene.a11y.curr.name_bytes()) ?? "").contains(text)
+}
+
+priv fn Screen.popover(it: Screen) -> Option<ui.Rect> { it.scene.rect_of(details_id()) }
+
+priv fn timed_card(day: u64, ix: u64) -> ui.Id { grid_id().child("day").child("events").index(day).index(ix).child("lane").child("card") }
+
+priv fn all_day_card(ix: u64) -> ui.Id { ui.key("root").child("app").child("body").child("week").child("all-day").index(ix).child("event") }
+
+priv fn inside(id: str) -> ui.Id { details_id().child("scroll").child("content").child(id) }
+
+priv fn google_event(id: str, from: str, to: str, more: str) -> str {
+    "{\"id\":\"${id}\",\"summary\":\"Title ${id}\",\"start\":{\"dateTime\":\"${from}:00Z\"},\"end\":{\"dateTime\":\"${to}:00Z\"}${more}}"
+}
+
+priv fn google_days(id: str, from: str, to: str) -> str {
+    "{\"id\":\"${id}\",\"summary\":\"Title ${id}\",\"start\":{\"date\":\"${from}\"},\"end\":{\"date\":\"${to}\"}}"
+}
+
+priv const LONG_NOTES: str = "a walk through the old town and lunch near the market<br>"
+
+priv fn long_notes() -> str {
+    let text = ""
+    for _ in 0..60 { text.push(LONG_NOTES) }
+    ",\"description\":\"${text}\""
+}
+
+test "a click on an event shows everything Google sent, as plain text" {
+    let more = r#","location":"Example Hall","hangoutLink":"https://meet.google.com/sample","attendees":[{"self":true,"email":"me@example.com","responseStatus":"accepted"},{"displayName":"Maya Patel","responseStatus":"declined"},{"email":"jo@example.com","responseStatus":"tentative"},{"displayName":"Nora","responseStatus":"something new"},{},{"displayName":"Room 4","resource":true}],"description":"<p>Bring <b>snacks</b> &amp; water</p><script>alert(1)</script><ul><li>One</li><li><a href=\"https://example.com/plan\">Plan</a></li><li><a href=\"javascript:alert(2)\">Trap</a></li></ul>Ask <maya@example.com> or a < b <i"}"#
+    let it = with_google(1384.0, 852.0, google_event("full", "2027-01-07T11:00", "2027-01-07T12:00", more[0..more.len() - 1]))
+    it.click_on(timed_card(3, 0))
+    for text in ["Title full", "My work", "Thursday, January 7", "11:00–12:00", "Example Hall", "Google Meet", "5 guests", "You", "Accepted", "Maya Patel", "Declined", "jo@example.com", "Maybe", "Nora", "Awaiting reply", "Unnamed guest"] {
+        assert it.says(text)
+    }
+    assert it.says("Bring snacks & water\n\n• One\n• Plan (https://example.com/plan)\n• Trap\nAsk <maya@example.com> or a < b <i")
+    assert !it.says("alert") && !it.says("Room 4")
+    assert it.s.asks.len() == 0
+    it.click_on(inside("call").child("join"))
+    assert it.s.asks == [Ask.Open { link: "https://meet.google.com/sample" }]
+}
+
+test "an event without details shows only its title, calendar and time" {
+    let it = with_google(1384.0, 852.0, r#"{"id":"bare","start":{"dateTime":"2027-01-07T11:00:00Z"},"end":{"dateTime":"2027-01-07T12:00:00Z"},"location":"  ","description":"<br>","attendees":[],"hangoutLink":"file:///etc/passwd"}"#)
+    it.click_on(timed_card(3, 0))
+    assert it.says("Busy") && it.says("Thursday, January 7")
+    assert it.scene.rect_of(inside("when")) is .Some(_)
+    for row in ["where", "call", "guests", "notes"] { assert it.scene.rect_of(inside(row)) is .None }
+}
+
+test "days and times of long events" {
+    let it = with_google(1384.0, 852.0, "${google_days("trip", "2027-01-05", "2027-01-08")},${google_days("day", "2027-01-09", "2027-01-10")},${google_event("night", "2027-01-08T18:00", "2027-01-09T09:00", "")}")
+    it.click_on(all_day_card(0))
+    assert it.says("Tue, Jan 5 – Thu, Jan 7") && it.says("All day")
+    it.escape()
+    it.click_on(all_day_card(1))
+    assert it.says("Saturday, January 9") && it.says("All day")
+    it.escape()
+    it.click_on(timed_card(4, 2))
+    assert it.says("Fri, Jan 8 – Sat, Jan 9") && it.says("18:00–09:00")
+}
+
+test "the details close with Escape, a click outside, the close button or the same event, and move to another event" {
+    let it = with_google(1384.0, 852.0, "${google_event("a", "2027-01-04T11:00", "2027-01-04T12:00", "")},${google_event("b", "2027-01-08T11:00", "2027-01-08T12:00", "")}")
+    let a = timed_card(0, 0)
+    it.click_on(a)
+    assert it.popover() is .Some(_)
+    it.escape()
+    assert it.popover() is .None
+    for (x, y) in [(1000.0f32, 700.0f32), (500.0, 20.0), (40.0, 300.0)] {
+        it.click_on(a)
+        assert it.popover() is .Some(_)
+        it.click(x, y)
+        assert it.popover() is .None
+    }
+    it.click_on(a)
+    it.click_on(details_id().child("corner").child("close"))
+    assert it.popover() is .None
+    it.click_on(a)
+    it.click_on(a)
+    assert it.popover() is .None
+    it.click_on(a)
+    let assert .Some(first) = it.popover()
+    it.click(first.x + 40.0, first.y + 30.0)
+    assert it.popover() == .Some(first)
+    it.click_on(timed_card(4, 1))
+    let assert .Some(second) = it.popover()
+    assert it.says("Friday, January 8") && second.x != first.x
+}
+
+test "Join in the week joins and opens no details" {
+    let it = with_google(1384.0, 852.0, google_event("call", "2027-01-06T11:00", "2027-01-06T12:00", r#","hangoutLink":"https://meet.google.com/sample""#))
+    it.click_on(timed_card(2, 0).child("join"))
+    assert it.s.asks == [Ask.Open { link: "https://meet.google.com/sample" }] && it.popover() is .None
+}
+
+priv fn Screen.fits(it: Screen, card: ui.Id, w: f32, h: f32) -> bool {
+    let .Some(p) = it.popover() else { return false }
+    let .Some(e) = it.scene.rect_of(card) else { return false }
+    let beside = p.x >= e.x + e.w || p.x + p.w <= e.x
+    p.x >= 0.0 && p.y >= 0.0 && p.x + p.w <= w && p.y + p.h <= h && p.h > 80.0 && (beside || p.y >= e.y + e.h)
+}
+
+test "the details stay inside the window, next to events at every edge" {
+    for (w, h) in [(1384.0f32, 852.0f32), (1180.0, 480.0)] {
+        for panel_open in [false, true] {
+            for more in ["", long_notes()] {
+                let events = ""
+                for date in ["04", "05", "06", "07", "08", "09", "10"] {
+                    events.push(google_event("early${date}", "2027-01-${date}T00:00", "2027-01-${date}T00:05", more))
+                    events.push(",")
+                    events.push(google_event("late${date}", "2027-01-${date}T23:55", "2027-01-${date}T23:59", more))
+                    events.push(",")
+                }
+                events.push(google_days("week", "2027-01-04", "2027-01-11"))
+                events.push(",")
+                events.push(google_days("sunday", "2027-01-10", "2027-01-11"))
+                let it = with_google(w, h, events)
+                it.s.panel = panel_open
+                it.show()
+                for day in 0..7u64 {
+                    it.scroll_to(0.0)
+                    it.click_on(timed_card(day, day * 2))
+                    assert it.fits(timed_card(day, day * 2), w, h)
+                    it.escape()
+                    it.scroll_to(HOUR_H * 24.0)
+                    it.click_on(timed_card(day, day * 2 + 1))
+                    assert it.fits(timed_card(day, day * 2 + 1), w, h)
+                    it.escape()
+                }
+                for ix in [14u64, 15u64] {
+                    it.click_on(all_day_card(ix))
+                    assert it.fits(all_day_card(ix), w, h)
+                    it.escape()
+                }
+            }
+        }
+    }
+}
+
+test "events that overlap open their own details" {
+    let it = with_google(1180.0, 480.0, "${google_event("a", "2027-01-06T10:00", "2027-01-06T11:00", "")},${google_event("b", "2027-01-06T10:15", "2027-01-06T10:45", "")},${google_event("c", "2027-01-06T10:30", "2027-01-06T12:00", "")}")
+    for (ix, time) in [(0u64, "10:00–11:00"), (1u64, "10:15–10:45"), (2u64, "10:30–12:00")] {
+        it.click_on(timed_card(2, ix))
+        assert it.fits(timed_card(2, ix), 1180.0, 480.0)
+        let assert .Some(d) = it.s.details
+        assert it.s.accounts[0].weeks.get_view(it.s.first()) is .Some(all) && d.id.ends_with(all[ix].id) && it.says(time)
+        it.escape()
+    }
+}
+
+test "a very short event can be clicked just above and below it" {
+    let it = with_google(1384.0, 852.0, google_event("short", "2027-01-05T11:00", "2027-01-05T11:05", ""))
+    let assert .Some(r) = it.scene.rect_of(timed_card(1, 0))
+    for y in [r.y - 4.0, r.y + r.h + 4.0] {
+        it.click(r.x + 20.0, y)
+        assert it.popover() is .Some(_)
+        it.escape()
+    }
+}
+
+test "long notes scroll inside the details, and the details follow their event until it is out of sight" {
+    let it = with_google(1180.0, 480.0, google_event("long", "2027-01-05T11:00", "2027-01-05T12:00", long_notes()))
+    let card = timed_card(1, 0)
+    it.click_on(card)
+    let assert .Some(p) = it.popover()
+    let assert .Some(before) = it.scene.rect_of(card)
+    let assert .Some(top) = it.scene.rect_of(inside("title"))
+    it.send(.Wheel { x: p.x + 50.0, y: p.y + 200.0, dy: 120.0 })
+    it.show()
+    assert it.scene.rect_of(inside("title")) is .Some(moved) && moved.y < top.y - 50.0
+    assert it.scene.rect_of(card) == .Some(before)
+    it.scroll_to(MORNING + 60.0)
+    assert it.s.details is .Some(d) && d.anchor.y < before.y - 50.0
+    it.scroll_to(MORNING + 600.0)
+    assert it.popover() is .None
+}
+
+test "the details close when Google no longer has the event, and stay when it has" {
+    let it = with_google(1384.0, 852.0, google_event("a", "2027-01-05T11:00", "2027-01-05T12:00", ""))
+    it.click_on(timed_card(1, 0))
+    let first = it.s.first()
+    let calendars = it.s.accounts[0].calendars.clone()
+    let moved = Event { day: 1, start: 780, end: 840, title: "Moved", cal: 0, id: "a" }
+    arrived(mut it.s, 1, first, 0, .Ok(Loaded { calendars: calendars.clone(), events: [moved] }))
+    it.show()
+    assert it.popover() is .Some(_) && it.says("13:00–14:00")
+    arrived(mut it.s, 1, first, 0, .Ok(Loaded { calendars, events: [] }))
+    it.show()
+    assert it.popover() is .None
+}

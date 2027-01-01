@@ -1,0 +1,69 @@
+namespace dcalendar
+
+pub fn plain(notes: str) -> str {
+    let out = ""
+    let link = ""
+    let link_from: u64 = 0
+    let skipping = ""
+    let pieces = notes.replace("\r", "").split("<")
+    for i in 0..pieces.len() {
+        let piece = pieces[i]
+        if i == 0 { out.push(piece); continue }
+        let end = piece.find(">") ?? piece.len()
+        let source = piece[0..end].clone()
+        let tag = std.text.ascii_lower_str(source).replace("\n", " ")
+        let first_word = tag.split(" ")[0]
+        let closes = first_word.starts_with("/")
+        let name = first_word.replace("/", "")
+        if end == piece.len() || !is_tag(name) {
+            if skipping == "" { out.push("<"); out.push(piece) }
+            continue
+        }
+        if skipping != "" {
+            if !closes || name != skipping { continue }
+            skipping = ""
+        }
+        match name {
+            "script" | "style" | "head" => if !closes { skipping = name.clone(); continue }
+            "br" => out.push("\n")
+            "p" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => { new_line(mut out); if closes { out.push("\n") } }
+            "div" | "ul" | "ol" | "tr" | "table" | "blockquote" | "pre" | "hr" => new_line(mut out)
+            "li" => { new_line(mut out); if !closes { out.push("• ") } }
+            "td" | "th" => if closes { out.push(" ") }
+            "a" => if !closes {
+                link = web_link(source)
+                link_from = out.len()
+            } else if link != "" {
+                if !out[link_from..out.len()].contains(link) { out.push(" (${link})") }
+                link = ""
+            }
+            _ => ()
+        }
+        out.push(piece[end + 1..piece.len()])
+    }
+    let text = html.decode_entities_in(out, .Attribute).replace("\u{A0}", " ")
+    while text.contains(" \n") { text = text.replace(" \n", "\n") }
+    while text.contains("\n\n\n") { text = text.replace("\n\n\n", "\n\n") }
+    text.trim()
+}
+
+priv fn new_line(mut out: str) { if out != "" && !out.ends_with("\n") { out.push("\n") } }
+
+priv fn is_tag(name: str) -> bool {
+    if name.starts_with("!") { return true }
+    if name == "" || name.ends_with(":") || !std.text.is_ascii_alpha(name.byte(0)) { return false }
+    for i in 0..name.len() {
+        let b = name.byte(i)
+        if !std.text.is_ascii_alnum(b) && b != '-' && b != ':' { return false }
+    }
+    true
+}
+
+priv fn web_link(tag: str) -> str {
+    let at = std.text.ascii_lower_str(tag).find("href=") ?? return ""
+    let rest = tag[at + 5..tag.len()].clone()
+    let quote = if rest.starts_with("\"") { "\"" } else if rest.starts_with("'") { "'" } else { return "" }
+    let link = rest.split(quote)[1].trim()
+    let low = std.text.ascii_lower_str(link)
+    if low.starts_with("https://") || low.starts_with("http://") { link } else { "" }
+}

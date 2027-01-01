@@ -3,6 +3,7 @@ namespace dcalendar
 
 @derive(Eq) pub enum Msg {
     Today, Week(i64), Show { account: u64, cal: u64 }, Panel, SignIn, Cancel, Reload, Keys, Remove(u64), Join { link: str }
+    Details { id: str, day: u64 }, CloseDetails
     /// Only wakes the main loop.
     Tick
 }
@@ -41,6 +42,7 @@ pub struct State {
     accounts: Vec<Account> = []
     /// The list of accounts and calendars at the left.
     panel: bool = false
+    details: Option<Details> = .None
     sign_in: SignIn = .Idle
     /// A call link the browser did not open.
     unopened: str = ""
@@ -81,11 +83,13 @@ pub fn visible(s: State) -> Vec<Event> {
         let .Some(events) = a.weeks.get_view(s.first()) else { continue }
         for e in events {
             let c = a.calendars[e.cal]
-            if c.shown { out.push(Event { color: .Some(e.color ?? c.color), ..e.clone() }) }
+            if c.shown { out.push(Event { color: .Some(e.color ?? c.color), id: event_key(a, c, e), ..e.clone() }) }
         }
     }
     out
 }
+
+pub fn event_key(a: Account, c: Calendar, e: Event) -> str { "${a.login.email} ${c.id} ${e.id}" }
 
 /// Month and year of a week. A week across two months names both: "Dec 2026 – Jan" and "2027".
 pub fn heading(first: std.time.Date) -> (str, str) {
@@ -267,6 +271,8 @@ pub fn notice(s: State) -> Option<(str, str, Msg)> {
 
 pub fn on(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {
     if msg != .Tick { s.unopened = "" }
+    let before = s.details.clone()
+    if msg != .Tick { s.details = .None }
     match move msg {
         .Today => { s.week = 0; s.to_morning = true }
         .Week(n) => s.week += n
@@ -285,6 +291,8 @@ pub fn on(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {
             s.asks.push(.SaveKeys)
         }
         .Join { link } => s.asks.push(.Open { link })
+        .Details { id, day } => if !(before is .Some(d) && d.id == id) { s.details = .Some(Details { id, day }) }
+        .CloseDetails => ()
         .Tick => ()
     }
 }
