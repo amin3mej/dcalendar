@@ -1,0 +1,96 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+work=$(cd "$(mktemp -d)" && pwd -P)
+program=Contents/MacOS/Dcalendar
+running() { pgrep -f "^$work/$1.*/$program" || true; }
+trap 'for pid in $(running ""); do kill -9 "$pid"; done; rm -rf "$work"' EXIT
+
+cat > "$work/fake.c" <<'C'
+#include <Security/Security.h>
+#include <libproc.h>
+#include <mach-o/dyld.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+static void tell(const char *what, const char *detail) {
+    FILE *f = fopen(getenv("FAKE_LOG"), "a");
+    if (f) { fprintf(f, "%s %s\n", what, detail); fclose(f); }
+}
+static OSStatus note(CFDictionaryRef q, OSStatus answer) {
+    char name[256] = "?";
+    CFTypeRef account = CFDictionaryGetValue(q, kSecAttrAccount);
+    if (account && CFGetTypeID(account) == CFStringGetTypeID()) CFStringGetCString(account, name, sizeof name, kCFStringEncodingUTF8);
+    tell("asked", name);
+    return answer;
+}
+static OSStatus copy(CFDictionaryRef q, CFTypeRef *r) { return note(q, errSecItemNotFound); }
+static OSStatus add(CFDictionaryRef q, CFTypeRef *r) { return note(q, errSecSuccess); }
+static OSStatus update(CFDictionaryRef q, CFDictionaryRef c) { return note(q, errSecSuccess); }
+static OSStatus delete(CFDictionaryRef q) { return note(q, errSecSuccess); }
+static int kernel(int pid, void *out, uint32_t size) {
+    char *fake = getenv("FAKE_KERNEL_PATH");
+    int n = proc_pidpath(pid, out, size);
+    if (pid != getpid()) return n;
+    tell("kernel", n > 0 ? out : "nothing");
+    if (!fake) return n;
+    if (!strcmp(fake, "fails")) return 0;
+    strcpy(out, fake);
+    return strlen(fake);
+}
+static int self(char *out, uint32_t *size) {
+    char *fake = getenv("FAKE_NAME");
+    if (!fake) return _NSGetExecutablePath(out, size);
+    if (*size <= strlen(fake)) { *size = strlen(fake) + 1; return -1; }
+    strcpy(out, fake);
+    return 0;
+}
+__attribute__((used, section("__DATA,__interpose"))) static const void *swaps[][2] = {
+    { copy, SecItemCopyMatching }, { add, SecItemAdd }, { update, SecItemUpdate }, { delete, SecItemDelete },
+    { self, _NSGetExecutablePath }, { kernel, proc_pidpath },
+};
+C
+clang -w -dynamiclib "$work/fake.c" -framework Security -framework CoreFoundation -o "$work/fake.dylib"
+
+signer=$(git config dcalendar.identity || security find-identity -v -p codesigning | awk '/"Apple Development: / { print $2 }')
+ditto .build/Dcalendar.app "$work/source"
+plutil -remove NSDockTilePlugIn "$work/source/Contents/Info.plist"
+LC_ALL=C perl -pi -e 's/google-logins/sample-logins/g' "$work/source/$program"
+if LC_ALL=C grep -aq google-logins "$work/source/$program"; then echo "The test could reach the real logins." >&2; exit 1; fi
+codesign --force --sign "${signer:--}" "$work/source" 2>/dev/null
+
+asks() {
+    name=$1; want=$2; fake=$3; start=$4; shift 4
+    mkdir "$work/$name"
+    ditto "$work/source" "$work/$name/Dcalendar.app"
+    ditto "$work/source" "$work/$name/AppTranslocation/7F3A/d/Applications/Dcalendar.app"
+    ln -s "$work/$name/Dcalendar.app" "$work/$name/link.app"
+    log="$work/$name/log"
+    : > "$log"; : > "$work/$name/said"
+    open -gn --stderr "$work/$name/said" --env DYLD_INSERT_LIBRARIES="$work/fake.dylib" --env FAKE_LOG="$log" ${fake:+--env "$fake"} "$work/$name/$start" "$@"
+    n=0
+    until grep -q '^asked' "$log" || grep -q 'shows sample data' "$work/$name/said"; do
+        n=$((n + 1)); [ $n -lt 100 ] || { echo "$name: FAILED, no result after 20 seconds" >&2; exit 1; }
+        sleep 0.2
+    done
+    sleep 3
+    grep -q "^kernel $work/$name/.*$program$" "$log" || { echo "$name: FAILED, the fake library did not see this start" >&2; exit 1; }
+    got=sample
+    ! grep -q '^asked' "$log" || got=$(sed -n 's/^asked //p' "$log" | sort -u)
+    if [ "$got" = sample ]; then grep -q 'shows sample data' "$work/$name/said"; fi
+    [ "$got" = "$want" ] || { echo "$name: FAILED, got '$got' instead of '$want'" >&2; exit 1; }
+    echo "$name: $got"
+}
+real="/Applications/Dcalendar.app/$program"
+jobs=
+asks installed sample-logins "FAKE_KERNEL_PATH=$real" Dcalendar.app & jobs="$jobs $!"
+asks elsewhere sample "" Dcalendar.app & jobs="$jobs $!"
+asks through-a-link sample "" link.app & jobs="$jobs $!"
+asks switched-link sample "FAKE_NAME=$real" Dcalendar.app & jobs="$jobs $!"
+asks no-kernel-answer sample FAKE_KERNEL_PATH=fails Dcalendar.app & jobs="$jobs $!"
+asks random-path sample "" AppTranslocation/7F3A/d/Applications/Dcalendar.app & jobs="$jobs $!"
+asks with-options sample "" Dcalendar.app --args --live --update-check /Applications/Dcalendar.app & jobs="$jobs $!"
+failed=0
+for job in $jobs; do wait "$job" || failed=1; done
+exit $failed

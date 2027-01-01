@@ -27,20 +27,22 @@ pub fn main() -> u8 {
     }
     provide {
         std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, ui.WindowHost
-        ui.desktop.DesktopSys, ui.desktop.Host.Live, Keychain, MacSafe
+        ui.desktop.DesktopSys, ui.desktop.Host.Live, Keychain, MacSafe, Kernel
         crypto.awslc.Sys, crypto.awslc.Live, tls.awslc.Sys, tls.awslc.Live, http.DnsLookup, http.Client.Live
     } {
         if flag is .Some(i) { return show(scene(args.get_cloned(i + 1) ?? "")) }
-        if args.contains("--headless-render") { return show(sample()) }
+        if args.contains("--headless-render") || !is_installed() { return show(sample()) }
         live(false)
     }
 }
 
-priv fn show(move s: State) -> u8 needs { ui.WindowHost } {
+priv fn show(move s: State) -> u8 needs { ui.WindowHost, std.sys.Stdio } {
     let r = ui.app.Runner.open<ui.app.Main, Msg>()
     defer r.close()
+    let told = false
     while r.next(mut s, shell, |_, s, mut v| { draw(s, mut v) }, on) {
         s.asks.clear()
+        if !told { told = true; std.sys.Stdio.eprintln("Dcalendar shows sample data.") }
         follow(mut r, mut s)
         scroll(mut r, mut s)
     }
