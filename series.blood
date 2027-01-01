@@ -44,6 +44,53 @@ priv fn write_lines(mut w: std.json.Writer, lines: Vec<str>) {
     w.end_array()
 }
 
+priv fn stamp(at: i64, whole: bool) -> str {
+    let day = std.time.format_date(std.time.civil_from_days(std.i64.div_floor(at, 1440))).replace("-", "")
+    if whole { day } else { "${day}T${clock(std.i64.rem_floor(at, 1440)).replace(":", "")}00" }
+}
+
+priv fn gone_lines(gone: Vec<i64>, like: When) -> Vec<str> {
+    if gone.len() == 0 { return [] }
+    ["EXDATE;${if like.date != "" { "VALUE=DATE" } else { "TZID=${like.time_zone}" }}:${std.text.join(gone.map({ at => stamp(at, like.date != "") }), ",")}"]
+}
+
+priv struct Alone { gone: Vec<i64> = [], timed: u64 = 0, worded: u64 = 0, answered: u64 = 0 }
+
+priv fn own_answer(item: EventItem) -> str { if item.attendees.find_index({ a => a.me }) is .Some(i) { item.attendees[i].response_status.clone() } else { "" } }
+
+priv fn changed_alone(c: Change, m: Master, token: str) -> Option<Alone> needs { http.Client } fails { Problem } {
+    let out = Alone {}
+    let long = wall_minutes(m.item.end) ?? 0
+    long -= wall_minutes(m.item.start) ?? 0
+    let usual = own_answer(m.item)
+    let next = ""
+    for _ in 0..4u64 {
+        let reply = answer(try http.Client.execute(get("${API}/calendars/${part(c.calendar)}/events/${part(c.event.series)}/instances?showDeleted=true&maxResults=2500&timeZone=${part(if m.item.start.time_zone == "" { "UTC" } else { m.item.start.time_zone.clone() })}&pageToken=${part(next)}", token)?.with_timeout(WRITE_TIMEOUT)))?
+        let page = read<EventPage>(reply.bytes())?
+        for e in page.items {
+            let was = wall_minutes(e.original_start_time) ?? continue
+            if e.status == "cancelled" { out.gone.push(was); continue }
+            let (from, to) = (wall_minutes(e.start) ?? continue, wall_minutes(e.end) ?? continue)
+            let old = c.old ?? c.event
+            let worded = (c.event.title != old.title && e.summary != m.item.summary) || (c.event.place != old.place && e.location != m.item.location) || (c.event.notes != old.notes && e.description != m.item.description)
+            if worded { out.worded += 1 }
+            if from != was || to - from != long || e.summary != m.item.summary || e.location != m.item.location || e.description != m.item.description { out.timed += 1 }
+            if own_answer(e) != usual { out.answered += 1 }
+        }
+        next = page.next_page_token.clone()
+        if next == "" { return .Some(out) }
+    }
+    .None
+}
+
+priv fn later_dates(line: str, by: i64) -> Option<str> {
+    let halves = line.split(":")
+    if halves.len() != 2 { return .None }
+    let out: Vec<str> = []
+    for d in halves[1].split(",") { out.push(later_until(d, by)?) }
+    .Some("${halves[0]}:${std.text.join(out, ",")}")
+}
+
 priv fn later_until(text: str, by: i64) -> Option<str> {
     if text.len() < 8 { return .None }
     let day = std.time.days_from_civil(std.time.parse_date("${text[0..4]}-${text[4..6]}-${text[6..8]}") ?? return .None)
@@ -56,6 +103,7 @@ priv fn later_until(text: str, by: i64) -> Option<str> {
 pub fn later_rules(lines: Vec<str>, by: i64, days: i64) -> Option<Vec<str>> {
     let out: Vec<str> = []
     for line in lines {
+        if line.starts_with("EXDATE") { out.push(later_dates(line, by)?); continue }
         if !line.starts_with("RRULE:") { return .None }
         let parts = line[6..line.len()].clone().split(";")
         let rotates = parts.any({ p => p is "FREQ=WEEKLY" | "FREQ=DAILY" })
@@ -83,14 +131,23 @@ pub fn later_rules(lines: Vec<str>, by: i64, days: i64) -> Option<Vec<str>> {
     .Some(out)
 }
 
-priv fn prepared(c: Change, m: Master, alone: bool) -> Verdict {
-    if c.act is .Delete { return .Ready { etag: m.item.etag.clone(), body: r#"{"status":"cancelled"}"#, undo: r#"{"status":"confirmed"}"# } }
+priv fn prepared(c: Change, m: Master, alone: bool, all: Alone) -> Verdict {
+    let rules = m.item.recurrence.clone()
+    for line in gone_lines(all.gone, m.item.start) { rules.push(line.clone()) }
+    if c.act is .Delete {
+        let back = std.json.Writer.new()
+        back.begin_object()
+        back.field_str("status", "confirmed")
+        if all.gone.len() > 0 { write_lines(mut back, rules) }
+        back.end_object()
+        return .Ready { etag: m.item.etag.clone(), body: r#"{"status":"cancelled"}"#, undo: back.finish(), alone: 0 }
+    }
     let old = c.old ?? return .Stale
     let e = c.event
     if c.act is .Answer {
         let i = m.item.attendees.find_index({ a => a.me }) ?? return .Stale
         let me = m.item.attendees[i]
-        return .Ready { etag: m.item.etag.clone(), body: answer_json(me, e), undo: answer_json(me, old.with_answer(guest_of(me).answer, me.comment.trim())) }
+        return .Ready { etag: m.item.etag.clone(), body: answer_json(me, e), undo: if all.answered > 0 { "" } else { answer_json(me, old.with_answer(guest_of(me).answer, me.comment.trim())) }, alone: 0 }
     }
     let (w, back) = (std.json.Writer.new(), std.json.Writer.new())
     w.begin_object()
@@ -110,14 +167,13 @@ priv fn prepared(c: Change, m: Master, alone: bool) -> Verdict {
         write_when(mut w, "end", to + (e.day - old.day) * 1440 + e.end - old.end, m.item.end)
         write_when(mut back, "start", from, m.item.start)
         write_when(mut back, "end", to, m.item.end)
-        if by != 0 {
-            write_lines(mut w, later_rules(m.item.recurrence, by, days) ?? return .Refused { why: ELSEWHERE })
-            write_lines(mut back, m.item.recurrence)
-        }
+        write_lines(mut w, later_rules(rules, by, days) ?? return .Refused { why: ELSEWHERE })
+        write_lines(mut back, rules)
     }
     w.end_object()
     back.end_object()
-    .Ready { etag: m.item.etag.clone(), body: w.finish(), undo: back.finish() }
+    let lost = if same_times(e, old) { all.worded } else { all.timed }
+    .Ready { etag: m.item.etag.clone(), body: w.finish(), undo: if lost > 0 { "" } else { back.finish() }, alone: lost }
 }
 
 priv fn holds(m: Master, body: str) -> bool {
@@ -133,7 +189,7 @@ priv fn holds(m: Master, body: str) -> bool {
                 let when = std.json.decode<When>(v.encode()) ?? When {}
                 wall_minutes(when) == wall_minutes(if key == "start" { m.item.start } else { m.item.end })
             }
-            "recurrence" => (m.raw.get_view("recurrence") ?? std.json.Value.Null).encode() == v.encode()
+            "recurrence" => m.item.recurrence.all({ line => body.contains(line) })
             _ => text_in(m.raw, key) == (v.as_str() ?? "")
         }
         if !same { return false }
@@ -153,7 +209,8 @@ pub fn send_all(job: Job, c: Change, token: str) -> Verdict needs { http.Client,
             let now = absolute(item, simple) ?? return .Stale
             if item.etag != c.event.etag && !same_event(now, c.old ?? c.event) { return .Now { event: now } }
             let alone = item.original_start_time.date != item.start.date || item.original_start_time.date_time != item.start.date_time
-            .Ok(prepared(c, zoned_master(c, token)?, alone))
+            let m = zoned_master(c, token)?
+            .Ok(prepared(c, m, alone, changed_alone(c, m, token)? ?? return .Refused { why: ELSEWHERE }))
         } catch { p => .Err(p) }
         return match got { .Ok(v) => v.clone(), .Err(p) => if p is .SignedOut { fail .SignedOut } else { .Refused { why: why(p) } } }
     }

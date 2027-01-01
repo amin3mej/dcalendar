@@ -15,7 +15,7 @@ pub fn shortcuts(s: State, mut v: ui.View<Msg>) {
     let command = ui.Mods { cmd: true }
     v.key(ui.KeyIn.Char { ch: ',' }, command, .Settings)
     if !s.free() { return }
-    if s.edit.question is .Some(_) { v.key(ui.KeyIn.Enter, ui.Mods {}, .Decide(.One)); v.key(ui.KeyIn.Escape, ui.Mods {}, .Decide(.Cancel)) }
+    if s.edit.question is .Some(c) { if c.alone == 0 { v.key(ui.KeyIn.Enter, ui.Mods {}, .Decide(.One)) }; v.key(ui.KeyIn.Escape, ui.Mods {}, .Decide(.Cancel)) }
     v.key(ui.KeyIn.Char { ch: 'z' }, command, if s.removed.len() > 0 { .Undo } else { .Edit(.Undo) })
     let letters: [(u32, Msg); 4] = [('g', .Panel), ('t', .Today), ('w', .View(.Week)), ('m', .View(.Month))]
     for (letter, msg) in letters { for ch in [letter, letter - 32] { v.key(ui.KeyIn.Char { ch }, ui.Mods {}, msg.clone()) } }

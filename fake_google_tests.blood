@@ -82,7 +82,7 @@ pub fn World.answer(mut w: World, req: http.ClientRequest) -> (u16, str) {
     }
     if parts.len() == 5 { return if req.method is .Get && w.calendars.contains("\"id\":\"${calendar}\"") { (200, "{\"id\":\"${calendar}\"}") } else { (404, "{}") } }
     if req.method is .Get && id == "" {
-        let items = w.rows.filter({ r => r.calendar == calendar && field_of(r.doc, "status") != "cancelled" }).map({ r => r.text() })
+        let items = w.listed(calendar).filter({ r => field_of(r.doc, "status") != "cancelled" }).map({ r => r.text() })
         return (200, "{\"items\":[${std.text.join(items, ",")}]}")
     }
     if req.method is .Post && req.url.contains("/move?") {
@@ -101,6 +101,8 @@ pub fn World.answer(mut w: World, req: http.ClientRequest) -> (u16, str) {
         w.rows.push(Row { calendar, id: new, version: w.versions, doc: merged(whose, doc, false) })
         return (200, w.rows[w.rows.len() - 1].text())
     }
+    if path.ends_with("/instances") { return (200, "{\"items\":[${std.text.join(w.dates(calendar, id).map({ r => r.text() }), ",")}]}") }
+    if id.contains("_") && !w.rows.any({ r => r.calendar == calendar && r.id == id }) { for r in w.dates(calendar, id.split("_")[0]) { if r.id == id { w.rows.push(r.clone()) } } }
     let .Some(i) = w.rows.find_index({ r => r.calendar == calendar && r.id == id }) else { return (404, "{}") }
     if req.method is .Get { return (200, w.rows[i].text()) }
     let gone = field_of(w.rows[i].doc, "status") == "cancelled"
@@ -112,6 +114,9 @@ pub fn World.answer(mut w: World, req: http.ClientRequest) -> (u16, str) {
         w.rows[i].doc = merged(w.rows[i].doc, std.json.Value.parse(r#"{"status":"cancelled"}"#) ?? return (500, ""), false)
         return (204, "")
     }
+    w.change_dates(calendar, id, gone, doc)
+    let doc = with_offsets(doc)
+    let i = w.rows.find_index({ r => r.calendar == calendar && r.id == id }) ?? return (500, "")
     w.rows[i].doc = merged(w.rows[i].doc, if doc.get_view("attendeesOmitted") is .Some(_) { one_answer(w.rows[i].doc, doc) } else { doc }, req.method is .Put)
     (200, w.rows[i].text())
 }

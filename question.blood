@@ -53,6 +53,7 @@ pub fn check_question(mut s: State) {
 pub fn question_words(s: State, c: Change) -> str {
     let old = c.old ?? c.event
     let name = "“${old.title}”"
+    if c.alone > 0 { return "Change all dates of ${name}?" }
     let e = c.event
     if c.act is .Delete { return "Delete ${name}?" }
     if c.act is .Answer { return "Say ${std.text.lower(answer_name(e.mine ?? Answer.Waiting))} to ${name}?" }
@@ -65,14 +66,18 @@ pub fn question_words(s: State, c: Change) -> str {
 }
 
 pub fn waiting_on(s: State, mut all: Vec<Event>, first: i64) {
-    let c = s.edit.question.clone() ?? return
+    let saving = s.edit.now is .Some(c) && c.scope is .All && !c.undoes
+    let c = (if s.edit.question is .Some(_) { s.edit.question.clone() } else if saving { s.edit.now.clone() } else { s.edit.settling.clone() }) ?? return
+    let asks = s.edit.question is .Some(_)
     let key = key_of(c)
     let old = c.old ?? c.event
     let at = all.find_index({ e => e.id == key })
+    if c.act is .Delete && !asks { all.retain({ e => e.id != key }); return }
     if c.act is .Delete { if at is .Some(i) { all[i].waits = .Some(Waits { word: "not deleted", was_end: old.end }) }; return }
     if !(c.act is .Update) { return }
     let color = if at is .Some(i) { all[i].color } else { c.event.color }
-    let next = Event { id: key.clone(), day: c.event.day - first, color, waits: .Some(Waits { word: "not saved", was_end: old.end }), ..c.event.clone() }
+    let next = Event { id: key.clone(), day: c.event.day - first, color, waits: if asks { .Some(Waits { word: "not saved", was_end: old.end }) } else { .None }, ..c.event.clone() }
+    if !asks { if at is .Some(i) { all.remove(i) catch { std.NotFound {} => return }; if touches(c.event, first) { all.push(next) } }; return }
     if old.day == c.event.day && old.start == c.event.start && old.all_day == c.event.all_day {
         if at is .Some(i) { all[i] = next }
         return
@@ -112,20 +117,23 @@ pub fn question_bar(s: State, c: Change, mut v: ui.View<Msg>) {
     let color = PLAIN
     for a in s.accounts { for k in a.calendars { if a.login.email == c.email && k.id == c.calendar { color = c.event.color ?? k.color } } }
     v.col("notice", ui.Box { h: .Fill, align: .Center, justify: .End, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 22.0 } }) { mut v =>
-        v.row("bar", ui.Box { w: .Hug, h: fixed(40.0), align: .Center, gap: 8.0, style: bar }) { mut v =>
+        v.row("bar", ui.Box { w: .Hug, h: fixed(if c.alone > 0 { 54.0 } else { 40.0 }), align: .Center, gap: 8.0, style: bar }) { mut v =>
             v.describe_live_polite()
             v.row("words", ui.Box { w: .Hug, align: .Center, gap: 8.0, pad: ui.Insets { left: 10.0, top: 0.0, right: 10.0, bottom: 0.0 } }) { mut v =>
                 v.rect("color", ui.Box { w: fixed(11.5), h: fixed(11.5), style: v.style(ui.Style { radius: 3.5, bg: .Some(rgb(ink(color, false).bar)) }) })
-                v.text("t", question_text(s, c, v.width() - 420.0, mut v), words)
+                v.col("lines", ui.Box { w: .Hug, h: .Hug, gap: 1.0 }) { mut v =>
+                    v.text("t", question_text(s, c, v.width() - 420.0, mut v), words)
+                    if c.alone > 0 { v.text("more", "${if c.alone == 1 { "One date has" } else { "${c.alone} dates have" }} an own time or title and will lose it. Undo is not possible.", v.style(font(12.0, ui.FACE_REGULAR, TEXT_2))) }
+                }
             }
-            v.row("one", ui.Box { w: .Hug, h: fixed(28.0), align: .Center, gap: 8.0, pad: ui.Insets.xy(14.0, 0.0), style: tap }) { mut v =>
+            if c.alone == 0 { v.row("one", ui.Box { w: .Hug, h: fixed(28.0), align: .Center, gap: 8.0, pad: ui.Insets.xy(14.0, 0.0), style: tap }) { mut v =>
                 v.on_click(.Decide(.One))
                 v.text("t", "Only this one", words)
                 symbol(mut v, "i", "return", 14.0, 11.5, TEXT)
-            }
+            } }
             v.row("all", ui.Box { w: .Hug, h: fixed(28.0), align: .Center, pad: ui.Insets.xy(14.0, 0.0), style: tap }) { mut v =>
                 v.on_click(.Decide(.All))
-                v.text("t", "All", words)
+                v.text("t", if c.alone > 0 { "Change all" } else { "All" }, words)
             }
             v.row("cancel", ui.Box { w: .Hug, h: fixed(28.0), align: .Center, pad: ui.Insets.xy(12.0, 0.0), style: bare }) { mut v =>
                 v.on_click(.Decide(.Cancel))

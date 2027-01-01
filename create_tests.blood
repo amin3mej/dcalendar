@@ -303,20 +303,19 @@ test "Delete asks nothing, and Undo brings back the same event with everything t
     }
 }
 
-test "events with guests, repeated events, other people's events and read-only calendars cannot be deleted yet" {
+test "events with guests, other people's events and read-only calendars cannot be deleted yet" {
     provide { std.sys.Host, ui.WindowHost } {
         provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
             let at = r#""start":{"dateTime":"2027-01-05T17:00:00Z"},"end":{"dateTime":"2027-01-05T18:00:00Z"}"#
             Fake.calendars(r#"{"id":"me@example.com","summary":"Me","selected":true,"accessRole":"owner"},{"id":"holidays","summary":"Holidays","selected":true,"accessRole":"reader"}"#)
             Fake.add(ME, "{\"id\":\"guests\",\"status\":\"confirmed\",\"eventType\":\"default\",\"organizer\":{\"self\":true},\"creator\":{\"email\":\"me@example.com\"},\"summary\":\"Guests\",\"attendees\":[{\"email\":\"sam@example.com\"}],${at}}")
-            Fake.add(ME, "{\"id\":\"weekly\",\"status\":\"confirmed\",\"eventType\":\"default\",\"organizer\":{\"self\":true},\"creator\":{\"email\":\"me@example.com\"},\"summary\":\"Weekly\",\"recurringEventId\":\"w\",${at}}")
             Fake.add(ME, "{\"id\":\"theirs\",\"status\":\"confirmed\",\"summary\":\"Theirs\",\"organizer\":{\"email\":\"sam@example.com\"},\"creator\":{\"email\":\"sam@example.com\"},${at}}")
             Fake.add(ME, "{\"id\":\"mail\",\"status\":\"confirmed\",\"eventType\":\"default\",\"organizer\":{\"self\":true},\"creator\":{\"email\":\"me@example.com\"},\"summary\":\"Mail\",\"locked\":true,${at}}")
             Fake.add("holidays", "{\"id\":\"day\",\"summary\":\"Holiday\",${at}}")
             Fake.add(ME, "{\"id\":\"mine\",\"status\":\"confirmed\",\"eventType\":\"default\",\"organizer\":{\"self\":true},\"creator\":{\"email\":\"me@example.com\"},\"summary\":\"Mine\",${at}}")
             let d = start()
             defer d.r.close()
-            for name in ["Guests", "Weekly", "Theirs", "Mail", "Holiday"] {
+            for name in ["Guests", "Theirs", "Mail", "Holiday"] {
                 d.click("${name}, 18:00–19:00")
                 std.test.assert_eq(name, d.shows("Close") && !d.shows("More"), true)
                 d.type_key(ui.engine.HOST_KEY_ESCAPE)

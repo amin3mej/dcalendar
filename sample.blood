@@ -70,6 +70,7 @@ pub fn scene(name: str) -> State {
         }
         "deleted" => { delete_event(mut s, id_of(s, "Dinner with parents"), s.first()); return s }
         "keys" => { s.command = true; return s }
+        "question" | "question-length" | "question-delete" | "question-edit" => { lunch(mut s, name); return s }
         "details-guests" => { strangers(mut s); return s }
         "invitation" | "invitation-note" | "invitation-answered" => { invited(mut s, name); return s }
         "update-newest" => { s.sample = false; s.version = "0.6.0"; s.checked_ns = 1; return s }
@@ -141,6 +142,20 @@ priv fn strangers(mut s: State) {
     }
     s.accounts[0].weeks.insert(s.first(), events)
     s.details = .Some(Details { id: id_of(s, "Product sync"), day: 2 })
+}
+
+priv fn lunch(mut s: State, name: str) {
+    let events = s.accounts[0].weeks.lookup(s.first()) ?? []
+    for i in 0..events.len() { if events[i].title == "Roadmap workshop" { events[i] = Event { title: "Team lunch", end: 840, series: "lunch", ..events[i].clone() } } }
+    s.accounts[0].weeks.insert(s.first(), events)
+    let c = changeable(s, id_of(s, "Team lunch"), s.first()) ?? return
+    let e = c.event
+    match name {
+        "question-delete" => save_change(mut s, c)
+        "question-edit" => save_change(mut s, Change { act: .Update, event: Event { title: "Long lunch", ..e.clone() }, old: .Some(e.clone()), draft: .Some(draft_of(c)), ..c })
+        "question-length" => save_change(mut s, Change { act: .Update, event: Event { end: 870, ..e.clone() }, old: .Some(e.clone()), ..c })
+        _ => save_change(mut s, Change { act: .Update, event: Event { start: 960, end: 1020, ..e.clone() }, old: .Some(e.clone()), ..c })
+    }
 }
 
 priv fn invited(mut s: State, name: str) {

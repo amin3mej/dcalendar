@@ -1,0 +1,83 @@
+namespace dcalendar
+
+priv const WINTER: str = "+01:00"
+
+priv fn object_of(v: std.json.Value, key: str) -> std.json.Value {
+    if v.get_view(key) is .Some(x) { return x.to_owned() }
+    std.json.Value.Null
+}
+
+priv fn Row.is_date_of(r: Row, calendar: str, id: str) -> bool { r.calendar == calendar && r.id.starts_with("${id}_") }
+
+priv fn with_offsets(doc: std.json.Value) -> std.json.Value {
+    let out = doc.clone()
+    for key in ["start", "end"] {
+        let at = field_of(object_of(doc, key), "dateTime")
+        if at.len() == 19 { out = merged(out, std.json.Value.parse("{\"${key}\":{\"dateTime\":\"${at}${WINTER}\"}}") ?? return out, false) }
+    }
+    out
+}
+
+priv fn local(doc: std.json.Value, key: str) -> i64 {
+    let when = object_of(doc, key)
+    wall_minutes(When { date: field_of(when, "date"), date_time: field_of(when, "dateTime") }) ?? 0
+}
+
+priv fn when_text(at: i64, whole: bool) -> str {
+    let day = day_text(std.i64.div_floor(at, 1440))
+    if whole { "{\"date\":\"${day}\"}" } else { "{\"dateTime\":\"${day}T${clock(std.i64.rem_floor(at, 1440))}:00${WINTER}\",\"timeZone\":\"Europe/Amsterdam\"}" }
+}
+
+pub fn World.dates(w: World, calendar: str, id: str) -> Vec<Row> {
+    let out: Vec<Row> = []
+    let i = w.rows.find_index({ r => r.calendar == calendar && r.id == id }) ?? return out
+    let m = w.rows[i]
+    let rules = list_of(m.doc, "recurrence").map({ v => v.as_str() ?? "" })
+    if rules.len() == 0 { return out }
+    let whole = field_of(object_of(m.doc, "start"), "date") != ""
+    let (from, to) = (local(m.doc, "start"), local(m.doc, "end"))
+    let (count, until, days, skipped): (i64, str, str, str) = (20, "99999999", "", "")
+    for line in rules {
+        if line.starts_with("EXDATE") { skipped.push(line); continue }
+        for p in line.replace("RRULE:", "").split(";") {
+            let pair = p.split("=")
+            match pair[0] { "COUNT" => count = std.num.parse_i64(pair[1]) ?? 0, "UNTIL" => until = pair[1][0..8].clone(), "BYDAY" => days = pair[1].clone(), _ => () }
+        }
+    }
+    let daily = rules.any({ line => line.contains("FREQ=DAILY") })
+    for d in 0..140i64 {
+        if count == 0 { break }
+        let at = from + d * 1440
+        let day = std.i64.div_floor(at, 1440)
+        let fits = if days != "" { days.contains(DAYS[std.i64.rem_floor(day + 3, 7).to_u64()]) } else { daily || d % 7 == 0 }
+        if !fits || stamp(at, true) > until { continue }
+        count -= 1
+        if skipped.contains(stamp(at, whole)) { continue }
+        let name = "${id}_${stamp(at, whole)}${if whole { "" } else { "Z" }}"
+        if w.rows.find_index({ r => r.calendar == calendar && r.id == name }) is .Some(k) { out.push(w.rows[k].clone()); continue }
+        let keep = std.json.object()
+        if m.doc is .Object { keys, values } { for k in 0..keys.len() { if !(keys[k] is "recurrence" | "start" | "end" | "id") { keep.push(keys[k], values[k]) } } }
+        let own = std.json.Value.parse("{\"id\":\"${name}\",\"recurringEventId\":\"${id}\",\"originalStartTime\":${when_text(at, whole)},\"start\":${when_text(at, whole)},\"end\":${when_text(at + to - from, whole)}}") ?? std.json.Value.Null
+        out.push(Row { calendar: calendar.clone(), id: name, version: m.version, doc: merged(keep.finish(), own, false) })
+    }
+    out
+}
+
+pub fn World.listed(w: World, calendar: str) -> Vec<Row> {
+    let out: Vec<Row> = []
+    for r in w.rows {
+        if r.calendar != calendar || r.id.contains("_") { continue }
+        if r.doc.get_view("recurrence") is .Some(_) { if field_of(r.doc, "status") != "cancelled" { for d in w.dates(calendar, r.id) { out.push(d.clone()) } } } else { out.push(r.clone()) }
+    }
+    out
+}
+
+pub fn World.change_dates(mut w: World, calendar: str, id: str, was_gone: bool, doc: std.json.Value) {
+    let timed = doc.get_view("start") is .Some(_) || doc.get_view("end") is .Some(_)
+    w.rows.retain({ r => !r.is_date_of(calendar, id) || !(timed || (was_gone && field_of(doc, "status") == "confirmed" && field_of(r.doc, "status") == "cancelled")) })
+    for key in ["summary", "location", "description"] {
+        if doc.get_view(key) is .None { continue }
+        for i in 0..w.rows.len() { if w.rows[i].is_date_of(calendar, id) { w.rows[i].doc = merged(w.rows[i].doc, std.json.Value.parse("{\"${key}\":${object_of(doc, key).encode()}}") ?? return, false) } }
+    }
+    if doc.get_view("attendees") is .Some(_) { for i in 0..w.rows.len() { if w.rows[i].is_date_of(calendar, id) { w.rows[i].doc = merged(w.rows[i].doc, one_answer(w.rows[i].doc, doc), false) } } }
+}

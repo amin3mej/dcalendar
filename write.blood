@@ -7,7 +7,7 @@ pub struct Job { act: Act, login: Login, calendar: str, id: str, etag: str = "",
 pub enum Verdict {
     Saved { etag: str, began: str = "", ended: str = "" }
     Now { event: Event }
-    Ready { etag: str, body: str, undo: str }
+    Ready { etag: str, body: str, undo: str, alone: u64 }
     Gone
     Stale
     Refused { why: str }

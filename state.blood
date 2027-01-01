@@ -229,6 +229,7 @@ pub fn arrived(mut s: State, id: u64, first: i64, now_s: i64, move got: Result<L
         .Ok(loaded) => {
             let Loaded { calendars, events, failed, later, writes } = move loaded
             s.accounts[i].reads_only = !writes
+            if s.edit.settling is .Some(c) && c.email == s.accounts[i].login.email { s.edit.settling = .None }
             later.insert(0, move events) catch { std.NotFound {} => return }
             let old = std.mem.take(mut s.accounts[i].calendars)
             let same = calendars.len() == old.len()

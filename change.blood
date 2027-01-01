@@ -4,7 +4,7 @@ pub struct Change {
     act: Act, email: str, calendar: str, event: Event
     draft: Option<Draft> = .None, old: Option<Event> = .None
     undoes: bool = false, again: bool = false, sent: bool = false, lost: bool = false, unsure: str = "", body: str = "", hidden: bool = false
-    scope: Scope = .Unasked, series_etag: str = "", undo: str = ""
+    scope: Scope = .Unasked, series_etag: str = "", undo: str = "", alone: u64 = 0
 }
 
 @derive(Copy, Eq) pub enum Offer { Nothing, Warning, Undo, SignIn }
@@ -12,7 +12,7 @@ pub struct Change {
 pub struct Said { text: str, offer: Offer = .Nothing, until: i64 }
 
 pub struct Edits {
-    question: Option<Change> = .None, flash: i64 = 0
+    question: Option<Change> = .None, settling: Option<Change> = .None, flash: i64 = 0
     draft: Option<Draft> = .None
     unsaved: Vec<Draft> = []
     now: Option<Change> = .None
@@ -51,9 +51,10 @@ priv fn settle(mut s: State, c: Change, shown: Option<Event>) {
     })
 }
 
-priv fn show_result(mut s: State, c: Change) { settle(mut s, c, if c.act is .Delete { .None } else { .Some(c.event.clone()) }) }
+priv fn show_result(mut s: State, c: Change) { if !(c.scope is .All) { settle(mut s, c, if c.act is .Delete { .None } else { .Some(c.event.clone()) }) } }
 
 priv fn put_back(mut s: State, c: Change) {
+    if c.scope is .All { return }
     settle(mut s, c, match c.act { .Create | .Restore => .None, .Update | .Answer => c.old.clone(), .Delete => .Some(c.event.clone()) })
 }
 
@@ -258,7 +259,11 @@ priv fn open_question(c: Change, got: Verdict) -> str {
 pub fn google_answered(mut s: State, move got: Verdict) {
     let .Some(c) = s.edit.now.clone() else { return }
     if !c.sent || c.unsure != "" { return }
-    if got is .Ready { etag, body, undo } { s.edit.now = .Some(Change { sent: false, body: body.clone(), series_etag: etag.clone(), undo: undo.clone(), ..c }); return }
+    if got is .Ready { etag, body, undo, alone } {
+        let next = Change { sent: false, body: body.clone(), series_etag: etag.clone(), undo: undo.clone(), alone, ..c }
+        if alone > 0 { s.edit.now = .None; s.edit.question = .Some(next) } else { s.edit.now = .Some(next) }
+        return
+    }
     if got is .Refused { why } && why == SIGNED_OUT { for a in mut s.accounts { if a.login.email == c.email { a.problem = .SignedOut } } }
     let question = open_question(c, got)
     if question != "" {
@@ -274,18 +279,18 @@ pub fn google_answered(mut s: State, move got: Verdict) {
         let event = Event { etag: etag.clone(), ..c.event.clone() }
         if began != "" { event = Event { began: began.clone(), ended: ended.clone(), ..event } }
         let done = Change { event: if c.scope is .All { c.event.clone() } else { event }, series_etag: etag.clone(), ..c.clone() }
-        if c.scope is .All { ask_again(mut s, c.email); forget_other_weeks(mut s, c.email) }
+        if c.scope is .All { ask_again(mut s, c.email); forget_other_weeks(mut s, c.email); s.edit.settling = if c.undoes { .None } else { .Some(done.clone()) } }
         if c.hidden || c.act is .Answer { ask_again(mut s, c.email) }
         if !c.hidden { show_result(mut s, done) }
         let here = s.accounts.any({ a => a.login.email == c.email })
-        let next: Option<Change> = if here && !c.hidden && !c.undoes && !c.lost { .Some(back(done)) } else { .None }
-        let words = match c.act {
+        let next: Option<Change> = if here && !c.hidden && !c.undoes && !c.lost && !(c.scope is .All && c.undo == "") { .Some(back(done)) } else { .None }
+        let words = if c.scope is .All { all_words(c) } else { match c.act {
             .Create => "Created ${name}."
             .Delete => "Deleted ${name}."
             .Restore => "${name} is back."
             .Update => if c.undoes { "${name} is as it was." } else if c.old is .Some(old) && !same_times(old, c.event) && !c.event.whole { "${name} is now on ${short_day(std.time.civil_from_days(c.event.day))}, ${clock(c.event.start)}–${clock(c.event.end)}." } else { "Changed ${name}." }
             .Answer => answer_words(c)
-        }
+        } }
         s.edit.say(words, if next is .Some(_) { .Undo } else { .Nothing })
         s.edit.last = next
         keep_text(mut s, c, c.event)
