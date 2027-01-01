@@ -13,6 +13,7 @@ priv fn with_offsets(doc: std.json.Value) -> std.json.Value {
     let out = doc.clone()
     for key in ["start", "end"] {
         let at = field_of(object_of(doc, key), "dateTime")
+        if at.ends_with("Z") { at = "${when_text((wall_minutes(When { date_time: at.clone() }) ?? 0) + 60, false).split("\"")[3][0..19]}" }
         if at.len() == 19 { out = merged(out, std.json.Value.parse("{\"${key}\":{\"dateTime\":\"${at}${WINTER}\"}}") ?? return out, false) }
     }
     out

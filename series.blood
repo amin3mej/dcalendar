@@ -1,5 +1,6 @@
 namespace dcalendar
 
+priv const MOST_TRIES: u64 = 3
 priv const ELSEWHERE: str = "Only Google Calendar can change all dates of this one that way."
 priv const DAY_NAMES: [str; 7] = ["MO", "TU", "WE", "TH", "FR", "SA", "SU"]
 
@@ -145,8 +146,9 @@ priv fn later_until(text: str, by: i64) -> Option<str> {
 priv fn later_end(text: str, by: i64, days: i64, last: i64) -> Option<str> {
     if text.len() == 8 { return later_until(text, days * 1440) }
     if !text.ends_with("Z") { return later_until(text, by) }
-    let over = std.i64.rem_floor(stamp_minutes(text)? - last, 1440)
-    later_until(text, by + if over <= 60 { 60 } else if over >= 1380 { -60 } else { 0 })
+    let far = stamp_minutes(text)? - last
+    let over = std.i64.rem_floor(far, 1440)
+    later_until(text, by + if far <= 60 { 60 } else if over <= 60 || over >= 1380 { -60 } else { 0 })
 }
 
 priv fn later_days(list: str, days: i64, first: i64, whole_week: bool) -> Option<str> {
@@ -294,8 +296,10 @@ pub fn send_all(job: Job, c: Change, token: str) -> Verdict needs { http.Client,
     let m = match try zoned_master(c, token) { .Ok(m) => m.clone(), .Err(p) => return .Unsure { why: if problem == "" { why(p) } else { problem } } }
     if m.item.etag != c.series_etag && holds(m, c.body) { return .Saved { etag: m.item.etag.clone() } }
     if problem != "" { return .Unsure { why: problem } }
-    if c.did.contains("\"conferenceData\":") && m.item.etag != c.series_etag && holds(m, c.did) { return send_all(job, Change { series_etag: m.item.etag.clone(), did: "", ..c.clone() }, token)? }
-    .Stale
+    if c.lost || m.item.etag == c.series_etag { return .Stale }
+    if c.undoes { return if (c.act is .Answer || c.did.contains("\"conferenceData\":")) && holds(m, c.did) && c.tries < MOST_TRIES { send_all(job, Change { series_etag: m.item.etag.clone(), tries: c.tries + 1, ..c.clone() }, token)? } else { .Stale } }
+    if c.tries >= MOST_TRIES { return .Refused { why: "This event is changing at Google. Try again in a moment." } }
+    send_all(job, Change { body: "", ..c.clone() }, token)?
 }
 
 pub fn forget_other_weeks(mut s: State, email: str) {

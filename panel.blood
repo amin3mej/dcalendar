@@ -22,7 +22,9 @@ pub fn panel(s: State, mut v: ui.View<Msg>) {
             for i in 0..s.accounts.len() {
                 v.col_ix(i, ui.Box { pad: ui.Insets { left: 0.0, top: 10.0, right: 0.0, bottom: 0.0 } }) { mut v =>
                     v.row("account", ui.Box { h: fixed(24.0), align: .Center, pad: ui.Insets { left: 10.0, top: 0.0, right: 4.0, bottom: 0.0 } }) { mut v =>
-                        v.row("email", ui.Box {}) { mut v => v.text("t", fitted(s.accounts[i].login.email, 12.0, ui.FACE_REGULAR, PANEL - 40.0, mut v), quiet) }
+                        let out = s.accounts[i].problem is .SignedOut
+                        v.row("email", ui.Box {}) { mut v => v.text("t", fitted(s.accounts[i].login.email, 12.0, ui.FACE_REGULAR, PANEL - if out { 96.0 } else { 40.0 }, mut v), quiet) }
+                        if out { text_link("again", "Sign in", "Sign in to ${s.accounts[i].login.email}", 12.0, .SignIn, mut v); v.spacer("g", fixed(6.0), fixed(1.0)) }
                     }
                     calendars(s, i, PANEL - 66.0, mut v)
                 }

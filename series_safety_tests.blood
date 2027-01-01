@@ -131,6 +131,40 @@ test "the end of a series moves over the change of summer time without losing th
     }
 }
 
+test "an event that ends at the change of summer time gets no date too many" {
+    let last = std.time.days_from_civil(std.time.Date { year: 2027, month: 10, day: 30 }) * 1440 + 22 * 60 + 5
+    std.test.assert_eq("every day at five past midnight", later_rules(["RRULE:FREQ=DAILY;UNTIL=20271031T225959Z"], 60, 0, last, "Europe/Amsterdam") ?? [], ["RRULE:FREQ=DAILY;UNTIL=20271031T225959Z"])
+}
+
+test "a new length for all reaches the clicked date too, and a new version at Google does not stop the change" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, lunch_series(DAILY))
+            let d = start()
+            defer d.r.close()
+            d.scroll_to(600)
+            d.carry_nth("End of Lunch", 0, 0, 60)
+            d.step("All")
+            std.test.assert_eq("all longer", d.lunches(), ["0 13:00–15:00 Lunch", "1 13:00–15:00 Lunch", "2 13:00–15:00 Lunch"])
+            d.carry_nth("Lunch, 13:00–15:00", 0, 0, 60)
+            d.click("All")
+            let fine = Trouble.Status { code: 0 }
+            Fake.trouble([fine, fine, fine, fine, .NewVersion])
+            d.save()
+            Fake.trouble([])
+            d.load()
+            std.test.assert_eq("moved once", d.lunches(), ["0 14:00–16:00 Lunch", "1 14:00–16:00 Lunch", "2 14:00–16:00 Lunch"])
+            d.carry_nth("Lunch, 14:00–16:00", 0, 0, 60)
+            d.click("All")
+            Fake.trouble([fine, fine, fine, fine, .NewVersion, fine, fine, fine, fine, fine, fine, .NewVersion, fine, fine, fine, fine, fine, fine, .NewVersion, fine, fine, fine, fine, fine, fine, .NewVersion])
+            d.save()
+            Fake.trouble([])
+            d.load()
+            std.test.assert_eq("not moved for ever: ${(edit_line(d.s) ?? ("nothing", "", Msg.Tick)).0}", d.lunches()[0] == "0 14:00–16:00 Lunch" && d.says("This event is changing at Google."), true)
+        } }
+    }
+}
+
 test "Change all reads the dates again, and asks again when another one changed meanwhile" {
     provide { std.sys.Host, ui.WindowHost } {
         provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {

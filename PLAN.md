@@ -13,6 +13,8 @@ The Mac week view works, light or dark as the Mac is, with real Google calendars
 - A month day with more events than fit shows how many are left out. A click opens that week. Add a list of the day if that is too slow.
 - Loaded weeks stay in memory until the app quits, with their notes and guests. Keep only the newest ones if the app gets too large after long browsing.
 - Google is asked once for a whole month, with one request for each calendar. Ask for the months before and after in advance if moving feels slow.
+- An empty week names the next event only from weeks that were loaded in the last 20 minutes, without a gap. The week view loads one week at a time, so it often says only “Nothing this week.” Use the coming weeks that the menu bar loads, when that is there.
+- In the month, nothing says that all calendars are hidden or that a month is empty.
 - Undo is for the last change only, for 10 seconds.
 - Only simple events can be changed for now: confirmed, without guests, made by you, and with no detail that the app does not know. Everything else is read-only.
 - When you set a question aside, the event can still arrive at Google later. For one hour the app knows it, and the same event typed again is not doubled. After a restart it has forgotten the question: then the same event typed again can be there twice.
@@ -31,7 +33,7 @@ The Mac week view works, light or dark as the Mac is, with real Google calendars
 - A note that was not sent yet stays with its event until the app quits.
 - Google does not document who gets an email after an answer with `externalOnly`. Other guests with another calendar could get one.
 - Dragging works in the week, not in the month. For another week, use Edit.
-- For an event of a day or longer, the form does not show the last day, and a new end time stays on that last day. Drag the edge in the week to make it shorter.
+- For an event of a day or longer, the form does not show the last day, and a new end time stays on that last day. To make it shorter than a day, use Google Calendar.
 - While you drag in the grid, it does not scroll by itself.
 - Changing "this and all following" events of a repeated event is left out. Google needs two separate changes for it.
 - Tinted and clear Dock icons show as light or dark. Draw them when the owner uses that style.
