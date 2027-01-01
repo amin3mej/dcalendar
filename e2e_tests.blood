@@ -138,6 +138,12 @@ priv fn header(text: str, name: str) -> str {
     ""
 }
 
+priv fn App.holds(mut a: App) needs { std.sys.Host } {
+    let start = std.sys.Clock.now()
+    while a.held.is_none() && std.sys.Clock.now() - start < PATIENCE_NS { a.serve(); std.time.sleep(std.time.millis(5)) }
+    a.must(a.held.is_some(), "Google is asked for “${a.hold}”")
+}
+
 priv fn App.release(mut a: App) needs { std.sys.Host } {
     if a.held.take() is .Some((fd, asked)) { a.reply(move fd, asked) }
 }
@@ -407,8 +413,11 @@ test "no connection is never shown as an empty week" {
         a.sees("These events may be old.")
         a.google_up()
         a.write("now", "2027-01-06T09:38:00Z")
+        a.sees("10:38")
+        a.settle()
+        a.write("now", "2027-01-06T09:40:00Z")
         a.loses("No connection")
-        a.sees("22 min free")
+        a.sees("20 min free")
         a.done()
     }
 }
@@ -683,18 +692,19 @@ test "late answers: each goes to its own week, and one to an old login changes n
         a.hold = "/work/ timeMin=2027-01-03"
         a.start()
         a.sees("Loading this week…")
-        while a.held.is_none() { a.settle() }
+        a.holds()
         a.tell("Next week")
         a.settle()
         a.must(a.shows("Loading this week…") && !a.shows("Offsite"), "the answer is not there yet")
         a.release()
         a.sees("Offsite")
         a.must(!a.shows("Standup"), "the late week does not show in this one")
+        a.events("ana /work/ timeMin=2027-01-03", [standup(), item("Added", "2027-01-08T11:00:00+01:00", "2027-01-08T12:00:00+01:00", "")])
         a.tell("Today")
-        a.sees("Standup")
+        a.sees("Added")
         a.hold = "ana /calendarList?"
         a.write("now", "2027-01-06T09:36:00Z")
-        while a.held.is_none() { a.settle() }
+        a.holds()
         a.account("new", WORK)
         a.accept_sign_in("new", "${SCOPE_EVENTS} ${SCOPE_CALENDARS}")
         a.events("new /work/ timeMin=2027-01-03", [item("Fresh", "2027-01-06T11:00:00+01:00", "2027-01-06T12:00:00+01:00", "")])
