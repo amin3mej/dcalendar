@@ -5,7 +5,7 @@ Package {
     entry: "dcalendar.main"
     caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio]
     // The Keychain runs in its own worker, and Blood wants this line for a C service outside `main`.
-    ffi: .Some { value: Ffi { symbols: ["blood_ui_desktop_cred_*", "proc_pidpath"] } }
+    ffi: .Some { value: Ffi { symbols: ["blood_ui_desktop_cred_*", "proc_pidpath", "dcalendar_look_*"], macos: Link { c_sources: ["look.m"], c_flags: ["-fobjc-arc"], frameworks: ["AppKit"] } } }
     deps: [
         Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] },
         Dep { name: "ui.app", source: .Blood, allow_ffi: true },

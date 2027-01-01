@@ -36,6 +36,7 @@ pub struct Account {
 pub struct State {
     /// The sample week instead of Google.
     sample: bool = false
+    light: bool = false
     today: std.time.Date = std.time.Date { year: 1970, month: 1, day: 1 }
     now_min: i64 = 0
     /// The short name to show, like "CET", and the place macOS is set to, like "Europe/Amsterdam".

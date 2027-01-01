@@ -9,4 +9,6 @@ blood test
 mkdir -p .build
 blood build -o .build/dcalendar
 .build/dcalendar --headless-render .build/week-dark.png --frames 60
+.build/dcalendar --sample --headless-render .build/week-light.png --light --frames 60
+echo "Compare .build/week-light.png with design/mac/01-week.png"
 echo "Compare .build/week-dark.png with design/mac/05-week-dark.png"

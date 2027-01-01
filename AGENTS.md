@@ -11,7 +11,7 @@ A simple calendar for one person, written in [Blood](https://github.com/anomalyc
 ```sh
 export PATH="$HOME/.blood/bin:$PATH"
 scripts/check          # types, lint, tests, build, and a picture of the real app
-.build/dcalendar             # the sample week; `--sample busy|panel|settings|settings-empty|settings-many|settings-removed|start|waiting|offline|unloaded|unreadable|signed-out|mini|month|month-full|month-details|month-long|month-long-offline|month-panel|month-part|month-loading|month-offline|month-signed-out` shows other states
+.build/dcalendar             # the sample week; `--sample busy|panel|settings|settings-empty|settings-many|settings-removed|start|waiting|offline|unloaded|unreadable|signed-out|mini|month|month-full|month-details|month-long|month-long-offline|month-panel|month-part|month-loading|month-offline|month-signed-out` shows other states. It follows the Mac; `--headless-render FILE` makes a dark picture, and a light one with `--light`
 scripts/check-lock     # proves that a build outside /Applications never asks for the real logins
 scripts/app            # build .build/Dcalendar.app, with the icon and the number in the Dock
 ```
@@ -27,7 +27,8 @@ scripts/app            # build .build/Dcalendar.app, with the icon and the numbe
 - `google.blood`: reads calendars and events
 - `signin.blood`: Google sign-in in the browser
 - `keychain.blood`: the saved logins
-- `theme.blood`: every color, and how a Google color becomes one of ours
+- `theme.blood`: every color, dark and light, and how a Google color becomes one of ours
+- `look.m`: tells whether the Mac is light or dark, and wakes the window when that changes
 - `sample.blood`: the sample week from the design, and harder cases
 - `sample_month.blood`: the sample month from the design, and harder cases
 - `icon/`: the icon in Swift. `draw.swift` draws it, `dock.swift` is the plug-in that shows today's number in the Dock

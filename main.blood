@@ -16,10 +16,11 @@ priv enum KeyJob { Read, Save { logins: Vec<Login> } }
 pub fn main() -> u8 {
     provide {
         std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, ui.WindowHost
-        ui.desktop.DesktopSys, ui.desktop.Host.Live, Keychain, MacSafe, Kernel
+        ui.desktop.DesktopSys, ui.desktop.Host.Live, Keychain, MacSafe, Kernel, Look
         crypto.awslc.Sys, crypto.awslc.Live, tls.awslc.Sys, tls.awslc.Live, http.DnsLookup, http.Client.Live
     } {
         let args = std.os.args()
+        if args.contains("--headless-render") { Look.force(if args.contains("--light") { 1 } else { 0 }) }
         // Pictures always use the sample week, so real events can never end up in one.
         let flag = args.find_index({ a => a == "--sample" })
         if flag is .Some(i) { return show(scene(args.get_cloned(i + 1) ?? "")) }
@@ -29,11 +30,13 @@ pub fn main() -> u8 {
 }
 
 /// The sample week: no clock, no network, no Keychain.
-priv fn show(move s: State) -> u8 needs { ui.WindowHost, std.sys.Stdio } {
+priv fn show(move s: State) -> u8 needs { ui.WindowHost, std.sys.Stdio, Look } {
     let r = ui.app.Runner.open<ui.app.Main, Msg>()
     defer r.close()
     let told = false
+    look(r, mut s)
     while r.next(mut s, shell, |_, s, mut v| { draw(s, mut v) }, on) {
+        look(r, mut s)
         s.asks.clear()
         if !told { told = true; std.sys.Stdio.eprintln("Dcalendar shows sample data.") }
         follow(mut r, mut s)
@@ -42,7 +45,7 @@ priv fn show(move s: State) -> u8 needs { ui.WindowHost, std.sys.Stdio } {
     if r.has_open_error(ui.app.MAIN) { 2 } else { 0 }
 }
 
-priv fn live() -> u8 needs { ui.WindowHost, ui.desktop.Host, Safe, http.Client, std.tasks.Tasks, std.sys.Net, std.sys.Random, std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Process } {
+priv fn live() -> u8 needs { ui.WindowHost, ui.desktop.Host, Look, Safe, http.Client, std.tasks.Tasks, std.sys.Net, std.sys.Random, std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Process } {
     let file = "${std.sys.Env.var("HOME") ?? ""}/Library/Application Support/Dcalendar/google-client.json"
     let s = State { keys: .Reading, asks: [.ReadKeys] }
     let loads = std.sync.Channel.new<Load>(0)
@@ -59,7 +62,9 @@ priv fn live() -> u8 needs { ui.WindowHost, ui.desktop.Host, Safe, http.Client, 
         defer r.close()
         let zone: Option<(str, i64)> = .None
         tell_time(mut s, mut zone)
+        look(r, mut s)
         while r.next(mut s, shell, |_, s, mut v| { draw(s, mut v) }, on) {
+            look(r, mut s)
             while news.try_recv() is .Ok(item) {
                 match move item {
                     .Visit { attempt, url } => if attempt == s.attempt && (try ui.desktop.open_url(url)) is .Err(_) {
@@ -114,6 +119,17 @@ priv fn live() -> u8 needs { ui.WindowHost, ui.desktop.Host, Safe, http.Client, 
     keys.release()
     news.release()
     code
+}
+
+extern service Look {
+    fn light() -> i32 = "dcalendar_look_light"
+    fn watch(window: u64) = "dcalendar_look_watch"
+    fn force(light: i32) = "dcalendar_look_force"
+}
+
+priv fn look(r: ui.app.Runner<ui.app.Main, Msg>, mut s: State) needs { Look } {
+    Look.watch(r.window_handle(ui.app.MAIN))
+    s.light = Look.light() == 1
 }
 
 priv fn load_worker(file: str, loads: std.sync.Channel<Load>, news: std.sync.Channel<News>) needs { http.Client, std.sys.Clock, std.sys.Fs } {
@@ -179,6 +195,7 @@ priv fn tell_time(mut s: State, mut zone: Option<(str, i64)>) needs { std.sys.Cl
 priv fn shell(s: State, mut sh: ui.app.Shell<ui.app.Main, Msg>) {
     sh.window_with(ui.app.MAIN, "Dcalendar", ui.app.WindowSpec {
         kind: .Standard { initial_size: ui.Size { w: 1384.0, h: 852.0 }, min: .Some(ui.Size { w: 1180.0, h: 480.0 }), toolbar: .Unified {} }
+        theme: if s.light { .Light } else { .Dark }
     })
     sh.traffic_light_inset(ui.TrafficLightInset { start: 21.0, top: 24.0 })
     // Answers from the workers wait for the next tick.

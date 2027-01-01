@@ -26,8 +26,8 @@ priv fn mini_month(s: State, n: i64, mut v: ui.View<Msg>) {
     let start = month_start(s, s.mini + n)
     let (first, weeks) = month_grid(start)
     let title = v.style(font(14.0, ui.FACE_SEMIBOLD, TEXT))
-    let letter = v.style(font(11.5, ui.FACE_MEDIUM, HOUR))
-    let chosen = v.style(ui.Style { radius: 8.0, bg: .Some(rgb(CONTROL)) })
+    let letter = v.style(font(11.5, ui.FACE_MEDIUM, SOFT))
+    let chosen = v.style(ui.Style { radius: 8.0, bg: .Some(rgb(SIDE_WEEK)) })
     v.col_ix(n.to_u64(), ui.Box { h: .Hug }) { mut v =>
         v.row("title", ui.Box { h: fixed(30.0), align: .Center, pad: ui.Insets { left: 9.0, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
             v.text("t", if start.year == s.today.year { std.time.month_long(start.month) } else { "${std.time.month_long(start.month)} ${start.year}" }, title)
@@ -55,6 +55,6 @@ pub fn mini(s: State, mut v: ui.View<Msg>) {
         mini_month(s, 1, mut v)
     }
     v.spacer("g1", fixed(1.0), fixed(22.0))
-    v.row("divider", ui.Box { pad: ui.Insets.xy(8.0, 0.0) }) { mut v => v.rect("line", ui.Box { h: fixed(1.0), style: v.style(ui.Style { bg: .Some(rgb(LINE)) }) }) }
+    v.row("divider", ui.Box { pad: ui.Insets.xy(8.0, 0.0) }) { mut v => v.rect("line", ui.Box { h: fixed(1.0), style: v.style(ui.Style { bg: .Some(rgb(SIDE_LINE)) }) }) }
     v.spacer("g2", fixed(1.0), fixed(14.0))
 }

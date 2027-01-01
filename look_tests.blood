@@ -1,0 +1,122 @@
+namespace dcalendar
+
+priv const SCENES: [str; 27] = [
+    "week", "busy", "panel", "settings", "settings-empty", "settings-many", "settings-removed", "start", "waiting", "offline", "unloaded", "unreadable", "signed-out", "mini"
+    "details", "details-long", "details-all-day", "month", "month-full", "month-details", "month-long", "month-long-offline", "month-panel", "month-part", "month-loading", "month-offline", "month-signed-out"
+]
+
+priv const GOOGLE_COLORS: [u32; 28] = [
+    0x795548, 0xE67C73, 0xD50000, 0xF4511E, 0xEF6C00, 0xF09300, 0x009688, 0x0B8043, 0x7CB342, 0xC0CA33, 0xE4C441, 0xF6BF26, 0x33B679, 0x039BE5
+    0x4285F4, 0x3F51B5, 0x7986CB, 0xB39DDB, 0x616161, 0xA79B8E, 0xAD1457, 0xD81B60, 0x8E24AA, 0x9E69AF, 0x000000, 0xFFFFFF, 0xFFFF00, 0x0000FF
+]
+
+priv fn Desk.turn(mut d: Desk) needs { ui.WindowHost, Look } {
+    let _ = d.r.next(mut d.s, shell, |_, s, mut v| { draw(s, mut v) }, on)
+    look(d.r, mut d.s)
+    follow(mut d.r, mut d.s)
+    scroll(mut d.r, mut d.s)
+}
+
+priv fn Desk.pixels(d: Desk) -> (Vec<u8>, ui.PixelGrid) needs { ui.WindowHost } {
+    let host = d.r.window_handle(ui.app.MAIN)
+    let none: [u8; 0] = []
+    let size = ui.WindowHost.read_pixels(host, mut none)
+    let (width, height) = ((size >> 32).to_u32(), (size & 0xFFFFFFFF).to_u32())
+    let out: Vec<u8> = Vec.filled(width.to_u64() * height.to_u64() * 4, 0)
+    let _ = ui.WindowHost.read_pixels(host, mut out)
+    (out, ui.PixelGrid { width, height, px_per_pt: width.to_f32() / 1384.0 })
+}
+
+priv fn Desk.layout(mut d: Desk) -> Vec<str> {
+    let out: Vec<str> = []
+    for p in d.spots() { out.push("${p.name} ${p.x} ${p.y}") }
+    out
+}
+
+priv fn Desk.page(d: Desk) -> u32 needs { ui.WindowHost } {
+    let (px, _) = d.pixels()
+    (px[42].to_u32() << 16) | (px[41].to_u32() << 8) | px[40].to_u32()
+}
+
+priv fn Desk.unreadable(mut d: Desk) -> Vec<str> needs { ui.WindowHost } {
+    let out: Vec<str> = []
+    let (px, grid) = d.pixels()
+    let found: Vec<ui.LayoutFinding> = []
+    let .Some(ix) = d.r.find_slot(ui.app.MAIN) else { return ["no window"] }
+    let slot = d.r.take_slot(ix)
+    let .Some(win) = move slot else { return ["no window"] }
+    ui.lint_contrast_pixels(win.session.scene, px.view_of(), grid, ui.ContrastConfig { theme: if d.s.light { .Light } else { .Dark } }, mut found)
+    d.r.restore_slot(ix, move win)
+    for f in found { out.push("${f.detail} at ${f.rect.x},${f.rect.y}: ${f.measured} of ${f.limit}") }
+    out
+}
+
+test "an open window follows the Mac at once and keeps what is open" {
+    provide { std.sys.Host, ui.WindowHost, Look } {
+        for name in ["details", "month-details", "settings-many", "mini", "offline"] {
+            Look.force(0)
+            let d = desk(scene(name), false)
+            for _ in 0..4 { d.turn(); d.r.wake_now() }
+            let dark = d.page()
+            if !d.s.settings { std.test.assert_eq("${name} starts dark", dark, GRID.dark) }
+            let before = d.layout()
+            let top = d.grid_top()
+            for light in [1i32, 0i32, 1i32] {
+                let start = ui.WindowHost.now_ns()
+                Look.force(light)
+                d.turn()
+                let took = ui.WindowHost.now_ns() - start
+                d.r.wake_now()
+                d.turn()
+                std.test.assert_eq("${name} changes at once", took < 1_000_000_000, true)
+                let page = d.page()
+                if light == 0 { std.test.assert_eq("${name} is dark again", page, dark) } else if d.s.settings { std.test.assert_eq("${name} is lighter", page > dark, true) } else { std.test.assert_eq("${name} is light", page, GRID.light) }
+                std.test.assert_eq("${name} keeps everything in place", d.layout(), before)
+                std.test.assert_eq("${name} keeps its place in the day", d.grid_top(), top)
+            }
+            d.r.close()
+        }
+    }
+}
+
+priv fn readable(light: bool, from: u64, to: u64) needs { ui.WindowHost, std.test.Asserts } {
+    for i in from..to {
+        let s = scene(SCENES[i])
+        s.light = light
+        let d = desk(s, false)
+        let bad = d.unreadable()
+        std.test.assert_eq("${SCENES[i]}: ${std.text.join(bad, "; ")}", bad.len(), 0)
+        d.r.close()
+    }
+}
+
+test "all text is readable in light mode, first half" { provide { std.sys.Host, ui.WindowHost } { readable(true, 0, 14) } }
+
+test "all text is readable in light mode, second half" { provide { std.sys.Host, ui.WindowHost } { readable(true, 14, 27) } }
+
+test "all text is readable in dark mode, first half" { provide { std.sys.Host, ui.WindowHost } { readable(false, 0, 14) } }
+
+test "all text is readable in dark mode, second half" { provide { std.sys.Host, ui.WindowHost } { readable(false, 14, 27) } }
+
+test "events are readable in every Google color" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for view in [View.Week, View.Month] {
+            for light in [true, false] {
+                let s = sample()
+                s.light = light
+                s.view = view
+                let events: Vec<Event> = []
+                for i in 0..28i64 {
+                    let color: Option<u32> = .Some(GOOGLE_COLORS[i.to_u64()])
+                    events.push(Event { day: i % 7, start: 540 + i / 7 * 120, end: 600 + i / 7 * 120, title: "Color ${i}", cal: 0, color, id: "${i}", link: if i % 7 == 2 { "https://meet.example.com/a" } else { "" } })
+                    if i < 14 { events.push(Event { day: i % 7, start: 0, end: 1440, all_day: true, title: "Day ${i}", cal: 0, color: .Some(GOOGLE_COLORS[i.to_u64() + 14]), id: "d${i}" }) }
+                }
+                s.accounts[0].weeks.insert(s.first(), events)
+                let d = desk(s, false)
+                let bad = d.unreadable()
+                std.test.assert_eq("light ${light}: ${std.text.join(bad, "; ")}", bad.len(), 0)
+                d.r.close()
+            }
+        }
+    }
+}
