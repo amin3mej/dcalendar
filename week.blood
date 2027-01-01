@@ -188,8 +188,9 @@ priv fn all_day(s: State, events: Vec<Event>, mut v: ui.View<Msg>) {
             let w = (last - first).to_f32() * day_w - 8.5
             let birthday = e.kind is .Birthday
             let name = fitted(e.title, 13.0, ui.FACE_MEDIUM, w - if birthday { 44.0 } else { 22.0 }, mut v)
-            v.row_ix(k, ui.Box { pad: ui.Insets { left: GUTTER + first.to_f32() * day_w + 3.5, top: 3.0 + places[k].0.to_f32() * 26.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+            v.row_ix(which[k], ui.Box { pad: ui.Insets { left: GUTTER + first.to_f32() * day_w + 3.5, top: 3.0 + places[k].0.to_f32() * 26.0, right: 0.0, bottom: 0.0 } }) { mut v =>
                 v.row("event", ui.Box { w: fixed(w), h: fixed(24.0), align: .Center, gap: 7.0, style: card }) { mut v =>
+                    v.on_click(.Details { id: e.id.clone(), day: 0 })
                     v.describe_label(e.title)
                     if birthday { symbol(mut v, "i", "birthday.cake", 14.0, 12.0, c.title) }
                     v.text("t", name, title)
@@ -361,9 +362,14 @@ priv fn grid(s: State, events: Vec<Event>, mut v: ui.View<Msg>) {
                             // The text of a tiny event is 12 pt high and must not fall below midnight. Its strip stays at the true time.
                             let at = y_of(start) + 1.0
                             let top = std.num.min(at, y_of(1440) - 12.0)
-                            v.col_ix(which[k], ui.Box { pad: ui.Insets { left: 4.0 + lane.to_f32() * w, top, right: 0.0, bottom: 0.0 } }) { mut v =>
+                            let alone = !spans.any({ p => p != spans[k] && p.0 < spans[k].1 + 7 && p.1 > spans[k].0 - 7 })
+                            let reach = if end - start < 25 && alone { std.num.min(top, 6.0) } else { 0.0 }
+                            v.col_ix(which[k], ui.Box { pad: ui.Insets { left: 4.0 + lane.to_f32() * w, top: top - reach, right: 0.0, bottom: 0.0 } }) { mut v =>
                                 let card = w - if lane + 1 < count { 2.0 } else { 0.0 }
-                                v.col("lane", ui.Box { w: fixed(card) }) { mut v => event(events[which[k]], card, at - top, end - start, s.now(), today, count > 1, mut v) }
+                                v.col("lane", ui.Box { w: fixed(card), pad: ui.Insets.xy(0.0, reach) }) { mut v =>
+                                    v.on_click(.Details { id: events[which[k]].id.clone(), day: d.to_u64() })
+                                    event(events[which[k]], card, at - top, end - start, s.now(), today, count > 1, mut v)
+                                }
                             }
                         }
                         if today { now_line(s, events, mut v) }
@@ -384,6 +390,11 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         v.key(ui.KeyIn.Char { ch: 't' }, ui.Mods {}, .Today)
         v.key(ui.KeyIn.Left, ui.Mods {}, .Week(-1))
         v.key(ui.KeyIn.Right, ui.Mods {}, .Week(1))
+        if s.details is .Some(_) {
+            v.rect("outside", ui.Box { h: .Fill })
+            v.on_click(.CloseDetails)
+            v.decorative()
+        }
         v.key(ui.KeyIn.Char { ch: ',' }, ui.Mods { cmd: true }, .Settings)
         v.col("app", ui.Box { h: .Fill }) { mut v =>
             toolbar(s, mut v)
@@ -396,6 +407,9 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
                 }
             }
         }
-        if s.settings { settings(s, mut v) } else { notice_bar(s, mut v) }
+        if s.settings { settings(s, mut v) } else {
+            notice_bar(s, mut v)
+            details(s, mut v)
+        }
     }
 }

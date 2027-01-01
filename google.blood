@@ -35,7 +35,12 @@ pub struct Event {
     link: str = "", kind: Kind = .Plain
     /// In the all-day row: all-day events and everything of 24 hours or more.
     all_day: bool = false
+    id: str = "", place: str = "", notes: str = "", guests: Vec<Guest> = []
 }
+
+@derive(Copy, Eq) pub enum Answer { Yes, No, Maybe, Waiting }
+
+pub struct Guest { name: str, answer: Answer }
 
 pub struct Calendar { id: str, name: str, color: u32, shown: bool = true }
 
@@ -61,6 +66,7 @@ priv struct EventPage { items: Vec<EventItem> = [], next_page_token: str = "" }
 
 @derive(std.Json) @std.Json(rename_all: "camelCase")
 priv struct EventItem {
+    id: str = "", description: str = ""
     status: str = "", summary: str = "", color_id: str = "", event_type: str = "", hangout_link: str = "", location: str = ""
     start: When = When {}, end: When = When {}, attendees: Vec<Attendee> = [], conference_data: Conference = Conference {}
 }
@@ -69,7 +75,7 @@ priv struct EventItem {
 priv struct When { date: str = "", date_time: str = "" }
 
 @derive(std.Json) @std.Json(rename_all: "camelCase")
-priv struct Attendee { @std.Json(rename: "self") me: bool = false, response_status: str = "" }
+priv struct Attendee { @std.Json(rename: "self") me: bool = false, response_status: str = "", display_name: str = "", email: str = "", resource: bool = false }
 
 @derive(std.Json) @std.Json(rename_all: "camelCase")
 priv struct Conference { entry_points: Vec<EntryPoint> = [] }
@@ -165,7 +171,7 @@ pub fn load_week(token: str, first: i64) -> Loaded needs { http.Client, std.sys.
     while open.len() > 0 {
         let asks: Vec<http.ClientRequest> = []
         for (i, next) in open {
-            asks.push(get("${API}/calendars/${part(calendars[i].id)}/events?singleEvents=true&maxResults=2500&maxAttendees=1&timeMin=${from}T00:00:00Z&timeMax=${to}T00:00:00Z&pageToken=${part(next)}", token)?)
+            asks.push(get("${API}/calendars/${part(calendars[i].id)}/events?singleEvents=true&maxResults=2500&timeMin=${from}T00:00:00Z&timeMax=${to}T00:00:00Z&pageToken=${part(next)}", token)?)
         }
         let replies = http.Client.execute_all(asks, 6)
         let more: Vec<(u64, str)> = []
@@ -243,7 +249,14 @@ priv fn event_of(item: EventItem, cal: u64, first: i64) -> Option<Event> needs {
         color: event_color(item.color_id), link: call_link(item)
         kind: match item.event_type { "focusTime" => .Focus, "birthday" => .Birthday, _ => .Plain }
         all_day: whole || to - from >= 1440
+        id: item.id.clone(), place: item.location.trim(), notes: plain(item.description)
+        guests: item.attendees.filter({ a => !a.resource }).map({ a => guest_of(a) })
     })
+}
+
+priv fn guest_of(a: Attendee) -> Guest {
+    let name = if a.me { "You" } else if a.display_name.trim() != "" { a.display_name.trim() } else if a.email != "" { a.email.clone() } else { "Unnamed guest" }
+    Guest { name, answer: match a.response_status { "accepted" => .Yes, "declined" => .No, "tentative" => .Maybe, _ => .Waiting } }
 }
 
 /// Only https links: a calendar entry can come from a stranger.
