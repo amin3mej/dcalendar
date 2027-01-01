@@ -251,10 +251,12 @@ priv fn day_number(d: std.time.Date) -> u8 { d.day }
 
 priv fn short_day(d: std.time.Date) -> str { "${std.time.weekday_short(std.time.weekday(d))}, ${std.time.month_short(d.month)} ${day_number(d)}" }
 
+pub fn long_day(d: std.time.Date) -> str { "${std.time.weekday_long(std.time.weekday(d))}, ${std.time.month_long(d.month)} ${day_number(d)}" }
+
 priv fn when(first: i64, e: Event) -> (str, str) {
     let from = std.time.civil_from_days(first + e.day)
     let last = std.time.civil_from_days(first + e.day + std.num.max(e.end - 1, e.start) / 1440)
-    let days = if from == last { "${std.time.weekday_long(std.time.weekday(from))}, ${std.time.month_long(from.month)} ${day_number(from)}" } else { "${short_day(from)} – ${short_day(last)}" }
+    let days = if from == last { long_day(from) } else { "${short_day(from)} – ${short_day(last)}" }
     let whole_days = e.all_day && e.start == 0 && e.end % 1440 == 0
     (days, if whole_days { "All day" } else { "${clock(e.start)}–${clock(e.end)}" })
 }

@@ -45,10 +45,10 @@ pub fn coming(s: State, now_s: i64) -> Vec<Coming> needs { std.sys.Clock } {
             let .Some(events) = a.soon.get_view(monday) else { continue }
             for e in events {
                 let c = a.calendars[e.cal]
-                if !c.shown || e.declined || (!e.dated && e.at == 0) { continue }
+                if !c.shown || e.declined { continue }
                 let first = monday + e.day
                 let days = std.num.max((e.end - e.start) / 1440, 1)
-                let (at, until) = if e.dated { (seconds(first, 0) / 60, seconds(first + days, 0) / 60) } else { (e.at, std.num.max(e.until, e.at)) }
+                let (at, until) = if e.dated { (seconds(first, 0) / 60, seconds(first + days, 0) / 60) } else if e.at == 0 { (seconds(first, e.start) / 60, seconds(first, e.end) / 60) } else { (e.at, std.num.max(e.until, e.at)) }
                 let id = "${if e.uid == "" { e.id } else { e.uid }} ${if e.dated { first } else { at }}"
                 let event = event_key(a, c, e)
                 let due = latest_due(at, now_s / 60, if e.default_alerts { c.alerts } else { e.alerts })
@@ -76,8 +76,7 @@ pub fn coming(s: State, now_s: i64) -> Vec<Coming> needs { std.sys.Clock } {
 pub fn name_of_day(s: State, day: i64, dated: bool) -> str {
     let away = day - std.time.days_from_civil(s.today)
     let d = std.time.civil_from_days(day)
-    let weekday = std.time.weekday_long(std.time.weekday(d))
-    if away == 1 { "Tomorrow" } else if away < 7 && !dated { weekday.clone() } else { "${weekday}, ${day_number(d)} ${std.time.month_long(d.month)}" }
+    if away == 1 { "Tomorrow" } else if away < 7 && !dated { std.time.weekday_long(std.time.weekday(d)) } else { long_day(d) }
 }
 
 pub fn service_of(link: str) -> str {

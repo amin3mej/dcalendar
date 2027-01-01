@@ -154,7 +154,7 @@ test "a reminder days before comes from a later week, and the default of a calen
         a.must(a.asked_times("/events?") == 2, "one question for each calendar, also for later weeks")
         a.at("2027-01-06T00:00")
         a.posts(["Trip"], "two weeks before the trip")
-        a.must(a.read("posted").contains("|Trip|Wednesday, 20 January, all day|"), "it says the days: ${a.read("posted")}")
+        a.must(a.read("posted").contains("|Trip|Wednesday, January 20, all day|"), "it says the days: ${a.read("posted")}")
         a.at("2027-01-06T23:30")
         a.posts(["Trip"], "half an hour before the holiday")
         a.done()
