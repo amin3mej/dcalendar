@@ -51,6 +51,7 @@ pub fn sample() -> State {
 
 /// Pictures of the parts that are not in the design. `--sample` takes one of these names.
 pub fn scene(name: str) -> State {
+    if month_scene(name) is .Some(month) { return month.clone() }
     let s = sample()
     match name {
         "busy" | "panel" | "start" | "waiting" | "offline" | "unloaded" | "signed-out" | "settings" | "settings-removed" | "settings-empty" | "settings-many" | "unreadable" => ()

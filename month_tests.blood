@@ -1,0 +1,299 @@
+namespace dcalendar
+
+priv struct Desk { r: ui.app.Runner<ui.app.Main, Msg>, s: State, small: bool }
+
+priv struct Spot { name: str, x: f32, y: f32, w: f32, h: f32 }
+
+priv fn small_window(_s: State, mut sh: ui.app.Shell<ui.app.Main, Msg>) {
+    sh.window_with(ui.app.MAIN, "Dcalendar", ui.app.WindowSpec { kind: .Standard { initial_size: ui.Size { w: 1180.0, h: 480.0 }, toolbar: .Unified {} } })
+}
+
+priv fn desk(move s: State, small: bool) -> Desk needs { ui.WindowHost } {
+    let d = Desk { r: ui.app.Runner.open_headless<ui.app.Main, Msg>(), s, small }
+    d.settle()
+    d
+}
+
+priv fn Desk.settle(mut d: Desk) needs { ui.WindowHost } {
+    for _ in 0..4 {
+        d.r.invalidate(ui.app.MAIN)
+        d.r.wake_now()
+        let _ = if d.small { d.r.next(mut d.s, small_window, |_, s, mut v| { draw(s, mut v) }, on) } else { d.r.next(mut d.s, shell, |_, s, mut v| { draw(s, mut v) }, on) }
+        scroll(mut d.r, mut d.s)
+    }
+}
+
+priv fn Desk.spots(mut d: Desk) -> Vec<Spot> {
+    let out: Vec<Spot> = []
+    let .Some(ix) = d.r.find_slot(ui.app.MAIN) else { return out }
+    let slot = d.r.take_slot(ix)
+    let .Some(win) = move slot else { return out }
+    let nodes: Vec<ui.engine.A11yNode> = []
+    let removed: Vec<u64> = []
+    let text: Vec<u8> = []
+    win.session.scene.a11y.pack_full(mut nodes, mut removed, mut text)
+    d.r.restore_slot(ix, move win)
+    let corners: Map<u64, (f32, f32)> = Map.new()
+    for n in nodes {
+        let (left, top) = corners.lookup(n.parent) ?? (0.0, 0.0)
+        corners.insert(n.id, (left + n.x, top + n.y))
+        let name = std.text.from_utf8_slice(text.view_of()[n.label_at.to_u64()..(n.label_at + n.label_len).to_u64()]) ?? ""
+        let (x, y) = (left + n.x, top + n.y)
+        if name != "" && n.w > 0.0 && !out.any({ p => p.name == name && p.x <= x && x < p.x + p.w && p.y <= y && y < p.y + p.h }) { out.push(Spot { name, x, y, w: n.w, h: n.h }) }
+    }
+    out
+}
+
+priv fn Desk.all(mut d: Desk, name: str) -> Vec<Spot> { d.spots().filter({ p => p.name == name }) }
+
+priv fn Desk.shows(mut d: Desk, name: str) -> bool { d.all(name).len() > 0 }
+
+priv fn Desk.says(mut d: Desk, part: str) -> bool { d.spots().any({ p => p.name.contains(part) }) }
+
+priv fn Desk.click(mut d: Desk, name: str) needs { ui.WindowHost, std.test.Asserts } {
+    let found = d.all(name)
+    std.test.assert_eq("something to click: ${name}", found.len() > 0, true)
+    let host = d.r.window_handle(ui.app.MAIN)
+    for kind in [3u64, 4u64, 5u64] { let _ = ui.WindowHost.post_event(host, kind, 0, ((found[0].x + found[0].w / 2.0) * 16.0).to_i64(), ((found[0].y + found[0].h / 2.0) * 16.0).to_i64()) }
+    d.settle()
+}
+
+priv fn Desk.type_key(mut d: Desk, key: i32) needs { ui.WindowHost } {
+    let _ = ui.WindowHost.post_event(d.r.window_handle(ui.app.MAIN), 7, 0, key.to_i64(), 0)
+    d.settle()
+}
+
+priv fn Desk.grid_top(mut d: Desk) -> f32 {
+    let .Some(ix) = d.r.find_slot(ui.app.MAIN) else { return 0.0 }
+    let slot = d.r.take_slot(ix)
+    let .Some(win) = move slot else { return 0.0 }
+    let top = if win.session.scene.rect_of(grid_id().child("day")) is .Some(r) { r.y } else { 0.0 }
+    d.r.restore_slot(ix, move win)
+    top
+}
+
+priv fn timed_in(title: str, from: str, to: str) -> str { "{\"summary\":\"${title}\",\"start\":{\"dateTime\":\"${from}\"},\"end\":{\"dateTime\":\"${to}\"}}" }
+
+priv fn whole(title: str, from: str, to: str) -> str { "{\"summary\":\"${title}\",\"start\":{\"date\":\"${from}\"},\"end\":{\"date\":\"${to}\"}}" }
+
+priv struct Answer { calendar: str, status: u16, events: str }
+
+priv fn google_answers(mut s: State, i: u64, calendars: str, answers: Vec<Answer>) -> u64 {
+    provide { std.sys.MemFs, Amsterdam, http.Client.Stub(http.ClientStubConfig.empty()) } {
+        let _ = try std.sys.write_text("client", r#"{"installed":{"client_id":"c","client_secret":"s"}}"#)
+        http.ClientStubCtrl.on_post("/token", 200, r#"{"access_token":"t","expires_in":3600}"#)
+        http.ClientStubCtrl.on_get("/calendar/v3/users/me/calendarList", 200, "{\"items\":[${calendars}]}")
+        for a in answers { http.ClientStubCtrl.on_get("/calendar/v3/calendars/${a.calendar}/events", a.status, "{\"items\":[${a.events}]}") }
+        let loads = std.sync.Channel.new<Load>(0)
+        let news = std.sync.Channel.new<News>(0)
+        let (first, weeks) = s.span()
+        s.accounts[i].asked = first
+        s.accounts[i].asked_weeks = weeks
+        let _ = loads.send(Load { id: s.accounts[i].id, login: s.accounts[i].login.clone(), first, weeks })
+        loads.close()
+        load_worker("client", loads, news)
+        while news.try_recv() is .Ok(item) { if move item is .Loaded { id, first, got } { arrived(mut s, id, first, 1000, move got) } }
+        loads.release()
+        news.release()
+        http.ClientStubCtrl.request_count()
+    }
+}
+
+priv fn march() -> State {
+    let s = State { today: std.time.Date { year: 2027, month: 3, day: 10 }, now_min: 620, zone: "CET" }
+    for name in ["ana", "club"] { s.ids += 1; s.accounts.push(Account { id: s.ids, login: Login { email: "${name}@example.com", refresh: "r" } }) }
+    s
+}
+
+test "the month shows two accounts, both sides of the clock change and days of the next month, and hides hidden calendars" {
+    provide { std.sys.Host, ui.WindowHost } {
+        let d = desk(march(), false)
+        defer d.r.close()
+        d.click("Month")
+        assert d.shows("March") && d.shows("Loading this month…")
+        let events: Vec<str> = [
+            timed_in("Winter", "2027-03-26T08:30:00Z", "2027-03-26T09:30:00Z"), timed_in("Summer", "2027-03-29T07:30:00Z", "2027-03-29T08:30:00Z")
+            timed_in("Night shift", "2027-03-28T00:30:00Z", "2027-03-28T01:30:00Z"), timed_in("Night train", "2027-03-31T20:00:00Z", "2027-04-01T00:30:00Z")
+            whole("Trip", "2027-03-12", "2027-03-17"), timed_in("April dinner", "2027-04-02T17:00:00Z", "2027-04-02T18:00:00Z"), timed_in("Too late", "2027-04-05T10:00:00Z", "2027-04-05T11:00:00Z")
+        ]
+        let asked = google_answers(mut d.s, 0, r#"{"id":"ana","summary":"Ana","selected":true},{"id":"quiet","summary":"Quiet"}"#, [Answer { calendar: "ana", status: 200, events: std.text.join(events, ",") }, Answer { calendar: "quiet", status: 200, events: timed_in("Secret", "2027-03-15T10:00:00Z", "2027-03-15T11:00:00Z") }])
+        assert asked == 4
+        d.settle()
+        assert d.shows("Loading this month…") && next_load(d.s, 1001) == .Some(1)
+        let _ = google_answers(mut d.s, 1, r#"{"id":"club","summary":"Club","selected":true}"#, [Answer { calendar: "club", status: 200, events: timed_in("Match", "2027-03-20T14:00:00Z", "2027-03-20T15:30:00Z") }])
+        d.settle()
+        assert !d.says("Loading") && next_load(d.s, 1001) is .None
+        assert d.shows("Winter, 09:30–10:30") && d.shows("Summer, 09:30–10:30") && d.shows("Night shift, 01:30–03:30")
+        assert d.shows("Match, 15:00–16:30") && d.shows("April dinner, 19:00–20:00") && d.shows("Apr 1")
+        assert !d.says("Secret") && !d.says("Too late")
+        let friday = d.all("Winter, 09:30–10:30")
+        let monday = d.all("Summer, 09:30–10:30")
+        assert monday[0].x < friday[0].x && monday[0].y > friday[0].y
+        let trip = d.all("Trip")
+        assert trip.len() == 2 && trip[0].x > trip[1].x && trip[0].y < trip[1].y && trip[0].w > trip[1].w
+        let train = d.all("Night train, 22:00–02:30")
+        assert train.len() == 2 && train[0].x < train[1].x && train[0].y == train[1].y
+
+        d.click("Open week 12")
+        assert d.shows("Winter, 09:30–10:30") && !d.shows("Trip") && next_load(d.s, 1001) is .None
+        d.type_key(ui.engine.HOST_KEY_RIGHT)
+        assert d.shows("Summer, 09:30–10:30") && next_load(d.s, 1001) is .None
+        d.type_key(ui.engine.HOST_KEY_RIGHT)
+        assert d.shows("Loading this week…") && next_load(d.s, 1001) == .Some(0)
+    }
+}
+
+test "after a calendar fails, its events stay in every week of the month" {
+    provide { std.sys.Host, ui.WindowHost } {
+        let d = desk(march(), false)
+        defer d.r.close()
+        let _ = d.s.accounts.pop() ?? return
+        d.click("Month")
+        let both = r#"{"id":"ana","summary":"Ana","selected":true},{"id":"club","summary":"Club","selected":true}"#
+        let old = Answer { calendar: "club", status: 200, events: "${timed_in("First week", "2027-03-02T10:00:00Z", "2027-03-02T11:00:00Z")},${timed_in("Last week", "2027-03-30T10:00:00Z", "2027-03-30T11:00:00Z")}" }
+        let _ = google_answers(mut d.s, 0, both, [Answer { calendar: "ana", status: 200, events: "" }, old])
+        let _ = google_answers(mut d.s, 0, both, [Answer { calendar: "ana", status: 200, events: timed_in("New", "2027-03-30T12:00:00Z", "2027-03-30T13:00:00Z") }, Answer { calendar: "club", status: 403, events: "" }])
+        d.settle()
+        assert d.shows("First week, 11:00–12:00") && d.shows("Last week, 12:00–13:00") && d.shows("New, 14:00–15:00")
+        assert d.shows("Could not load “Club”.")
+    }
+}
+
+test "Month, previous, next, Today, the arrow keys and the title work, and Week goes back to this morning" {
+    provide { std.sys.Host, ui.WindowHost } {
+        let d = desk(month_scene("mini") ?? return, false)
+        defer d.r.close()
+        d.click("Mini month and calendars")
+        let morning = d.grid_top()
+        d.click("Next week")
+        d.click("Next week")
+        d.click("Month")
+        assert d.shows("January") && d.shows("2027") && d.shows("Cabin weekend") && !d.shows("Next week")
+        d.click("Week")
+        assert d.s.week == 2 && d.shows("Cabin weekend") && d.shows("Next week") && d.grid_top() == morning
+        d.click("Month")
+        d.click("Previous month")
+        assert d.shows("December") && d.shows("2026") && d.shows("Movie night, 19:30–22:00") && !d.says("Gym")
+        d.type_key(ui.engine.HOST_KEY_LEFT)
+        assert d.shows("November")
+        d.click("Today")
+        assert d.shows("January") && d.shows("Mom’s birthday")
+        d.type_key(ui.engine.HOST_KEY_RIGHT)
+        assert d.shows("February") && d.shows("Open week 8") && !d.shows("Open week 9")
+        d.click("Week")
+        assert d.s.week == 4
+        d.type_key(116)
+        assert d.s.week == 0 && d.shows("10:20")
+    }
+}
+
+test "the mini month opens, turns its pages alone, and jumps to a date in both views" {
+    provide { std.sys.Host, ui.WindowHost } {
+        let d = desk(month_scene("mini") ?? return, false)
+        defer d.r.close()
+        d.click("Mini month and calendars")
+        assert !d.shows("January 20, 2027")
+        d.click("Mini month and calendars")
+        d.click("January 20, 2027")
+        assert d.s.week == 2 && d.shows("Product sync, 11:00–12:00") && d.says("Book club")
+        d.click("December 31, 2026")
+        assert d.shows("New Year’s Eve") && d.shows("Dec 2026 – Jan")
+        for _ in 0..3 { d.click("Later months") }
+        assert d.shows("New Year’s Eve") && !d.shows("January 20, 2027") && d.shows("March 17, 2027") && d.shows("April 30, 2027")
+        d.click("April 30, 2027")
+        assert d.shows("April") && d.s.week == 16
+
+        d.click("Month")
+        assert d.shows("Previous month") && d.shows("Open week 17")
+        d.click("Today")
+        assert d.shows("Cabin weekend") && d.shows("January 20, 2027")
+        d.click("February 10, 2027")
+        assert d.shows("Open week 6") && !d.shows("Cabin weekend") && d.s.week == 5
+        for _ in 0..11 { d.click("Later months") }
+        assert d.shows("December") && d.shows("January 2028")
+        d.click("January 5, 2028")
+        assert d.shows("2028") && d.shows("Open week 52")
+        d.click("Work")
+        d.click("Today")
+        assert !d.says("Product sync") && d.shows("Cabin weekend")
+    }
+}
+
+test "a full day says how many events are left out, and opens the week that has them" {
+    provide { std.sys.Host, ui.WindowHost } {
+        let d = desk(month_scene("month-full") ?? return, false)
+        defer d.r.close()
+        assert d.all("Visit from a friend").len() == 2 && d.all("Ski week").len() == 1
+        assert !d.shows("Swimming, 18:00–19:00")
+        d.click("5 more on January 14, open the week")
+        assert d.s.view is .Week && d.s.week == 1 && d.shows("Swimming, 18:00–19:00")
+    }
+}
+
+priv fn Desk.boxes(mut d: Desk) -> Vec<ui.Rect> {
+    let out: Vec<ui.Rect> = []
+    let (first, weeks) = d.s.span()
+    let .Some(ix) = d.r.find_slot(ui.app.MAIN) else { return out }
+    let slot = d.r.take_slot(ix)
+    let .Some(win) = move slot else { return out }
+    for w in 0..weeks.to_u64() {
+        let row = ui.key("root").child("app").child("body").child("month").index(w)
+        for i in 0..visible_in(d.s, first + w.to_i64() * 7).len() {
+            if win.session.scene.rect_of(row.child("bars").index(i).child("event")) is .Some(r) { out.push(r) }
+            for day in 0..7u64 { if win.session.scene.rect_of(row.child("days").index(day).index(i).child("event")) is .Some(r) { out.push(r) } }
+        }
+    }
+    d.r.restore_slot(ix, move win)
+    out
+}
+
+test "in every window size, each event is drawn apart or counted as left out" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for (name, small, least) in [("month-full", false, 50u64), ("month-full", true, 30u64), ("month-panel", true, 30u64), ("month-long", true, 12u64)] {
+            let d = desk(month_scene(name) ?? return, small)
+            defer d.r.close()
+            let boxes = d.boxes()
+            assert boxes.len() >= least
+            for a in 0..boxes.len() {
+                assert boxes[a].x + boxes[a].w <= d.width() + 0.1 && boxes[a].y + boxes[a].h <= d.height() + 0.1
+                for b in 0..a { assert boxes[a].x + boxes[a].w <= boxes[b].x + 0.1 || boxes[b].x + boxes[b].w <= boxes[a].x + 0.1 || boxes[a].y + boxes[a].h <= boxes[b].y + 0.1 || boxes[b].y + boxes[b].h <= boxes[a].y + 0.1 }
+            }
+            let total: i64 = 0
+            let (first, weeks) = d.s.span()
+            for w in 0..weeks { for e in visible_in(d.s, first + w * 7) { for day in 0..7i64 { if part_of(e, day) is .Some(_) { total += 1 } else if e.all_day && e.day <= day && e.day * 1440 + e.end > day * 1440 { total += 1 } } } }
+            let drawn: i64 = 0
+            let day_w = (d.width() - GUTTER - if d.s.panel { PANEL } else { 0.0 }) / 7.0
+            for b in boxes { drawn += std.f32.round((b.w + 6.0) / day_w).to_i64() }
+            for p in d.spots() { if p.name.contains(" more on ") { drawn += std.num.parse_i64(p.name.split(" ")[0]) ?? 0 } }
+            assert drawn == total
+        }
+    }
+}
+
+priv fn Desk.width(d: Desk) -> f32 { if d.small { 1180.0 } else { 1384.0 } }
+priv fn Desk.height(d: Desk) -> f32 { if d.small { 480.0 } else { 852.0 } }
+
+test "no connection, an ended login and a half loaded month say so, and Try again asks for the whole month" {
+    provide { std.sys.Host, ui.WindowHost } {
+        let d = desk(month_scene("month-offline") ?? return, true)
+        defer d.r.close()
+        assert d.shows("No connection to Google. These events may be old.") && d.shows("Cabin weekend")
+        d.click("Next month")
+        assert d.shows("No connection to Google. This month is not loaded.")
+        d.click("Previous month")
+        d.s.accounts[0].weeks.remove(d.s.first() + 7)
+        d.settle()
+        assert d.shows("No connection to Google. A part of this month is not loaded.")
+        d.s.accounts[0].asked = d.s.span().0
+        d.s.accounts[0].asked_weeks = 5
+        d.s.accounts[0].asked_s = 1000
+        assert next_load(d.s, 1001) is .None
+        d.click("Try again")
+        assert next_load(d.s, 1001) == .Some(0)
+        d.s.accounts[0].problem = .SignedOut
+        d.settle()
+        assert d.shows("Google signed you out of sample@example.com. A part of this month is not loaded.")
+        d.click("Sign in")
+        assert d.shows("Finish the sign-in in your browser.")
+    }
+}

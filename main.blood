@@ -9,7 +9,7 @@ priv enum News {
     Saved { ok: bool }
 }
 
-priv struct Load { id: u64, login: Login, first: i64 }
+priv struct Load { id: u64, login: Login, first: i64, weeks: i64 }
 
 priv enum KeyJob { Read, Save { logins: Vec<Login> } }
 
@@ -86,8 +86,10 @@ priv fn live() -> u8 needs { ui.WindowHost, ui.desktop.Host, Safe, http.Client, 
             tell_time(mut s, mut zone)
             if next_load(s, now_s()) is .Some(i) {
                 s.loading = true
-                s.accounts[i].asked = s.first()
-                let _ = loads.send(Load { id: s.accounts[i].id, login: s.accounts[i].login.clone(), first: s.first() })
+                let (first, weeks) = s.span()
+                s.accounts[i].asked = first
+                s.accounts[i].asked_weeks = weeks
+                let _ = loads.send(Load { id: s.accounts[i].id, login: s.accounts[i].login.clone(), first, weeks })
             }
             r.invalidate(ui.app.MAIN)
             scroll(mut r, mut s)
@@ -114,7 +116,7 @@ priv fn load_worker(file: str, loads: std.sync.Channel<Load>, news: std.sync.Cha
     while true {
         let job = loads.recv() catch { std.sync.ChannelClosed {} => return }
         let token = tokens.lookup(job.id) ?? .None
-        let got: Result<Loaded, Problem> = try { .Ok(load(read_client(file)?, job.login, job.first, mut token)?) } catch { p => .Err(p) }
+        let got: Result<Loaded, Problem> = try { .Ok(load(read_client(file)?, job.login, job.first, mut token, job.weeks)?) } catch { p => .Err(p) }
         tokens.insert(job.id, token)
         let _ = news.send(.Loaded { id: job.id, first: job.first, got })
     }
@@ -180,7 +182,7 @@ priv fn shell(s: State, mut sh: ui.app.Shell<ui.app.Main, Msg>) {
 
 /// Blood has no command for this yet, so it sets the offset on the open window.
 priv fn scroll(mut r: ui.app.Runner<ui.app.Main, Msg>, mut s: State) {
-    if !s.to_morning { return }
+    if !s.to_morning || s.view is .Month { return }
     s.to_morning = false
     let now = r.now_ns()
     let .Some(ix) = r.find_slot(ui.app.MAIN) else { return }
