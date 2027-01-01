@@ -141,7 +141,7 @@ Pictures in `design/mac/`: `events-questions`, `events-question-dark`, `events-q
 ### Email to guests
 - **No email** is there when an event that already exists changes: time, place, text, guests, or delete. One short sentence says what can still happen. For a change: "Without an email, the change can still show up in their calendars." For a new guest: "Without an email, Jo may never see the event." For delete: "Without an email, it can just disappear from their calendars."
 - **A new event with guests has only Send and Cancel, no No email.** The owner decided this on 2027-01-01, because Google warns that events made without an email can be lost for some guests. In the form, the X and Escape are Cancel.
-- Send uses `sendUpdates=all` and No email uses `none`. Always set it, because Google's default is `externalOnly`. Answering an invitation is not a change to the guests: its answer always goes to the organizer.
+- Send uses `sendUpdates=all` and No email uses `none`. Always set it, because Google's default is `externalOnly`. Answering an invitation is not a change to the guests: its answer always goes to the organizer. It uses `externalOnly`, because Google writes that `all` tells all guests and does not say if an answer is different. An organizer with Google Calendar sees the answer there, without an email. One with another calendar gets Google's email.
 - After Send there is no Undo, and the line says what was sent. After No email there is Undo, also without an email.
 - When only the own reminder changed, the button says Save and guests get nothing.
 - `attendees` is written as a whole list. Read the newest one first, or answers of guests get lost.
