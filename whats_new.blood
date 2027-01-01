@@ -1,0 +1,101 @@
+namespace dcalendar
+
+priv const SHIPPED: str = "/Applications/Dcalendar.app/Contents/Resources/whats-new.txt"
+pub const ALL_NEWS: str = "0.0.0"
+priv const FOOT: f32 = 54.0
+
+pub struct Note { version: str, text: str }
+
+pub fn news_in(text: str) -> Vec<Note> {
+    let out: Vec<Note> = []
+    for line in text.lines() {
+        let p = std.text.split_once(line, " ") ?? continue
+        if parts(p.before) is .Some(_) { out.push(Note { version: p.before.clone(), text: p.after.clone() }) }
+    }
+    out
+}
+
+pub fn read_news(mut s: State, seen: str) needs { std.sys.Fs } {
+    s.news = news_in(std.sys.Fs.read_text(SHIPPED) ?? "")
+    let had = (std.sys.Fs.read_text(seen) ?? "").trim()
+    if parts(had) is .None {
+        had = if s.update is .Starting { ALL_NEWS } else { s.version.clone() }
+        if !remember(seen, had) { return }
+    }
+    if newer(s.version, had) { s.updated_from = had }
+}
+
+pub fn offer_news(mut s: State, seen: str) needs { std.sys.Fs } {
+    let open = s.whats_new is .Some(_)
+    let busy = !s.free() || s.saving > 0 || s.asks.len() > 0 || notice(s) is .Some(_)
+    if s.updated_from == "" || (!open && busy) { return }
+    let from = std.mem.take(mut s.updated_from)
+    if remember(seen, s.version) && !open && news_since(s, from).len() > 0 { s.whats_new = .Some(from) }
+}
+
+priv fn remember(seen: str, version: str) -> bool needs { std.sys.Fs } { (try std.sys.Fs.write(seen, std.bytes.of_str(version))).is_ok() }
+
+priv fn news_since(s: State, from: str) -> Vec<Note> { s.news.filter({ n => newer(n.version, from) && !newer(n.version, s.version) }) }
+
+priv fn list_id() -> ui.Id { ui.key("root").child("whats-new").child("center").child("sheet").child("list") }
+
+pub fn measure_news(scene: ui.Scene<Msg>, mut s: State) -> bool {
+    let long = scene.scroll_range_of(list_id()) is .Some(r) && r.most > 0.5
+    if long == s.long_news { return false }
+    s.long_news = long
+    true
+}
+
+priv fn words(pt: f32, line: f32, face: u8, hex: Paint) -> ui.Style { ui.Style { font: ui.Font { line_height: line, ..ui.Font.sized(pt, face) }, color: .Some(rgb(hex)) } }
+
+priv fn line_box(above: f32, line: f32) -> ui.Box { ui.Box { min_h: above + line, justify: .Center, pad: ui.Insets { left: 0.0, top: above, right: 0.0, bottom: 0.0 } } }
+
+pub fn whats_new(s: State, from: str, mut v: ui.View<Msg>) {
+    let small = v.style(words(13.0, 18.0, ui.FACE_REGULAR, HOUR))
+    let title = v.style(words(20.0, 26.0, ui.FACE_SEMIBOLD, TEXT))
+    let fresh = v.style(words(14.0, 20.0, ui.FACE_REGULAR, TEXT_2))
+    let old = v.style(words(13.0, 19.0, ui.FACE_REGULAR, TEXT_2))
+    let thin = v.style(ui.Style { bg: .Some(rgb(LINE)) })
+    let stage = v.style(ui.Style { bg: .Some(rgb(GRID)), clip_children: true })
+    let back = v.style(ui.Style { clip_children: true, shadow_blur: 50.0, shadow_dy: 18.0, shadow_alpha: if s.light { 0.18 } else { 0.4 }, ..sheet_style(POPOVER) })
+    let news = news_since(s, from)
+    if news.len() == 0 { return }
+    let newest = news[0].version.clone()
+    let lead = news.find_index({ n => n.version == newest && has_picture(n.text) }) ?? 0
+    let room = std.num.min(v.height() - 140.0, 590.0) - FOOT - 2.0
+    let pictured = has_picture(news[lead].text) && room - PICTURE_H >= 200.0
+    in_the_middle(s, "whats-new", "What’s new", .WhatsNew, ui.Box { w: fixed(SHEET), h: .Hug, style: back }, mut v) { mut v =>
+        v.key(ui.KeyIn.Char { ch: ',' }, ui.Mods { cmd: true }, .Settings)
+        if pictured {
+            v.stack("picture", ui.Box { h: fixed(PICTURE_H), style: stage }) { mut v =>
+                news_picture(news[lead].text, mut v)
+                spot("edge", 0.0, PICTURE_H - 1.0, SHEET, 1.0, LINE, mut v)
+            }
+        }
+        v.scroll("list", ui.Box { h: .Hug, max_h: if pictured { room - PICTURE_H } else { room } }) { mut v =>
+            v.col("all", ui.Box { h: .Hug, pad: ui.Insets { left: 29.0, top: if pictured { 22.0 } else { 24.0 }, right: 29.0, bottom: if s.long_news { 22.0 } else { 8.0 } } }) { mut v =>
+                v.col("newest", line_box(0.0, 18.0)) { mut v => v.text("t", "New in ${newest}", small) }
+                v.col("title", line_box(4.0, 26.0)) { mut v => v.text("t", news[lead].text, title) }
+                let version = newest.clone()
+                let first = true
+                for i in 0..news.len() {
+                    if i == lead { continue }
+                    if news[i].version != version {
+                        version = news[i].version.clone()
+                        v.col_at("version", i, ui.Box { pad: ui.Insets { left: 0.0, top: 18.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+                            v.rect("line", ui.Box { h: fixed(1.0), style: thin })
+                            v.spacer("g", fixed(1.0), fixed(16.0))
+                            v.col("number", line_box(0.0, 18.0)) { mut v => v.text("t", version, small) }
+                        }
+                        first = true
+                    }
+                    let now = version == newest
+                    v.col_at("news", i, line_box(if now && first { 14.0 } else if now { 8.0 } else if first { 6.0 } else { 5.0 }, if now { 20.0 } else { 19.0 })) { mut v => v.text("t", news[i].text, if now { fresh } else { old }) }
+                    first = false
+                }
+            }
+        }
+        if s.long_news { v.rect("edge", ui.Box { h: fixed(1.0), style: thin }) }
+        v.row("foot", ui.Box { h: fixed(if s.long_news { FOOT - 1.0 } else { FOOT }), align: .Center, justify: .End, pad: ui.Insets { left: 28.0, top: 0.0, right: 21.0, bottom: if s.long_news { 0.0 } else { 6.0 } } }) { mut v => button("ok", "OK", "OK", .WhatsNew, mut v) }
+    }
+}

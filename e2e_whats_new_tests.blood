@@ -1,0 +1,234 @@
+namespace dcalendar
+
+priv const THREE: str = "1.0.0 Not yet here.\n0.9.0 Ninth <b>line</b>.\n0.9.0 Another ninth line.\n0.8.0 Eighth line.\n0.7.0 Seventh line.\n"
+
+priv fn with_news(news: str, had: str) -> App needs { std.sys.Host } fails { std.sys.IoError } {
+    let a = App.new("2027-01-06T09:20:00Z")?
+    a.signed_in_as(["ana"])
+    a.account("ana", WORK)
+    a.events("ana /work/ timeMin=2027-01-03", [standup()])
+    a.write("whats-new.txt", news)
+    if had != "" { a.write("last-version", had) }
+    a
+}
+
+priv fn App.stays_closed(mut a: App, last: str) needs { std.sys.Host } {
+    a.start()
+    a.sees("Standup, 11:00–12:00")
+    a.gives("last-version", last)
+    a.settle()
+    a.must(!a.shows("What’s new") && a.read("last-version") == last, "nothing opens, and ${last} is remembered")
+}
+
+test "after an update, the news of every version since the old one shows once, and again from Settings" {
+    provide { std.sys.Host } {
+        let a = with_news(THREE, "0.7.0")?
+        a.start()
+        a.sees("Ninth <b>line</b>.")
+        a.must(a.shows("New in 0.9.0") && a.shows("Another ninth line.") && a.shows("0.8.0"), "the panel has the versions and their news")
+        a.must(a.box("Ninth <b>line</b>.").y < a.box("Eighth line.").y, "the newest version stands on top")
+        a.must(!a.shows("Seventh line.") && !a.shows("Not yet here."), "the version that the owner had, and later ones, are left out")
+        a.gives("last-version", "0.9.0")
+        a.tell("right")
+        a.tell("t")
+        a.tell("right")
+        a.must(a.shows("Eighth line."), "keys do not close the panel")
+        a.tell("OK")
+        a.loses("Eighth line.")
+        a.must(a.shows("Standup"), "keys did not reach the week")
+        a.restart()
+        a.sees("Standup")
+        a.settle()
+        a.must(!a.shows("What’s new"), "it does not open a second time")
+        for way in ["OK", "escape", "click outside"] {
+            a.tell("Settings")
+            a.tell("Dcalendar 0.9.0")
+            a.sees("Seventh line.")
+            a.must(a.shows("Ninth <b>line</b>.") && !a.shows("Not yet here."), "Settings opens the same news, with all older versions below")
+            a.tell(way)
+            a.loses("Seventh line.")
+            a.sees("Google accounts")
+            a.tell("escape")
+            a.loses("Google accounts")
+        }
+        a.sees("Standup")
+        a.done()
+    }
+}
+
+test "nothing opens on a first install, after going back, in the same version, or when there is nothing to tell" {
+    provide { std.sys.Host } {
+        for (had, last) in [("", "0.9.0"), ("0.10.0", "0.10.0"), ("0.9.0", "0.9.0")] {
+            let a = with_news(THREE, had)?
+            a.stays_closed(last)
+            a.done()
+        }
+        let a = with_news("0.8.0 Eighth line.\n", "0.8.0")?
+        a.stays_closed("0.9.0")
+        a.done()
+    }
+}
+
+test "the first version with this panel shows all news when the updater started it, also after a restart" {
+    provide { std.sys.Host } {
+        let a = with_news(THREE, "")?
+        a.write("keychain", "held")
+        a.start_with("--update-check=once")
+        a.sees("Opening your saved logins…")
+        a.gives("last-version", "0.0.0")
+        a.must(!a.shows("What’s new"), "the saved logins go first")
+        a.write("keychain", "")
+        a.restart()
+        a.sees("Seventh line.")
+        a.must(a.shows("Ninth <b>line</b>."), "all versions show")
+        a.done()
+    }
+}
+
+test "the news waits for a login problem, a running save and messages about the update, and leaves them in reach" {
+    provide { std.sys.Host } {
+        let a = with_news(THREE, "0.8.0")?
+        a.on("refresh_token=ana", 400, r#"{"error":"invalid_grant"}"#)
+        a.accept_sign_in("ana", "${SCOPE_EVENTS} ${SCOPE_CALENDARS}")
+        a.start()
+        a.sees("Google signed you out of ana@example.com.")
+        a.settle()
+        a.must(!a.shows("What’s new") && a.read("last-version") == "0.8.0", "the ended login goes first")
+        a.tell("Sign in")
+        a.sees("Finish the sign-in")
+        a.gives("visited", "state=")
+        a.must(!a.shows("What’s new"), "the sign-in goes first")
+        a.write("keychain", "held")
+        a.on("refresh_token=ana", 200, "{\"access_token\":\"ana\",\"expires_in\":3600}")
+        let _ = a.browser("code=good", true)
+        a.sees("Standup")
+        a.settle()
+        a.must(!a.shows("What’s new"), "the running save goes first")
+        a.write("offer", "0.10.0")
+        a.write("keychain", "")
+        a.sees("Dcalendar 0.10.0 is ready.")
+        a.settle()
+        a.must(!a.shows("What’s new"), "a newer version goes first")
+        a.write("offer", "")
+        a.restart()
+        a.sees("Ninth <b>line</b>.")
+        a.write("offer", "0.10.0")
+        a.sees("Dcalendar 0.10.0 is ready.")
+        a.write("order", "Restart")
+        a.gives("replaced", "0.10.0")
+        a.done()
+        let b = with_news(THREE, "0.8.0")?
+        b.start_with("--update-failed")
+        b.sees("The new version did not start.")
+        b.settle()
+        b.must(!b.shows("What’s new"), "a failed update goes first")
+        b.done()
+    }
+}
+
+test "the real list shows the picture of its newest version, without it in the smallest window, and Command-comma goes to Settings" {
+    provide { std.sys.Host } {
+        let a = with_news(std.sys.Fs.read_text("whats-new.txt")?, "0.4.0")?
+        a.write("version", "0.5.0")
+        a.start()
+        a.sees("Hold Command to see every shortcut.")
+        a.must(a.box("Wednesday").y < a.box("New in 0.5.0").y, "the picture stands above the title")
+        a.tell("Week")
+        a.must(a.shows("Hold Command to see every shortcut."), "the picture is not a button")
+        a.tell("smallest window")
+        a.loses("Wednesday")
+        a.must(a.shows("Hold Command to see every shortcut."), "the news stays without its picture")
+        a.tell("command ,")
+        a.sees("Google accounts")
+        a.must(!a.shows("Hold Command to see every shortcut."), "Settings takes the place of the news")
+        a.tell("Dcalendar 0.5.0")
+        a.sees("Hold Command to see every shortcut.")
+        a.tell("command ,")
+        a.sees("Google accounts")
+        a.done()
+    }
+}
+
+test "news that the owner opened in Settings first does not open again, also after a reconnect and a restart" {
+    provide { std.sys.Host } {
+        let a = with_news(THREE, "0.8.0")?
+        a.google_down()
+        a.start()
+        a.sees("No connection to Google.")
+        a.tell("Settings")
+        a.tell("Dcalendar 0.9.0")
+        a.sees("Ninth <b>line</b>.")
+        a.gives("last-version", "0.9.0")
+        a.tell("OK")
+        a.loses("Ninth <b>line</b>.")
+        a.tell("Close settings")
+        a.google_up()
+        a.tell("Try again")
+        a.sees("Standup")
+        a.settle()
+        a.must(!a.shows("What’s new"), "it does not open after the connection is back")
+        a.restart()
+        a.sees("Standup")
+        a.settle()
+        a.must(!a.shows("What’s new"), "it does not open after a restart")
+        a.done()
+    }
+}
+
+test "the news waits for Undo, and Undo stays in reach while the news is open" {
+    provide { std.sys.Host } {
+        let a = with_news(THREE, "0.8.0")?
+        a.signed_in_as(["ana", "ben"])
+        a.account("ben", WORK)
+        a.google_down()
+        a.start()
+        a.sees("No connection to Google.")
+        a.tell("Settings")
+        a.tell("Remove ben@example.com")
+        a.sees("Removed ben@example.com.")
+        a.drops("logins", "ben@example.com")
+        a.tell("Close settings")
+        a.google_up()
+        a.settle()
+        a.must(a.shows("Removed ben@example.com.") && !a.shows("What’s new"), "Undo goes first")
+        a.tell("Undo")
+        a.gives("logins", "ben@example.com")
+        a.tell("Try again")
+        a.sees("Ninth <b>line</b>.")
+        a.tell("OK")
+        a.loses("Ninth <b>line</b>.")
+        a.tell("Settings")
+        a.tell("Remove ben@example.com")
+        a.sees("Removed ben@example.com.")
+        a.tell("Dcalendar 0.9.0")
+        a.sees("Ninth <b>line</b>.")
+        a.must(a.shows("Removed ben@example.com."), "opening the news keeps Undo")
+        a.drops("logins", "ben@example.com")
+        a.tell("Undo")
+        a.gives("logins", "ben@example.com")
+        a.done()
+    }
+}
+
+test "in the smallest window, long news scrolls and the button stays in reach" {
+    provide { std.sys.Host } {
+        let news = ""
+        for i in 0..30 { news.push("0.9.0 Line ${i} is long enough to need a second line in the panel, because it says a lot about one change.\n") }
+        let a = with_news(news, "0.8.0")?
+        a.start()
+        a.sees("Line 29 is long")
+        a.tell("smallest window")
+        a.settle()
+        let first = a.box("Line 0 is long")
+        let ok = a.box("OK")
+        a.must(first.y > 0.0 && first.y < ok.y && ok.y + ok.h < 480.0 - 62.0, "the top and the button fit above the line for problems")
+        a.must(a.box("Line 29 is long").y > ok.y, "the last line is further down")
+        a.tell("wheel What’s new")
+        a.settle()
+        let last = a.box("Line 29 is long")
+        a.must(last.y > 0.0 && last.y + last.h <= a.box("OK").y, "scrolling reaches the last line")
+        a.tell("OK")
+        a.loses("Line 29 is long")
+        a.done()
+    }
+}

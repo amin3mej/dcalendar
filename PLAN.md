@@ -34,7 +34,7 @@ The Mac week view works, light or dark as the Mac is, with real Google calendars
 - Shapes drawn with `canvas` need `in_mode(rgb(NAME), s.light)`, because Blood stores their colors in another form.
 - Blood only wraps text, so the app shortens a long title itself.
 - Blood keeps its Keychain service off workers, so `keychain.blood` declares the same C functions itself.
-- Blood cannot add an item to the macOS app menu, so Settings has only the gear and Command-comma.
+- Blood cannot add an item to the macOS app menu, so `menu.m` adds ours to the menu that Blood makes. Look at [issue 4132](https://github.com/anomalyco/blood/issues/4132) with each new version of Blood.
 - Single letters do not work as keys with a keyboard layout without these letters. Add the other letters in `shortcuts.blood` if that gets in the way.
 - Only the first nine calendars, in the order of the panel, have a key.
 - A key that is held down repeats, because Blood does not tell the app about it. Only Command-J waits: two seconds without a press for the same call.
@@ -43,6 +43,8 @@ The Mac week view works, light or dark as the Mac is, with real Google calendars
 - The old version comes back only when the new one opens no window within 45 seconds. Other faults need a new release.
 - Updates are refused when Apple gives the developer certificate another name. An agent then installs once by hand.
 - A message that Google signed an account out comes before a new version, so the new version waits until the owner signs in again.
+- What is new waits for a quiet moment, so without a connection it opens only when Google answers again.
+- A later version cannot correct a line about an older one, because the lines are in the git tags.
 
 ## The process
 Add the next stage only when the current one rarely needs correction.

@@ -11,7 +11,7 @@ A simple calendar for one person, written in [Blood](https://github.com/anomalyc
 ```sh
 export PATH="$HOME/.blood/bin:$PATH"
 scripts/check          # types, lint, tests, build, and a picture of the real app
-.build/dcalendar             # the sample week; `--sample busy|panel|settings|settings-empty|settings-many|settings-copied|settings-removed|start|waiting|offline|unloaded|unreadable|signed-out|mini|month|month-full|month-details|month-long|month-long-offline|month-panel|month-part|month-loading|month-offline|month-signed-out|search|search-month|search-many|search-open|search-none|search-part|search-offline|update|update-failed|keys|keys-month|keys-panel|create|create-more|create-month|create-calendars|create-days|create-failed|create-clock|delete|deleted|unsure` shows other states. It follows the Mac; `--headless-render FILE` makes a dark picture, and a light one with `--light`
+.build/dcalendar             # the sample week; `--sample busy|panel|settings|settings-empty|settings-many|settings-copied|settings-removed|start|waiting|offline|unloaded|unreadable|signed-out|mini|month|month-full|month-details|month-long|month-long-offline|month-panel|month-part|month-loading|month-offline|month-signed-out|search|search-month|search-many|search-open|search-none|search-part|search-offline|update|update-failed|update-newest|keys|keys-month|keys-panel|create|create-more|create-month|create-calendars|create-days|create-failed|create-clock|delete|deleted|unsure|whats-new|whats-new-many|whats-new-one|whats-new-bar|whats-new-create|settings-version` shows other states. It follows the Mac; `--headless-render FILE` makes a dark picture, and a light one with `--light`
 scripts/check-lock     # proves that a build outside /Applications never asks for the real logins
 scripts/try-google     # tests the real Google with a test calendar. It opens the browser, so ask the owner first
 scripts/app            # build .build/Dcalendar.app, with the icon and the number in the Dock
@@ -29,6 +29,9 @@ scripts/check-release  # proves `scripts/release` with a local copy of the repos
 - `panel.blood`: accounts and calendars at the left, and the line for problems
 - `search.blood`: the search panel, its results and the jump to an event
 - `search_google.blood`: asks Google for matching events
+- `whats_new.blood`: the panel with what is new after an update, and when it opens
+- `news_pictures.blood`: small pictures for big news, drawn with the parts of the app
+- `whats-new.txt`: what was new up to 0.5.0. Never add to it: `scripts/release` takes newer lines from the pull requests
 - `shortcuts.blood`: every key of the week and the month, when they work, and the labels that show while Command is held
 - `settings.blood`: the Settings panel: add and remove Google accounts, show and hide calendars
 - `google.blood`: reads calendars and events
@@ -42,11 +45,13 @@ scripts/check-release  # proves `scripts/release` with a local copy of the repos
 - `trial/`: the small program that `scripts/check-update` updates. It has no Keychain code
 - `theme.blood`: every color, dark and light, and how a Google color becomes one of ours
 - `look.m`: tells whether the Mac is light or dark, and wakes the window when that changes. It also tells whether Command is held
+- `menu.m`: adds About, Check for Updates, Settings and Services to the Dcalendar menu of macOS. Blood makes the rest of it. `fake_menu.m` is the menu bar of the end-to-end tests
 - `sample.blood`: the sample week from the design, and harder cases
 - `sample_month.blood`: the sample month from the design, and harder cases
 - `sample_search.blood`: the search panel with sample events
+- `sample_whats_new.blood`: the panel with what is new, with sample versions
 - `fake.blood`: the fake Google, logins, files, clock and browser behind `.build/dcalendar --headless-daemon --sample fake-google <folder> <port>`. It opens no window and cannot reach real data. Always keep `--sample` in it: an older build without the fakes then shows the sample week, not the real one
-- `e2e_tests.blood`: starts the built app with those fakes, and clicks and reads it from outside. `e2e_search_tests.blood` does the same for search, `e2e_shortcut_tests.blood` for the keys. `e2e_driver_tests.blood` has the fake Google and the clicks for all
+- `e2e_tests.blood`: starts the built app with those fakes, and clicks and reads it from outside. `e2e_search_tests.blood` does the same for search, `e2e_shortcut_tests.blood` for the keys, `e2e_whats_new_tests.blood` for what is new. `e2e_driver_tests.blood` has the fake Google and the clicks for all
 - `scripts/rules.blood`: fails on comments, long files and colors outside `theme.blood`
 - `scripts/contrast.blood`: fails on text and icons that are hard to read on their background, in dark or light. New pairs go in its list
 - `scripts/toolchain`: installs the pinned Blood for CI. A new version needs its hashes there
@@ -65,7 +70,7 @@ scripts/check-release  # proves `scripts/release` with a local copy of the repos
 ## Rules
 - Use the `ponytail` skill for every change and `ponytail-review` for every review.
 - Every task is its own branch and pull request. Never push to `main`. Use the skills `file-pr`, `babysit-pr`, `leaving-pr-comments` and `takeover`.
-- Never start the live app, because macOS then asks the owner for a password. Use `--sample` and `--headless-render`. Do not take over the owner's screen, mouse or keyboard.
+- Never start, restart or replace the owner's installed app. Test windows may open without asking, when they show only sample data, use no real login, never ask for a password and are closed afterwards: always start a build with `--sample`, also for `--help`. Do not take over the owner's mouse or keyboard.
 - Run `scripts/check` once before you push. Do not repeat checks that passed.
 - A script deletes only what it made itself. Keep the answer of `mktemp` in its own line and check it before `cd` or a `trap`: in `/bin/sh`, `cd ""` stays in the checkout.
 - Never switch off a check or a rule to make it pass. Ask the owner.
@@ -73,6 +78,8 @@ scripts/check-release  # proves `scripts/release` with a local copy of the repos
 - No comments of any kind in code: no `//`, `///`, `#`, `<!-- -->` or `shortcut:`. Only a shebang is allowed. This wins over the `ponytail` skill. Known limits go in the list in [PLAN.md](PLAN.md).
 - Only `/Applications/Dcalendar.app` uses the real calendar and logins. Every other build shows the sample week or the fakes of the tests, whatever options it gets.
 - The version number lives only in the git tags (`v0.2.0`). `scripts/release` raises it, so never write it in a file or a pull request.
+- Every pull request text has a line of its own that starts with `What's new: ` and says in simple English what the owner can now see or do. Use more such lines for more news, and `What's new: nothing` when the owner can't notice the change. `scripts/release` stops without it, and the app shows the lines after the update.
+- A pull request with a big new feature may bring a picture for its news: a function in `news_pictures.blood`, found by the exact text of the line. Nobody has to. When the text does not match, or a newer version has other news, the app shows no picture.
 - The agent that merges runs `scripts/release` after the merge, from any checkout. It builds `main` from GitHub in a folder of its own. Nobody copies an app into /Applications by hand.
 - The app restarts only after a click on Restart, and that button hides while something is being saved or can be undone. Work that saves in a new way must raise `saving` in `state.blood`, like the logins do.
 - No color outside `theme.blood`. No file over 800 lines.

@@ -60,7 +60,8 @@ priv fn begin_change(mut s: State, move c: Change) {
 
 pub fn Edits.say(mut e: Edits, move text: str, offer: Offer = .Nothing) {
     if !(offer is .Undo) { e.last = .None }
-    e.said = .Some(Said { text, offer, until: e.now_s + if offer is .Undo { 10 } else { 20 } })
+    let until = e.now_s + if offer is .Undo || text.len() < 60 { 10 } else { 20 }
+    e.said = .Some(Said { text, offer, until })
 }
 
 pub fn let_undo_end(mut s: State) {
