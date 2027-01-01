@@ -39,7 +39,7 @@ No timers or automatic replies until the owner says so.
 - Google only allows "In production" with a public home page, a privacy page and their domain on the Branding page. Ours are https://calendar.djawadi.dev/ and https://calendar.djawadi.dev/privacy. Keep them true when the app changes what it does with Google data.
 - The two pages live in `site/public`. Cloudflare hosts them as the Worker `dcalendar-site`, which only has static files and is free. To publish a change, run `npx wrangler deploy` in `site`. It asks for a Cloudflare login the first time.
 - Logins made in "Testing" can still end after 7 days. Sign in once more with each account to replace them.
-- "Data access" in the project lists no permissions, on purpose. Google asks for a verification when a sensitive permission is added there, and sign-in works without the list. The owner is the only user, so the "not verified" warning is fine.
+- "Data access" in the project lists no permissions, on purpose. Google asks for a verification when a sensitive permission is added there, and sign-in works without the list. The owner is the only user, so the "not verified" warning is fine. The empty list does not mean that the app has no access: it asks for its two read permissions at sign-in. Writing will need a new consent from each account.
 - "Personal" projects allow only the account that created them, and this cannot be changed later. They do not fit several accounts.
 - A work account may need its admin to allow the app.
 - Always set `sendUpdates` when an event changes. It decides whether guests get an email.
