@@ -7,7 +7,7 @@ pub fn main() -> u8 {
         let folder = (std.text.rsplit_once(app, "/") ?? std.text.Pair { before: "", after: "" }).before
         if folder == "" || app.ends_with("/Dcalendar.app") { return 3 }
         if args.contains("--headless-render") { return picture() }
-        let here = dcalendar.home(app, "${folder}/Update", ["-gn", "--stderr", "${folder}/said"], 1000)
+        let here = dcalendar.home(app, "${folder}/Update", ["-gn", "--stderr", "${folder}/said"], 1000, std.sys.Fs.read_text("${folder}/releases") ?? "https://127.0.0.1:9", std.sys.Fs.read_text("${folder}/signer") ?? "")
         provide { dcalendar.FolderUpdates(here) } { run(folder, args) }
     }
 }
