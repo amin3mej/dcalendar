@@ -1,0 +1,273 @@
+namespace dcalendar
+
+priv struct Player { d: Desk, dice: u64, made: u64 = 0, gone: Vec<str> = [], theirs: Vec<str> = [], free: Vec<str> = [], old: Vec<News> = [], story: str = "", starts: u64 = 0, set_aside: Vec<str> = [] }
+
+pub fn Player.roll(mut p: Player, sides: u64) -> u64 {
+    p.dice = (p.dice * 1103515245 + 12345) % 2147483648
+    p.dice / 65536 % sides
+}
+
+pub fn Player.click(mut p: Player, name: str) needs { ui.WindowHost, std.test.Asserts } {
+    if !p.d.shows(name) { std.test.fail_msg("${p.story}: no ${name}. It shows ${std.text.join(p.d.spots().map({ x => x.name.clone() }), " / ")}") }
+    p.d.click(name)
+}
+
+pub fn Player.told(mut p: Player, what: str) { p.story.push(what); p.story.push(" ") }
+
+priv fn slot(i: u64) -> (i64, i64) { ((i % 7).to_i64(), 540 + (i / 7).to_i64() * 90) }
+
+pub fn Player.start_again(mut p: Player) needs { ui.WindowHost, http.Client, std.sys.Clock, std.sys.Fs } {
+    if p.d.turns() { return }
+    p.told("RESTART")
+    if p.d.s.edit.now is .Some(c) { p.free.push(c.event.title.clone()) }
+    if p.d.s.edit.draft is .Some(u) { p.free.push(u.title.clone()) }
+    for u in p.d.s.edit.unsaved { p.free.push(u.title.clone()) }
+    p.old = []
+    let closed = std.mem.replace(mut p.d, start())
+    closed.r.close()
+    p.starts += 1
+    p.d.s.edit.seed = "${p.dice}x${p.starts}y"
+}
+
+pub fn Player.create(mut p: Player) needs { ui.WindowHost } {
+    p.made += 1
+    p.told("create${p.made}")
+    p.type_event("E${p.made}.")
+}
+
+pub fn Player.type_event(mut p: Player, title: str) needs { ui.WindowHost } {
+    let (day, minute) = slot(p.made)
+    p.d.pull(day, minute + 2, minute + 2)
+    if p.d.s.edit.draft is .None { p.told("no-form"); p.free.push(title.clone()); return }
+    p.d.write_text(title)
+    p.d.type_key(ui.engine.HOST_KEY_ENTER)
+}
+
+pub fn Player.form(mut p: Player) needs { ui.WindowHost } {
+    if p.d.s.settings { p.d.type_key(ui.engine.HOST_KEY_ESCAPE) }
+    if p.d.s.details is .Some(open) && open.id != DRAFT { p.d.type_key(ui.engine.HOST_KEY_ESCAPE) }
+    let .Some(draft) = p.d.s.edit.draft.clone() else { return }
+    if p.d.s.edit.now is .Some(_) { return }
+    match p.roll(4) {
+        0 => { p.told("again"); p.d.type_key(ui.engine.HOST_KEY_ENTER) }
+        1 => {
+            p.told("other-calendar")
+            let to = if draft.calendar == ME { "family" } else { ME }
+            let _ = p.d.r.send(mut p.d.s, ui.app.MAIN, .Edit(.Pick { email: ME, calendar: to }), on)
+            p.d.settle()
+            p.d.type_key(ui.engine.HOST_KEY_ENTER)
+        }
+        2 => {
+            p.told("same-title-anew")
+            p.d.type_key(ui.engine.HOST_KEY_ESCAPE)
+            p.type_event(draft.title)
+        }
+        _ => { p.told("escape"); p.free.push(draft.title.clone()); p.d.type_key(ui.engine.HOST_KEY_ESCAPE) }
+    }
+}
+
+pub fn Player.delete(mut p: Player) needs { ui.WindowHost, std.test.Asserts } {
+    let all = visible(p.d.s)
+    if all.len() == 0 || p.d.s.edit.now is .Some(_) { return }
+    let e = all[p.roll(all.len())]
+    p.d.click("${e.title}, ${clock(e.start)}–${clock(e.end)}")
+    if p.d.shows("More") {
+        p.told("delete-${e.title}")
+        p.d.click("More")
+        p.d.click("Delete")
+        p.gone.push(e.title.clone())
+    } else { p.d.type_key(ui.engine.HOST_KEY_ESCAPE) }
+}
+
+pub fn Player.undo(mut p: Player) needs { ui.WindowHost } {
+    if p.d.s.edit.now is .Some(_) { p.d.undo_key(); return }
+    if p.d.s.edit.last.clone() is .Some(c) {
+        p.told("undo-${c.event.title}")
+        if c.act is .Delete { p.gone.push(c.event.title.clone()) }
+    }
+    p.d.undo_key()
+}
+
+pub fn Player.answer(mut p: Player) needs { ui.WindowHost, http.Client, std.sys.Clock, std.sys.Fs, Fake, std.test.Asserts } {
+    let luck = p.roll(12)
+    let trouble: Vec<Trouble> = match luck {
+        0 => [.NoConnection], 1 => [.LostAnswer], 2 => [.LateArrival], 3 => [.LostAnswer, .NoConnection], 4 => [.LateArrival, .NoConnection]
+        5 => [.Status { code: 503 }], 6 => [.Status { code: 403 }], 7 => [.Status { code: 0 }, .NoConnection], 8 => [.LostAnswer, .LostAnswer], _ => []
+    }
+    p.told("answer${luck}")
+    let waits = p.d.s.edit.busy()
+    Fake.trouble(trouble)
+    p.d.save()
+    Fake.trouble([])
+    if waits { p.words_are_true() }
+}
+
+pub fn Player.words_are_true(mut p: Player) needs { Fake, std.test.Asserts } {
+    let .Some((text, _, _)) = edit_line(p.d.s) else { return }
+    let rows = Fake.all()
+    for i in 1..=p.made {
+        let title = "E${i}."
+        if !text.contains("“${title}”") { continue }
+        let live = rows.any({ r => r.contains(" confirmed ") && r.ends_with(" ${title}") })
+        let want: Option<bool> = if text == "Created “${title}”." || text == "“${title}” is back." || text.starts_with("“${title}” is saved.") || text.contains("changed in Google, so it was not deleted") || text.contains("is in your calendar") { .Some(true) }
+            else if text == "Deleted “${title}”." || text.starts_with("Google says that “${title}” is deleted") || text.starts_with("“${title}” is not back, because") { .Some(false) }
+            else { .None }
+        if want is .Some(w) { std.test.assert_eq("${p.story}: the words “${text}” are true", live, w) }
+    }
+}
+
+pub fn Player.other_person(mut p: Player) needs { Fake } {
+    let rows = Fake.all()
+    if rows.len() == 0 { return }
+    let parts = rows[p.roll(rows.len())].split(" ")
+    let title = parts[3].clone()
+    match p.roll(3) {
+        0 => { p.told("theirs-edit-${title}"); Fake.change(parts[1], "{\"location\":\"Room ${p.dice}\"}") }
+        1 => { p.told("theirs-delete-${title}"); Fake.change(parts[1], "{\"status\":\"cancelled\",\"location\":\"Room ${p.dice}\"}"); p.theirs.push(title) }
+        _ => { p.told("theirs-restore-${title}"); Fake.change(parts[1], "{\"status\":\"confirmed\",\"location\":\"Room ${p.dice}\"}"); p.theirs.retain({ t => t != title }) }
+    }
+}
+
+pub fn Player.account(mut p: Player) needs { ui.WindowHost, std.test.Asserts } {
+    p.told("account")
+    if p.d.s.accounts.len() == 1 {
+        p.click("Settings")
+        p.click("Remove me@example.com")
+        if p.roll(2) == 0 { p.click("Undo") }
+        p.d.type_key(ui.engine.HOST_KEY_ESCAPE)
+        p.click("Today")
+    }
+    if p.d.s.accounts.len() == 0 && p.roll(2) == 0 { p.sign_in() }
+}
+
+pub fn Player.sign_in(mut p: Player) needs { ui.WindowHost } {
+    p.told("sign-in")
+    p.d.s.sign_in = .Waiting
+    p.d.s.attempt = 77
+    signed_in(mut p.d.s, 77, .Ok(Login { email: ME, refresh: "r" }))
+    p.d.settle()
+}
+
+pub fn Player.question(mut p: Player) needs { ui.WindowHost } {
+    let .Some(c) = p.d.s.edit.now.clone() else { return }
+    if c.unsure == "" { return }
+    if p.roll(4) == 0 {
+        p.told("aside-${c.event.title}")
+        p.free.push(c.event.title.clone())
+        p.set_aside.push(c.event.title.clone())
+        let _ = p.d.r.send(mut p.d.s, ui.app.MAIN, .Edit(.Aside), on)
+    } else {
+        p.told("retry-${c.event.title}")
+        let _ = p.d.r.send(mut p.d.s, ui.app.MAIN, .Edit(.Retry), on)
+    }
+    p.d.settle()
+}
+
+pub fn Player.check(mut p: Player) needs { Fake, std.test.Asserts } {
+    for line in Fake.sent() {
+        let safe = line.contains("sendUpdates=none") && (line.starts_with("POST ") || (line.starts_with("PATCH ") && !line.contains("[no version]") && line.contains("{\"status\":")))
+        std.test.assert_eq("${p.story}: ${line}", safe, true)
+    }
+    let rows = Fake.all()
+    for title in Fake.can_still_change() {
+        let asked = p.d.s.edit.now is .Some(c) && c.event.title == title
+        std.test.assert_eq("${p.story}: ${title} can still change at Google, and the app knows it", asked || p.free.contains(title), true)
+    }
+    for i in 1..=p.made {
+        let title = "E${i}."
+        let mine = rows.filter({ r => r.ends_with(" ${title}") })
+        std.test.assert_eq("${p.story}: ${title} is there once", mine.len() < 2 || p.set_aside.contains(title), true)
+        let dead = mine.any({ r => r.contains(" cancelled ") })
+        if dead { std.test.assert_eq("${p.story}: ${title} was deleted by somebody", p.gone.contains(title) || p.theirs.contains(title), true) }
+        if p.theirs.contains(title) { std.test.assert_eq("${p.story}: ${title} stays deleted", dead, true) }
+    }
+}
+
+pub fn Player.finish(mut p: Player) needs { ui.WindowHost, http.Client, std.sys.Clock, std.sys.Fs, Fake, std.test.Asserts } {
+    Fake.trouble([])
+    Fake.arrive()
+    p.old = []
+    p.d.s.loading = false
+    p.d.s.edit.stale = false
+    if p.d.s.accounts.len() == 0 { p.sign_in() }
+    for _ in 0..3 {
+        p.d.save()
+        p.start_again()
+        let _ = p.d.r.send(mut p.d.s, ui.app.MAIN, .Edit(.Retry), on)
+    }
+    p.d.save()
+    p.start_again()
+    p.check()
+    std.test.assert_eq("${p.story}: no question is left", p.d.s.edit.now is .None, true)
+    p.d.load()
+    let rows = Fake.all()
+    let kept: Vec<str> = p.d.s.edit.unsaved.map({ u => u.title.clone() })
+    if p.d.s.edit.draft is .Some(u) { kept.push(u.title.clone()) }
+    for i in 1..=p.made {
+        let title = "E${i}."
+        let live = rows.any({ r => r.contains(" confirmed ") && r.ends_with(" ${title}") })
+        let seen = visible(p.d.s).filter({ e => e.title == title && e.id != DRAFT }).len()
+        std.test.assert_eq("${p.story}: the screen shows ${title} as Google has it", seen, if live { 1 } else { 0 })
+        std.test.assert_eq("${p.story}: ${title} is not lost. Google has ${std.text.join(rows, ", ")}. The app says ${(edit_line(p.d.s) ?? ("nothing", "", Msg.Tick)).0} and keeps ${std.text.join(kept, ", ")}", live || p.gone.contains(title) || p.theirs.contains(title) || p.free.contains(title) || kept.contains(title), true)
+    }
+}
+
+priv fn play(first: u64, last: u64) needs { ui.WindowHost, std.test.Asserts } {
+    provide { std.sys.MemFs, Amsterdam } {
+        for game in first..=last { round(game) }
+    }
+}
+
+priv fn round(game: u64) needs { ui.WindowHost, std.sys.Fs, std.sys.Clock, std.test.Asserts } {
+    provide { FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { FakeGoogle } {
+        Fake.calendars(r#"{"id":"me@example.com","summary":"Me","selected":true,"accessRole":"owner"},{"id":"family","summary":"Family","selected":true,"accessRole":"owner"}"#)
+        let p = Player { d: start(), dice: game * 7919 }
+        defer p.d.r.close()
+        p.d.s.edit.seed = "g${game}x"
+        for _ in 0..14 {
+            p.form()
+            match p.roll(12) {
+                0 | 1 | 2 => if p.d.s.accounts.len() == 1 && p.d.s.edit.draft is .None { p.create() }
+                3 | 4 => if p.d.s.accounts.len() == 1 && p.d.s.edit.draft is .None { p.delete() }
+                5 | 6 => if p.d.s.edit.draft is .None { p.undo() }
+                7 => p.other_person()
+                8 => if p.d.s.edit.draft is .None { p.account() }
+                9 => { p.told("arrive"); Fake.arrive() }
+                10 => if p.d.s.accounts.len() == 1 {
+                            if p.old.len() > 0 { p.told("hear"); let heard = try p.old.remove(0); if move heard is .Ok(news) { p.d.take(move news) } }
+                            else if p.roll(2) == 0 { p.told("ask"); p.old.push(p.d.fetch()) }
+                            else { p.told("load"); p.d.load() }
+                        }
+                _ => { p.told("quit"); p.d.post(ui.engine.EV_QUIT, ui.QUIT_APP.to_u64(), 0, 0); p.d.settle(); p.start_again() }
+            }
+            if p.roll(4) > 0 { p.answer(); p.start_again() }
+            p.check()
+            p.question()
+        }
+        p.finish()
+    } }
+}
+
+test "in any order of answers, losses, Undo, accounts and restarts no event is lost, doubled or changed wrongly, part 1" {
+    provide { std.sys.Host, ui.WindowHost } { play(1, 6) }
+}
+
+test "in any order of answers, losses, Undo, accounts and restarts no event is lost, doubled or changed wrongly, part 2" {
+    provide { std.sys.Host, ui.WindowHost } { play(7, 12) }
+}
+
+test "in any order of answers, losses, Undo, accounts and restarts no event is lost, doubled or changed wrongly, part 3" {
+    provide { std.sys.Host, ui.WindowHost } { play(13, 18) }
+}
+
+test "in any order of answers, losses, Undo, accounts and restarts no event is lost, doubled or changed wrongly, part 4" {
+    provide { std.sys.Host, ui.WindowHost } { play(19, 24) }
+}
+
+test "in any order of answers, losses, Undo, accounts and restarts no event is lost, doubled or changed wrongly, part 5" {
+    provide { std.sys.Host, ui.WindowHost } { play(25, 30) }
+}
+
+test "in any order of answers, losses, Undo, accounts and restarts no event is lost, doubled or changed wrongly, part 6" {
+    provide { std.sys.Host, ui.WindowHost } { play(31, 36) }
+}

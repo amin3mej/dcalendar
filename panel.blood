@@ -47,6 +47,12 @@ pub fn notice_bar(s: State, mut v: ui.View<Msg>) {
                     v.text("t", button, words)
                 }
             }
+            if s.edit.asks() && edit_line(s) == notice(s) {
+                v.row("aside", ui.Box { w: .Hug, h: fixed(28.0), align: .Center, pad: ui.Insets.xy(14.0, 0.0), style: tap }) { mut v =>
+                    v.on_click(.Edit(.Aside))
+                    v.text("t", "Set aside", words)
+                }
+            }
         }
     }
 }

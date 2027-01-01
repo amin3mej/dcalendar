@@ -12,11 +12,11 @@ pub struct Draft {
     title: str = "", place: str = "", notes: str = "", whole: bool = false
     from: str = "", to: str = ""
     more: bool = false, drop: Drop = .None, pulling: bool = false, base: i64 = 0
-    why: str = "", tried: str = "", real: (i64, i64)
+    why: str = "", real: (i64, i64)
 }
 
 @derive(Eq) pub enum Step {
-    New, Day(i64), Focus, Save, Close, Open, More, Whole, Undo, Retry, Check, Quit, Dots, Delete
+    New, Day(i64), Focus, Save, Close, Open, More, Whole, Undo, Retry, Aside, Quit, Dots, Delete
     Pull { day: i64, kind: ui.DragKind, from: i64, to: i64 }
     Stretch { top: bool, kind: ui.DragKind, by: i64 }
     Title(str), Place(str), Notes(str), From(str), To(str)
@@ -92,7 +92,7 @@ priv fn begin(mut s: State, day: i64, start: i64, end: i64, whole: bool) -> bool
         return true
     }
     let .Some((email, calendar)) = home(s) else {
-        s.edit.say(if s.accounts.any({ a => a.calendars.len() > 0 }) { "None of the calendars you show can be changed." } else { "Your calendars are not loaded yet." }, "", .Tick)
+        s.edit.say(if s.accounts.any({ a => a.calendars.len() > 0 }) { "None of the calendars you show can be changed." } else { "Your calendars are not loaded yet." })
         return false
     }
     s.edit.drafts += 1
@@ -120,15 +120,15 @@ pub fn reopen(mut s: State) {
 }
 
 priv fn save_draft(mut s: State, d: Draft) -> str {
+    if s.edit.now is .Some(_) { return s.edit.blocked() }
     if d.title.trim() == "" { return "Give the event a title first." }
     if !d.whole && (minute_from(d.from) is .None || minute_from(d.to) is .None) { return "Write the time like 16:00." }
     if !d.whole && d.end <= d.start { return "The event has to end after it starts." }
-    let .Some(a) = s.accounts.find_index({ a => a.login.email == d.email }) else { return "This account is no longer here. Choose another calendar." }
-    let login = s.accounts[a].login.clone()
+    if !s.accounts.any({ a => a.login.email == d.email }) { return "This account is no longer here. Choose another calendar." }
     s.edit.draft = .None
     s.edit.last_email = d.email.clone()
     s.edit.last_calendar = d.calendar.clone()
-    create_event(mut s, Change { act: .Create, login, calendar: d.calendar.clone(), event: d.event(), draft: .Some(Draft { why: "", ..d.clone() }) })
+    create_event(mut s, Change { act: .Create, email: d.email.clone(), calendar: d.calendar.clone(), event: d.event(), draft: .Some(Draft { why: "", ..d.clone() }) })
     ""
 }
 
@@ -176,12 +176,12 @@ pub fn edit_step(mut s: State, move step: Step, move before: Option<Details>, mu
         }
         .Close => s.edit.draft = .None
         .Open => if s.edit.draft is .None { reopen(mut s) } else { s.details = before }
-        .Undo => undo_change(mut s)
-        .Retry => retry_change(mut s)
-        .Check => { s.details = before; check_again(mut s) }
+        .Undo => { s.details = before; undo_change(mut s) }
+        .Retry => { s.details = before; try_again(mut s) }
+        .Aside => { s.details = before; set_aside(mut s) }
         .Quit => { s.details = before; s.edit.leaving = true }
         .Dots => if before is .Some(d) { s.details = .Some(Details { menu: !d.menu, ..d.clone() }) }
-        .Delete => if before is .Some(d) { delete_event(mut s, d.id, d.monday(s)) }
+        .Delete => if before is .Some(d) { { let held = s.edit.now is .Some(_); if held { s.details = .Some(d.clone()) } else { delete_event(mut s, d.id, d.monday(s)) } } }
         _ => {
             s.details = before
             if step == .Drop(.Days) && s.edit.draft is .Some(d) { s.mini = month_of(s, d.day) }

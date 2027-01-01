@@ -16,7 +16,9 @@ The Mac week view works in dark mode with real Google calendars, from more than 
 - Google is asked once for a whole month, with one request for each calendar. Ask for the months before and after in advance if moving feels slow.
 - Undo knows only the last change, until the app quits.
 - Only events that you made yourself can be changed. Events that somebody else made on a shared calendar are read-only.
-- When the answer to a delete gets lost, there is no Undo. The event is in the trash of Google Calendar for 30 days.
+- Events that are only planned for now ("tentative" in Google) are read-only.
+- The app saves one change at a time. While it is not clear if a change arrived, it writes nothing else until you try again or set it aside.
+- When an answer from Google gets lost, there is no Undo for that change.
 - Quitting with a half-typed event loses its text.
 - Notes for a new event are one line. Editing adds more lines.
 - While you drag in the grid, it does not scroll by itself.

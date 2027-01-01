@@ -40,6 +40,7 @@ priv fn show(move s: State) -> u8 needs { ui.WindowHost, std.sys.Stdio } {
         if !told { told = true; std.sys.Stdio.eprintln("Dcalendar shows sample data.") }
         follow(mut r, mut s)
         scroll(mut r, mut s)
+        pretend(mut s)
     }
     if r.has_open_error(ui.app.MAIN) { 2 } else { 0 }
 }
@@ -158,7 +159,7 @@ priv fn save_worker(file: str, saves: std.sync.Channel<Job>, news: std.sync.Chan
         let got: Result<Client, Problem> = try read_client(file)
         let outcome = match got {
             .Ok(client) => write(client, job, mut token)
-            .Err(p) => Outcome.Failed { why: why(p) }
+            .Err(p) => Outcome.Refused { why: why(p) }
         }
         tokens.insert(job.login.refresh.clone(), token)
         let _ = news.send(.Written { got: outcome })
@@ -227,6 +228,10 @@ priv fn shell(s: State, mut sh: ui.app.Shell<ui.app.Main, Msg>) {
     }
     // Answers from the workers wait for the next tick.
     if !s.sample { sh.every("tick", std.time.millis(if busy || s.loading || s.sign_in is .Waiting | .Finishing || s.keys is .Reading { 100 } else { 2000 }), .Tick) }
+}
+
+priv fn pretend(mut s: State) {
+    if s.edit.now.clone() is .Some(c) && c.unsure == "" { s.edit.now = .Some(Change { sent: true, ..c }); google_answered(mut s, .Saved { etag: "sample" }) }
 }
 
 pub fn close_when_saved(mut r: ui.app.Runner<ui.app.Main, Msg>, s: State) { if s.edit.leaving && !s.edit.busy() { r.request_quit() } }

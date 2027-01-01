@@ -26,8 +26,8 @@ scripts/app            # build .build/Dcalendar.app, with the icon and the numbe
 - `panel.blood`: accounts and calendars at the left, and the line for problems
 - `settings.blood`: the Settings panel: add and remove Google accounts, show and hide calendars
 - `google.blood`: reads calendars and events
-- `write.blood`: every request that changes a calendar. It changes only the exact version that the owner saw. After a lost answer it only reads, and never writes over what Google has
-- `change.blood`: a change on its way to Google, Undo, and what the app says when it fails
+- `write.blood`: every request that changes a calendar. It changes only the exact version that the owner saw. After a lost answer it reads, and then repeats only the very same request
+- `change.blood`: the one change on its way to Google, its one Undo, and what the app says. `random_tests.blood` plays it in random orders
 - `create.blood`: the form for a new event
 - `trial.blood` and `trial/`: the test program for a real Google test calendar. It opens the browser, so ask the owner first. It has its own login, which is never saved
 - `signin.blood`: Google sign-in in the browser

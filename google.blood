@@ -263,7 +263,7 @@ priv fn event_of(item: EventItem, cal: u64, first: i64) -> Option<Event> needs {
         id: item.id.clone(), place: item.location.trim(), notes: plain(item.description)
         guests: item.attendees.filter({ a => !a.resource }).map({ a => guest_of(a) })
         etag: item.etag.clone(), creator: item.creator.email.clone()
-        own: item.organizer.me && item.attendees.len() == 0 && item.recurring_event_id == "" && (item.event_type == "" || item.event_type == "default" || item.event_type == "focusTime")
+        own: item.status == "confirmed" && item.organizer.me && item.attendees.len() == 0 && item.recurring_event_id == "" && (item.event_type == "" || item.event_type == "default" || item.event_type == "focusTime")
     })
 }
 

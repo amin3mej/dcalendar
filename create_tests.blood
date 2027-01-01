@@ -98,6 +98,12 @@ pub fn Desk.replace(mut d: Desk, field: str, text: str) needs { ui.WindowHost, s
     d.write_text(text)
 }
 
+pub fn Desk.delete(mut d: Desk, event: str) needs { ui.WindowHost, std.test.Asserts } {
+    d.click(event)
+    d.click("More")
+    d.click("Delete")
+}
+
 pub fn Desk.pick(mut d: Desk, calendar: str) needs { ui.WindowHost, std.test.Asserts } {
     d.click("Calendar: Me")
     let choices = d.all(calendar)
@@ -118,6 +124,7 @@ pub fn Desk.undo_key(mut d: Desk) needs { ui.WindowHost } {
 
 priv const GYM: str = r#"{"id":"gym","status":"confirmed","summary":"Gym","colorId":"5","attachments":[{"title":"plan"}],"start":{"dateTime":"2027-01-05T17:00:00Z"},"end":{"dateTime":"2027-01-05T18:00:00Z"},"organizer":{"self":true},"creator":{"email":"me@example.com"}}"#
 
+priv const CANCEL: str = r#"{"status":"cancelled"}"#
 priv const ME: str = "me@example.com"
 priv const HERE: str = "me%40example.com/events"
 
@@ -148,15 +155,16 @@ test "a click, a title and Return create an event, and Command-Z takes it away a
             let d = start()
             defer d.r.close()
             d.coffee()
-            assert d.shows("Coffee with Sam, 16:00–16:30") && d.shows("Created “Coffee with Sam”.") && !d.shows("Create")
+            assert d.shows("Coffee with Sam, 16:00–16:30") && d.shows("Saving “Coffee with Sam”…") && !d.shows("Create") && !d.shows("Undo")
             d.save()
+            assert d.shows("Created “Coffee with Sam”.") && d.shows("Undo")
             sent("create", [coffee()])
             d.load()
             assert d.all("Coffee with Sam, 16:00–16:30").len() == 1
             d.undo_key()
             assert !d.says("Coffee with Sam, ")
             d.save()
-            sent("undo", ["DELETE ${HERE}/5eed1?sendUpdates=none [\"v1\"] "])
+            sent("undo", ["PATCH ${HERE}/5eed1?sendUpdates=none [\"v1\"] ${CANCEL}"])
             assert cancelled("5eed1")
             d.load()
             d.undo_key()
@@ -174,6 +182,7 @@ test "dragging down or up makes a longer event in steps of 15 minutes" {
             d.pull(0, 542, 664)
             d.write_text("Down")
             d.type_key(ui.engine.HOST_KEY_ENTER)
+            d.save()
             d.pull(1, 840, 722)
             d.write_text("Up")
             d.type_key(ui.engine.HOST_KEY_ENTER)
@@ -252,12 +261,11 @@ test "Delete asks nothing, and Undo brings back the same event with everything t
             Fake.add(ME, GYM)
             let d = start()
             defer d.r.close()
-            d.click("Gym, 18:00–19:00")
-            d.click("More")
-            d.click("Delete")
-            assert !d.shows("Gym, 18:00–19:00") && d.shows("Deleted “Gym”.")
+            d.delete("Gym, 18:00–19:00")
+            assert !d.shows("Gym, 18:00–19:00") && d.shows("Deleting “Gym”…")
             d.save()
-            sent("delete", ["DELETE ${HERE}/gym?sendUpdates=none [\"v1\"] "])
+            assert d.shows("Deleted “Gym”.")
+            sent("delete", ["PATCH ${HERE}/gym?sendUpdates=none [\"v1\"] ${CANCEL}"])
             assert cancelled("gym")
             d.click("Undo")
             assert d.shows("Gym, 18:00–19:00")
@@ -275,12 +283,12 @@ test "events with guests, repeated events, other people's events and read-only c
         provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { FakeGoogle } {
             let at = r#""start":{"dateTime":"2027-01-05T17:00:00Z"},"end":{"dateTime":"2027-01-05T18:00:00Z"}"#
             Fake.calendars(r#"{"id":"me@example.com","summary":"Me","selected":true,"accessRole":"owner"},{"id":"holidays","summary":"Holidays","selected":true,"accessRole":"reader"}"#)
-            Fake.add(ME, "{\"id\":\"guests\",\"organizer\":{\"self\":true},\"creator\":{\"email\":\"me@example.com\"},\"summary\":\"Guests\",\"attendees\":[{\"email\":\"sam@example.com\"}],${at}}")
-            Fake.add(ME, "{\"id\":\"weekly\",\"organizer\":{\"self\":true},\"creator\":{\"email\":\"me@example.com\"},\"summary\":\"Weekly\",\"recurringEventId\":\"w\",${at}}")
-            Fake.add(ME, "{\"id\":\"theirs\",\"summary\":\"Theirs\",\"organizer\":{\"email\":\"sam@example.com\"},\"creator\":{\"email\":\"sam@example.com\"},${at}}")
-            Fake.add(ME, "{\"id\":\"mail\",\"organizer\":{\"self\":true},\"creator\":{\"email\":\"me@example.com\"},\"summary\":\"Mail\",\"eventType\":\"fromGmail\",${at}}")
+            Fake.add(ME, "{\"id\":\"guests\",\"status\":\"confirmed\",\"organizer\":{\"self\":true},\"creator\":{\"email\":\"me@example.com\"},\"summary\":\"Guests\",\"attendees\":[{\"email\":\"sam@example.com\"}],${at}}")
+            Fake.add(ME, "{\"id\":\"weekly\",\"status\":\"confirmed\",\"organizer\":{\"self\":true},\"creator\":{\"email\":\"me@example.com\"},\"summary\":\"Weekly\",\"recurringEventId\":\"w\",${at}}")
+            Fake.add(ME, "{\"id\":\"theirs\",\"status\":\"confirmed\",\"summary\":\"Theirs\",\"organizer\":{\"email\":\"sam@example.com\"},\"creator\":{\"email\":\"sam@example.com\"},${at}}")
+            Fake.add(ME, "{\"id\":\"mail\",\"status\":\"confirmed\",\"organizer\":{\"self\":true},\"creator\":{\"email\":\"me@example.com\"},\"summary\":\"Mail\",\"eventType\":\"fromGmail\",${at}}")
             Fake.add("holidays", "{\"id\":\"day\",\"summary\":\"Holiday\",${at}}")
-            Fake.add(ME, "{\"id\":\"mine\",\"organizer\":{\"self\":true},\"creator\":{\"email\":\"me@example.com\"},\"summary\":\"Mine\",${at}}")
+            Fake.add(ME, "{\"id\":\"mine\",\"status\":\"confirmed\",\"organizer\":{\"self\":true},\"creator\":{\"email\":\"me@example.com\"},\"summary\":\"Mine\",${at}}")
             let d = start()
             defer d.r.close()
             for name in ["Guests", "Weekly", "Theirs", "Mail", "Holiday"] {
@@ -318,7 +326,7 @@ test "without a connection the form comes back with its text, and trying again m
     }
 }
 
-test "when only the answer gets lost, there is still one event, one deletion and one return" {
+test "when only the answer gets lost, the app reads what Google has, and offers no Undo" {
     provide { std.sys.Host, ui.WindowHost } {
         provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { FakeGoogle } {
             let d = start()
@@ -327,22 +335,17 @@ test "when only the answer gets lost, there is still one event, one deletion and
             d.coffee()
             d.save()
             sent("create", [coffee()])
+            assert d.shows("“Coffee with Sam” is saved.") && !d.shows("Undo")
             d.load()
             assert d.all("Coffee with Sam, 16:00–16:30").len() == 1 && d.s.edit.draft is .None
             Fake.trouble([.LostAnswer])
+            d.delete("Coffee with Sam, 16:00–16:30")
+            d.save()
+            sent("delete", ["PATCH ${HERE}/5eed1?sendUpdates=none [\"v1\"] ${CANCEL}"])
+            assert cancelled("5eed1") && d.says("Google says that “Coffee with Sam” is deleted.") && !d.says("Coffee with Sam, ") && !d.shows("Undo")
             d.undo_key()
             d.save()
-            assert cancelled("5eed1") && !d.says("is not deleted") && !d.says("Coffee with Sam, ")
-            Fake.add(ME, GYM)
-            d.load()
-            d.click("Gym, 18:00–19:00")
-            d.click("More")
-            d.click("Delete")
-            d.save()
-            Fake.trouble([.LostAnswer])
-            d.click("Undo")
-            d.save()
-            assert !cancelled("gym") && d.shows("Gym, 18:00–19:00") && !d.says("is not back")
+            sent("no undo without proof", [])
         } }
     }
 }
@@ -354,9 +357,7 @@ test "an event that changed in Google is never deleted, also not by Undo" {
             let d = start()
             defer d.r.close()
             Fake.touch("gym")
-            d.click("Gym, 18:00–19:00")
-            d.click("More")
-            d.click("Delete")
+            d.delete("Gym, 18:00–19:00")
             d.save()
             assert !cancelled("gym") && d.shows("Gym, 18:00–19:00") && d.says("“Gym” changed in Google, so it was not deleted.")
             d.coffee()
@@ -364,7 +365,7 @@ test "an event that changed in Google is never deleted, also not by Undo" {
             Fake.touch("5eed1")
             d.undo_key()
             d.save()
-            assert !cancelled("5eed1") && d.shows("Coffee with Sam, 16:00–16:30") && d.says("“Coffee with Sam” changed in Google")
+            assert !cancelled("5eed1") && d.shows("Coffee with Sam, 16:00–16:30") && d.says("“Coffee with Sam” changed in Google, so it was not deleted.")
         } }
     }
 }
@@ -375,36 +376,33 @@ test "a deletion that Google refuses puts the event back and can be tried again"
             Fake.add(ME, GYM)
             let d = start()
             defer d.r.close()
-            d.click("Gym, 18:00–19:00")
-            d.click("More")
-            d.click("Delete")
+            d.delete("Gym, 18:00–19:00")
             Fake.trouble([.Status { code: 503 }])
             d.save()
-            assert d.shows("Gym, 18:00–19:00") && d.says("“Gym” is not deleted.")
+            assert d.says("It is not clear if “Gym” is deleted.") && !cancelled("gym")
             d.click("Try again")
             d.save()
-            assert cancelled("gym") && !d.shows("Gym, 18:00–19:00")
+            assert cancelled("gym") && !d.shows("Gym, 18:00–19:00") && !d.shows("Undo")
         } }
     }
 }
 
-test "an older answer that arrives late does not bring back a deleted event or hide a new one" {
+test "an older answer that arrives late is thrown away, and the app asks Google again at once" {
     provide { std.sys.Host, ui.WindowHost } {
         provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { FakeGoogle } {
             Fake.add(ME, GYM)
             let d = start()
             defer d.r.close()
             let old = d.fetch()
-            d.click("Gym, 18:00–19:00")
-            d.click("More")
-            d.click("Delete")
+            d.delete("Gym, 18:00–19:00")
+            d.save()
             d.coffee()
             d.save()
+            Fake.change("5eed1", r#"{"summary":"Coffee at nine"}"#)
             d.take(move old)
-            assert !d.shows("Gym, 18:00–19:00") && d.all("Coffee with Sam, 16:00–16:30").len() == 1
-            assert d.s.edit.changes.len() == 0
+            assert !d.shows("Gym, 18:00–19:00") && d.all("Coffee with Sam, 16:00–16:30").len() == 1 && next_load(d.s, 1001) == .Some(0)
             d.load()
-            assert !d.shows("Gym, 18:00–19:00") && d.all("Coffee with Sam, 16:00–16:30").len() == 1
+            assert !d.shows("Gym, 18:00–19:00") && d.all("Coffee at nine, 16:00–16:30").len() == 1 && next_load(d.s, 1001) is .None
         } }
     }
 }
@@ -412,7 +410,7 @@ test "an older answer that arrives late does not bring back a deleted event or h
 test "an event over Sunday night leaves and returns in both weeks" {
     provide { std.sys.Host, ui.WindowHost } {
         provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { FakeGoogle } {
-            Fake.add(ME, r#"{"id":"train","organizer":{"self":true},"creator":{"email":"me@example.com"},"summary":"Night train","start":{"dateTime":"2027-01-10T21:00:00Z"},"end":{"dateTime":"2027-01-11T05:00:00Z"}}"#)
+            Fake.add(ME, r#"{"id":"train","status":"confirmed","organizer":{"self":true},"creator":{"email":"me@example.com"},"summary":"Night train","start":{"dateTime":"2027-01-10T21:00:00Z"},"end":{"dateTime":"2027-01-11T05:00:00Z"}}"#)
             let d = start()
             defer d.r.close()
             d.click("Month")
@@ -471,9 +469,7 @@ test "with an old login everything stays readable, nothing is sent, and the app 
             sent("nothing", [])
             assert d.says("Sign in once more") && d.s.edit.draft is .Some(x) && x.title == "Coffee with Sam"
             d.type_key(ui.engine.HOST_KEY_ESCAPE)
-            d.click("Gym, 18:00–19:00")
-            d.click("More")
-            d.click("Delete")
+            d.delete("Gym, 18:00–19:00")
             d.save()
             sent("still nothing", [])
             assert d.shows("Gym, 18:00–19:00") && d.says("“Gym” is not deleted. Sign in once more")

@@ -221,7 +221,9 @@ pub fn signed_in(mut s: State, attempt: u64, move got: Result<Login, Problem>) {
 /// Takes in a week. After a problem, the events that were already there stay.
 pub fn arrived(mut s: State, id: u64, first: i64, now_s: i64, move got: Result<Loaded, Problem>) {
     s.loading = false
+    let stale = std.mem.replace(mut s.edit.stale, false)
     let .Some(i) = s.accounts.find_index({ a => a.id == id }) else { return }
+    if stale { s.accounts[i].asked_s = 0; return }
     s.accounts[i].asked_s = now_s
     match move got {
         .Err(p) => s.accounts[i].problem = move p
@@ -252,7 +254,7 @@ pub fn arrived(mut s: State, id: u64, first: i64, now_s: i64, move got: Result<L
             for events in move later { s.accounts[i].weeks.insert(monday, events); monday += 7 }
         }
     }
-    after_load(mut s)
+    reapply(mut s)
 }
 
 /// Takes in the place macOS is set to. In another place every loaded event has the wrong local time.
@@ -299,9 +301,9 @@ pub fn notice(s: State) -> Option<(str, str, Msg)> {
         .Unsaved => return .Some(("macOS did not save your accounts. Try again before you quit.", "Try again", .Keys))
         .Ready => ()
     }
+    if s.removed.len() > 0 { return .Some(("Removed ${s.removed[s.removed.len() - 1].1.login.email}.", "Undo", .Undo)) }
     if edit_line(s) is .Some(line) { return .Some(line) }
     if s.unopened != "" { return .Some(("Your browser did not open the call.", "Try again", .Join { link: s.unopened.clone() })) }
-    if s.removed.len() > 0 { return .Some(("Removed ${s.removed[s.removed.len() - 1].1.login.email}.", "Undo", .Undo)) }
     match s.sign_in {
         .Failed { why } => return .Some((why.clone(), "Try again", if s.way is .Browser { .SignIn } else { .CopySignIn }))
         .Idle | .Waiting | .Finishing => ()

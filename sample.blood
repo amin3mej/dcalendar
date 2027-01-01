@@ -58,7 +58,7 @@ pub fn scene(name: str) -> State {
         "delete" => { s.details = .Some(Details { id: id_of(s, "Dinner with parents"), day: 3, menu: true }); return s }
         "unsure" => {
             delete_event(mut s, id_of(s, "Dinner with parents"), s.first())
-            s.edit.changes[0].unsure = "No connection to Google."
+            if s.edit.now.clone() is .Some(c) { s.edit.now = .Some(Change { sent: true, lost: true, unsure: "No connection to Google.", ..c }) }
             return s
         }
         "deleted" => { delete_event(mut s, id_of(s, "Dinner with parents"), s.first()); return s }

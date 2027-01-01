@@ -17,7 +17,7 @@ priv fn page_text(path: str, token: str) -> str needs { http.Client } fails { Pr
     std.text.from_utf8_lossy(plain_call(.Get, path, token, "")?.bytes())
 }
 
-priv fn saved_etag(got: Outcome) -> str { match got { .Saved { etag } => etag.clone(), .Found { event } => event.etag.clone(), _ => "" } }
+priv fn saved_etag(got: Outcome) -> str { match got { .Saved { etag } => etag.clone(), .Now { event } => event.etag.clone(), _ => "" } }
 
 pub fn trial_steps(client: Client, calendar: str, seed: str, mut token: Option<Token>) -> bool needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Problem } {
     let value = (token ?? return false).value.clone()
@@ -25,8 +25,7 @@ pub fn trial_steps(client: Client, calendar: str, seed: str, mut token: Option<T
     let login = Login { email: "test", refresh: "" }
     let place = "/zoneinfo/Europe/Amsterdam"
     let event = Event { day, start: 600, end: 660, title: "Test one", cal: 0, id: "${seed}1", place: "Room 4", notes: "a < b & c" }
-    let c = Change { act: .Create, login: login.clone(), calendar: calendar.clone(), event }
-    let job = Job { act: .Create, login, calendar: calendar.clone(), id: c.event.id.clone(), body: event_json(c, place) }
+    let job = Job { act: .Create, login, calendar: calendar.clone(), id: event.id.clone(), body: event_json(event, place) }
     let at = "/calendars/${part(calendar)}/events"
     let good = true
 
@@ -41,23 +40,27 @@ pub fn trial_steps(client: Client, calendar: str, seed: str, mut token: Option<T
     good = tell("Google says who made the event", who is .Ok { item } && item.creator.email != "" && item.organizer.me) && good
 
     let stale = write(client, Job { act: .Delete, etag: "\"0\"", body: "", ..job.clone() }, mut token)
-    good = tell("deleting an old version is refused", stale is .Changed) && good
+    good = tell("deleting an old version is refused, and the newest one is read", stale is .Now { .. }) && good
     let refusal = request(.Patch, job, value, "\"0\"", r#"{"summary":"Wrong"}"#)?
     good = tell("a partial change to an old version is refused", refusal is .Status { code } && code == 412) && good
     let partial = request(.Patch, job, value, again, r#"{"summary":"Test two"}"#)?
     let next = if partial is .Ok { item } { item.etag.clone() } else { "" }
     good = tell("a partial change to the newest version is saved", next != "") && good
 
-    let gone = write(client, Job { act: .Delete, etag: next, body: "", ..job.clone() }, mut token)
-    good = tell("delete, and Google gives the version that Undo needs", saved_etag(gone) != "") && good
+    let gone = write(client, Job { act: .Delete, etag: next.clone(), body: "", ..job.clone() }, mut token)
+    good = tell("delete by changing the status, with the proof for Undo in the same answer", gone is .Saved { .. }) && good
+    let twice = write(client, Job { act: .Delete, etag: next, body: "", ..job.clone() }, mut token)
+    good = tell("the same delete again changes nothing", twice is .Gone) && good
     let listed = page_text("${at}?singleEvents=true", value)?
     good = tell("a deleted event is no longer in the list", !listed.contains("${seed}1")) && good
     let back = write(client, Job { act: .Restore, etag: saved_etag(gone), body: "", ..job.clone() }, mut token)
     let whole = page_text("${at}/${job.id}", value)?
     good = tell("Undo brings back the same event", back is .Saved { .. } && whole.contains("confirmed")) && good
     good = tell("with its title, place and notes", whole.contains("Test two") && whole.contains("Room 4") && whole.contains("&lt;")) && good
+    let old_undo = write(client, Job { act: .Restore, etag: saved_etag(gone), body: "", ..job.clone() }, mut token)
+    good = tell("the same Undo again changes nothing", old_undo is .Now { .. }) && good
 
-    let days = Change { event: Event { all_day: true, start: 0, end: 1440, id: "${seed}2", ..c.event.clone() }, ..c.clone() }
+    let days = Event { all_day: true, start: 0, end: 1440, id: "${seed}2", ..event.clone() }
     let all_day = write(client, Job { id: "${seed}2", body: event_json(days, place), ..job.clone() }, mut token)
     good = tell("create an event of a whole day", all_day is .Saved { .. }) && good
 
@@ -75,6 +78,10 @@ pub fn trial_steps(client: Client, calendar: str, seed: str, mut token: Option<T
         good = tell(name, newest != "" && done is .Ok { .. } && after.contains(want)) && good
     }
     good = tell("the place is empty and the rest is still there", !page_text("${at}/${job.id}", value)?.contains("Room 4") && page_text("${at}/${job.id}", value)?.contains("&lt;")) && good
+
+    let plain = request(.Delete, Job { act: .Delete, id: "${seed}2", ..job.clone() }, value, saved_etag(all_day), "")?
+    let rest = request(.Get, Job { id: "${seed}2", ..job.clone() }, value, "", "")?
+    let _ = tell("for information: a plain DELETE also leaves a cancelled event", plain is .Ok { .. } && rest is .Ok { item } && item.status == "cancelled")
     good
 }
 
