@@ -29,7 +29,7 @@ pub fn Draft.event(d: Draft) -> Event {
     Event {
         day: d.day, start: if d.whole { 0 } else { d.real.0 }, end: if d.whole { 1440 } else { d.real.1 }, title: d.name(), cal: 0
         all_day: d.whole || d.end - d.start >= 1440, id: d.id.clone(), place: d.place.trim(), notes: d.notes.trim(), simple: true, creator: d.email.clone()
-        uid: "${d.id}@google.com", default_alerts: !(d.whole || d.end - d.start >= 1440), dated: d.whole || d.end - d.start >= 1440
+        uid: "${d.id}@google.com", default_alerts: true, whole: d.whole || d.end - d.start >= 1440
     }
 }
 

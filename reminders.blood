@@ -19,9 +19,11 @@ pub fn State.this_monday(s: State) -> i64 { std.time.days_from_civil(s.today) - 
 
 pub fn short(text: str, cells: u64) -> str { ui.tokens.fit(one_line(text), cells, .Right) }
 
-pub fn is_fresh(a: Account, now_s: i64) -> bool { a.problem is .SignedOut || now_s - a.answered_s < FRESH_S }
+pub fn is_fresh(a: Account, now_s: i64) -> bool { a.problem is .SignedOut || now_s - a.today_s < FRESH_S }
 
-pub fn is_current(a: Account, now_s: i64) -> bool { a.problem is .None && now_s - a.today_s < FRESH_S }
+pub fn State.waits_for_google(s: State, now_s: i64) -> bool { s.back.stale_s > 0 && now_s - s.back.stale_s < PATIENCE_S }
+
+pub fn is_current(a: Account, now_s: i64) -> bool { a.problem is .None && now_s - a.whole_s < FRESH_S }
 
 priv fn latest_due(at: i64, now: i64, alerts: Vec<i64>) -> Option<i64> {
     let best: Option<i64> = .None
@@ -38,7 +40,7 @@ priv fn local(at: i64) -> (i64, i64) needs { std.sys.Clock } {
 pub fn coming(s: State, now_s: i64) -> Vec<Coming> needs { std.sys.Clock } {
     let out: Vec<Coming> = []
     let places: Map<str, u64> = Map.new()
-    let patient = s.back.stale_s > 0 && now_s - s.back.stale_s < PATIENCE_S
+    let patient = s.waits_for_google(now_s)
     for a in s.accounts {
         for monday in a.soon.keys() {
             if monday < s.this_monday() { continue }
@@ -48,15 +50,15 @@ pub fn coming(s: State, now_s: i64) -> Vec<Coming> needs { std.sys.Clock } {
                 if !c.shown || e.declined { continue }
                 let first = monday + e.day
                 let days = std.num.max((e.end - e.start) / 1440, 1)
-                let (at, until) = if e.dated { (seconds(first, 0) / 60, seconds(first + days, 0) / 60) } else if e.at == 0 { (seconds(first, e.start) / 60, seconds(first, e.end) / 60) } else { (e.at, std.num.max(e.until, e.at)) }
-                let id = "${if e.uid == "" { e.id } else { e.uid }} ${if e.dated { first } else { at }}"
+                let (at, until) = if e.whole { (seconds(first, 0) / 60, seconds(first + days, 0) / 60) } else if e.at == 0 { (seconds(first, e.start) / 60, seconds(first, e.end) / 60) } else { (e.at, std.num.max(e.until, e.at)) }
+                let id = "${if e.uid == "" { e.id } else { e.uid }} ${if e.whole { first } else { at }}"
                 let event = event_key(a, c, e)
-                let due = latest_due(at, now_s / 60, if e.default_alerts { c.alerts } else { e.alerts })
+                let due = latest_due(at, now_s / 60, if !e.default_alerts { e.alerts } else if e.whole { [] } else { c.alerts })
                 let midnight: i64 = 0
-                let (day, start) = if e.dated { (first, midnight) } else { local(at) }
-                let (last_day, end) = if e.dated { (first + days - 1, midnight) } else { local(until) }
+                let (day, start) = if e.whole { (first, midnight) } else { local(at) }
+                let (last_day, end) = if e.whole { (first + days - 1, midnight) } else { local(until) }
                 let one = Coming {
-                    key: "${event} ${at}", event, id, at, until, day, start, last_day, end, dated: e.dated
+                    key: "${event} ${at}", event, id, at, until, day, start, last_day, end, dated: e.whole
                     title: e.title.clone(), place: e.place.clone(), link: e.link.clone(), color: e.color ?? c.color, due, fresh: is_fresh(a, now_s) || !patient
                 }
                 if places.lookup(one.id) is .Some(k) {
@@ -122,12 +124,17 @@ pub fn remind(mut s: State, all: Vec<Coming>, now_s: i64) needs { Mac } {
         Mac.post(c.id, short(c.title, 80), reminder_text(s, c, now), c.link != "", i + 1 == due_now.len())
     }
     let known_logins = s.keys is .Ready | .Unsaved
-    if known_logins && s.accounts.all({ a => is_current(a, now_s) }) { s.back.last = now }
-    let sure = known_logins && s.accounts.all({ a => a.soon.contains(s.this_monday()) })
-    let known: Map<str, bool> = Map.new()
-    for c in all { known.insert(c.id.clone(), true); known.insert(c.key.clone(), true) }
+    if known_logins && s.accounts.all({ a => is_current(a, now_s) }) {
+        let oldest = now_s
+        for a in s.accounts { oldest = std.num.min(oldest, a.whole_s) }
+        s.back.last = oldest / 60
+    }
+    let sure = known_logins && s.accounts.all({ a => a.whole_s > 0 })
+    let ends: Map<str, i64> = Map.new()
+    for c in all { for name in [c.id.clone(), c.key.clone()] { ends.insert(name.clone(), std.num.max(c.until, c.at + LATE)) } }
     for o in std.mem.take(mut s.back.sent) {
-        if now >= o.until || (sure && !known.contains(o.id) && !known.contains(o.key)) { Mac.take_back(o.id) } else { s.back.sent.push(o.clone()) }
+        let end = if ends.lookup(o.id) is .Some(e) { Option<i64>.Some(e) } else { ends.lookup(o.key) }
+        if (sure && end is .None) || now >= (end ?? o.until) { Mac.take_back(o.id) } else { s.back.sent.push(Sent { until: end ?? o.until, ..o.clone() }) }
     }
 }
 

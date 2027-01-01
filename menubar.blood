@@ -38,7 +38,7 @@ priv fn stamp(s: State, at_s: i64) -> str needs { std.sys.Clock } {
 
 priv fn Bar.problems(mut b: Bar, s: State, now_s: i64) needs { std.sys.Clock } {
     for a in s.accounts {
-        let from = if a.today_s == 0 { "Today is not loaded." } else { "Times from ${stamp(s, a.today_s)}" }
+        let from = if a.whole_s == 0 { "Today is not loaded." } else { "Times from ${stamp(s, a.whole_s)}" }
         match a.problem {
             .SignedOut => { b.quiet("Google signed you out. ${from}"); b.item("Sign in to ${short(a.login.email, 40)}…", "", .SignIn) }
             .Offline => if !b.rows.any({ r => r.starts_with("quiet\tNo connection.") }) { b.quiet("No connection. ${from}") }
@@ -57,7 +57,10 @@ pub fn bar_of(s: State, all: Vec<Coming>, now_s: i64) -> Bar needs { std.sys.Clo
     let b = Bar { icon: "${day_number(s.today)}.calendar" }
     let timed = all.filter({ c => !c.dated && c.day <= today && (c.until > now || (c.until == c.at && c.at >= now)) })
     timed.sort_by { (x: Coming, y: Coming) -> std.Ordering => x.place_in_day().cmp(y.place_in_day()) }
-    let near = timed.filter({ c => c.at - now > 0 - NEAR && c.at - now < ANNOUNCE })
+    let next = timed.clone()
+    for c in all { if !c.dated && c.day > today && c.at - now < ANNOUNCE { next.push(c.clone()) } }
+    next.sort_by { (x: Coming, y: Coming) -> std.Ordering => x.place_in_day().cmp(y.place_in_day()) }
+    let near = next.filter({ c => c.at - now > 0 - NEAR && c.at - now < ANNOUNCE })
     if near.len() > 0 {
         let group = near.filter({ c => c.at == near[0].at })
         let first = group[group.find_index({ c => c.link != "" }) ?? 0]
@@ -66,7 +69,7 @@ pub fn bar_of(s: State, all: Vec<Coming>, now_s: i64) -> Bar needs { std.sys.Clo
         b.title = "${short(first.title, 24)}${if group.len() > 1 { " +${group.len() - 1}" } else { "" }} ${if left > 0 { "in ${left} min" } else { "now" }}"
     }
 
-    let calls = timed.filter({ c => c.link != "" })
+    let calls = next.filter({ c => c.link != "" })
     calls.sort_by { (x: Coming, y: Coming) -> std.Ordering => std.i64.abs(x.at - now).cmp(std.i64.abs(y.at - now)) }
     for c in calls {
         if c.at != calls[0].at { continue }
@@ -86,7 +89,7 @@ pub fn bar_of(s: State, all: Vec<Coming>, now_s: i64) -> Bar needs { std.sys.Clo
             else if s.accounts.all({ a => a.problem is .None }) { b.quiet("Loading today…") }
             else {
                 let oldest = std.i64.MAX
-                for a in s.accounts { oldest = std.num.min(oldest, a.today_s) }
+                for a in s.accounts { oldest = std.num.min(oldest, a.whole_s) }
                 b.quiet(if oldest == 0 { "Today is not loaded" } else { "Nothing as of ${stamp(s, oldest)}" })
             }
         }

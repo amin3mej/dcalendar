@@ -165,6 +165,7 @@ priv fn turn_line(mut s: State, now_ns: u64) {
 
 priv fn woke(mut s: State) {
     for a in mut s.accounts { if !(a.problem is .None) { a.asked_s = 0; a.answered_s = 0; a.failures = 0 } }
+    s.back.stale_s = 0
     s.back.checked_ns = 0
 }
 
@@ -247,7 +248,7 @@ pub fn tell_the_mac(mut r: ui.app.Runner<ui.app.Main, Msg>, mut s: State, file: 
     if s.back.saved == "" { keep_background(mut s, file, false) }
     let wall = std.sys.Clock.wall()
     let now_s = wall.ns / SECOND.to_i64()
-    s.back.pause_ms = if s.back.stale_s > 0 { 5000 } else { 60_050 - wall.ns / 1_000_000 % 60_000 }
+    s.back.pause_ms = if s.waits_for_google(now_s) { 5000 } else { 60_050 - wall.ns / 1_000_000 % 60_000 }
     if s.back.checked_ns > 0 && now_ns - s.back.checked_ns < SECOND { s.back.pause_ms = 1000; return }
     s.back.checked_ns = now_ns
     if s.back.looked != now_s / 60 || s.settings { s.back.looked = now_s / 60; Mac.look_again() }

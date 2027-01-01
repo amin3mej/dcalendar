@@ -30,7 +30,7 @@ pub struct Event {
     id: str = "", place: str = "", notes: str = "", guests: Vec<Guest> = [], series: str = ""
     declined: bool = false
     etag: str = "", simple: bool = false, creator: str = ""
-    uid: str = "", alerts: Vec<i64> = [], default_alerts: bool = false, dated: bool = false, at: i64 = 0, until: i64 = 0
+    uid: str = "", alerts: Vec<i64> = [], default_alerts: bool = false, whole: bool = false, at: i64 = 0, until: i64 = 0
 }
 
 @derive(Copy, Eq) pub enum Answer { Yes, No, Maybe, Waiting }
@@ -283,7 +283,7 @@ priv fn event_of(item: EventItem, cal: u64, first: i64, simple: bool = false) ->
         declined: item.attendees.any({ a => a.me && a.response_status == "declined" })
         etag: item.etag.clone(), creator: item.creator.email.clone()
         simple
-        uid: item.uid.clone(), alerts: pop_ups(item.reminders.overrides), default_alerts: item.reminders.use_default && !whole, dated: whole, at, until
+        uid: item.uid.clone(), alerts: pop_ups(item.reminders.overrides), default_alerts: item.reminders.use_default, whole, at, until
     })
 }
 
