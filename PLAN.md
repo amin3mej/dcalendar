@@ -31,10 +31,12 @@ No timers or automatic replies until the owner says so.
 ## Google setup (checked in Google's help pages on 2027-01-01)
 - The Google Cloud project is "Dcalendar". It has no billing account, and the free limit from April 2027 is 5,000 requests a day.
 - The client file is `~/Library/Application Support/Dcalendar/google-client.json`. Logins are in the Keychain under "Dcalendar".
-- "In production" needs a public home page and a privacy page. Until they exist the project is in "Testing": every account must be on the list of test users, and logins end after 7 days.
+- The project is "External" and "In production" since 2027-01-01, and not verified. Any Google account can sign in, after a warning to click through. Limit: 100 users over the life of the project.
+- Google only allows "In production" with a public home page, a privacy page and their domain on the Branding page. Ours are https://calendar.djawadi.dev/ and https://calendar.djawadi.dev/privacy. Keep them true when the app changes what it does with Google data.
+- The two pages live in `site/public`. Cloudflare hosts them as the Worker `dcalendar-site`, which only has static files and is free. To publish a change, run `npx wrangler deploy` in `site`. It asks for a Cloudflare login the first time.
+- Logins made in "Testing" can still end after 7 days. Sign in once more with each account to replace them.
+- "Data access" in the project lists no permissions, on purpose. Google asks for a verification when a sensitive permission is added there, and sign-in works without the list. The owner is the only user, so the "not verified" warning is fine.
 - "Personal" projects allow only the account that created them, and this cannot be changed later. They do not fit several accounts.
-- "External" in "Testing" signs accounts out after 7 days.
-- Use "External" with status "In production", unverified. Sign-in shows a warning to click through. Limit: 100 users.
 - A work account may need its admin to allow the app.
 - Always set `sendUpdates` when an event changes. It decides whether guests get an email.
 - Example of Google sign-in in Blood, MIT license: [Crypt](https://github.com/anomalyco/crypt/tree/55f41c9f8f374b62142eb64af5bf9a0d57f0a502), files `libs/provider/consent.blood`, `libs/provider/consent_token.blood`, `client/google.blood`, `client/google_callback.blood` and `client/keychain.blood`.
