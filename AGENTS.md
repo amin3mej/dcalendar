@@ -11,7 +11,7 @@ A simple calendar for one person, written in [Blood](https://github.com/anomalyc
 ```sh
 export PATH="$HOME/.blood/bin:$PATH"
 scripts/check          # types, lint, tests, build, and a picture of the real app
-.build/dcalendar             # the sample week; `--sample busy|panel|settings|settings-empty|settings-many|settings-copied|settings-nameless|details-guests|settings-removed|settings-refused|ask-reminders|reminders-blocked|start|waiting|offline|unloaded|unreadable|signed-out|mini|month|month-full|month-details|month-long|month-long-offline|month-panel|month-part|month-loading|month-offline|month-signed-out|search|search-month|search-many|search-open|search-none|search-part|search-offline|update|update-failed|update-newest|keys|keys-month|keys-panel|create|create-more|create-month|create-calendars|create-days|create-failed|create-clock|delete|deleted|unsure|whats-new|whats-new-many|whats-new-one|whats-new-bar|whats-new-create|settings-version` shows other states. It follows the Mac; `--headless-render FILE` makes a dark picture, and a light one with `--light`
+.build/dcalendar             # the sample week; `--sample busy|panel|settings|settings-empty|settings-many|settings-copied|settings-nameless|details-guests|settings-removed|settings-refused|settings-reminders|ask-reminders|reminders-blocked|start|waiting|offline|unloaded|unreadable|signed-out|mini|month|month-full|month-details|month-long|month-long-offline|month-panel|month-part|month-loading|month-offline|month-signed-out|search|search-month|search-many|search-open|search-none|search-part|search-offline|update|update-failed|update-newest|keys|keys-month|keys-panel|create|create-more|create-month|create-calendars|create-days|create-failed|create-clock|delete|deleted|unsure|whats-new|whats-new-many|whats-new-one|whats-new-bar|whats-new-create|settings-version|declined|month-declined|numbers|month-numbers|months-none|months-two|months-three|settings-general|settings-account|settings-again|settings-calendars` shows other states. It follows the Mac; `--headless-render FILE` makes a dark picture, and a light one with `--light`
 scripts/check-lock     # proves that a build outside /Applications never asks for the real logins
 scripts/try-google     # tests the real Google with a test calendar. It opens the browser, so ask the owner first
 scripts/app            # build .build/Dcalendar.app, with the icon and the number in the Dock
@@ -25,7 +25,7 @@ scripts/check-release  # proves `scripts/release` with a local copy of the repos
 - `state.blood`: what the app knows, and what each message changes
 - `week.blood`: the week view
 - `month.blood`: the month view, and how the app moves between weeks, months and dates
-- `mini.blood`: the two small months at the top of the panel
+- `mini.blood`: the small months at the top of the panel, one unless the owner chooses none, two or three
 - `panel.blood`: accounts and calendars at the left, and the line for problems
 - `people.blood`: the names of guests: asks Google for contacts, and decides which name shows and if it is proven
 - `search.blood`: the search panel, its results and the jump to an event
@@ -34,7 +34,8 @@ scripts/check-release  # proves `scripts/release` with a local copy of the repos
 - `news_pictures.blood`: small pictures for big news, drawn with the parts of the app
 - `whats-new.txt`: what was new up to 0.5.0. Never add to it: `scripts/release` takes newer lines from the pull requests
 - `shortcuts.blood`: every key of the week and the month, when they work, and the labels that show while Command is held
-- `settings.blood`: the Settings panel: add and remove Google accounts, show and hide calendars
+- `settings.blood`: the Settings panel: the list at the left, the page of each Google account, Calendar view, General and Reminders. A new page is a `Page` with a line in `side`; a new line on a page is a `switch_row` or a `parts_row`
+- `choices.blood`: what the owner can choose about the look, the file `settings.json` that keeps it, and how a declined event looks. A new choice is a field with a first value in `Choices`
 - `background.blood`: what Dcalendar does while its window is closed: the closed window itself, a start at login, its switches in Settings, and everything that goes to macOS or comes from it. `background.m` is the macOS side
 - `reminders.blood`: which reminder is due, and how today stays fresh. `menubar.blood`: the next event and the rest of today in the menu bar
 - `google.blood`: reads calendars and events
@@ -51,10 +52,11 @@ scripts/check-release  # proves `scripts/release` with a local copy of the repos
 - `menu.m`: adds About, Check for Updates, Settings and Services to the Dcalendar menu of macOS. Blood makes the rest of it. `fake_menu.m` is the menu bar of the end-to-end tests
 - `sample.blood`: the sample week from the design, and harder cases
 - `sample_month.blood`: the sample month from the design, and harder cases
+- `sample_choices.blood`: the sample week and month with other choices, and with declined events
 - `sample_search.blood`: the search panel with sample events
 - `sample_whats_new.blood`: the panel with what is new, with sample versions
 - `fake.blood`: the fake Google, logins, files, clock, browser, reminders, menu bar and login item behind `.build/dcalendar --headless-daemon --sample fake-google <folder> <port>`. It opens no window and cannot reach real data. Always keep `--sample` in it: an older build without the fakes then shows the sample week, not the real one
-- `e2e_tests.blood`: starts the built app with those fakes, and clicks and reads it from outside. `e2e_search_tests.blood` does the same for search, `e2e_shortcut_tests.blood` for the keys, `e2e_guest_tests.blood` for the names of guests, `e2e_whats_new_tests.blood` for what is new, `e2e_background_tests.blood` for reminders, the menu bar and the closed window. `e2e_driver_tests.blood` has the fake Google and the clicks for all
+- `e2e_tests.blood`: starts the built app with those fakes, and clicks and reads it from outside. `e2e_search_tests.blood` does the same for search, `e2e_shortcut_tests.blood` for the keys, `e2e_choices_tests.blood` for the choices, `e2e_guest_tests.blood` for the names of guests, `e2e_whats_new_tests.blood` for what is new, `e2e_background_tests.blood` for reminders, the menu bar and the closed window. `e2e_driver_tests.blood` has the fake Google and the clicks for all
 - `scripts/rules.blood`: fails on comments, long files and colors outside `theme.blood`
 - `scripts/contrast.blood`: fails on text and icons that are hard to read on their background, in dark or light. New pairs go in its list
 - `scripts/toolchain`: installs the pinned Blood for CI. A new version needs its hashes there

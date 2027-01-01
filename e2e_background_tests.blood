@@ -15,7 +15,7 @@ priv fn quiet_app(now: str, events: Vec<str>) -> App needs { std.sys.Host } fail
     a.account("ana", PLAIN_WORK)
     a.events("ana /work/", events)
     a.write("allowed", "yes")
-    a.write("background.json", "{\"reminders\":true}")
+    a.write("settings.json", "{\"reminders\":true}")
     a
 }
 
@@ -165,7 +165,7 @@ test "without permission nothing is posted and all else works, and macOS is only
     provide { std.sys.Host } {
         let a = quiet_app("10:50", [on_the_sixth("Sync", "11:00", "12:00", USUAL)])?
         a.write("allowed", "")
-        a.write("background.json", "{\"asked\":true}")
+        a.write("settings.json", "")
         a.write("answer", "no")
         a.start()
         a.posts([], "before the switch")
@@ -173,6 +173,7 @@ test "without permission nothing is posted and all else works, and macOS is only
         a.gives("bar", "Sync in 10 min")
         a.tell("command ,")
         a.tell("Reminders")
+        a.tell("Show reminders")
         a.gives("asked", "yes")
         a.sees("macOS does not let Dcalendar show reminders.")
         a.tell("Open System Settings")
@@ -287,9 +288,7 @@ test "closing the window keeps the app, the Dock brings it back on today, and Qu
         a.sees("Sync, 11:00–12:00")
         a.must(!a.shows("Close settings"), "Settings closed with the window")
         a.write("keychain", "held")
-        a.tell("command ,")
         a.tell("Home")
-        a.tell("escape")
         a.close_window()
         a.tell("quit the app")
         a.write("keychain", "")
@@ -349,24 +348,26 @@ test "a start at login opens no window, and the switches are kept" {
         a.sees("Sync, 11:00–12:00")
         a.must(a.read("login-item") == "", "nothing was registered")
         a.tell("command ,")
+        a.tell("General")
         a.write("login-answer", "waits")
-        a.tell("Open calendar")
+        a.tell("Open calendar at system startup")
         a.gives("login-item", "waits")
         a.sees("macOS waits for your OK to open Dcalendar.")
         a.tell("Open System Settings")
         a.gives("system-settings", "login")
-        a.tell("Open calendar")
+        a.tell("Open calendar at system startup")
         a.gives("login-item", "off")
+        a.tell("Reminders")
         a.tell("Next event in the menu bar")
         a.gives("bar", "hidden")
-        a.tell("Reminders")
-        a.gives("background.json", "\"reminders\":false")
+        a.tell("Show reminders")
+        a.gives("settings.json", "\"reminders\":false")
         a.gives("awake", "no")
         a.write("launch", "")
         a.restart()
         a.sees("Sync, 11:00–12:00")
         a.beat()
-        a.must(a.read("bar") == "hidden" && a.read("background.json").contains("\"bar\":false"), "the switches are kept")
+        a.must(a.read("bar") == "hidden" && a.read("settings.json").contains("\"menu_bar\":false"), "the switches are kept")
         a.done()
     }
 }
@@ -417,7 +418,7 @@ test "a reminder days before also comes after the month was open" {
 test "a start before the internet is there loses no reminder that came due while the Mac was off" {
     provide { std.sys.Host } {
         let a = quiet_app("08:30", [someday("Dentist", "07", "08:00", "09:00", pops("1440"))])?
-        a.write("background.json", "{\"reminders\":true,\"last\":${(std.time.days_from_civil(std.time.Date { year: 2027, month: 1, day: 5 }) * 1440 + 1020)}}")
+        a.write("background.json", "{\"last\":${(std.time.days_from_civil(std.time.Date { year: 2027, month: 1, day: 5 }) * 1440 + 1020)}}")
         a.write("launch", "login")
         a.google_down()
         a.start()
@@ -483,6 +484,7 @@ test "the Dock icon changes nothing in an open window" {
         a.must(a.shows("Close search"), "search stays open")
         a.tell("escape")
         a.tell("command ,")
+        a.tell("Account ana@example.com")
         a.tell("Remove ana@example.com")
         a.sees("Undo")
         a.happens("open")
@@ -558,16 +560,16 @@ test "one broken calendar neither stops today nor makes Dcalendar ask every minu
 test "a damaged file neither stops reminders nor is overwritten before that is clear" {
     provide { std.sys.Host } {
         let a = quiet_app("10:20", [on_the_sixth("Sync", "11:00", "12:00", USUAL)])?
-        a.write("background.json", "{\"reminders\":true,\"bar\":tr")
+        a.write("settings.json", "{\"reminders\":true,\"months\":tw")
         a.write("allowed", "")
         a.start()
         a.sees("Sync, 11:00–12:00")
         a.beat()
-        a.must(a.read("background.json") == "{\"reminders\":true,\"bar\":tr", "not overwritten")
+        a.must(a.read("settings.json") == "{\"reminders\":true,\"months\":tw", "not overwritten")
         a.write("allowed", "yes")
         a.at("10:50")
         a.posts(["Sync"], "macOS still allows reminders")
-        a.gives("background.json", "\"reminders\":true")
+        a.gives("settings.json", "\"reminders\":true")
         a.done()
     }
 }
@@ -595,7 +597,7 @@ test "an event made in Dcalendar reminds without another load, and only once" {
         a.on("refresh_token=ana", 200, "{\"access_token\":\"ana\",\"expires_in\":3600,\"scope\":\"${SCOPE_CALENDARS} ${SCOPE_EVENTS}\"}")
         a.on("POST /calendars/work/events?sendUpdates=none", 200, stored("x", "Coffee", "one", "confirmed"))
         a.write("allowed", "yes")
-        a.write("background.json", "{\"reminders\":true}")
+        a.write("settings.json", "{\"reminders\":true}")
         a.signed_in_as(["ana"])
         a.start()
         a.sees("Work")
@@ -636,7 +638,7 @@ test "an event deleted in Dcalendar does not remind, and its message goes away" 
         a.events("ana /work/", [old, old.replace("\"x\"", "\"y\"").replace("Coffee", "Tea").replace("T10:30", "T10:40")])
         a.on("PATCH cancelled if-match:one", 200, stored("x", "Coffee", "two", "cancelled"))
         a.write("allowed", "yes")
-        a.write("background.json", "{\"reminders\":true}")
+        a.write("settings.json", "{\"reminders\":true}")
         a.signed_in_as(["ana"])
         a.start()
         a.posts(["Coffee"], "20 minutes before")
@@ -686,6 +688,7 @@ test "Dcalendar offers reminders once, after what is new, and says what macOS an
         for (allowed, click, line) in [("yes", "Turn on", "Reminders are on."), ("no", "Turn on", "macOS blocks reminders from Dcalendar."), ("yes", "Not now", "You can turn on reminders in Settings.")] {
             let a = quiet_app("10:50", [on_the_sixth("Sync", "11:00", "12:00", USUAL)])?
             a.write("background.json", "")
+            a.write("settings.json", "")
             a.write("allowed", "")
             a.write("answer", "")
             a.start()

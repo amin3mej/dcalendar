@@ -105,8 +105,19 @@ priv fn Open.shows(o: Open, id: ui.Id) -> bool { o.scene.rect_of(id) is .Some(_)
 priv fn Open.comma(mut o: Open) { o.send(.Key { key: .Char { ch: ',' }, mods: ui.Mods { cmd: true } }) }
 priv fn overlay() -> ui.Id { ui.key("root").child("settings") }
 priv fn sheet() -> ui.Id { overlay().child("center").child("sheet") }
-priv fn card_of(i: u64) -> ui.Id { sheet().child("list").child("all").index(i) }
-priv fn remove_of(i: u64) -> ui.Id { card_of(i).child("head").child("remove") }
+priv fn rows() -> ui.Id { sheet().child("both").child("side").child("all") }
+priv fn page() -> ui.Id { sheet().child("both").child("page") }
+priv fn row_of(i: u64) -> ui.Id { rows().child("account${i}") }
+
+priv fn Open.remove(mut o: Open, i: u64) {
+    o.click(row_of(i))
+    o.click(page().child("head").child("remove"))
+}
+
+priv fn Open.pick(mut o: Open, i: u64, cal: u64) {
+    o.click(row_of(i))
+    o.click(page().child("calendars").child("all").index(cal))
+}
 priv fn notice_button() -> ui.Id { overlay().child("notice").child("bar").child("button") }
 
 priv fn two_accounts() -> State {
@@ -126,7 +137,7 @@ test "Settings opens with Command-comma, and closes in every promised way" {
     let o = open(two_accounts())
     o.comma()
     assert o.shows(sheet())
-    o.click(sheet().child("top").child("close"))
+    o.click(page().child("top").child("close"))
     assert !o.shows(sheet())
     o.comma()
     assert o.shows(sheet())
@@ -136,7 +147,7 @@ test "Settings opens with Command-comma, and closes in every promised way" {
     o.press(.Escape)
     assert !o.shows(sheet())
     o.comma()
-    o.click(sheet().child("top").child("t"))
+    o.click(page().child("top").child("t"))
     assert o.shows(sheet())
     o.click_at(20.0, 500.0)
     assert !o.shows(sheet())
@@ -169,7 +180,7 @@ test "a calendar hidden in Settings stays hidden after a reload, a restart and a
         o.show()
         o.comma()
         assert o.s.accounts[0].login.refresh == "1" && o.s.accounts[0].calendars[1].shown
-        o.click(card_of(0).index(1))
+        o.pick(0, 1)
         o.store()
         arrived(mut o.s, o.s.accounts[0].id, o.s.first(), 0, all_shown(loaded, 0))
         assert !o.s.accounts[0].calendars[1].shown
@@ -179,7 +190,7 @@ test "a calendar hidden in Settings stays hidden after a reload, a restart and a
         p.show()
         assert p.emails() == ["a@example.com", "b@example.com"] && p.s.accounts[0].calendars[0].shown && !p.s.accounts[0].calendars[1].shown
         p.comma()
-        p.click(sheet().child("accounts").child("add"))
+        p.click(add())
         signed_in(mut p.s, p.s.attempt, .Ok(Login { email: "a@example.com", refresh: "new" }))
         p.store()
 
@@ -188,7 +199,7 @@ test "a calendar hidden in Settings stays hidden after a reload, a restart and a
         q.show()
         assert q.s.accounts.len() == 2 && q.s.accounts[0].login.refresh == "new" && !q.s.accounts[0].calendars[1].shown
         q.comma()
-        q.click(card_of(0).index(1))
+        q.pick(0, 1)
         assert q.s.accounts[0].calendars[1].shown
     }
 }
@@ -199,7 +210,7 @@ test "a removal that was not saved says so, can be saved again, and can still be
         let o = launch()
         o.comma()
         Drawer.break_saves(true)
-        o.click(remove_of(0))
+        o.remove(0)
         o.store()
         assert launch().emails() == ["a@example.com", "b@example.com"]
         Drawer.break_saves(false)
@@ -218,14 +229,14 @@ test "saved logins that cannot be read stay untouched until the owner starts aga
         Drawer.put(damaged)
         let o = launch()
         o.comma()
-        o.click(sheet().child("accounts").child("add"))
+        o.click(add())
         signed_in(mut o.s, o.s.attempt, .Ok(Login { email: "c@example.com", refresh: "3" }))
         o.store()
         assert Drawer.text() == damaged && o.shows(notice_button())
         o.click(notice_button())
         o.store()
         assert Drawer.text() == damaged && launch().s.keys is .Unreadable
-        o.click(sheet().child("accounts").child("add"))
+        o.click(add())
         signed_in(mut o.s, o.s.attempt, .Ok(Login { email: "c@example.com", refresh: "3" }))
         o.store()
         assert launch().emails() == ["c@example.com"]
@@ -237,9 +248,9 @@ test "a second click on Add account during a sign-in does not take away Undo" {
         Drawer.put(TWO)
         let o = launch()
         o.comma()
-        o.click(sheet().child("accounts").child("add"))
-        o.click(remove_of(0))
-        o.click(sheet().child("accounts").child("add"))
+        o.click(add())
+        o.remove(0)
+        o.click(add())
         o.click(notice_button())
         assert o.s.sign_in is .Idle && o.shows(notice_button())
         o.click(notice_button())
@@ -252,14 +263,14 @@ test "Undo brings back every removed account in its place, also after a late ans
     let o = open(two_accounts())
     o.s.loading = true
     o.comma()
-    o.click(remove_of(0))
+    o.remove(0)
     assert o.s.accounts.len() == 1 && o.shows(notice_button())
     arrived(mut o.s, 1, o.s.first(), 100, .Err(.SignedOut))
-    o.click(remove_of(0))
-    assert o.s.accounts.len() == 0 && !o.shows(card_of(0))
+    o.remove(0)
+    assert o.s.accounts.len() == 0 && !o.shows(row_of(0))
     o.click(notice_button())
     o.click(notice_button())
-    assert o.shows(sheet()) && o.shows(card_of(1)) && !o.shows(notice_button())
+    assert o.shows(sheet()) && o.shows(row_of(1)) && !o.shows(notice_button())
     assert o.s.accounts[0].login.email == "sample@example.com" && o.s.accounts[1].login.email == "second@example.com"
     assert o.s.accounts[0].problem is .None && next_load(o.s, 101) == .Some(0)
     assert o.s.asks.len() == 4
@@ -268,24 +279,24 @@ test "Undo brings back every removed account in its place, also after a late ans
 test "signing in again to a removed account does not leave an Undo that would add it twice" {
     let o = open(two_accounts())
     o.comma()
-    o.click(sheet().child("accounts").child("add"))
-    o.click(remove_of(1))
+    o.click(add())
+    o.remove(1)
     signed_in(mut o.s, o.s.attempt, .Ok(Login { email: "second@example.com", refresh: "new" }))
     o.show()
-    assert o.s.accounts.len() == 2 && o.shows(card_of(1)) && !(notice(o.s) is .Some(n) && n.2 == .Undo)
+    assert o.s.accounts.len() == 2 && o.shows(row_of(1)) && !(notice(o.s) is .Some(n) && n.2 == .Undo)
 }
 
 test "the buttons of the notice work while Settings is open, and its text does not close Settings" {
     let o = open(two_accounts())
     o.comma()
-    o.click(remove_of(1))
+    o.remove(1)
     o.click(overlay().child("notice").child("bar").child("words"))
     assert o.shows(sheet())
     o.click(notice_button())
     assert o.s.accounts.len() == 2
-    o.click(sheet().child("accounts").child("add"))
+    o.click(add())
     assert o.s.sign_in is .Waiting
-    o.click(remove_of(1))
+    o.remove(1)
     o.click(notice_button())
     assert o.s.sign_in is .Idle && o.s.accounts.len() == 1
     o.click(notice_button())
@@ -302,22 +313,19 @@ test "at the smallest window, Settings and the toolbar fit, and the last switch 
     let .Some(panel) = o.scene.rect_of(sheet()) else { assert false; return }
     let .Some(bar) = o.scene.rect_of(overlay().child("notice").child("bar")) else { assert false; return }
     assert panel.y >= 0.0 && panel.y + panel.h <= bar.y
-    let .Some(list) = o.scene.rect_of(sheet().child("list")) else { assert false; return }
+    o.click(row_of(5))
+    let .Some(list) = o.scene.rect_of(page().child("calendars")) else { assert false; return }
+    let .Some(last) = o.scene.rect_of(page().child("calendars").child("all").index(15)) else { assert false; return }
+    assert last.y > list.y + list.h
     o.send(.Wheel { x: list.x + 20.0, y: list.y + 20.0, dy: 5000.0 })
-    let login = sheet().child("list").child("all").child("startup").child("card").child("login")
-    let .Some(last) = o.scene.rect_of(login) else { assert false; return }
-    assert last.y >= list.y && last.y + last.h <= list.y + list.h
-    o.click(login)
-    assert o.s.back.todo.len() == 1
-    o.send(.Wheel { x: list.x + 20.0, y: list.y + 20.0, dy: 0.0 - background_height(o.s) })
-    o.click(card_of(5).index(7))
-    assert !o.s.accounts[5].calendars[7].shown && o.shows(sheet())
+    o.pick(5, 15)
+    assert !o.s.accounts[5].calendars[15].shown && o.shows(sheet())
 }
 
 test "Settings without an account offers to add one" {
     let o = open(scene("settings-empty"))
-    assert o.shows(sheet().child("none")) && !o.shows(card_of(0))
-    o.click(sheet().child("accounts").child("add"))
+    assert o.shows(page().child("first")) && !o.shows(row_of(0))
+    o.click(add())
     assert o.s.sign_in is .Waiting
 }
 
@@ -447,8 +455,8 @@ priv fn stops(link: str) -> bool needs { std.sys.Net, std.sys.Clock } {
     false
 }
 
-priv fn copy() -> ui.Id { sheet().child("accounts").child("copy") }
-priv fn add() -> ui.Id { sheet().child("accounts").child("add") }
+priv fn copy() -> ui.Id { rows().child("more").child("copy") }
+priv fn add() -> ui.Id { rows().child("more").child("add") }
 
 test "a copied link signs in from any browser on this Mac, asks for the same as Add account, and works once" {
     provide { std.sys.Net.Live, std.sys.Random.Live, std.sys.Clock.Live, std.tasks.PoolTasks, std.sys.MemFs, ui.desktop.Host.Memory, MemoryDrawer, FakeSafe, MemoryPasteboard, FakeClipboard(true), http.Client.Stub(http.ClientStubConfig.empty()) } {
@@ -591,7 +599,7 @@ test "Remove while a link waits keeps the link, and Undo stays after another cop
             o.click(copy())
             o.waits_for(c, WAITING)
             let first = Pasteboard.text()
-            o.click(remove_of(1))
+            o.remove(1)
             o.pump(c)
             assert o.says(WAITING) && browser(first, "0&code=x").contains("404 Not Found")
             o.click(copy())

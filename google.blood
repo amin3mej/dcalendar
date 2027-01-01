@@ -28,6 +28,7 @@ pub struct Event {
     link: str = "", kind: Kind = .Plain
     all_day: bool = false
     id: str = "", place: str = "", notes: str = "", guests: Vec<Guest> = [], series: str = ""
+    declined: bool = false
     etag: str = "", simple: bool = false, creator: str = ""
     uid: str = "", alerts: Vec<i64> = [], default_alerts: bool = false, dated: bool = false, at: i64 = 0, until: i64 = 0
 }
@@ -255,7 +256,6 @@ priv fn minute_of(text: str, first: i64) -> i64 needs { std.sys.Clock } fails { 
 
 priv fn event_of(item: EventItem, cal: u64, first: i64, simple: bool = false) -> Option<Event> needs { std.sys.Clock } {
     if item.status == "cancelled" || item.event_type == "workingLocation" { return .None }
-    for a in item.attendees { if a.me && a.response_status == "declined" { return .None } }
     let whole = item.start.date != ""
     let at: i64 = 0
     let until: i64 = 0
@@ -280,6 +280,7 @@ priv fn event_of(item: EventItem, cal: u64, first: i64, simple: bool = false) ->
         all_day: whole || to - from >= 1440
         id: item.id.clone(), place: item.location.trim(), notes: plain(item.description)
         guests: item.attendees.filter({ a => !a.resource }).map({ a => guest_of(a) }), series: item.recurring_event_id.clone()
+        declined: item.attendees.any({ a => a.me && a.response_status == "declined" })
         etag: item.etag.clone(), creator: item.creator.email.clone()
         simple
         uid: item.uid.clone(), alerts: pop_ups(item.reminders.overrides), default_alerts: item.reminders.use_default && !whole, dated: whole, at, until

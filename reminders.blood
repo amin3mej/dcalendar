@@ -45,7 +45,7 @@ pub fn coming(s: State, now_s: i64) -> Vec<Coming> needs { std.sys.Clock } {
             let .Some(events) = a.soon.get_view(monday) else { continue }
             for e in events {
                 let c = a.calendars[e.cal]
-                if !c.shown || (!e.dated && e.at == 0) { continue }
+                if !c.shown || e.declined || (!e.dated && e.at == 0) { continue }
                 let first = monday + e.day
                 let days = std.num.max((e.end - e.start) / 1440, 1)
                 let (at, until) = if e.dated { (seconds(first, 0) / 60, seconds(first + days, 0) / 60) } else { (e.at, std.num.max(e.until, e.at)) }
@@ -105,7 +105,7 @@ priv fn reminder_text(s: State, c: Coming, now: i64) -> str {
 }
 
 pub fn remind(mut s: State, all: Vec<Coming>, now_s: i64) needs { Mac } {
-    if !s.back.reminders || s.back.allowed != ALLOWED { return }
+    if !s.choices.reminders || s.back.allowed != ALLOWED { return }
     let now = now_s / 60
     let due_now: Vec<Coming> = []
     for c in all {

@@ -133,6 +133,7 @@ pub fn Player.account(mut p: Player) needs { ui.WindowHost, std.test.Asserts } {
     p.told("account")
     if p.d.s.accounts.len() == 1 {
         p.d.comma()
+        p.click("Account me@example.com")
         p.click("Remove me@example.com")
         if p.roll(2) == 0 { p.click("Undo") }
         p.d.type_key(ui.engine.HOST_KEY_ESCAPE)

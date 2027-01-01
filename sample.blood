@@ -40,7 +40,7 @@ pub fn sample() -> State {
         Calendar { id: "personal", name: "Personal", color: 0x5AC1A6, writable: true },
         Calendar { id: "family", name: "Family", color: 0xFFAD5C, writable: true },
     ]
-    let s = State { sample: true, today: std.time.Date { year: 2027, month: 1, day: 6 }, now_min: 620, zone: "CET", back: Background { reminders: true, allowed: ALLOWED } }
+    let s = State { sample: true, today: std.time.Date { year: 2027, month: 1, day: 6 }, now_min: 620, zone: "CET", choices: Choices { reminders: true }, back: Background { allowed: ALLOWED } }
     let a = Account { id: 1, login: Login { email: "sample@example.com", refresh: "" }, calendars: calendars.to_vec() }
     a.weeks.insert(s.first(), with_details(EVENTS.to_vec()))
     for (who, name) in [("maya", "Maya Patel"), ("daniel", "Daniel Kim"), ("nora", "Nora de Vries"), ("jo", "Jo Adams")] { a.names.insert("${who}@example.com", Known { name: name.clone(), source: .Own }) }
@@ -52,6 +52,7 @@ pub fn sample() -> State {
 pub fn scene(name: str) -> State {
     if month_scene(name) is .Some(month) { return month.clone() }
     if search_scene(name) is .Some(found) { return found.clone() }
+    if choice_scene(name) is .Some(chosen) { return chosen.clone() }
     if news_scene(name) is .Some(news) { return news.clone() }
     let s = sample()
     match name {
@@ -68,10 +69,11 @@ pub fn scene(name: str) -> State {
         "update-newest" => { s.sample = false; s.version = "0.6.0"; s.checked_ns = 1; return s }
         "ask-reminders" | "reminders-blocked" => {
             s.sample = false
+            s.choices = Choices {}
             s.back = Background { offers: true, line: if name == "ask-reminders" { .Quiet } else { .Blocked } }
             return s
         }
-        "settings-refused" => { s.back.allowed = DENIED; s.settings = true; return s }
+        "settings-refused" | "settings-reminders" => { if name == "settings-refused" { s.back.allowed = DENIED; s.back.login = 2 }; s.settings = true; s.turned = .Reminders; return s }
         "details" => { s.details = .Some(Details { id: id_of(s, "Product sync"), day: 2 }); return s }
         "busy" | "details-long" | "details-all-day" | "panel" | "keys-panel" | "start" | "waiting" | "offline" | "unloaded" | "signed-out" | "settings" | "settings-removed" | "settings-empty" | "settings-many" | "settings-copied" | "settings-nameless" | "unreadable" | "update" | "update-failed" => ()
         _ => return s
@@ -90,18 +92,18 @@ pub fn scene(name: str) -> State {
             b.weeks.insert(first, [])
             b.nameless = name == "settings-nameless"
             if name == "settings-copied" { s.sample = false; s.sign_in = .Waiting; s.way = .Copied }
-            if name == "settings-removed" { s.sample = false; s.removed.push((1, move b)); return s }
+            if name == "settings-removed" { s.sample = false; s.turned = .Account { email: b.login.email.clone() }; s.removed.push((1, move b)); return s }
             s.accounts.push(move b)
         }
         "details-long" => s.details = .Some(Details { id: id_of(s, "Citron"), day: 6 })
         "details-all-day" => s.details = .Some(Details { id: id_of(s, "Conference in Berlin"), day: 0 })
-        "settings-empty" => { s.sample = false; s.accounts.clear(); s.settings = true }
+        "settings-empty" => { s.sample = false; s.accounts.clear(); s.settings = true; s.turned = .Add }
         "settings-many" => {
             s.sample = false
             s.settings = true
             for i in 2..7u64 {
                 let a = Account { id: i, login: Login { email: "a.very.long.address.for.account.number.${i}@department.example.com", refresh: "" } }
-                for j in 0..8u64 { a.calendars.push(Calendar { id: "${j}", name: "Calendar ${j} with a name that is much too long for one line in the settings", color: PLAIN }) }
+                for j in 0..16u64 { a.calendars.push(Calendar { id: "${j}", name: "Calendar ${j} with a name that is much too long for one line in the settings", color: PLAIN }) }
                 a.weeks.insert(first, [])
                 s.accounts.push(move a)
             }

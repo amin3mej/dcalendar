@@ -48,7 +48,7 @@ pub fn next_call(s: State) -> Option<Event> {
     let least = std.i64.MAX
     for e in visible_in(s, s.first() - s.week * 7) {
         let away = std.num.max(e.day * 1440 + e.start - now, now - e.day * 1440 - e.start)
-        if e.link == "" || e.past(now) || part_of(e, s.weekday()) is .None || away >= least { continue }
+        if e.link == "" || e.declined || e.past(now) || part_of(e, s.weekday()) is .None || away >= least { continue }
         least = away
         best = .Some(e.clone())
     }

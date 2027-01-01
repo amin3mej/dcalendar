@@ -46,7 +46,7 @@ priv fn Bar.problems(mut b: Bar, s: State, now_s: i64) needs { std.sys.Clock } {
             .None => ()
         }
     }
-    if s.back.reminders && s.back.allowed == DENIED { b.item("Reminders are blocked…", "", .Blocked) }
+    if s.choices.reminders && s.back.allowed == DENIED { b.item("Reminders are blocked…", "", .Blocked) }
 }
 
 priv fn Coming.place_in_day(c: Coming) -> (bool, i64, i64) { (!c.dated, c.at, c.until) }
