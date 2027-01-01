@@ -61,6 +61,14 @@ priv fn World.answer(mut w: World, req: http.ClientRequest) -> (u16, str) {
         let items = w.rows.filter({ r => r.calendar == calendar && field_of(r.doc, "status") != "cancelled" }).map({ r => r.text() })
         return (200, "{\"items\":[${std.text.join(items, ",")}]}")
     }
+    if req.method is .Post && req.url.contains("/move?") {
+        let to = std.url.query_param(address.query ?? "", "destination") ?? ""
+        let .Some(i) = w.rows.find_index({ r => r.calendar == calendar && r.id == id && field_of(r.doc, "status") != "cancelled" }) else { return (404, "{}") }
+        w.versions += 1
+        w.rows[i].version = w.versions
+        w.rows[i].calendar = to
+        return (200, w.rows[i].text())
+    }
     if req.method is .Post {
         let new = field_of(doc, "id")
         if w.rows.any({ r => r.calendar == calendar && r.id == new }) { return (409, "{}") }

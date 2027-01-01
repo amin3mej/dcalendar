@@ -1,0 +1,129 @@
+namespace dcalendar
+
+pub const GHOST: str = "ghost"
+pub const HELD: str = "held"
+
+@derive(Copy, Eq) pub enum Edge { All, Start, End }
+
+pub struct Hold { from: Change, event: Event, edge: Edge, moved: bool = false, day: u64, before: Option<Details> }
+
+priv fn rounded(minute: i64) -> i64 { std.i64.div_floor(minute + 7, 15) * 15 }
+
+priv fn Hold.to(h: Hold, first: i64, days: i64, minutes: i64) -> Event {
+    let e = h.from.event
+    let (day, start, end) = match h.edge {
+        .Start => (e.day, std.num.clamp(rounded(e.start + minutes), 0, e.end - 15), e.end)
+        .End => (e.day, e.start, std.num.clamp(rounded(e.end + minutes), e.start + 15, std.num.max(e.start + 1425, e.end)))
+        .All => {
+            let day = std.num.clamp(e.day + days, std.num.min(first, e.day), std.num.max(first + 6, e.day))
+            let start = if e.all_day || minutes == 0 { e.start } else { std.num.clamp(rounded(e.start + minutes), 0, 1425) }
+            (day, start, start + e.end - e.start)
+        }
+    }
+    let next = Event { day, start, end, ..e.clone() }
+    if same_times(next, e) { next } else { Event { began: "", ended: "", ..next } }
+}
+
+pub fn hold(mut s: State, key: str, day: u64, edge: Edge, before: Option<Details>) {
+    leave_draft(mut s)
+    let from = own_event(s, key, s.first()) ?? return
+    s.edit.hold = .Some(Hold { from: from.clone(), event: from.event.clone(), edge, day, before: before.clone() })
+}
+
+pub fn drag(mut s: State, kind: ui.DragKind, days: i64, minutes: i64) {
+    let h = s.edit.hold.clone() ?? return
+    if kind is .Cancel { s.edit.hold = .None; return }
+    let moved = h.moved || days != 0 || minutes > 5 || minutes < -5
+    let event = if moved { h.to(s.first(), days, minutes) } else { h.event.clone() }
+    if kind is .Move { s.edit.hold = .Some(Hold { event, moved, ..h }); return }
+    s.edit.hold = .None
+    if !moved {
+        if h.edge is .All { s.details = open_details(h.before, key_of(h.from), h.day) }
+        return
+    }
+    if same_times(event, h.from.event) { return }
+    save_change(mut s, Change { act: .Update, event, old: .Some(h.from.event.clone()), ..h.from.clone() })
+}
+
+priv fn key_of(c: Change) -> str { "${c.email} ${c.calendar} ${c.event.id}" }
+
+pub fn open_details(before: Option<Details>, id: str, day: u64) -> Option<Details> {
+    if before is .Some(d) && d.id == id { .None } else { .Some(Details { id: id.clone(), day }) }
+}
+
+pub fn hands_on(s: State, mut all: Vec<Event>, first: i64) {
+    let (key, next): (str, Option<Event>) = if s.edit.hold is .Some(h) && h.moved { (key_of(h.from), .Some(h.event.clone())) }
+        else if s.edit.draft is .Some(d) && d.old is .Some(old) { (key_of(old), .None) }
+        else { return }
+    for i in 0..all.len() {
+        if all[i].id != key { continue }
+        let e = all[i].clone()
+        match next {
+            .Some(n) => {
+                let now = Event { day: n.day - first, start: n.start, end: n.end, ..e.clone() }
+                if s.edit.hold is .Some(h) && h.edge is .All {
+                    all[i] = Event { id: GHOST, ..e }
+                    if touches(n, first) { all.push(Event { id: HELD, ..now }) }
+                } else { all[i] = now }
+            }
+            .None => if s.edit.draft is .Some(d) && d.old is .Some(old) {
+                if same_times(d.event(), old.event) { let _ = try all.remove(i) } else { all[i] = Event { id: GHOST, ..e } }
+            }
+        }
+        return
+    }
+}
+
+pub fn ghost(e: Event, w: f32, h: f32, mut v: ui.View<Msg>) {
+    let c = ink(e.color ?? PLAIN, true)
+    let title = v.style(font(13.2, ui.FACE_SEMIBOLD, c.time))
+    let time = v.style(font(12.5, ui.FACE_TABULAR_MONO, c.time))
+    let line = ui.canvas.StrokeStyle { width: 1.0, ink: rgb(c.time), dash_period: 6.0, dash_duty: 0.55 }
+    v.stack("card", ui.Box { h: fixed(h) }) { mut v =>
+        v.describe_label("${e.title}, the old place")
+        v.canvas_static("edge", ui.Size { w, h }) { mut g =>
+            let (l, t, r, b) = (0.5f32, 0.5f32, w - 0.5, h - 0.5)
+            g.line(ui.canvas.Pt { x: l, y: t }, ui.canvas.Pt { x: r, y: t }, line)
+            g.line(ui.canvas.Pt { x: r, y: t }, ui.canvas.Pt { x: r, y: b }, line)
+            g.line(ui.canvas.Pt { x: r, y: b }, ui.canvas.Pt { x: l, y: b }, line)
+            g.line(ui.canvas.Pt { x: l, y: b }, ui.canvas.Pt { x: l, y: t }, line)
+        }
+        if h >= 20.0 {
+            v.col("text", ui.Box { gap: 3.0, pad: ui.Insets { left: 12.0, top: if h < 40.0 { 4.0 } else { 7.0 }, right: 8.0, bottom: 0.0 } }) { mut v =>
+                v.text("title", fitted(e.title, 13.2, ui.FACE_SEMIBOLD, w - 20.0, mut v), title)
+                if h >= 40.0 { v.text("time", "${clock(e.start)}–${clock(e.end)}", time) }
+            }
+        }
+    }
+}
+
+pub fn held_event(s: State) -> Option<Event> {
+    let h = s.edit.hold.clone()?
+    if h.moved && !h.event.all_day { .Some(Event { day: h.event.day - s.first(), ..h.event.clone() }) } else { .None }
+}
+
+pub fn near_held(s: State, minute: i64) -> bool {
+    let e = held_event(s) ?? return false
+    [e.start, e.end % 1440].any({ m => m - minute < 18 && minute - m < 18 })
+}
+
+pub fn guides(s: State, day_w: f32, mut v: ui.View<Msg>) {
+    let .Some(e) = held_event(s) else { return }
+    let color = PLAIN
+    for a in s.accounts { for c in a.calendars { if s.edit.hold is .Some(h) && a.login.email == h.from.email && c.id == h.from.calendar { color = e.color ?? c.color } } }
+    let c = ink(color, false)
+    let chip = v.style(ui.Style { radius: 6.0, bg: .Some(rgb(c.fill)) })
+    let words = v.style(font(12.0, ui.FACE_TABULAR_MONO, c.title))
+    let dash = ui.canvas.StrokeStyle { width: 1.0, ink: rgb(c.time), dash_period: 6.0, dash_duty: 0.5 }
+    for (key, minute, day) in [("guide-start", e.start, e.day), ("guide-end", e.end % 1440, e.day + (e.end - 1) / 1440)] {
+        if day < 0 || day > 6 { continue }
+        let at = if minute == 0 && key == "guide-end" { 1440 } else { minute }
+        v.row(key, ui.Box { h: .Hug, align: .Center, pad: ui.Insets { left: 14.0, top: std.num.max(y_of(at) - 9.0, 0.0), right: 0.0, bottom: 0.0 } }) { mut v =>
+            v.row("chip", ui.Box { w: fixed(50.0), h: fixed(18.0), align: .Center, justify: .Center, style: chip }) { mut v => v.text("t", clock(at), words) }
+            v.spacer("g", fixed(3.0), fixed(1.0))
+            let long = day.to_f32() * day_w + GUTTER - 67.0
+            v.canvas_static("dash", ui.Size { w: long, h: 2.0 }) { mut g => g.line(ui.canvas.Pt { x: 0.0, y: 1.0 }, ui.canvas.Pt { x: long, y: 1.0 }, dash) }
+            v.rect("solid", ui.Box { w: fixed(day_w), h: fixed(1.5), style: v.style(ui.Style { bg: .Some(rgb(c.strong)) }) })
+        }
+    }
+}

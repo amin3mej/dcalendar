@@ -88,9 +88,10 @@ pub fn visible_in(s: State, first: i64) -> Vec<Event> {
         let .Some(events) = a.weeks.get_view(first) else { continue }
         for e in events {
             let c = a.calendars[e.cal]
-            if c.shown { out.push(Event { color: .Some(e.color ?? c.color), id: event_key(a, c, e), ..e.clone() }) }
+            if c.shown { out.push(Event { color: .Some(e.color ?? c.color), id: event_key(a, c, e), own: may_change(a, c, e), ..e.clone() }) }
         }
     }
+    hands_on(s, mut out, first)
     if draft_in(s, first) is .Some(e) { out.push(e.clone()) }
     out
 }
@@ -113,7 +114,7 @@ pub fn free_min(s: State, events: Vec<Event>) -> Option<i64> {
     let next: Option<i64> = .None
     for e in events {
         let left = e.day * 1440 + e.start - now
-        if e.id == DRAFT || e.all_day || e.past(now) || left + s.now_min >= 1440 { continue }
+        if e.id == DRAFT || e.id == GHOST || e.id == HELD || e.all_day || e.past(now) || left + s.now_min >= 1440 { continue }
         if left <= 0 { return .None }
         if next is .Some(n) && n <= left { continue }
         next = .Some(left)
@@ -237,6 +238,7 @@ pub fn arrived(mut s: State, id: u64, first: i64, now_s: i64, move got: Result<L
             for events in move later { s.accounts[i].weeks.insert(monday, events); monday += 7 }
         }
     }
+    s.edit.hold = .None
     reapply(mut s)
     if unloaded && s.search is .Some(q) && q.waiting.contains(id) { search_again(mut s) }
 }
@@ -381,7 +383,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Join { link } => s.asks.push(.Open { link })
         .Restart => if s.update is .Ready { version } { s.chosen = version.clone(); cmds.quit() }
         .KeepOld => s.update = .No
-        .Details { id, day } => if !(before is .Some(d) && d.id == id) { s.details = .Some(Details { id, day }) }
+        .Details { id, day } => s.details = open_details(before, id, day)
         .CloseDetails => ()
         .Search => if search is .None { open_search(mut s, mut cmds) }
         .Pick(i) => open_hit(mut s, search, i)

@@ -1,12 +1,12 @@
 namespace dcalendar
 
-@derive(Copy, Eq) pub enum Act { Create, Delete, Restore }
+@derive(Copy, Eq) pub enum Act { Create, Delete, Restore, Update, Move }
 
-pub struct Job { act: Act, login: Login, calendar: str, id: str, etag: str = "", body: str = "" }
+pub struct Job { act: Act, login: Login, calendar: str, id: str, etag: str = "", body: str = "", dest: str = "", planned: bool = false }
 
 pub enum Verdict {
-    Saved { etag: str }
-    Now { event: Event }
+    Saved { etag: str, began: str = "", ended: str = "" }
+    Now { event: Event, calendar: str }
     Gone
     Stale
     Refused { why: str }
@@ -33,7 +33,7 @@ priv fn request(method: http.Method, job: Job, token: str, etag: str, body: str)
     let events = "${API}/calendars/${part(job.calendar)}/events"
     let url = match method {
         .Get => "${events}/${part(job.id)}"
-        .Post => "${events}?sendUpdates=none"
+        .Post => if job.act is .Move { "${events}/${part(job.id)}/move?destination=${part(job.dest)}&sendUpdates=none" } else { "${events}?sendUpdates=none" }
         _ => "${events}/${part(job.id)}?sendUpdates=none"
     }
     if method is .Patch && etag == "" { return .Status { code: 412 } }
@@ -73,7 +73,26 @@ priv fn read_after(job: Job, token: str, lost: Option<Problem>) -> Verdict needs
     }
     if job.etag != "" && item.etag == job.etag { return unsure }
     if item.status == "cancelled" { return .Gone }
-    if absolute(item) is .Some(event) { .Now { event } } else { .Stale }
+    if absolute(item) is .Some(event) { .Now { event, calendar: job.calendar.clone() } } else { .Stale }
+}
+
+priv fn read_after_move(job: Job, token: str, lost: Option<Problem>) -> Verdict needs { http.Client, std.sys.Clock } {
+    let there = read_after(Job { calendar: job.dest.clone(), etag: "", ..job.clone() }, token, lost)
+    if there is .Gone { read_after(job, token, lost) } else { there }
+}
+
+priv fn move_event(job: Job, token: str) -> Verdict needs { http.Client, std.sys.Clock } fails { Problem } {
+    let seen = match request(.Get, job, token, "", "")? {
+        .Ok { item } => item.status != "cancelled" && item.etag != "" && item.etag == job.etag
+        .Status { code } => if code == 404 || code == 410 { false } else { return .Refused { why: why(refused(code)) } }
+        .Lost { p } => return .Refused { why: why(p) }
+    }
+    if !seen { return read_after_move(job, token, .None) }
+    match request(.Post, job, token, job.etag, "")? {
+        .Ok { item } => if item.etag != "" { .Saved { etag: item.etag.clone() } } else { read_after_move(job, token, .Some(.Google { why: UNREADABLE })) }
+        .Status { code } => if code == 404 || code == 410 || code == 412 { read_after_move(job, token, .None) } else { .Refused { why: why(refused(code)) } }
+        .Lost { p } => read_after_move(job, token, .Some(p.clone()))
+    }
 }
 
 priv fn send(job: Job, token: Token) -> Verdict needs { http.Client, std.sys.Clock } fails { Problem } {
@@ -81,11 +100,13 @@ priv fn send(job: Job, token: Token) -> Verdict needs { http.Client, std.sys.Clo
     let heard = match job.act {
         .Create => request(.Post, job, token.value, "", job.body)?
         .Delete => request(.Patch, job, token.value, job.etag, r#"{"status":"cancelled"}"#)?
-        .Restore => request(.Patch, job, token.value, job.etag, r#"{"status":"confirmed"}"#)?
+        .Restore => request(.Patch, job, token.value, job.etag, if job.planned { r#"{"status":"tentative"}"# } else { r#"{"status":"confirmed"}"# })?
+        .Update => request(.Patch, job, token.value, job.etag, job.body)?
+        .Move => return move_event(job, token.value)?
     }
-    let want = if job.act is .Delete { "cancelled" } else { "confirmed" }
+    let want = if job.act is .Delete { "cancelled" } else if job.planned { "tentative" } else { "confirmed" }
     match heard {
-        .Ok { item } => if item.etag != "" && item.status == want { .Saved { etag: item.etag.clone() } } else { read_after(job, token.value, .Some(.Google { why: UNREADABLE })) }
+        .Ok { item } => if item.etag != "" && item.status == want { .Saved { etag: item.etag.clone(), began: if item.start.date != "" { item.start.date.clone() } else { item.start.date_time.clone() }, ended: if item.end.date != "" { item.end.date.clone() } else { item.end.date_time.clone() } } } else { read_after(job, token.value, .Some(.Google { why: UNREADABLE })) }
         .Status { code } => if code == 412 || code == 409 || (code == 410 && !(job.act is .Create)) { read_after(job, token.value, .None) } else { .Refused { why: why(refused(code)) } }
         .Lost { p } => read_after(job, token.value, .Some(p.clone()))
     }
