@@ -144,6 +144,10 @@ pub fn from_outside(mut r: ui.app.Runner<ui.app.Main, Msg>, mut o: Outside) need
     if order == "smallest window" { let _ = ui.WindowHost.post_event(host, 2, 0, 1180 * 16, 480 * 16) }
     else if order == "come to the front" { let _ = ui.WindowHost.post_event(host, ui.engine.EV_FOCUS.to_u64(), 0, 0, 0) }
     else if order == "go behind another app" { let _ = ui.WindowHost.post_event(host, ui.engine.EV_BLUR.to_u64(), 0, 0, 0) }
+    else if order == "scroll down" || order == "scroll up" {
+        let _ = ui.WindowHost.post_event(host, ui.engine.EV_MOVE.to_u64(), 0, 600 * 16, 400 * 16)
+        let _ = ui.WindowHost.post_event(host, ui.engine.EV_SCROLL.to_u64(), 0, 0, if order == "scroll up" { 6400 } else { -6400 })
+    }
     else if keys.len() > 0 { for key in keys { let _ = ui.WindowHost.post_event(host, 7, mods, key.to_i64(), 0) } }
     else {
         let i = all.find_index({ n => n.name == order && n.w > 0.0 }) ?? return

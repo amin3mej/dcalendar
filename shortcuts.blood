@@ -5,6 +5,7 @@ priv const KEY_DROP: f32 = 21.25
 priv const NUMBERS: u64 = 9
 
 pub const JOIN_KEY: str = "⌘J"
+priv const ONCE_NS: u64 = 2_000_000_000
 
 pub fn State.free(s: State) -> bool { s.details is .None && s.search is .None && !s.settings }
 
@@ -13,16 +14,14 @@ pub fn State.shows_keys(s: State) -> bool { s.command && s.free() }
 pub fn shortcuts(s: State, mut v: ui.View<Msg>) {
     if !s.free() { return }
     let command = ui.Mods { cmd: true }
-    v.key(ui.KeyIn.Char { ch: 'g' }, ui.Mods {}, .Panel)
-    v.key(ui.KeyIn.Char { ch: 't' }, ui.Mods {}, .Today)
+    let letters: [(u32, Msg); 4] = [('g', .Panel), ('t', .Today), ('w', .View(.Week)), ('m', .View(.Month))]
+    for (letter, msg) in letters { for ch in [letter, letter - 32] { v.key(ui.KeyIn.Char { ch }, ui.Mods {}, msg.clone()) } }
     v.key(ui.KeyIn.Left, ui.Mods {}, .Week(-1))
     v.key(ui.KeyIn.Right, ui.Mods {}, .Week(1))
-    v.key(ui.KeyIn.Char { ch: 'w' }, ui.Mods {}, .View(.Week))
-    v.key(ui.KeyIn.Char { ch: 'm' }, ui.Mods {}, .View(.Month))
     v.key(ui.KeyIn.Char { ch: '/' }, ui.Mods {}, .Search)
     v.key(ui.KeyIn.Char { ch: '/' }, ui.Mods { shift: true }, .Search)
     v.key(ui.KeyIn.Char { ch: ',' }, command, .Settings)
-    if next_call(s) is .Some(e) { v.key(ui.KeyIn.Char { ch: 'j' }, command, .Join { link: e.link.clone() }) }
+    if next_call(s) is .Some(e) && e.id == s.call { v.key(ui.KeyIn.Char { ch: 'j' }, command, .JoinOnce { link: e.link.clone() }) }
     for account in 0..s.accounts.len() {
         for cal in 0..s.accounts[account].calendars.len() {
             let n = calendar_number(s, account, cal)
@@ -53,6 +52,38 @@ pub fn next_call(s: State) -> Option<Event> {
         best = .Some(e.clone())
     }
     best
+}
+
+pub fn see_call(scene: ui.Scene<Msg>, mut s: State) -> bool {
+    let call = if next_call(s) is .Some(e) && in_sight(scene, s, e) { e.id.clone() } else { "" }
+    if call == s.call { return false }
+    s.call = call
+    true
+}
+
+priv fn in_sight(scene: ui.Scene<Msg>, s: State, e: Event) -> bool {
+    let day = std.time.days_from_civil(s.today) - s.span().0
+    if day < 0 || day >= s.span().1 * 7 { return false }
+    if s.view is .Month {
+        let .Some(ix) = visible_in(s, s.span().0 + day / 7 * 7).find_index({ o => o.id == e.id }) else { return false }
+        return scene.rect_of(month_event_id(e, ix, day.to_u64()).child(e.id)) is .Some(_)
+    }
+    let .Some(place) = scene.rect_of(grid_id().child("day").child("events").index(day.to_u64()).child("call").child(e.id)) else { return false }
+    let .Some(grid) = scene.rect_of(grid_id()) else { return false }
+    let middle = place.y + KEY_H / 2.0
+    middle > grid.y && middle < grid.y + grid.h
+}
+
+pub fn join_once(mut s: State, now_ns: u64) {
+    let link = std.mem.take(mut s.pressed)
+    if link == "" { return }
+    let again = link == s.joined && now_ns - s.joined_ns < ONCE_NS
+    s.joined = link.clone()
+    s.joined_ns = now_ns
+    if again { return }
+    s.unopened = ""
+    s.removed.clear()
+    s.asks.push(.Open { link })
 }
 
 pub fn key_width(text: str, mut v: ui.View<Msg>) -> f32 { std.num.max(v.measure_text(text, ui.Font.sized(12.0, ui.FACE_SEMIBOLD)) + 12.0, 27.5) }

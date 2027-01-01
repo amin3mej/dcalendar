@@ -90,6 +90,7 @@ priv fn live(fakes: bool) -> u8 needs { ui.WindowHost, ui.desktop.Host, Look, Co
                     .Found { number, id, got } => found(mut s, number, id, move got)
                 }
             }
+            join_once(mut s, std.sys.Clock.now())
             for ask in std.mem.take(mut s.asks) {
                 let _ = match ask {
                     .SignIn { attempt } => signs.send(attempt).is_ok()
@@ -264,11 +265,12 @@ priv fn scroll(mut r: ui.app.Runner<ui.app.Main, Msg>, mut s: State) {
 }
 
 priv fn follow(mut r: ui.app.Runner<ui.app.Main, Msg>, mut s: State) {
-    if s.details is .None || s.to_morning { return }
+    if s.to_morning { return }
     let .Some(ix) = r.find_slot(ui.app.MAIN) else { return }
     let slot = r.take_slot(ix)
     if move slot is .Some(win) {
-        let moved = follow_event(win.session.scene, mut s)
+        let moved = see_call(win.session.scene, mut s)
+        if follow_event(win.session.scene, mut s) { moved = true }
         r.restore_slot(ix, move win)
         if moved { r.invalidate(ui.app.MAIN) }
     }

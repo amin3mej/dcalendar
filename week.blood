@@ -355,7 +355,7 @@ priv fn grid(s: State, events: Vec<Event>, mut v: ui.View<Msg>) {
                             }
                         }
                         let places = lanes(spans)
-                        let call = if today && s.shows_keys() && next_call(s) is .Some(e) { e.id.clone() } else { "" }
+                        let call = if today && next_call(s) is .Some(e) { e.id.clone() } else { "" }
                         let corner: Option<(f32, f32)> = .None
                         for k in 0..which.len() {
                             let .Some((start, end)) = part_of(events[which[k]], d) else { continue }
@@ -376,7 +376,10 @@ priv fn grid(s: State, events: Vec<Event>, mut v: ui.View<Msg>) {
                         }
                         if today { now_line(s, events, mut v) }
                         if corner is .Some((right, bottom)) {
-                            v.col("call", ui.Box { pad: ui.Insets { left: std.num.max(right - key_width(JOIN_KEY, mut v), 0.0), top: bottom - KEY_H, right: 0.0, bottom: 0.0 } }) { mut v => key_label(JOIN_KEY, mut v) }
+                            v.col("call", ui.Box { pad: ui.Insets { left: std.num.max(right - key_width(JOIN_KEY, mut v), 0.0), top: bottom - KEY_H, right: 0.0, bottom: 0.0 } }) { mut v =>
+                                v.spacer(call, fixed(0.0), fixed(0.0))
+                                if s.shows_keys() && s.call == call { key_label(JOIN_KEY, mut v) }
+                            }
                         }
                     }
                 }
