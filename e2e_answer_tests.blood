@@ -197,7 +197,7 @@ test "one date of a repeated invitation is answered alone, and the line names th
         a.write("now", "2027-01-06T09:40:00Z")
         a.settle()
         a.tell("Answer Yes")
-        a.sees("You answered Yes to “Planning”")
+        a.sees("You answered Yes to “Planning”, only on Wed, Jan 6.")
         a.must(a.patches().all({ k => k.contains("/events/plan?") }) && a.patches().len() == 1, "only this date is answered")
         a.done()
     }
