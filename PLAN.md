@@ -22,6 +22,7 @@ The Mac week view works, light or dark as the Mac is, with real Google calendars
 - Notes are one line in the form. Notes with more lines or with formatting can only be changed in Google Calendar.
 - An event cannot change to another calendar. Google documents no check of the version for that.
 - Dragging works in the week, not in the month. For another week, use Edit.
+- For an event of a day or longer, the form does not show the last day, and a new end time stays on that last day. Drag the edge in the week to make it shorter.
 - While you drag in the grid, it does not scroll by itself.
 - Changing "this and all following" events of a repeated event is left out. Google needs two separate changes for it.
 - Tinted and clear Dock icons show as light or dark. Draw them when the owner uses that style.
