@@ -9,7 +9,7 @@ priv enum News {
     Saved { ok: bool }
 }
 
-priv struct Load { id: u64, login: Login, first: i64 }
+priv struct Load { id: u64, login: Login, first: i64, weeks: i64 }
 
 priv enum KeyJob { Read, Save { logins: Vec<Login> } }
 
@@ -34,6 +34,7 @@ priv fn show(move s: State) -> u8 needs { ui.WindowHost } {
     defer r.close()
     while r.next(mut s, shell, |_, s, mut v| { draw(s, mut v) }, on) {
         s.asks.clear()
+        follow(mut r, mut s)
         scroll(mut r, mut s)
     }
     if r.has_open_error(ui.app.MAIN) { 2 } else { 0 }
@@ -76,6 +77,7 @@ priv fn live() -> u8 needs { ui.WindowHost, ui.desktop.Host, Safe, http.Client, 
                     .Cancel => signs.send(0).is_ok()
                     .ReadKeys => keys.send(.Read).is_ok()
                     .SaveKeys => keys.send(.Save { logins: s.accounts.map({ a => a.login.clone() }) }).is_ok()
+                    .Copy { link } => provide { MacClipboard(r.window_handle(ui.app.MAIN)) } { copy_link(mut s, link) }
                     .Open { link } => {
                         let ok = (try ui.desktop.open_url(link)).is_ok()
                         if !ok { s.unopened = link.clone() }
@@ -86,10 +88,13 @@ priv fn live() -> u8 needs { ui.WindowHost, ui.desktop.Host, Safe, http.Client, 
             tell_time(mut s, mut zone)
             if next_load(s, now_s()) is .Some(i) {
                 s.loading = true
-                s.accounts[i].asked = s.first()
-                let _ = loads.send(Load { id: s.accounts[i].id, login: s.accounts[i].login.clone(), first: s.first() })
+                let (first, weeks) = s.span()
+                s.accounts[i].asked = first
+                s.accounts[i].asked_weeks = weeks
+                let _ = loads.send(Load { id: s.accounts[i].id, login: s.accounts[i].login.clone(), first, weeks })
             }
             r.invalidate(ui.app.MAIN)
+            follow(mut r, mut s)
             scroll(mut r, mut s)
         }
         let failed = r.has_open_error(ui.app.MAIN)
@@ -114,7 +119,7 @@ priv fn load_worker(file: str, loads: std.sync.Channel<Load>, news: std.sync.Cha
     while true {
         let job = loads.recv() catch { std.sync.ChannelClosed {} => return }
         let token = tokens.lookup(job.id) ?? .None
-        let got: Result<Loaded, Problem> = try { .Ok(load(read_client(file)?, job.login, job.first, mut token)?) } catch { p => .Err(p) }
+        let got: Result<Loaded, Problem> = try { .Ok(load(read_client(file)?, job.login, job.first, mut token, job.weeks)?) } catch { p => .Err(p) }
         tokens.insert(job.id, token)
         let _ = news.send(.Loaded { id: job.id, first: job.first, got })
     }
@@ -157,7 +162,7 @@ priv fn read_client(file: str) -> Client needs { std.sys.Fs } fails { Problem } 
 priv fn tell_time(mut s: State, mut zone: Option<(str, i64)>) needs { std.sys.Clock, std.sys.Process, std.sys.Fs } {
     let t = std.sys.Clock.wall()
     let at = std.time.local(t) ?? std.time.utc(t)
-    s.today = at.date
+    s.new_day(at.date)
     s.now_min = at.time.hour.to_i64() * 60 + at.time.minute.to_i64()
     let noon = s.first() * 86400 + 43200
     in_place(mut s, std.sys.Fs.read_link("/etc/localtime") ?? "")
@@ -188,5 +193,16 @@ priv fn scroll(mut r: ui.app.Runner<ui.app.Main, Msg>, mut s: State) {
     if move slot is .Some(win) {
         let _ = win.session.scene.set_host_scroll(grid_id(), MORNING, .Settled, now)
         r.restore_slot(ix, move win)
+    }
+}
+
+priv fn follow(mut r: ui.app.Runner<ui.app.Main, Msg>, mut s: State) {
+    if s.details is .None || s.to_morning { return }
+    let .Some(ix) = r.find_slot(ui.app.MAIN) else { return }
+    let slot = r.take_slot(ix)
+    if move slot is .Some(win) {
+        let moved = follow_event(win.session.scene, mut s)
+        r.restore_slot(ix, move win)
+        if moved { r.invalidate(ui.app.MAIN) }
     }
 }

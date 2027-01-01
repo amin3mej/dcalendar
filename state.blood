@@ -3,12 +3,16 @@ namespace dcalendar
 
 @derive(Eq) pub enum Msg {
     Today, Week(i64), Show { account: u64, cal: u64 }, Panel, Settings, SignIn, Cancel, Reload, Keys, Remove(u64), Undo, Join { link: str }
+    View(View), Day(i64), WeekOf(i64), Mini(i64)
+    Details { id: str, day: u64 }, CloseDetails, Copy { link: str }
     /// Only wakes the main loop.
     Tick
 }
 
+@derive(Copy, Eq) pub enum View { Week, Month }
+
 /// Something `main.blood` has to do outside the window.
-@derive(Eq) pub enum Ask { SignIn { attempt: u64 }, Cancel, ReadKeys, SaveKeys, Open { link: str } }
+@derive(Eq) pub enum Ask { SignIn { attempt: u64 }, Cancel, ReadKeys, SaveKeys, Open { link: str }, Copy { link: str } }
 
 @derive(Eq) pub enum SignIn { Idle, Waiting, Failed { why: str } }
 
@@ -26,7 +30,7 @@ pub struct Account {
     partial: Vec<i64> = []
     problem: Problem = .None
     /// The last week asked for, and when that ended.
-    asked: i64 = 0, asked_s: i64 = 0
+    asked: i64 = 0, asked_s: i64 = 0, asked_weeks: i64 = 1
 }
 
 pub struct State {
@@ -38,9 +42,12 @@ pub struct State {
     zone: str = "", place: str = ""
     /// Weeks from the current one.
     week: i64 = 0
+    view: View = .Week
+    month: i64 = 0, mini: i64 = 0
     accounts: Vec<Account> = []
     /// The list of accounts and calendars at the left.
     panel: bool = false
+    details: Option<Details> = .None
     settings: bool = false
     removed: Vec<(u64, Account)> = []
     sign_in: SignIn = .Idle
@@ -77,17 +84,21 @@ pub fn State.now(s: State) -> i64 { (s.weekday() - s.week * 7) * 1440 + s.now_mi
 pub fn Event.past(e: Event, now: i64) -> bool { e.day * 1440 + e.end <= now }
 
 /// The shown events of the shown week, each with the color to draw.
-pub fn visible(s: State) -> Vec<Event> {
+pub fn visible(s: State) -> Vec<Event> { visible_in(s, s.first()) }
+
+pub fn visible_in(s: State, first: i64) -> Vec<Event> {
     let out: Vec<Event> = []
     for a in s.accounts {
-        let .Some(events) = a.weeks.get_view(s.first()) else { continue }
+        let .Some(events) = a.weeks.get_view(first) else { continue }
         for e in events {
             let c = a.calendars[e.cal]
-            if c.shown { out.push(Event { color: .Some(e.color ?? c.color), ..e.clone() }) }
+            if c.shown { out.push(Event { color: .Some(e.color ?? c.color), id: event_key(a, c, e), ..e.clone() }) }
         }
     }
     out
 }
+
+pub fn event_key(a: Account, c: Calendar, e: Event) -> str { "${a.login.email} ${c.id} ${e.id}" }
 
 /// Month and year of a week. A week across two months names both: "Dec 2026 – Jan" and "2027".
 pub fn heading(first: std.time.Date) -> (str, str) {
@@ -142,19 +153,21 @@ pub fn lanes(spans: Vec<(i64, i64)>) -> Vec<(u64, u64)> {
 }
 
 /// Whether to ask Google again: another week, every 15 minutes, or every minute after a problem.
-pub fn due(a: Account, first: i64, now_s: i64) -> bool {
+pub fn due(a: Account, first: i64, now_s: i64, weeks: i64 = 1) -> bool {
     if a.problem is .SignedOut { return false }
-    a.asked != first || now_s - a.asked_s >= (if a.problem is .None { 900 } else { 60 })
+    !asked_for(a, first, weeks) || now_s - a.asked_s >= (if a.problem is .None { 900 } else { 60 })
 }
 
 /// The account to load next. One that was not asked for this week yet goes first, so an account that keeps failing cannot hold back the others.
 /// shortcut: one account loads at a time, give each its own worker if several accounts make a week feel slow
 pub fn next_load(s: State, now_s: i64) -> Option<u64> {
     if s.loading { return .None }
-    let first = s.first()
-    let new = s.accounts.find_index({ a => a.asked != first && due(a, first, now_s) })
-    if new is .Some(_) { new } else { s.accounts.find_index({ a => due(a, first, now_s) }) }
+    let (first, weeks) = s.span()
+    let new = s.accounts.find_index({ a => !asked_for(a, first, weeks) && due(a, first, now_s, weeks) })
+    if new is .Some(_) { new } else { s.accounts.find_index({ a => due(a, first, now_s, weeks) }) }
 }
+
+priv fn asked_for(a: Account, first: i64, weeks: i64) -> bool { a.asked <= first && first + weeks * 7 <= a.asked + a.asked_weeks * 7 }
 
 priv fn new_id(mut s: State) -> u64 {
     s.ids += 1
@@ -201,7 +214,8 @@ pub fn arrived(mut s: State, id: u64, first: i64, now_s: i64, move got: Result<L
     match move got {
         .Err(p) => s.accounts[i].problem = move p
         .Ok(loaded) => {
-            let Loaded { calendars, events, failed } = move loaded
+            let Loaded { calendars, events, failed, later } = move loaded
+            later.insert(0, move events) catch { std.NotFound {} => return }
             let old = std.mem.take(mut s.accounts[i].calendars)
             let same = calendars.len() == old.len()
             for j in 0..calendars.len() {
@@ -209,19 +223,21 @@ pub fn arrived(mut s: State, id: u64, first: i64, now_s: i64, move got: Result<L
                 if s.accounts[i].login.picks.find_index({ p => p.id == calendars[j].id }) is .Some(at) { calendars[j].shown = s.accounts[i].login.picks[at].shown }
                 if k != .Some(j) { same = false }
             }
-            if s.accounts[i].weeks.get_view(first) is .Some(before) {
+            for w in 0..later.len() {
+                let .Some(before) = s.accounts[i].weeks.get_view(first + w.to_i64() * 7) else { continue }
                 for e in before {
                     let j = calendars.find_index({ c => c.id == old[e.cal].id })
-                    if j is .Some(cal) && failed.contains(cal) { events.push(Event { cal, ..e.clone() }) }
+                    if j is .Some(cal) && failed.contains(cal) { later[w].push(Event { cal, ..e.clone() }) }
                 }
             }
             // Events point at their calendar by position, so a changed list makes the other weeks useless.
             if !same { s.accounts[i].weeks.clear(); s.accounts[i].partial.clear() }
-            s.accounts[i].partial.retain({ w => w != first })
-            if failed.len() > 0 { s.accounts[i].partial.push(first) }
+            s.accounts[i].partial.retain({ w => w < first || w >= first + later.len().to_i64() * 7 })
+            if failed.len() > 0 { for w in 0..later.len() { s.accounts[i].partial.push(first + w.to_i64() * 7) } }
             s.accounts[i].problem = if failed.len() > 0 { .Google { why: "Could not load “${calendars[failed[0]].name}”." } } else { .None }
             s.accounts[i].calendars = move calendars
-            s.accounts[i].weeks.insert(first, move events)
+            let monday = first
+            for events in move later { s.accounts[i].weeks.insert(monday, events); monday += 7 }
         }
     }
 }
@@ -270,9 +286,13 @@ pub fn notice(s: State) -> Option<(str, str, Msg)> {
     }
     if s.accounts.len() == 0 { return .Some(("Your calendars are not connected yet.", "Sign in with Google", .SignIn)) }
     let loading = false
+    let (first, weeks) = s.span()
+    let word = if s.view is .Month { "month" } else { "week" }
     for a in s.accounts {
-        let missing = !a.weeks.contains(s.first())
-        let rest = if missing { "This week is not loaded." } else { "These events may be old." }
+        let gaps = 0i64
+        for w in 0..weeks { if !a.weeks.contains(first + w * 7) { gaps += 1 } }
+        let missing = gaps > 0
+        let rest = if gaps == weeks { "This ${word} is not loaded." } else if missing { "A part of this month is not loaded." } else { "These events may be old." }
         match a.problem {
             .SignedOut => return .Some(("Google signed you out of ${a.login.email}. ${rest}", "Sign in", .SignIn))
             .Offline => return .Some(("No connection to Google. ${rest}", "Try again", .Reload))
@@ -280,16 +300,22 @@ pub fn notice(s: State) -> Option<(str, str, Msg)> {
             .None => if missing { loading = true }
         }
     }
-    if loading { .Some(("Loading this week…", "", .Tick)) } else { .None }
+    if loading { .Some(("Loading this ${word}…", "", .Tick)) } else { .None }
 }
 
 pub fn on(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {
     if msg is .SignIn && (s.sign_in is .Waiting || !(s.keys is .Ready | .Unsaved)) { return }
     if msg != .Tick { s.unopened = "" }
+    let before = s.details.clone()
+    if msg != .Tick { s.details = .None }
     if !(msg is .Tick | .Undo | .Settings | .Cancel | .Keys | .Remove(_)) { s.removed.clear() }
     match move msg {
-        .Today => { s.week = 0; s.to_morning = true }
-        .Week(n) => s.week += n
+        .Today => { s.week = 0; s.month = 0; s.to_morning = true; s.keep_mini() }
+        .Week(n) => s.step(n)
+        .View(view) => s.look_at(view)
+        .Day(day) => s.jump(day)
+        .WeekOf(day) => { s.look_at(.Week); s.jump(day) }
+        .Mini(n) => s.mini += n
         .Show { account, cal } => {
             let shown = !s.accounts[account].calendars[cal].shown
             let id = s.accounts[account].calendars[cal].id.clone()
@@ -299,7 +325,7 @@ pub fn on(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {
             s.asks.push(.SaveKeys)
         }
         .Settings => s.settings = !s.settings
-        .Panel => s.panel = !s.panel
+        .Panel => { s.panel = !s.panel; if s.panel { s.mini = s.shown_month() } }
         .SignIn => {
             s.sign_in = .Waiting
             s.attempt = new_id(mut s)
@@ -325,6 +351,9 @@ pub fn on(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {
             s.asks.push(.SaveKeys)
         }
         .Join { link } => s.asks.push(.Open { link })
+        .Details { id, day } => if !(before is .Some(d) && d.id == id) { s.details = .Some(Details { id, day }) }
+        .CloseDetails => ()
+        .Copy { link } => { s.details = before; s.asks.push(.Copy { link }) }
         .Tick => ()
     }
 }

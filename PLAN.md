@@ -1,19 +1,23 @@
 # Plan
 
 ## Where we are
-The Mac week view works in dark mode with real Google calendars, from more than one account. Settings adds and removes accounts and remembers which calendars you show. Day, Month, search and create are drawn but do nothing yet.
+The Mac week view works in dark mode with real Google calendars, from more than one account. The month view and the mini month work too. Settings adds and removes accounts and remembers which calendars you show. Day, search and create are drawn but do nothing yet.
 
 ## Next
-1. Event details, create, edit, move, Undo.
-2. Month view, mini month, search, all shortcuts, light mode.
+1. Event details, create, edit, move, Undo. Edit also adds "Repeats" and the reminder to the details.
+2. Search, all shortcuts, light mode.
 3. iPhone.
 
 ## Known limits
 - One account loads at a time. Give each its own worker if several accounts make a week feel slow.
 - Every all-day row is shown. Fold them if weeks with many all-day events get in the way.
+- A month day with more events than fit shows how many are left out. A click opens that week. Add a list of the day if that is too slow.
+- Loaded weeks stay in memory until the app quits, with their notes and guests. Keep only the newest ones if the app gets too large after long browsing.
+- Google is asked once for a whole month, with one request for each calendar. Ask for the months before and after in advance if moving feels slow.
 - Tinted and clear Dock icons show as light or dark. Draw them when the owner uses that style.
 - Blood has no function for the name of a time zone, so `date` gives it.
 - Blood has no command to scroll the grid, so the app sets the offset on the open window.
+- Web addresses in the notes of an event are text: they cannot be clicked or copied.
 - Blood only wraps text, so the app shortens a long title itself.
 - Blood keeps its Keychain service off workers, so `keychain.blood` declares the same C functions itself.
 - Blood cannot add an item to the macOS app menu, so Settings has only the gear and Command-comma.

@@ -41,21 +41,23 @@ pub fn pill(v: ui.View<Msg>, pad: f32) -> ui.Style {
 }
 
 priv fn toolbar(s: State, mut v: ui.View<Msg>) {
-    let (months, year) = heading(std.time.civil_from_days(s.first()))
+    let start = month_start(s, s.month)
+    let (months, year) = if s.view is .Month { (std.time.month_long(start.month), "${start.year}") } else { heading(std.time.civil_from_days(s.first())) }
+    let word = if s.view is .Month { "month" } else { "week" }
     let bold = v.style(font(22.0, ui.FACE_BOLD, TEXT))
     let light = v.style(font(22.0, ui.FACE_REGULAR, TEXT_2))
     let medium = v.style(font(13.5, ui.FACE_MEDIUM, TEXT))
     let plain = v.style(font(13.5, ui.FACE_MEDIUM, TEXT_2))
     let nav = v.style(pill(v, 6.0))
     let tap = v.style(ui.Style { corners: .Capsule, hover_bg: .Some(rgb(SELECTED)), pressed_bg: .Some(rgb(SELECTED)) })
-    v.row("toolbar", ui.Box { h: fixed(62.0), align: .Center, pad: ui.Insets { left: 98.0, top: 0.0, right: 18.0, bottom: 0.0 } }) { mut v =>
-        // shortcut: opens the calendar list, the mini month joins it in its own task
-        v.row("mini", ui.Box { w: .Hug, style: tap }) { mut v =>
+    v.row("toolbar", ui.Box { h: fixed(62.0), align: .Center, pad: ui.Insets { left: 92.0, top: 0.0, right: 18.0, bottom: 0.0 } }) { mut v =>
+        let open = v.style(ui.Style { corners: .Circle, bg: .Some(rgb(CONTROL)), hover_bg: .Some(rgb(SELECTED)), pressed_bg: .Some(rgb(SELECTED)) })
+        v.row("mini", ui.Box { w: fixed(34.0), h: fixed(34.0), align: .Center, justify: .Center, style: if s.panel { open } else { tap } }) { mut v =>
             v.on_click(.Panel)
-            v.describe_label("Calendars")
+            v.describe_label("Mini month and calendars")
             symbol(mut v, "i", "calendar", 22.0, 20.0, if s.panel { TEXT } else { TEXT_2 })
         }
-        v.spacer("g1", fixed(16.0), fixed(1.0))
+        v.spacer("g1", fixed(10.0), fixed(1.0))
         v.text("month", months, bold)
         v.spacer("g2", fixed(6.0), fixed(1.0))
         v.text("year", year, light)
@@ -63,7 +65,7 @@ priv fn toolbar(s: State, mut v: ui.View<Msg>) {
         v.row("nav", ui.Box { w: .Hug, h: fixed(34.0), align: .Center, style: nav }) { mut v =>
             v.row("prev", ui.Box { w: fixed(24.0), h: fixed(26.0), align: .Center, justify: .Center, style: tap }) { mut v =>
                 v.on_click(.Week(-1))
-                v.describe_label("Previous week")
+                v.describe_label("Previous ${word}")
                 symbol(mut v, "i", "chevron.left", 14.0, 12.0, TEXT)
             }
             v.row("today", ui.Box { w: fixed(50.0), h: fixed(26.0), align: .Center, justify: .Center, style: tap }) { mut v =>
@@ -72,20 +74,24 @@ priv fn toolbar(s: State, mut v: ui.View<Msg>) {
             }
             v.row("next", ui.Box { w: fixed(24.0), h: fixed(26.0), align: .Center, justify: .Center, style: tap }) { mut v =>
                 v.on_click(.Week(1))
-                v.describe_label("Next week")
+                v.describe_label("Next ${word}")
                 symbol(mut v, "i", "chevron.right", 14.0, 12.0, TEXT)
             }
         }
         v.space()
         if fits(s, mut v) { calendars(s, 0, 400.0, mut v) }
         v.space()
-        // shortcut: Day, Month, search and create are drawn but do nothing, wire each when its screen is built
         let track = v.style(ui.Style { corners: .Capsule, bg: .Some(rgb(TRACK)), pad: ui.Insets.all(3.0) })
         let chosen = v.style(ui.Style { corners: .Capsule, bg: .Some(rgb(SELECTED)) })
         v.row("views", ui.Box { w: .Hug, h: fixed(34.0), align: .Center, style: track }) { mut v =>
             v.row("day", ui.Box { w: fixed(60.0), h: .Fill, align: .Center, justify: .Center }) { mut v => v.text("t", "Day", plain) }
-            v.row("week", ui.Box { w: fixed(64.0), h: .Fill, align: .Center, justify: .Center, style: chosen }) { mut v => v.text("t", "Week", medium) }
-            v.row("month", ui.Box { w: fixed(69.0), h: .Fill, align: .Center, justify: .Center }) { mut v => v.text("t", "Month", plain) }
+            for (key, name, view, w) in [("week", "Week", View.Week, 64.0f32), ("month", "Month", View.Month, 69.0f32)] {
+                v.row(key, ui.Box { w: fixed(w), h: .Fill, align: .Center, justify: .Center, style: if s.view == view { chosen } else { ui.StyleId.none() } }) { mut v =>
+                    v.on_click(.View(view))
+                    v.describe_radio(s.view == view)
+                    v.text("t", name, if s.view == view { medium } else { plain })
+                }
+            }
         }
         v.spacer("g4", fixed(13.0), fixed(1.0))
         let tools = v.style(pill(v, 12.0))
@@ -188,8 +194,9 @@ priv fn all_day(s: State, events: Vec<Event>, mut v: ui.View<Msg>) {
             let w = (last - first).to_f32() * day_w - 8.5
             let birthday = e.kind is .Birthday
             let name = fitted(e.title, 13.0, ui.FACE_MEDIUM, w - if birthday { 44.0 } else { 22.0 }, mut v)
-            v.row_ix(k, ui.Box { pad: ui.Insets { left: GUTTER + first.to_f32() * day_w + 3.5, top: 3.0 + places[k].0.to_f32() * 26.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+            v.row_ix(which[k], ui.Box { pad: ui.Insets { left: GUTTER + first.to_f32() * day_w + 3.5, top: 3.0 + places[k].0.to_f32() * 26.0, right: 0.0, bottom: 0.0 } }) { mut v =>
                 v.row("event", ui.Box { w: fixed(w), h: fixed(24.0), align: .Center, gap: 7.0, style: card }) { mut v =>
+                    v.on_click(.Details { id: e.id.clone(), day: 0 })
                     v.describe_label(e.title)
                     if birthday { symbol(mut v, "i", "birthday.cake", 14.0, 12.0, c.title) }
                     v.text("t", name, title)
@@ -361,9 +368,14 @@ priv fn grid(s: State, events: Vec<Event>, mut v: ui.View<Msg>) {
                             // The text of a tiny event is 12 pt high and must not fall below midnight. Its strip stays at the true time.
                             let at = y_of(start) + 1.0
                             let top = std.num.min(at, y_of(1440) - 12.0)
-                            v.col_ix(which[k], ui.Box { pad: ui.Insets { left: 4.0 + lane.to_f32() * w, top, right: 0.0, bottom: 0.0 } }) { mut v =>
+                            let alone = !spans.any({ p => p != spans[k] && p.0 < spans[k].1 + 7 && p.1 > spans[k].0 - 7 })
+                            let reach = if end - start < 25 && alone { std.num.min(top, 6.0) } else { 0.0 }
+                            v.col_ix(which[k], ui.Box { pad: ui.Insets { left: 4.0 + lane.to_f32() * w, top: top - reach, right: 0.0, bottom: 0.0 } }) { mut v =>
                                 let card = w - if lane + 1 < count { 2.0 } else { 0.0 }
-                                v.col("lane", ui.Box { w: fixed(card) }) { mut v => event(events[which[k]], card, at - top, end - start, s.now(), today, count > 1, mut v) }
+                                v.col("lane", ui.Box { w: fixed(card), pad: ui.Insets.xy(0.0, reach) }) { mut v =>
+                                    v.on_click(.Details { id: events[which[k]].id.clone(), day: d.to_u64() })
+                                    event(events[which[k]], card, at - top, end - start, s.now(), today, count > 1, mut v)
+                                }
                             }
                         }
                         if today { now_line(s, events, mut v) }
@@ -384,18 +396,28 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         v.key(ui.KeyIn.Char { ch: 't' }, ui.Mods {}, .Today)
         v.key(ui.KeyIn.Left, ui.Mods {}, .Week(-1))
         v.key(ui.KeyIn.Right, ui.Mods {}, .Week(1))
+        if s.details is .Some(_) {
+            v.rect("outside", ui.Box { h: .Fill })
+            v.on_click(.CloseDetails)
+            v.decorative()
+        }
         v.key(ui.KeyIn.Char { ch: ',' }, ui.Mods { cmd: true }, .Settings)
         v.col("app", ui.Box { h: .Fill }) { mut v =>
             toolbar(s, mut v)
             v.row("body", ui.Box { h: .Fill }) { mut v =>
                 if s.panel { panel(s, mut v) }
-                v.col("week", ui.Box { h: .Fill }) { mut v =>
-                    day_names(s, mut v)
-                    all_day(s, events, mut v)
-                    grid(s, events, mut v)
+                if s.view is .Month { month(s, mut v) } else {
+                    v.col("week", ui.Box { h: .Fill }) { mut v =>
+                        day_names(s, mut v)
+                        all_day(s, events, mut v)
+                        grid(s, events, mut v)
+                    }
                 }
             }
         }
-        if s.settings { settings(s, mut v) } else { notice_bar(s, mut v) }
+        if s.settings { settings(s, mut v) } else {
+            notice_bar(s, mut v)
+            details(s, mut v)
+        }
     }
 }
