@@ -167,8 +167,7 @@ priv fn times(mut w: std.json.Writer, e: Event, was_whole: Option<bool>, place: 
         } else {
             if was_whole == .Some(true) { w.field_null("date") }
             w.field_str("dateTime", if known != "" { known } else { std.time.format_rfc3339(std.time.Timestamp { ns: at * 1_000_000_000 }) })
-            let name = if zone != "" { zone } else { here.clone() }
-            if was_whole != .Some(false) && name != "" { w.field_str("timeZone", name) }
+            if was_whole != .Some(false) && (zone != "" || here != "") { w.field_str("timeZone", if zone != "" { zone } else { here }) }
         }
         w.end_object()
     }
@@ -176,10 +175,10 @@ priv fn times(mut w: std.json.Writer, e: Event, was_whole: Option<bool>, place: 
 
 pub fn same_times(a: Event, b: Event) -> bool { a.day == b.day && a.start == b.start && a.end == b.end && a.whole == b.whole }
 
-pub fn event_json(e: Event, old: Option<Event>, place: str) -> str needs { std.sys.Clock } {
+pub fn event_json(e: Event, before: Option<Event>, place: str) -> str needs { std.sys.Clock } {
     let w = std.json.Writer.new()
     w.begin_object()
-    if old is .Some(old) {
+    if before is .Some(old) {
         if e.title != old.title || e.untitled != old.untitled { w.field_str("summary", if e.untitled { "" } else { e.title }) }
         if !same_times(e, old) { times(mut w, e, .Some(old.whole), place) }
         if e.place != old.place { w.field_str("location", e.place) }

@@ -58,7 +58,7 @@ test "a click still opens the details, and a drag back to the old place saves no
             d.drop(at)
             assert d.shows("Edit")
             d.type_key(ui.engine.HOST_KEY_ESCAPE)
-            let at = d.carry("Gym, 18:00–19:00", 1, 60)
+            let _ = d.carry("Gym, 18:00–19:00", 1, 60)
             let (x, y) = (column(1), d.grid_top() + y_of(1110))
             d.post(ui.engine.EV_MOVE, 0, (x * 16.0).to_i64(), (y * 16.0).to_i64())
             d.settle()

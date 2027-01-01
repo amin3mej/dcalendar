@@ -67,7 +67,7 @@ pub fn hands_on(s: State, mut all: Vec<Event>, first: i64) {
                 } else { all[i] = now }
             }
             .None => if s.edit.draft is .Some(d) && d.old is .Some(old) {
-                if same_times(d.event(), old.event) { let _ = try all.remove(i) } else { all[i] = Event { id: GHOST, ..e } }
+                if same_times(d.event(), old.event) { all.retain({ o => o.id != key }) } else { all[i] = Event { id: GHOST, ..e } }
             }
         }
         return

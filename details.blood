@@ -14,8 +14,9 @@ pub layer MacClipboard(window: u64): Clipboard needs { ui.WindowHost } {
     fn write(text: str) -> bool { ui.WindowHost.clipboard_write(window, std.bytes.of_str(text)) == 1 }
 }
 
-pub fn copy_link(mut s: State, link: str) -> bool needs { Clipboard } {
+pub fn copy_link(mut s: State, link: str, now_ns: u64) -> bool needs { Clipboard } {
     let ok = Clipboard.write(link)
+    s.copied_ns = now_ns
     if s.details is .Some(d) { s.details = .Some(Details { copied: if ok { link.clone() } else { "" }, ..d.clone() }) }
     ok
 }

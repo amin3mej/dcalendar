@@ -45,6 +45,7 @@ pub fn notice_bar(s: State, mut v: ui.View<Msg>) {
                     v.on_click(msg.clone())
                     v.text("t", button, words)
                 }
+                if button == "Undo" && s.shows_keys() { key_label("⌘Z", mut v) }
             }
             if s.edit.asks() && edit_line(s) == notice(s) {
                 v.row("aside", ui.Box { w: .Hug, h: fixed(28.0), align: .Center, pad: ui.Insets.xy(14.0, 0.0), style: tap }) { mut v =>
