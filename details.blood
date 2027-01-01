@@ -130,7 +130,7 @@ pub fn details(s: State, mut v: ui.View<Msg>) {
                 v.describe_dialog()
                 v.describe_label(e.title)
                 v.scroll("scroll", ui.Box { h: .Fill }) { mut v =>
-                    v.col("content", ui.Box { pad: ui.Insets.all(PAD) }) { mut v => if d.id == DRAFT { form(s, mut v) } else { content(d.monday(s), e, calendar, c, d.copied == e.link, mine, mut v) } }
+                    v.col("content", ui.Box { pad: ui.Insets.all(PAD) }) { mut v => if d.id == DRAFT { form(s, mut v) } else { content(d.monday(s), e, calendar, c, d.copied == e.link, mine, shown_guests(s, d.id, e), mut v) } }
                 }
                 corner(d, mine, mut v)
             }
@@ -201,7 +201,7 @@ priv fn corner(d: Details, own: bool, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn content(monday: i64, e: Event, calendar: Calendar, c: Ink, copied: bool, mine: bool, mut v: ui.View<Msg>) {
+priv fn content(monday: i64, e: Event, calendar: Calendar, c: Ink, copied: bool, mine: bool, people: Vec<Shown>, mut v: ui.View<Msg>) {
     let title = v.style(font(20.0, ui.FACE_BOLD, TEXT))
     let quiet = v.style(font(13.0, ui.FACE_MEDIUM, TEXT_2))
     let words = v.style(font(13.5, ui.FACE_REGULAR, TEXT))
@@ -226,7 +226,7 @@ priv fn content(monday: i64, e: Event, calendar: Calendar, c: Ink, copied: bool,
     if e.link != "" { call(e, c, copied, mut v) }
     if e.guests.len() > 0 {
         divider("line-2", mut v)
-        guests(e.guests, mut v)
+        guests(people, mut v)
     }
     if e.notes != "" {
         divider("line-3", mut v)
@@ -303,10 +303,12 @@ priv fn call(e: Event, c: Ink, copied: bool, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn guests(all: Vec<Guest>, mut v: ui.View<Msg>) {
+priv fn guests(all: Vec<Shown>, mut v: ui.View<Msg>) {
     let words = v.style(font(13.5, ui.FACE_REGULAR, TEXT))
     let round = v.style(ui.Style { corners: .Circle, bg: .Some(rgb(CONTROL)) })
     let letters = v.style(font(9.5, ui.FACE_SEMIBOLD, TEXT_2))
+    let small = v.style(font(11.5, ui.FACE_REGULAR, TEXT_2))
+    let quiet = v.style(ui.Style { hover_bg: .Some(rgb(POPOVER)), pressed_bg: .Some(rgb(POPOVER)) })
     v.row("guests", ui.Box { h: fixed(30.0), align: .Center }) { mut v =>
         symbol(mut v, "i", "person.2", 18.0, 13.0, TEXT_2)
         v.spacer("g", fixed(TEXT_LEFT - 18.0), fixed(1.0))
@@ -320,10 +322,18 @@ priv fn guests(all: Vec<Guest>, mut v: ui.View<Msg>) {
             .Waiting => ("Awaiting reply", TEXT_2)
         }
         let status = v.style(font(13.0, ui.FACE_REGULAR, color))
-        v.row_at("guest", i, ui.Box { h: fixed(30.0), align: .Center, pad: ui.Insets { left: TEXT_LEFT, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
-            v.row("face", ui.Box { w: fixed(21.0), h: fixed(21.0), align: .Center, justify: .Center, style: round }) { mut v => v.text("t", initials(all[i].name), letters) }
+        let g = all[i]
+        let pointed = v.hover_within(content_id().child("guest").index(i))
+        v.row_at("guest", i, ui.Box { h: .Hug, align: .Center, pad: ui.Insets { left: TEXT_LEFT, top: 4.5, right: 0.0, bottom: 4.5 }, style: quiet }) { mut v =>
+            if g.sure && g.address != "" { v.on_click(.Tick) }
+            if g.address != "" && g.address != g.name { v.describe_label("${g.name}, ${g.address}") }
+            v.row("face", ui.Box { w: fixed(21.0), h: fixed(21.0), align: .Center, justify: .Center, style: round }) { mut v => v.text("t", initials(g.name), letters) }
             v.spacer("g", fixed(8.0), fixed(1.0))
-            v.text("name", fitted(all[i].name, 13.5, ui.FACE_REGULAR, 170.0, mut v), words)
+            v.col("who", ui.Box { w: .Hug, h: .Hug, gap: 1.0 }) { mut v =>
+                if g.name == g.address { v.col("only", ui.Box { w: fixed(170.0) }) { mut v => v.text("name", g.name, words) } }
+                else { v.text("name", if g.sure && pointed && g.address != "" { fitted_end(g.address, 170.0, mut v) } else { fitted(g.name, 13.5, ui.FACE_REGULAR, 170.0, mut v) }, words) }
+                if !g.sure { v.col("whole", ui.Box { w: fixed(170.0) }) { mut v => v.text("address", if g.address == "" { "No address" } else { g.address.clone() }, small) } }
+            }
             v.space()
             if all[i].answer is .Yes { symbol(mut v, "i", "checkmark", 15.0, 10.5, color); v.spacer("g2", fixed(4.0), fixed(1.0)) }
             v.text("answer", answer, status)

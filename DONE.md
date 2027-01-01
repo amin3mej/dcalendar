@@ -7,7 +7,7 @@
 2. The agent tried the changed part with sample data. What only the live app can show is on a short list for the owner to try.
 3. For a visible change, a screenshot of the real app was compared with the chosen design, in dark and light mode. It uses the sample week (January 4 to 10, 2027, now = Wednesday 10:20), so both pictures show the same thing.
 4. Every difference from the design is fixed or listed with a reason.
-5. GPT-6.3 Astra reviewed the change in a separate thread, also when Astra wrote it. At most two reviews per task, and another model only after the owner says yes. A finding is a claim to check, not an order. Real problems are fixed, except edge cases that the owner leaves open.
+5. For now, a fresh Claude Opus thread that did not write the code reviewed the change. Astra is only for design. Small changes of the look that the owner asked for need no review; events, logins, sign-in and updates always get one. At most two reviews per task, and another model only after the owner says yes. A finding is a claim to check, not an order. Real problems are fixed, except edge cases that the owner leaves open.
 6. Tests are end-to-end, or integration where that is not possible. No unit tests.
 7. A fixed bug has a test that failed before the fix, at the highest level that can show it.
 8. Tests never touch the owner's real calendars. They use sample data or a separate test calendar without guests.

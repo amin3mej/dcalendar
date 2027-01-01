@@ -8,6 +8,7 @@ priv enum News {
     Keys { got: Result<Vec<Login>, Keys> }
     Saved { ok: bool }
     Written { got: Verdict }
+    Named { email: str, got: Result<Names, Problem> }
     Found { number: u64, id: u64, got: Result<Hits, Problem> }
 }
 
@@ -66,10 +67,11 @@ priv fn live(args: Vec<str>, fakes: bool) -> u8 needs { ui.WindowHost, ui.deskto
     let seen = "${std.sys.Env.var("HOME") ?? ""}/Library/Application Support/Dcalendar/last-version"
     read_news(mut s, seen)
     let loads = std.sync.Channel.new<Load>(0)
-    let signs = std.sync.Channel.new<u64>(0)
+    let signs = std.sync.Channel.new<(u64, bool)>(0)
     let keys = std.sync.Channel.new<KeyJob>(0)
     let saves = std.sync.Channel.new<Job>(0)
     let queries = std.sync.Channel.new<Query>(0)
+    let people = std.sync.Channel.new<Login>(0)
     let news = std.sync.Channel.new<News>(0)
     let ready = std.sync.Channel.new<str>(0)
     let checks = std.sync.Channel.new<bool>(0)
@@ -77,6 +79,7 @@ priv fn live(args: Vec<str>, fakes: bool) -> u8 needs { ui.WindowHost, ui.deskto
         let loader = fork { load_worker(file, loads, news) }
         let saver = fork { save_worker(file, saves, news) }
         let finder = fork { search_worker(file, queries, news) }
+        let namer = fork { names_worker(file, people, news) }
         let signer = fork { sign_worker(file, signs, news) }
         let keeper = fork { key_worker(keys, news) }
         let updater = fork { watch_updates(ready, checks) }
@@ -99,14 +102,15 @@ priv fn live(args: Vec<str>, fakes: bool) -> u8 needs { ui.WindowHost, ui.deskto
                     .Keys { got } => keys_read(mut s, got)
                     .Saved { ok } => { s.saving -= 1; s.keys = if ok { .Ready } else { .Unsaved } }
                     .Written { got } => { s.saving -= 1; google_answered(mut s, move got) }
+                    .Named { email, got } => names_arrived(mut s, email, now_s(), move got)
                     .Found { number, id, got } => found(mut s, number, id, move got)
                 }
             }
             join_once(mut s, std.sys.Clock.now())
             for ask in std.mem.take(mut s.asks) {
                 let _ = match ask {
-                    .SignIn { attempt } => signs.send(attempt).is_ok()
-                    .Cancel => signs.send(0).is_ok()
+                    .SignIn { attempt, names } => signs.send((attempt, names)).is_ok()
+                    .Cancel => signs.send((0, false)).is_ok()
                     .ReadKeys => keys.send(.Read).is_ok()
                     .SaveKeys => { s.saving += 1; keys.send(.Save { logins: s.accounts.map({ a => a.login.clone() }) }).is_ok() }
                     .Find => queries.send(question(s)).is_ok()
@@ -135,6 +139,11 @@ priv fn live(args: Vec<str>, fakes: bool) -> u8 needs { ui.WindowHost, ui.deskto
                 s.accounts[i].asked_weeks = weeks
                 let _ = loads.send(Load { id: s.accounts[i].id, login: s.accounts[i].login.clone(), first, weeks })
             }
+            if next_names(s, now_s()) is .Some(i) {
+                s.naming = true
+                s.accounts[i].names_due_s = now_s() + NAMES_AGE_S
+                let _ = people.send(s.accounts[i].login.clone())
+            }
             watch_command(mut r, mut s)
             r.invalidate(ui.app.MAIN)
             follow(mut r, mut s)
@@ -144,12 +153,14 @@ priv fn live(args: Vec<str>, fakes: bool) -> u8 needs { ui.WindowHost, ui.deskto
         let failed = r.has_open_error(ui.app.MAIN)
         loads.close()
         queries.close()
+        people.close()
         signs.close()
         keys.close()
         saves.close()
         checks.close()
         loader.cancel()
         finder.cancel()
+        namer.cancel()
         signer.cancel()
         updater.cancel()
         keeper.join_ok()
@@ -158,6 +169,7 @@ priv fn live(args: Vec<str>, fakes: bool) -> u8 needs { ui.WindowHost, ui.deskto
     }
     loads.release()
     queries.release()
+    people.release()
     signs.release()
     keys.release()
     saves.release()
@@ -199,7 +211,7 @@ priv fn look(r: ui.app.Runner<ui.app.Main, Msg>, mut s: State) needs { Look } {
     s.light = Look.light() == 1
 }
 
-priv fn visit(mut s: State, attempt: u64, url: str, signs: std.sync.Channel<u64>) needs { ui.desktop.Host, Clipboard, std.sys.Clock } {
+priv fn visit(mut s: State, attempt: u64, url: str, signs: std.sync.Channel<(u64, bool)>) needs { ui.desktop.Host, Clipboard, std.sys.Clock } {
     if attempt != s.attempt { return }
     let browser = s.way is .Browser
     let ok = if browser { (try ui.desktop.open_url(url)).is_ok() } else { Clipboard.write(url) }
@@ -207,7 +219,7 @@ priv fn visit(mut s: State, attempt: u64, url: str, signs: std.sync.Channel<u64>
         if !browser { s.way = .Copied; s.copied_ns = std.sys.Clock.now() }
         return
     }
-    let _ = signs.send(0)
+    let _ = signs.send((0, false))
     s.attempt = 0
     s.sign_in = .Failed { why: if browser { "Could not open your browser." } else { "macOS did not copy the sign-in link." } }
 }
@@ -220,6 +232,14 @@ priv fn load_worker(file: str, loads: std.sync.Channel<Load>, news: std.sync.Cha
         let got: Result<Loaded, Problem> = try { .Ok(load(read_client(file)?, job.login, job.first, mut token, job.weeks)?) } catch { p => .Err(p) }
         tokens.insert(job.id, token)
         let _ = news.send(.Loaded { id: job.id, first: job.first, got })
+    }
+}
+
+priv fn names_worker(file: str, people: std.sync.Channel<Login>, news: std.sync.Channel<News>) needs { http.Client, std.sys.Clock, std.sys.Fs } {
+    while true {
+        let login = people.recv() catch { std.sync.ChannelClosed {} => return }
+        let got: Result<Names, Problem> = try { .Ok(load_names(read_client(file)?, login)?) } catch { p => .Err(p) }
+        let _ = news.send(.Named { email: login.email.clone(), got })
     }
 }
 
@@ -238,12 +258,12 @@ priv fn save_worker(file: str, saves: std.sync.Channel<Job>, news: std.sync.Chan
     }
 }
 
-priv fn sign_worker(file: str, signs: std.sync.Channel<u64>, news: std.sync.Channel<News>) needs { http.Client, std.sys.Net, std.sys.Random, std.sys.Clock, std.sys.Fs } {
+priv fn sign_worker(file: str, signs: std.sync.Channel<(u64, bool)>, news: std.sync.Channel<News>) needs { http.Client, std.sys.Net, std.sys.Random, std.sys.Clock, std.sys.Fs } {
     while true {
-        let attempt = signs.recv() catch { std.sync.ChannelClosed {} => return }
+        let (attempt, names) = signs.recv() catch { std.sync.ChannelClosed {} => return }
         if attempt == 0 { continue }
         let got: Result<Login, Problem> = try {
-            .Ok(run_sign_in(read_client(file)?, { url => let _ = news.send(.Visit { attempt, url: url.clone() }) }, { => let _ = news.send(.Answered { attempt }) }, { => !(signs.try_recv() is .Err(.Empty)) })?)
+            .Ok(run_sign_in(read_client(file)?, names, { url => let _ = news.send(.Visit { attempt, url: url.clone() }) }, { => let _ = news.send(.Answered { attempt }) }, { => !(signs.try_recv() is .Err(.Empty)) })?)
         } catch { p => .Err(p) }
         let _ = news.send(.SignedIn { attempt, got })
     }
