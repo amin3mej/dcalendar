@@ -1,18 +1,21 @@
 namespace dcalendar
 
+priv const FRESH_MIN: i64 = 20
+
 priv fn all_hidden(s: State) -> bool {
     s.accounts.any({ a => a.calendars.len() > 0 }) && !s.accounts.any({ a => (a.calendars.len() == 0 && a.weeks.len() == 0) || a.calendars.any({ c => c.shown }) })
 }
 
 priv fn is_whole(s: State, monday: i64) -> bool {
-    s.accounts.len() > 0 && !s.accounts.any({ a => !(a.problem is .None) || !a.weeks.contains(monday) || a.partial.contains(monday) })
+    s.accounts.len() > 0 && s.edit.now is .None && !s.accounts.any({ a => !(a.problem is .None) || a.partial.contains(monday) || !(a.loaded_at(monday, 1) is .Some(at) && s.minute() - at <= FRESH_MIN) })
 }
 
 priv fn next_event(s: State) -> Option<Event> {
-    let monday = s.first() + 7
+    let monday = s.first() + std.num.max(1, -s.week) * 7
     while is_whole(s, monday) {
         let next: Option<Event> = .None
         for e in visible_in(s, monday) {
+            if (monday + e.day) * 1440 + e.start < s.minute() { continue }
             if next is .Some(n) && (n.day - monday) * 1440 + n.start <= e.day * 1440 + e.start { continue }
             next = .Some(Event { day: monday + e.day, ..e.clone() })
         }
@@ -60,7 +63,10 @@ pub fn old_events(s: State, a: Account) -> str {
     let (first, weeks) = s.span()
     let oldest = a.loaded_at(first, weeks) ?? return "These events may be old."
     if a.problem is .SignedOut { return "Its events are from ${since(s, oldest)}." }
-    for b in s.accounts { if b.problem is .Offline && b.loaded_at(first, weeks) is .Some(at) { oldest = std.num.min(oldest, at) } }
+    for b in s.accounts {
+        let .Some(at) = b.loaded_at(first, weeks) else { return "A part of this ${if s.view is .Month { "month" } else { "week" }} is not loaded." }
+        if b.problem is .Offline { oldest = std.num.min(oldest, at) }
+    }
     "These events are from ${since(s, oldest)}."
 }
 
@@ -77,7 +83,7 @@ priv fn first_words(s: State) -> (str, str, str, Msg) {
             .Copied | .Link => "Open the copied link in a browser on this Mac. It works for ${WAIT_NS / 60_000_000_000} minutes."
         }, "Cancel", .Cancel)
         .Finishing => ("Finishing the sign-in…", "Google has answered. This takes a moment.", "Cancel", .Cancel)
-        .Failed { why } => ("The sign-in did not finish", "${why} Nothing was saved.", "Try again", if s.way is .Browser { .SignIn } else { .CopySignIn })
+        .Failed { why } => ("The sign-in did not finish", "${why} Nothing was saved.", "Try again", .SignIn)
     }
 }
 

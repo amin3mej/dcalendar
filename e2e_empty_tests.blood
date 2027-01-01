@@ -37,6 +37,13 @@ test "first start: the card leads through the sign-in, and other messages keep t
         a.sees("Could not open your browser. Nothing was saved.")
         a.must(a.shows("The sign-in did not finish"), "a failed sign-in says so")
         a.write("browser", "")
+        a.tell("Copy sign-in link")
+        a.gives("clipboard", "state=")
+        a.sees("Copied")
+        a.write("visited", a.read("clipboard"))
+        let _ = a.browser("error=access_denied", true)
+        a.write("visited", "")
+        a.sees("Google did not give access. Nothing was saved.")
         a.account("ana", WORK)
         a.accept_sign_in("ana", "${SCOPE_EVENTS} ${SCOPE_CALENDARS}")
         a.tell("Try again")
@@ -170,6 +177,87 @@ test "old events say from when they are, and an ended login can be renewed in th
         a.loses("Sign in to ana@example.com")
         a.sees("Standup")
         a.must(!a.shows("signed you out"), "the message goes away with the new login")
+        a.done()
+    }
+}
+
+test "an old answer never calls a week empty or names the next event, and no event that is over comes next" {
+    provide { std.sys.Host } {
+        let a = App.new("2027-01-04T09:20:00Z")?
+        a.signed_in_as(["ana"])
+        a.account("ana", WORK)
+        a.events("ana /work/ timeMin=2027-01-10", [item("Team lunch", "2027-01-12T12:00:00+01:00", "2027-01-12T13:00:00+01:00", "")])
+        a.start()
+        a.sees("Nothing this week.")
+        a.tell("Next week")
+        a.sees("Team lunch, 12:00–13:00")
+        a.tell("Today")
+        a.sees("Next: Team lunch, Tuesday 12 January")
+        a.tell("Previous week")
+        a.sees("Next: Team lunch, Tuesday 12 January")
+        a.tell("Today")
+        a.events("ana /work/ timeMin=2027-01-10", [])
+        let before = a.asked_times("ana /work/ timeMin=2027-01-03")
+        a.write("now", "2027-01-07T09:20:00Z")
+        while a.asked_times("ana /work/ timeMin=2027-01-03") == before { a.settle() }
+        a.sees("Nothing this week.")
+        a.must(!a.shows("Next: "), "an answer from three days ago names no next event")
+        a.events("ana /work/ timeMin=2026-12-27", [standup()])
+        a.hold = "ana /work/ timeMin=2026-12-27"
+        a.tell("Previous week")
+        a.holds()
+        a.settle()
+        a.must(a.shows("Thursday") && !a.shows("Nothing this week."), "a week that was empty three days ago is not called empty while it loads")
+        a.release()
+        a.sees("Nothing this week.")
+        a.events("ana /work/ timeMin=2027-01-03", [item("Breakfast", "2027-01-07T08:00:00+01:00", "2027-01-07T09:00:00+01:00", ""), item("Call", "2027-01-07T10:25:00+01:00", "2027-01-07T10:30:00+01:00", "")])
+        a.tell("Today")
+        a.sees("Call, 10:25–10:30")
+        a.tell("Previous week")
+        a.sees("Next: Call, Thursday 7 January")
+        a.write("now", "2027-01-07T09:32:00Z")
+        a.loses("Next: ")
+        a.must(a.shows("Nothing this week."), "an event that is over is never the next one")
+        a.done()
+    }
+}
+
+test "an unclear delete is not an empty week" {
+    provide { std.sys.Host } {
+        let a = App.new("2027-01-06T09:20:00Z")?
+        a.account("ana", r#"{"items":[{"id":"work","summary":"Work","selected":true,"accessRole":"owner"}]}"#)
+        a.events("ana /work/ timeMin=2027-01-03", [stored("x", "Coffee", "one", "confirmed")])
+        a.on("PATCH cancelled", 503, "")
+        a.on("ana /events/x", 503, "")
+        a.signed_in_as(["ana"])
+        a.start()
+        a.sees("Coffee, 10:30–11:00")
+        a.tell("Coffee, 10:30–11:00")
+        a.sees("More")
+        a.tell("More")
+        a.sees("Delete")
+        a.tell("Delete")
+        a.sees("It is not clear if “Coffee” is deleted.")
+        a.must(!a.shows("Nothing this week."), "the event can still be there")
+        a.done()
+    }
+}
+
+test "without a connection the line says when an account has nothing loaded" {
+    provide { std.sys.Host } {
+        let a = App.new("2027-01-06T09:20:00Z")?
+        a.signed_in_as(["ana", "ben"])
+        for name in ["ana", "ben"] { a.account(name, WORK) }
+        a.events("ana /work/ timeMin=2027-01-03", [standup()])
+        a.hold = "refresh_token=ben"
+        a.start()
+        a.sees("Standup")
+        a.holds()
+        a.google_down()
+        a.write("now", "2027-01-06T09:36:00Z")
+        if a.held.take() is .Some((fd, _)) { std.sys.Net.close_quiet(move fd) }
+        a.sees("No connection to Google. A part of this week is not loaded.")
+        a.must(a.shows("Standup"), "the events of the other account stay")
         a.done()
     }
 }
