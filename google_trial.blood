@@ -1,16 +1,11 @@
 namespace dcalendar
 
-priv const SCOPE_TEST: str = "https://www.googleapis.com/auth/calendar.app.created"
-priv const SCOPES_TRIAL: [str; 3] = [SCOPE_TEST, "openid", "https://www.googleapis.com/auth/userinfo.email"]
+priv const HOUR_NS: u64 = 3_600_000_000_000
+priv const ENDED: str = "Ask the owner, then run: scripts/try-google sign-in --the-owner-said-yes"
+priv const KEEP: str = "Your calendars were not changed, and the installed Dcalendar stays signed in. Do not remove Dcalendar's access at Google, because that would sign out the installed app too."
 
-@derive(std.Json) priv struct TrialPerson { email: str = "" }
-
-priv fn person_in(id_token: str) -> str {
-    let parts = id_token.split(".")
-    if parts.len() != 3 { return "" }
-    let bytes = std.enc.base64_decode_vec(std.bytes.of_str(parts[1]), .UrlNoPad) ?? return ""
-    std.text.lower((std.json.decode_bytes<TrialPerson>(bytes) ?? TrialPerson {}).email)
-}
+@derive(std.Json) @std.Json(rename_all: "camelCase")
+priv struct FullPage { items: Vec<EventItem>, next_page_token: str = "" }
 
 pub fn tell(name: str, ok: bool) -> bool needs { std.sys.Stdio } {
     std.sys.Stdio.eprintln("${if ok { "ok    " } else { "FAILED" }} ${name}")
@@ -29,13 +24,13 @@ priv fn page_text(path: str, token: str) -> str needs { http.Client } fails { Pr
 
 priv fn saved_etag(got: Verdict) -> str { match got { .Saved { etag } => etag.clone(), .Now { event } => event.etag.clone(), _ => "" } }
 
-pub fn trial_steps(client: Client, calendar: str, seed: str, mut token: Option<Token>) -> bool needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Problem } {
+pub fn trial_steps(client: Client, login: Login, calendars: Vec<str>, seed: str, mut token: Option<Token>) -> bool needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Problem } {
     let value = (token ?? return false).value.clone()
     let day = now_s() / 86400 + 1
-    let login = Login { email: "test", refresh: "" }
+    let calendar = calendars[0].clone()
     let place = "/zoneinfo/Europe/Amsterdam"
     let event = Event { day, start: 600, end: 660, title: "Test one", cal: 0, id: "${seed}1", place: "Room 4", notes: "a < b & c" }
-    let job = Job { act: .Create, login, calendar: calendar.clone(), id: event.id.clone(), body: event_json(event, .None, place) }
+    let job = Job { act: .Create, login: login.clone(), calendar: calendar.clone(), id: event.id.clone(), body: event_json(event, .None, place) }
     let at = "/calendars/${part(calendar)}/events"
     let good = true
 
@@ -46,8 +41,16 @@ pub fn trial_steps(client: Client, calendar: str, seed: str, mut token: Option<T
     let held = page_text("${at}/${job.id}", value)?
     good = tell("title, place and notes are right", held.contains("Test one") && held.contains("Room 4") && held.contains("&lt;")) && good
 
+    let odd = unknown_fields(held)
+    good = tell("the app knows every field of the event${if odd == "" { "" } else { ", but not: ${odd}" }}", odd == "") && good
     let who = request(.Get, job, value, "", "")?
-    good = tell("Google says who made the event, and the app knows every field of it", who is .Ok { item, simple } && item.creator.email != "" && simple) && good
+    good = tell("Google says who made the event, and the app may change it", who is .Ok { item, simple } && item.creator.email != "" && simple) && good
+
+    let monday = day - (day + 3) % 7
+    let week = load_week(value, monday)?
+    good = tell("read the week: every calendar answers, and both test calendars can be changed", week.failed.len() == 0 && calendars.all({ id => week.calendars.any({ c => c.id == id && c.writable }) })) && good
+    let seen = week.events.filter({ e => e.id == job.id && week.calendars[e.cal].id == calendar }).map({ e => Event { day: e.day + monday, ..e.clone() } })
+    good = tell("read the week: the event is there once, as it was made", seen.len() == 1 && seen[0].simple && same_event(seen[0], event)) && good
 
     let stale = write(client, Job { act: .Delete, etag: "\"0\"", body: "", ..job.clone() }, mut token)
     good = tell("deleting an old version is refused, and the newest one is read", stale is .Now { .. }) && good
@@ -94,10 +97,21 @@ pub fn trial_steps(client: Client, calendar: str, seed: str, mut token: Option<T
     good = tell("create an event in another time zone", write(client, third, mut token) is .Saved { .. }) && good
     good = trial_undo_steps(client, third, mut token)? && good
 
+    let wrong = try fresh_token(client, Login { email: "", refresh: "not-a-login" })
+    good = tell("a wrong login text counts as signed out", wrong is .Err(.SignedOut)) && good
+
     let plain = request(.Delete, Job { act: .Delete, id: "${seed}2", ..job.clone() }, value, saved_etag(all_day), "")?
     let rest = request(.Get, Job { id: "${seed}2", ..job.clone() }, value, "", "")?
     let _ = tell("for information: a plain DELETE also leaves a cancelled event", plain is .Ok { .. } && rest is .Ok { item, .. } && item.status == "cancelled")
     good
+}
+
+priv fn unknown_fields(text: str) -> str {
+    let raw = std.json.Value.parse(text) ?? return "the whole answer"
+    let .Object { keys, .. } = raw else { return "the whole answer" }
+    let odd: Vec<str> = []
+    for i in 0..keys.len() { if !HARMLESS.contains(" ${keys[i]} ") { odd.push(keys[i].clone()) } }
+    std.text.join(odd, ", ")
 }
 
 priv fn trial_change(client: Client, mut s: State, mut token: Option<Token>) -> Verdict needs { http.Client, std.sys.Clock } {
@@ -133,13 +147,11 @@ priv fn trial_undo_steps(client: Client, job: Job, mut token: Option<Token>) -> 
         let done = trial_change(client, mut s, mut token)
         let changed = request(.Get, job, value, "", "")?
         let right = changed is .Ok { item: now, simple: known } && absolute(now, known) is .Some(event) && event.simple && same_event(event, change.event)
-        if changed is .Ok { item: now, .. } { std.sys.Stdio.eprintln("       Google has: ${std.text.join(trial_facts(now), " | ")}") }
         good = tell("the app: ${name}", done is .Saved { .. } && right) && good
         undo_change(mut s)
         let undone = trial_change(client, mut s, mut token)
         let restored = request(.Get, job, value, "", "")?
-        if restored is .Ok { item: now, .. } { std.sys.Stdio.eprintln("       Google has: ${std.text.join(trial_facts(now), " | ")}") }
-        good = tell("the app: Undo, and everything is as before, also the time zone", undone is .Saved { .. } && restored is .Ok { item: now, .. } && trial_facts(now) == trial_facts(item)) && good
+        good = tell("the app: Undo of “${name}” brings everything back, also the time zone", undone is .Saved { .. } && restored is .Ok { item: now, .. } && trial_facts(now) == trial_facts(item)) && good
     }
     good
 }
@@ -148,31 +160,126 @@ priv fn day_text(day: i64) -> str { std.time.format_date(std.time.civil_from_day
 
 priv fn utc_text(day: i64, hour: i64) -> str { std.time.format_rfc3339(std.time.Timestamp { ns: (day * 86400 + hour * 3600) * 1_000_000_000 }) }
 
-priv const LEFT: str = "The calendar “Dcalendar test” is still at Google. To remove it, open calendar.google.com, go to Settings, choose “Dcalendar test” at the left, and press Delete at the bottom. Your own calendars were not touched."
-
-pub fn trial_all(client: Client, code: str, attempt: Attempt, seed: str, account: str) -> str needs { http.Client, std.sys.Clock, std.sys.Stdio } {
-    let reply = trade(client, "grant_type=authorization_code&code=${part(code)}&code_verifier=${part(attempt.verifier)}&redirect_uri=${part(attempt.redirect())}") catch { p => return "The test did not start. ${why(p)} Nothing is left at Google." }
-    let person = person_in(reply.id_token)
-    if person == "" || person != std.text.lower(account.trim()) { return "The test did not start, because this is not the account of the test. Nothing is left at Google." }
-    let given = reply.scope.split(" ")
-    if !given.contains(SCOPE_TEST) { return "The test did not start, because Google did not get a yes to the test calendar. Nothing is left at Google." }
-    if given.any({ x => !SCOPES_TRIAL.to_vec().contains(x) }) { return "The test did not start, because this login can do more than the test needs. Nothing is left at Google." }
-    let made: Result<str, Problem> = try { .Ok(read<CalendarItem>(plain_call(.Post, "/calendars", reply.access_token, r#"{"summary":"Dcalendar test"}"#)?.bytes())?.id) } catch { p => .Err(p) }
-    let calendar = match made { .Ok(id) => id.clone(), .Err(p) => return "The test did not start. ${why(p)} If you see a calendar “Dcalendar test” at Google: ${LEFT}" }
-    std.sys.Stdio.eprintln("The test calendar is made. If this program stops before it says “Finished”: ${LEFT}")
-    let token = Option.Some(Token { value: reply.access_token.clone(), until_s: now_s() + reply.expires_in - 60 })
-    let steps = try trial_steps(client, calendar, seed, mut token)
-    let result = match steps { .Ok(true) => "Everything worked.", .Ok(false) => "Some steps failed. The details are with the agent.", .Err(p) => "The test stopped in the middle. ${why(p)}" }
-    for _ in 0..3 {
-        let gone = try plain_call(.Delete, "/calendars/${part(calendar)}", reply.access_token, "")
-        if gone is .Ok(_) { return "Finished. ${result} The test calendar is removed and nothing is left at Google. You can close this page." }
-        std.time.sleep(std.time.seconds(1))
+priv fn is_used(login: Login, token: str, ours: Vec<str>) -> bool needs { http.Client, std.sys.Clock } fails { Problem } {
+    let day = now_s() / 86400
+    let calendars: Vec<str> = []
+    let page = ""
+    while true {
+        let got = read<CalendarPage>(plain_call(.Get, "/users/me/calendarList?maxResults=250&showHidden=true&pageToken=${part(page)}", token, "")?.bytes())?
+        for c in got.items { calendars.push(c.id.clone()) }
+        page = got.next_page_token.clone()
+        if page == "" { break }
     }
-    "Finished. ${result} ${LEFT}"
+    if !calendars.contains(login.email) { fail .Google { why: UNREADABLE } }
+    for id in calendars {
+        if ours.contains(id) || id.ends_with("@group.v.calendar.google.com") { continue }
+        while true {
+            let got = read<FullPage>(plain_call(.Get, "/calendars/${part(id)}/events?singleEvents=true&maxResults=250&timeMin=${day_text(day - 366)}T00:00:00Z&timeMax=${day_text(day + 366)}T00:00:00Z&pageToken=${part(page)}", token, "")?.bytes())?
+            if got.items.any({ e => e.event_type != "birthday" }) { return true }
+            page = got.next_page_token.clone()
+            if page == "" { break }
+        }
+    }
+    false
 }
 
-pub fn trial_run(client: Client, account: str) -> bool needs { http.Client, std.sys.Net, std.sys.Random, std.sys.Clock, std.sys.Stdio, ui.desktop.Host } fails { Problem } {
-    let seed = std.enc.hex_str(std.sys.Random.bytes(16) catch { _ => fail .Google { why: "No random number." } })
-    let (_, _, words) = allowed(client, std.text.join(SCOPES_TRIAL.to_vec(), " "), { url => if (try ui.desktop.open_url(url)) is .Err(_) { let _ = tell("open the browser", false) } }, { => false }, { code, attempt => trial_all(client, code, attempt, seed, account) })?
-    tell(words, words.starts_with("Finished. Everything worked. The test calendar is removed"))
+priv fn not_saved(login: Login, why: str) -> str { "Nothing was saved. ${why} ${KEEP}\n\nThe chosen account: ${login.email}" }
+
+priv fn save_test_login(folder: str, client: Client, code: str, attempt: Attempt) -> str needs { http.Client, std.sys.Clock, std.sys.Fs, Safe } {
+    let login = sign_in(client, code, attempt.verifier, attempt.redirect()) catch { p => return "Nothing was saved. ${why(p)} ${KEEP}" }
+    let old = read_logins()
+    if !(old is .Ok(_)) { return not_saved(login, "The saved test login cannot be read.") }
+    if old is .Ok(all) && all.any({ l => l.email != login.email }) { return not_saved(login, "Another test account is saved already.") }
+    let other = "${if folder.ends_with("/guest") { "${folder[0..folder.len() - 6]}/test" } else { "${folder[0..folder.len() - 5]}/guest" }}/logins"
+    if (std.sys.Fs.exists(other) ?? true) && (std.sys.Fs.read_text(other) ?? login.email).contains(login.email) { return not_saved(login, "This is already the other test account.") }
+    let ours = notes(folder, "calendars") catch { std.sys.IoError { .. } | std.Malformed { .. } => return not_saved(login, "The notes of the test cannot be read.") }
+    let given: Vec<str> = []
+    let used = try {
+        let token = fresh_token(client, login)?
+        given = token.given.clone()
+        is_used(login, token.value, ours)?
+    } catch { p => return not_saved(login, "Its calendars could not be checked. ${why(p)}") }
+    if used { return not_saved(login, "This account has events in the last or next year, so it is not a test account. Ask the agent to open the sign-in again, and then choose the test account.") }
+    if !save_logins([login.clone()]) { return not_saved(login, "The login file could not be written.") }
+    let names = if ASKED_FOR_NAMES.to_vec().all({ s => given.contains(s) }) { "" } else { " Google did not give every permission for names, so tests with names may need one more sign-in." }
+    let role = if folder.ends_with("/guest") { "guest account is saved on this Mac. You can close this page." } else { "main test account is saved on this Mac. You can close this page. When a second Google page opens, choose the guest account there." }
+    "Done. The login of the ${role}${names}\n\nThe saved account: ${login.email}"
+}
+
+priv fn trial_sign_in(folder: str, client: Client, visit: (str) -> ()) -> u8 needs { http.Client, std.sys.Net, std.sys.Random, std.sys.Clock, std.sys.Fs, std.sys.Stdio, Safe } {
+    let words = try { allowed(client, scopes_asked(true), visit, { => false }, { code, attempt => save_test_login(folder, client, code, attempt) }, HOUR_NS)?.2 } catch { p => "Nothing was saved. ${why(p)}" }
+    std.sys.Stdio.eprintln(words.split("\n")[0])
+    if words.starts_with("Done.") { 0 } else { 1 }
+}
+
+priv fn clean(folder: str, token: str) -> bool needs { http.Client, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let left: Vec<str> = []
+    for line in notes(folder, "events")? {
+        let parts = line.split(" ")
+        let gone = try plain_call(.Delete, "/calendars/${parts[0]}/events/${parts[1]}?${SILENT}", token, "")
+        if gone is .Err(p) && !(why(p) is "Google had a problem (404)." | "Google had a problem (410).") { left.push(line.clone()) }
+    }
+    note(folder, "events", left)?
+    left.len() == 0
+}
+
+priv fn test_calendars(folder: str, token: str) -> Vec<str> needs { http.Client, std.sys.Fs } fails { Problem, std.sys.IoError, std.Malformed } {
+    let ids = notes(folder, "calendars")?
+    for i in 0..TEST_NAMES.len() {
+        if i < ids.len() {
+            let found = try plain_call(.Get, "/calendars/${part(ids[i])}", token, "")
+            if found is .Ok(_) { continue }
+            if found is .Err(p) && why(p) != "Google had a problem (404)." { fail p.clone() }
+        }
+        let id = read<CalendarItem>(plain_call(.Post, "/calendars", token, new_calendar(TEST_NAMES[i]))?.bytes())?.id
+        if i < ids.len() { ids[i] = id } else { ids.push(id) }
+        note(folder, "calendars", ids)?
+    }
+    ids
+}
+
+priv fn trial_run(folder: str, client: Client) -> u8 needs { http.Client, std.sys.Random, std.sys.Clock, std.sys.Fs, std.sys.Stdio, Safe } {
+    let login = match read_logins() {
+        .Ok(all) => if all.len() == 1 { all[0].clone() } else { std.sys.Stdio.eprintln("Could not run: no test login is saved. ${ENDED}"); return 3 }
+        .Err(_) => { std.sys.Stdio.eprintln("Could not run: the saved test login cannot be read."); return 3 }
+    }
+    let fresh = fresh_token(client, login) catch { p => {
+        std.sys.Stdio.eprintln(if p is .SignedOut { "Could not run: the test login ended. ${ENDED}" } else { "Could not run: ${why(p)}" })
+        return 3
+    } }
+    let token = Option.Some(fresh.clone())
+    let good = try {
+        let seed = std.enc.hex_str(std.sys.Random.bytes(16)?)
+        let before = tell("remove what an older run left", clean(folder, fresh.value)?)
+        let calendars = test_calendars(folder, fresh.value)?
+        trial_steps(client, login, calendars, seed, mut token)? && before
+    } catch {
+        std.sys.IoError { .. } | std.Malformed { .. } | std.os.Errno { .. } => tell("read or write the notes of the test", false)
+        p => tell("the step after the last one. ${why(p)}", false)
+    }
+    let tidy = tell("remove what this run made", clean(folder, fresh.value) catch { std.sys.IoError { .. } | std.Malformed { .. } => false })
+    if good && tidy { std.sys.Stdio.eprintln("Passed."); return 0 }
+    let reached = try plain_call(.Get, "/users/me/calendarList/primary", fresh.value, "")
+    if reached is .Err(p) { std.sys.Stdio.eprintln("Could not run to the end: ${why(p)}"); return 3 }
+    std.sys.Stdio.eprintln("Failed.")
+    1
+}
+
+pub fn trial_account(args: Vec<str>) -> str { if args.contains("guest") { "guest" } else { "test" } }
+
+pub fn trial(root: str, client_file: str, args: Vec<str>, visit: (str) -> ()) -> u8 needs { http.Client, std.sys.Net, std.sys.Random, std.sys.Clock, std.sys.Fs, std.sys.Stdio, Safe } {
+    let signs = args == ["sign-in", "--the-owner-said-yes"] || args == ["sign-in", "guest", "--the-owner-said-yes"]
+    if !signs && args.len() > 0 {
+        std.sys.Stdio.eprintln("scripts/try-google runs every step with the saved test login. For a new test login, which opens the browser: ${ENDED}. For the second test account, write guest after sign-in.")
+        return 2
+    }
+    let client = read_client(client_file) catch { p => { std.sys.Stdio.eprintln("Could not run: ${why(p)}"); return 3 } }
+    let folder = "${root}/${trial_account(args)}"
+    try {
+        for place in [root.clone(), folder.clone()] { if !std.sys.Fs.exists(place)? { std.sys.Fs.create_dir_mode(place, 448)? } }
+        if signs { return trial_sign_in(folder, client, visit) }
+        let free = try std.sys.Fs.with_lock("${root}/lock", .ExclusiveNonBlocking) { () }
+        if free.is_err() { std.sys.Stdio.eprintln("Another run is busy. Waiting for it.") }
+        std.sys.Fs.with_lock("${root}/lock", .Exclusive) { trial_run(folder, client) }?
+    } catch { std.sys.IoError { .. } => { std.sys.Stdio.eprintln("Could not run: the folder of the test cannot be used."); 3 } }
 }
