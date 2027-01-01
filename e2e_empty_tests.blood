@@ -197,9 +197,8 @@ test "an old answer never calls a week empty or names the next event, and no eve
         a.sees("Next: Team lunch, Tuesday, January 12")
         a.tell("Today")
         a.events("ana /work/ timeMin=2027-01-10", [])
-        let before = a.asked_times("ana /work/ timeMin=2027-01-03")
         a.write("now", "2027-01-07T09:20:00Z")
-        while a.asked_times("ana /work/ timeMin=2027-01-03") == before { a.settle() }
+        a.loses("Next: ")
         a.sees("Nothing this week.")
         a.must(!a.shows("Next: "), "an answer from three days ago names no next event")
         a.events("ana /work/ timeMin=2026-12-27", [standup()])
