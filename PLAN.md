@@ -36,7 +36,7 @@ Add the next stage only when the current one rarely needs correction.
 No timers or automatic replies until the owner says so.
 
 ## Google setup (checked in Google's help pages on 2027-01-01)
-- The Google Cloud project is "Dcalendar". It has no billing account, and the free limit from April 2027 is 5,000 requests a day.
+- The Google Cloud project is "Dcalendar". It has no billing account. The Calendar API allows 600 requests a minute for each user and 10,000 for the project. The page names no daily limit for it: the 5,000 a day there is for Google's MCP servers, which the app does not use. Source: "Calendar API and MCP server quotas", developers.google.com/workspace/calendar/api/guides/quotas.
 - The client file is `~/Library/Application Support/Dcalendar/google-client.json`. Logins are in the Keychain under "Dcalendar".
 - The project is "External" and "In production" since 2027-01-01, and not verified. Any Google account can sign in, after a warning to click through. Limit: 100 users over the life of the project.
 - Google only allows "In production" with a public home page, a privacy page and their domain on the Branding page. Ours are https://calendar.djawadi.dev/ and https://calendar.djawadi.dev/privacy. Keep them true when the app changes what it does with Google data.

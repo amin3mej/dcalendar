@@ -1,7 +1,7 @@
 namespace dcalendar
 
 pub fn sample_answer(mut s: State) {
-    let .Some(q) = question(s) else { return }
+    let q = question(s)
     for a in q.accounts { found(mut s, q.number, a.id, .Ok(Hits {})) }
 }
 

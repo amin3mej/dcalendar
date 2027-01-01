@@ -182,6 +182,7 @@ pub fn keys_read(mut s: State, got: Result<Vec<Login>, Keys>) {
         .Ok(all) => {
             s.keys = .Ready
             for l in all { s.accounts.push(Account { id: new_id(mut s), login: l.clone() }) }
+            search_again(mut s)
         }
         .Err(why) => s.keys = why
     }
@@ -203,6 +204,7 @@ pub fn signed_in(mut s: State, attempt: u64, move got: Result<Login, Problem>) {
                 s.accounts[i].asked_s = 0
             } else { s.accounts.push(Account { id, login }) }
             s.asks.push(.SaveKeys)
+            search_again(mut s)
         }
         .Err(.Google { why }) => s.sign_in = .Failed { why }
         .Err(_) => s.sign_in = .Failed { why: "No connection to Google." }
@@ -214,6 +216,7 @@ pub fn arrived(mut s: State, id: u64, first: i64, now_s: i64, move got: Result<L
     s.loading = false
     let .Some(i) = s.accounts.find_index({ a => a.id == id }) else { return }
     s.accounts[i].asked_s = now_s
+    let unloaded = s.accounts[i].calendars.len() == 0 && s.accounts[i].weeks.len() == 0
     match move got {
         .Err(p) => s.accounts[i].problem = move p
         .Ok(loaded) => {
@@ -243,6 +246,7 @@ pub fn arrived(mut s: State, id: u64, first: i64, now_s: i64, move got: Result<L
             for events in move later { s.accounts[i].weeks.insert(monday, events); monday += 7 }
         }
     }
+    if unloaded && s.search is .Some(q) && q.waiting.contains(id) { search_again(mut s) }
 }
 
 /// Takes in the place macOS is set to. In another place every loaded event has the wrong local time.
@@ -260,6 +264,7 @@ pub fn in_place(mut s: State, place: str) {
         let id = new_id(mut s)
         forget_weeks(mut s.removed[i].1, id)
     }
+    search_again(mut s)
 }
 
 priv fn forget_weeks(mut a: Account, id: u64) {
@@ -313,6 +318,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     let before = s.details.clone()
     if msg != .Tick { s.details = .None }
     let search = if msg == .Tick { Option<Search>.None } else { s.search.take() }
+    if search is .Some(q) && q.waiting.len() > 0 { s.asks.push(.Find) }
     if !(msg is .Tick | .Undo | .Settings | .Cancel | .Keys | .Remove(_)) { s.removed.clear() }
     match move msg {
         .Today => { s.week = 0; s.month = 0; s.to_morning = true; s.keep_mini() }

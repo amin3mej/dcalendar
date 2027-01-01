@@ -1,11 +1,14 @@
 namespace dcalendar
 
-priv struct Entry { calendar: str, day: str, words: str, json: str }
+priv struct Entry { id: str, calendar: str, day: str, words: str, json: str }
 
-priv struct Shelf { entries: Vec<Entry>, trouble: Map<str, u16>, slow: Map<str, i64>, asked: Vec<str> }
+priv struct Shelf { entries: Vec<Entry>, trouble: Map<str, u16>, slow: Map<str, i64>, asked: Vec<str>, stopped: u64 }
 
 priv shareable service Library {
     fn add(entry: Entry)
+    fn drop(id: str)
+    fn stop()
+    fn stopped() -> u64
     fn trouble(calendar: str, status: u16)
     fn slow(word: str, ms: i64)
     fn asked() -> Vec<str>
@@ -14,7 +17,7 @@ priv shareable service Library {
 
 priv fn letters(text: str) -> Vec<str> {
     let plain = std.text.lower(text)
-    for c in ["<", ">", "/", ",", ".", ":", "@", "\"", "{", "}", "[", "]"] { plain = plain.replace(c, " ") }
+    for c in ["<", ">", "/", ",", ".", ":", "@", "\"", "{", "}", "[", "]", "\\"] { plain = plain.replace(c, " ") }
     std.text.split_whitespace(plain)
 }
 
@@ -24,8 +27,11 @@ priv fn given(url: str, name: str) -> str {
 }
 
 priv layer Books: Library {
-    let shelf: std.sync.Shared<std.sync.Mutex<Shelf>> = std.sync.Shared.new_mutex<Shelf>(Shelf { entries: [], trouble: Map.new(), slow: Map.new(), asked: [] })
+    let shelf: std.sync.Shared<std.sync.Mutex<Shelf>> = std.sync.Shared.new_mutex<Shelf>(Shelf { entries: [], trouble: Map.new(), slow: Map.new(), asked: [], stopped: 0 })
     fn add(entry: Entry) { std.sync.Shared.with_mutex<Shelf, ()>(shelf, |mut b: Shelf| { b.entries.push(entry.clone()) }) }
+    fn drop(id: str) { std.sync.Shared.with_mutex<Shelf, ()>(shelf, |mut b: Shelf| { b.entries.retain({ e => e.id != id }) }) }
+    fn stop() { std.sync.Shared.with_mutex<Shelf, ()>(shelf, |mut b: Shelf| { b.stopped += 1 }) }
+    fn stopped() -> u64 { std.sync.Shared.with_mutex<Shelf, u64>(shelf, |mut b: Shelf| -> u64 { b.stopped }) }
     fn trouble(calendar: str, status: u16) { std.sync.Shared.with_mutex<Shelf, ()>(shelf, |mut b: Shelf| { b.trouble.insert(calendar.clone(), status) }) }
     fn slow(word: str, ms: i64) { std.sync.Shared.with_mutex<Shelf, ()>(shelf, |mut b: Shelf| { b.slow.insert(word.clone(), ms) }) }
     fn asked() -> Vec<str> { std.sync.Shared.with_mutex<Shelf, Vec<str>>(shelf, |mut b: Shelf| -> Vec<str> { std.mem.take(mut b.asked) }) }
@@ -54,7 +60,7 @@ priv fn sent_as(req: http.ClientRequest, url: str) -> http.ClientRequest {
 
 priv layer LibraryGoogle: http.Client needs { Library, http.Client, std.tasks.Tasks } {
     fn open(req: http.ClientRequest) -> http.OpenedResponse fails { http.ClientError } {
-        if req.body is .Text { data } { return http.Client.open(sent_as(req, "https://x.example/token-${if data.contains("refresh_token=ana") { "ana" } else { "ben" }}"))? }
+        if req.body is .Text { data } { return http.Client.open(sent_as(req, "https://x.example/token-${given("?${data}", "refresh_token")}"))? }
         if !req.url.contains("/calendarList") { return http.Client.open(req)? }
         http.Client.open(sent_as(req, "https://x.example/${(req.headers.get("Authorization") ?? "").replace("Bearer ", "")}"))?
     }
@@ -62,7 +68,7 @@ priv layer LibraryGoogle: http.Client needs { Library, http.Client, std.tasks.Ta
         let out: Vec<Result<http.ClientResponse, http.ClientError>> = []
         for req in reqs {
             let (status, body, wait) = Library.look(req.url)
-            if wait > 0 { let _ = try std.tasks.sleep(std.time.millis(wait)) }
+            if wait > 0 && (try std.tasks.sleep(std.time.millis(wait))) is .Err(_) { Library.stop() }
             if status == 0 { out.push(try http.Client.execute(sent_as(req, "https://x.example/offline"))); continue }
             out.push(.Ok(http.ClientResponse { status, body: std.bytes.of_str(body) }))
         }
@@ -89,10 +95,11 @@ priv fn Seat.turn(mut d: Seat, l: Lines) needs { ui.WindowHost, std.sys.Clock } 
         match move item {
             .Loaded { id, first, got } => arrived(mut d.s, id, first, now_s(), move got)
             .Found { number, id, got } => found(mut d.s, number, id, move got)
+            .SignedIn { attempt, got } => signed_in(mut d.s, attempt, move got)
             _ => ()
         }
     }
-    for ask in std.mem.take(mut d.s.asks) { if ask is .Find && question(d.s) is .Some(q) { let _ = l.queries.send(q.clone()) } }
+    for ask in std.mem.take(mut d.s.asks) { if ask is .Find { let _ = l.queries.send(question(d.s)) } }
     if next_load(d.s, now_s()) is .Some(i) {
         d.s.loading = true
         let (first, weeks) = d.s.span()
@@ -155,6 +162,24 @@ priv fn Seat.until_asked(mut d: Seat, l: Lines) -> bool needs { ui.WindowHost, s
     false
 }
 
+priv fn Seat.until_stopped(mut d: Seat, l: Lines, count: u64) -> bool needs { ui.WindowHost, std.sys.Clock, Library } {
+    for _ in 0..200 {
+        d.turn(l)
+        if Library.stopped() >= count { return true }
+        std.time.sleep(std.time.millis(10))
+    }
+    false
+}
+
+priv fn Seat.load_week(mut d: Seat, l: Lines) needs { ui.WindowHost, std.sys.Clock } {
+    for _ in 0..400 {
+        d.turn(l)
+        if !d.s.accounts.any({ a => !a.weeks.contains(d.s.first()) }) { break }
+        std.time.sleep(std.time.millis(10))
+    }
+    d.settle(l)
+}
+
 priv fn Seat.click(mut d: Seat, l: Lines, part: str) needs { ui.WindowHost, std.sys.Clock, std.test.Asserts } {
     let all = d.spots()
     let at = all.find_index({ p => p.name.starts_with(part) })
@@ -173,10 +198,18 @@ priv fn Seat.key(mut d: Seat, l: Lines, key: i32) needs { ui.WindowHost, std.sys
     d.settle(l)
 }
 
-priv fn Seat.write(mut d: Seat, l: Lines, text: str) needs { ui.WindowHost, std.sys.Clock } { for b in std.bytes.of_str(text) { d.key(l, b.to_i32()) } }
+priv fn Seat.write(mut d: Seat, l: Lines, text: str) needs { ui.WindowHost, std.sys.Clock } {
+    let at: u64 = 0
+    while at < text.len() {
+        let c = std.text.decode_char(text, at)
+        d.key(l, c.c.to_i32())
+        at += 1
+        while at < text.len() && !text.is_char_boundary(at) { at += 1 }
+    }
+}
 
 priv fn entry(calendar: str, id: str, title: str, from: str, to: str, more: str) -> Entry {
-    Entry { calendar: calendar.clone(), day: from[0..10].clone(), words: "${title} ${more}", json: "{\"id\":\"${id}\",\"summary\":\"${title}\",\"start\":{\"dateTime\":\"${from}:00+01:00\"},\"end\":{\"dateTime\":\"${to}:00+01:00\"}${more}}" }
+    Entry { id: id.clone(), calendar: calendar.clone(), day: from[0..10].clone(), words: "${title} ${more}", json: "{\"id\":\"${id}\",\"summary\":\"${title}\",\"start\":{\"dateTime\":\"${from}:00+01:00\"},\"end\":{\"dateTime\":\"${to}:00+01:00\"}${more}}" }
 }
 
 priv fn two_people() -> State {
@@ -192,9 +225,10 @@ priv fn listed(ids: Vec<str>) -> str {
 @inline
 priv fn seated(small: bool, body: |mut Seat, Lines| -> ()) -> bool needs { ui.WindowHost, std.sys.Clock, std.sys.Fs, std.tasks.Tasks, http.Client, http.ClientStubCtrl } {
     let _ = try std.sys.Fs.write("client", std.bytes.of_str(r#"{"installed":{"client_id":"c","client_secret":"s"}}"#))
-    for name in ["ana", "ben"] { http.ClientStubCtrl.on_post("/token-${name}", 200, "{\"access_token\":\"${name}\",\"expires_in\":3600}") }
+    for name in ["ana", "ben", "cy"] { http.ClientStubCtrl.on_post("/token-${name}", 200, "{\"access_token\":\"${name}\",\"expires_in\":3600}") }
     http.ClientStubCtrl.on_get("/ana", 200, listed(["work", "home", "secret"]))
     http.ClientStubCtrl.on_get("/ben", 200, listed(["club"]))
+    http.ClientStubCtrl.on_get("/cy", 200, listed(["choir"]))
     http.ClientStubCtrl.on_error(.Get, .Exact { path: "/offline" }, .Dns { host: "x", detail: "" })
     let l = Lines { loads: std.sync.Channel.new<Load>(0), queries: std.sync.Channel.new<Query>(0), news: std.sync.Channel.new<News>(0) }
     scope {
@@ -449,6 +483,142 @@ test "an event that is new since its week was loaded still opens" {
                 d.until(l, "Fresh plan")
                 d.key(l, 13)
                 d.until(l, "Thursday, January 7")
+            }
+        }
+    }
+}
+
+test "an event that moved to another day of a loaded week opens on its new day" {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, ui.WindowHost } {
+        provide { std.sys.MemFs, Wednesday, Books, http.Client.Stub(http.ClientStubConfig.empty()), LibraryGoogle } {
+            shelve()
+            Library.add(entry("work", "plan", "Yearly plan", "2027-01-04T09:00", "2027-01-04T10:00", ""))
+            assert seated(false) { mut d, l =>
+                Library.drop("plan")
+                Library.add(entry("work", "plan", "Yearly plan", "2027-01-05T14:00", "2027-01-05T15:00", ""))
+                d.key(l, 47)
+                d.write(l, "yearly")
+                assert d.says("Yearly plan, Mon, Jan 4 · 09:00–10:00")
+                d.until(l, "Yearly plan, Tue, Jan 5 · 14:00–15:00")
+                d.key(l, 13)
+                d.until(l, "Tuesday, January 5")
+                assert d.s.details is .Some(e) && e.content_h > 0.0 && d.says("Yearly plan, 14:00–15:00") && !d.says("Yearly plan, 09:00–10:00")
+            }
+        }
+    }
+}
+
+test "Try again drops results that Google no longer has" {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, ui.WindowHost } {
+        provide { std.sys.MemFs, Wednesday, Books, http.Client.Stub(http.ClientStubConfig.empty()), LibraryGoogle } {
+            shelve()
+            assert seated(false) { mut d, l =>
+                Library.trouble("club", 500)
+                d.key(l, 47)
+                d.write(l, "demo")
+                d.until(l, "Could not search “The club”.")
+                d.until(l, "Movie night")
+                Library.drop("late")
+                Library.trouble("club", 200)
+                d.click(l, "Try again")
+                d.until(l, "Long run")
+                assert !d.says("Movie night") && !d.says("Searching") && d.says("Demo, Fri, Jan 8")
+            }
+        }
+    }
+}
+
+test "a sign-in that ends while search is open searches again, also in a new account" {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, ui.WindowHost } {
+        provide { std.sys.MemFs, Wednesday, Books, http.Client.Stub(http.ClientStubConfig.empty()), LibraryGoogle } {
+            shelve()
+            assert seated(false) { mut d, l =>
+                Library.add(entry("choir", "sing", "Choir demo", "2027-06-10T19:00", "2027-06-10T20:00", ""))
+                Library.trouble("club", 401)
+                d.key(l, 47)
+                d.write(l, "demo")
+                d.until(l, "Signed out: ben@example.com")
+                d.click(l, "Sign in")
+                assert d.s.sign_in is .Waiting && d.s.search is .None
+                d.key(l, 47)
+                d.write(l, "demo")
+                d.until(l, "Signed out: ben@example.com")
+                let old = if d.s.search is .Some(q) { q.number } else { 0 }
+                Library.trouble("club", 200)
+                let _ = l.news.send(.SignedIn { attempt: d.s.attempt, got: .Ok(Login { email: "ben@example.com", refresh: "ben" }) })
+                d.until(l, "Long run")
+                let _ = l.news.send(.Found { number: old, id: 2, got: .Err(.SignedOut) })
+                d.settle(l)
+                assert !d.says("Signed out") && !d.says("Searching")
+                d.key(l, ui.engine.HOST_KEY_ESCAPE)
+                d.click(l, "Settings")
+                d.click(l, "Add a Google account")
+                d.key(l, ui.engine.HOST_KEY_ESCAPE)
+                d.key(l, 47)
+                d.write(l, "demo")
+                d.until(l, "Long run")
+                assert !d.says("Choir demo")
+                let _ = l.news.send(.SignedIn { attempt: d.s.attempt, got: .Ok(Login { email: "cy@example.com", refresh: "cy" }) })
+                d.until(l, "Choir demo, Thu, Jun 10")
+                d.until(l, "Long run")
+                assert !d.says("Searching") && !d.says("Try again")
+            }
+        }
+    }
+}
+
+test "closing or clearing search stops the question to Google" {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, ui.WindowHost } {
+        provide { std.sys.MemFs, Wednesday, Books, http.Client.Stub(http.ClientStubConfig.empty()), LibraryGoogle } {
+            shelve()
+            Library.slow("lunch", 20000)
+            assert seated(false) { mut d, l =>
+                for way in 0..2 {
+                    d.key(l, 47)
+                    let _ = Library.asked()
+                    let before = Library.stopped()
+                    d.write(l, "lunch")
+                    assert d.until_asked(l)
+                    if way == 0 { d.key(l, ui.engine.HOST_KEY_ESCAPE) } else { for _ in 0..5 { d.key(l, 127) } }
+                    assert d.until_stopped(l, before + 1)
+                    assert !d.says("Searching")
+                }
+            }
+        }
+    }
+}
+
+test "a week that was visited long ago is not searched" {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, ui.WindowHost } {
+        provide { std.sys.MemFs, Wednesday, Books, http.Client.Stub(http.ClientStubConfig.empty()), LibraryGoogle } {
+            shelve()
+            assert seated(false) { mut d, l =>
+                d.s.week = -135
+                d.load_week(l)
+                assert d.says("Ancient demo")
+                d.key(l, 47)
+                d.write(l, "demo")
+                assert !d.says("Ancient demo, Mon, Jun 3, 2024")
+                d.until(l, "Long run")
+                assert !d.says("Ancient demo, Mon, Jun 3, 2024")
+            }
+        }
+    }
+}
+
+test "unusual characters reach Google as they were typed" {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, ui.WindowHost } {
+        provide { std.sys.MemFs, Wednesday, Books, http.Client.Stub(http.ClientStubConfig.empty()), LibraryGoogle } {
+            Library.add(entry("home", "odd", "Late café", "2027-04-03T10:00", "2027-04-03T11:00", ",\"location\":\"& 50% #1+2?=\\\\'ü/日本\""))
+            assert seated(false) { mut d, l =>
+                d.key(l, 47)
+                d.write(l, "café & 50% #1+2?=\\'ü/日本")
+                d.until(l, "Late café, Sat, Apr 3")
+                let asked = Library.asked()
+                assert asked.len() == 3
+                for u in asked { assert given(u, "q") == "café & 50% #1+2?=\\'ü/日本" && !u.contains("+") && !u.contains("#") && given(u, "timeMin") == "2025-01-06T00:00:00Z" }
+                d.key(l, 13)
+                d.until(l, "Saturday, April 3")
             }
         }
     }

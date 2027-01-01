@@ -26,12 +26,28 @@ pub fn open_search(mut s: State, mut cmds: ui.Cmds<Msg>) {
     cmds.focus(search_field_id())
 }
 
+pub fn search_again(mut s: State) {
+    let .Some(old) = s.search.clone() else { return }
+    if old.text.trim() == "" { return }
+    let q = Search { text: old.text.clone(), number: new_id(mut s), hits: old.hits.clone(), at: old.at }
+    for a in s.accounts {
+        let unloaded = a.calendars.len() == 0 && a.weeks.len() == 0
+        if unloaded && !(a.problem is .None) { trouble(mut q, a.login.email, a.problem.clone()) }
+        else if unloaded || a.calendars.any({ c => c.shown }) { q.waiting.push(a.id) }
+    }
+    take_in(s, mut q, loaded_hits(s, q.text))
+    s.search = .Some(q)
+    s.asks.push(.Find)
+}
+
 pub fn search_input(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) -> bool {
-    if !(msg is .Type(_) | .Look(_) | .Step(_)) { return false }
+    if !(msg is .Type(_) | .Look(_) | .Step(_) | .Pick(_)) { return false }
     let .Some(q) = s.search.clone() else { return true }
+    if msg is .Pick(i) { return i >= q.hits.len() }
     match msg {
         .Type(text) => {
             let number = new_id(mut s)
+            if text.trim() == "" && q.waiting.len() > 0 { s.asks.push(.Find) }
             q = Search { text: text.clone(), number }
             if text.trim() != "" {
                 for a in s.accounts { q.waiting.push(a.id) }
@@ -40,14 +56,9 @@ pub fn search_input(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) -> bool {
             }
         }
         .Look(number) => {
-            if number != q.number || q.text.trim() == "" { return true }
-            q = Search { text: q.text.clone(), number: new_id(mut s), all: q.all.clone(), hits: q.hits.clone(), ahead: q.ahead, at: q.at }
-            for a in s.accounts {
-                if a.calendars.len() == 0 { trouble(mut q, a.login.email, if a.problem is .None { Problem.Google { why: "Your calendars are not loaded yet." } } else { a.problem.clone() }) }
-                else if a.calendars.any({ c => c.shown }) { q.waiting.push(a.id) }
-            }
-            if q.waiting.len() > 0 { s.asks.push(.Find) }
+            if number == q.number { search_again(mut s) }
             cmds.focus(search_field_id())
+            return true
         }
         .Step(n) => if q.hits.len() > 0 {
             q.at = std.num.clamp(q.at.to_i64() + n, 0, q.hits.len().to_i64() - 1).to_u64()
@@ -59,11 +70,12 @@ pub fn search_input(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) -> bool {
     true
 }
 
-pub fn question(s: State) -> Option<Query> {
-    let .Some(q) = s.search else { return .None }
+pub fn question(s: State) -> Query {
+    let today = std.time.days_from_civil(s.today)
+    let .Some(q) = s.search else { return Query { number: 0, text: "", today, accounts: [] } }
     let accounts: Vec<Asked> = []
-    for a in s.accounts { if q.waiting.contains(a.id) { accounts.push(Asked { id: a.id, login: a.login.clone(), calendars: a.calendars.filter({ c => c.shown }) }) } }
-    .Some(Query { number: q.number, text: q.text.trim(), today: std.time.days_from_civil(s.today), accounts })
+    for a in s.accounts { if q.waiting.contains(a.id) && a.calendars.len() > 0 { accounts.push(Asked { id: a.id, login: a.login.clone(), calendars: a.calendars.filter({ c => c.shown }) }) } }
+    Query { number: q.number, text: q.text.trim(), today, accounts }
 }
 
 priv fn trouble(mut q: Search, email: str, problem: Problem) {
@@ -95,12 +107,13 @@ priv fn loaded_hits(s: State, text: str) -> Vec<Hit> {
     let out: Vec<Hit> = []
     let seen: Map<str, bool> = Map.new()
     let words = std.text.split_whitespace(std.text.lower(text))
+    let today = std.time.days_from_civil(s.today)
     for a in s.accounts {
         for monday in a.weeks.keys() {
             let .Some(events) = a.weeks.get_view(monday) else { continue }
             for e in events {
                 let c = a.calendars[e.cal]
-                if !c.shown { continue }
+                if !c.shown || monday + e.day >= today + DAYS_AHEAD || (monday + e.day - today + DAYS_BACK) * 1440 + e.end <= 0 { continue }
                 let all = std.text.lower("${e.title}\n${e.place}\n${e.notes}\n${std.text.join(e.guests.map({ g => g.name.clone() }), "\n")}")
                 let key = event_key(a, c, e)
                 if words.any({ w => !all.contains(w) }) || seen.contains(key) { continue }
@@ -149,11 +162,10 @@ pub fn found(mut s: State, number: u64, id: u64, move got: Result<Hits, Problem>
 
 pub fn pick(mut s: State, search: Option<Search>, i: u64) {
     let .Some(q) = search else { return }
-    if i >= q.hits.len() { s.search = .Some(q.clone()); return }
     let hit = q.hits[i]
     let monday = hit.day - std.i64.rem_floor(hit.day + 3, 7)
     for k in 0..s.accounts.len() {
-        if !hit.key.starts_with("${s.accounts[k].login.email} ") || !s.accounts[k].weeks.contains(monday) || visible_in(s, monday).any({ e => e.id == hit.key }) { continue }
+        if !hit.key.starts_with("${s.accounts[k].login.email} ") || !s.accounts[k].weeks.contains(monday) || visible_in(s, monday).any({ e => e.id == hit.key && monday + e.day == hit.day && e.start == hit.event.start && e.end == hit.event.end }) { continue }
         s.accounts[k].weeks.remove(monday)
         s.accounts[k].asked_s = 0
     }
