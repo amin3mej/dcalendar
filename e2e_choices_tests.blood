@@ -135,12 +135,14 @@ test "the first account is added in Settings, and its page shows its calendars" 
         a.start()
         a.sees("Connect your Google Calendar")
         a.tell("Settings")
-        a.tell("Add your first Google account")
+        a.sees("Connect your Google Calendar")
+        a.must(a.shows("Sign in with Google") && !a.shows("not connected yet") && !a.shows("Add calendar account") && a.shows("Copy sign-in link"), "there is one way to sign in")
+        a.tell("Sign in with Google")
         a.gives("visited", "state=")
         let _ = a.browser("code=good", true)
         a.sees("Remove ana@example.com")
-        a.sees("2 calendars")
-        a.must(a.shows("Work") && !a.shows("Add your first"), "the page of the new account is open")
+        a.sees("Work")
+        a.must( !a.shows("Connect your"), "the page of the new account is open")
         a.done()
     }
 }

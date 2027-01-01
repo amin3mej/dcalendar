@@ -82,7 +82,7 @@ priv fn toolbar(s: State, mut v: ui.View<Msg>) {
             }
         }
         v.space()
-        if fits(s, mut v) { calendars(s, 0, false, 400.0, mut v) }
+        if fits(s, mut v) { for i in 0..s.accounts.len() { v.row_at("calendars", i, ui.Box { w: .Hug, h: .Hug }) { mut v => calendars(s, i, false, 400.0, mut v) } } }
         v.space()
         let track = v.style(ui.Style { corners: .Capsule, bg: .Some(rgb(TRACK)), pad: ui.Insets.all(3.0) })
         let chosen = v.style(ui.Style { corners: .Capsule, bg: .Some(rgb(CHOSEN)) })
@@ -113,9 +113,9 @@ priv fn toolbar(s: State, mut v: ui.View<Msg>) {
 priv fn shows_week(s: State) -> bool { s.choices.week_numbers && s.view is .Week }
 
 priv fn fits(s: State, mut v: ui.View<Msg>) -> bool {
-    if s.panel || s.accounts.len() != 1 { return false }
+    if s.panel { return false }
     let wide: f32 = 0.0
-    for c in s.accounts[0].calendars { wide += v.measure_text(c.name, ui.Font.sized(13.5, ui.FACE_MEDIUM)) + 42.0 }
+    for a in s.accounts { for c in a.calendars { wide += v.measure_text(c.name, ui.Font.sized(13.5, ui.FACE_MEDIUM)) + 42.0 } }
     wide < v.width() - 822.0 - if shows_week(s) { 70.0 } else { 0.0 }
 }
 

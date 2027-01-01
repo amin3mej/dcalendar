@@ -87,24 +87,28 @@ priv fn first_words(s: State) -> (str, str, str, Msg) {
     }
 }
 
-pub fn first_start(s: State, mut v: ui.View<Msg>) {
+pub fn first_steps(s: State, mut v: ui.View<Msg>) {
     let (title, text, button, msg) = first_words(s)
     let stop = msg is .Cancel
-    let card = v.style(ui.Style { shadow_blur: 50.0, shadow_dy: 18.0, shadow_alpha: if s.light { 0.18 } else { 0.4 }, pad: ui.Insets { left: 29.0, top: 29.0, right: 29.0, bottom: 25.0 }, ..sheet_style(POPOVER) })
     let back = v.style(ui.Style { corners: .Capsule, bg: .Some(rgb(if stop { CONTROL } else { ACTION })) })
+    v.col("title", line_box(0.0, 26.0)) { mut v => v.text("t", title, v.style(words(20.0, 26.0, ui.FACE_SEMIBOLD, TEXT))) }
+    v.col("text", line_box(6.0, 20.0)) { mut v => v.text("t", text, v.style(words(14.0, 20.0, ui.FACE_REGULAR, TEXT_2))) }
+    v.spacer("g", fixed(1.0), fixed(22.0))
+    v.row("buttons", ui.Box { h: fixed(32.0), align: .Center, gap: 13.0 }) { mut v =>
+        v.row("main", ui.Box { w: .Hug, h: fixed(32.0), align: .Center, pad: ui.Insets.xy(16.0, 0.0), style: back }) { mut v =>
+            v.on_click(msg.clone())
+            v.text("t", button, v.style(font(13.5, if stop { ui.FACE_MEDIUM } else { ui.FACE_SEMIBOLD }, if stop { TEXT } else { ON_ACTION })))
+        }
+        if !(s.sign_in is .Finishing) { copy_sign_in(s, "copy", mut v) }
+    }
+}
+
+pub fn first_start(s: State, mut v: ui.View<Msg>) {
+    let card = v.style(ui.Style { shadow_blur: 50.0, shadow_dy: 18.0, shadow_alpha: if s.light { 0.18 } else { 0.4 }, pad: ui.Insets { left: 29.0, top: 29.0, right: 29.0, bottom: 25.0 }, ..sheet_style(POPOVER) })
     v.col("connect", ui.Box { h: .Fill, align: .Center, justify: .Center, pad: ui.Insets { left: 0.0, top: 145.0, right: 0.0, bottom: 0.0 } }) { mut v =>
         v.col("card", ui.Box { w: fixed(400.0), h: .Hug, style: card }) { mut v =>
             v.describe_live_polite()
-            v.col("title", line_box(0.0, 26.0)) { mut v => v.text("t", title, v.style(words(20.0, 26.0, ui.FACE_SEMIBOLD, TEXT))) }
-            v.col("text", line_box(6.0, 20.0)) { mut v => v.text("t", text, v.style(words(14.0, 20.0, ui.FACE_REGULAR, TEXT_2))) }
-            v.spacer("g", fixed(1.0), fixed(22.0))
-            v.row("buttons", ui.Box { h: fixed(32.0), align: .Center, gap: 13.0 }) { mut v =>
-                v.row("main", ui.Box { w: .Hug, h: fixed(32.0), align: .Center, pad: ui.Insets.xy(16.0, 0.0), style: back }) { mut v =>
-                    v.on_click(msg.clone())
-                    v.text("t", button, v.style(font(13.5, if stop { ui.FACE_MEDIUM } else { ui.FACE_SEMIBOLD }, if stop { TEXT } else { ON_ACTION })))
-                }
-                if !(s.sign_in is .Finishing) { copy_sign_in(s, "copy", mut v) }
-            }
+            first_steps(s, mut v)
         }
     }
 }

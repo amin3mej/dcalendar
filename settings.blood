@@ -21,7 +21,7 @@ priv fn status(a: Account) -> str {
     match a.problem {
         .Offline => "No connection to Google"
         .Google { why } => why.clone()
-        .SignedOut | .None => if a.calendars.len() == 0 { if a.problem is .None { "Loading…" } else { "No calendars loaded" } } else if a.calendars.len() == 1 { "1 calendar" } else { "${a.calendars.len()} calendars" }
+        .SignedOut | .None => if a.calendars.len() > 0 { "" } else if a.problem is .None { "Loading…" } else { "No calendars loaded" }
     }
 }
 
@@ -81,6 +81,7 @@ priv fn side(s: State, page: Page, low: bool, mut v: ui.View<Msg>) {
             for (key, name, icon, to) in [("view", "Calendar view", "calendar", Page.View), ("general", "General", "slider.horizontal.3", Page.General)] {
                 side_row(key, name, name, page == to, false, wide, .Turn(to.clone()), mut v) { mut v, paint => symbol(mut v, "i", icon, 16.0, 15.5, paint) }
             }
+            if s.accounts.len() == 0 { return }
             v.row("head", ui.Box { h: fixed(if low { 34.0 } else { 40.0 }), align: .End, pad: ui.Insets { left: 11.0, top: 0.0, right: 0.0, bottom: 5.0 } }) { mut v => v.text("t", "Calendar accounts", v.style(font(12.0, ui.FACE_REGULAR, HOUR))) }
             for i in 0..s.accounts.len() {
                 let email = s.accounts[i].login.email.clone()
@@ -193,19 +194,6 @@ priv fn account_page(s: State, i: u64, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn first_page(mut v: ui.View<Msg>) {
-    let quiet = v.style(font(13.5, ui.FACE_REGULAR, TEXT_2))
-    v.col("first", ui.Box { h: .Fill, align: .Center, justify: .Center, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 59.0 } }) { mut v =>
-        v.text("t", "Add your first calendar account", v.style(font(18.0, ui.FACE_SEMIBOLD, TEXT)))
-        v.spacer("g1", fixed(1.0), fixed(10.0))
-        v.text("a", "Google opens in your browser. After you sign", quiet)
-        v.spacer("g2", fixed(1.0), fixed(4.0))
-        v.text("b", "in, your calendars show up here.", quiet)
-        v.spacer("g3", fixed(1.0), fixed(18.0))
-        big_button("start", "Add calendar account", "Add your first Google account", mut v)
-    }
-}
-
 pub fn sheet_style(bg: Paint) -> ui.Style { ui.Style { overlay: true, blocks_input: true, radius: 16.0, bg: .Some(rgb(bg)), border_w: 1.0, border: .Some(rgb(EDGE)) } }
 
 pub fn in_the_middle(s: State, key: str, label: str, close: Msg, low: f32, at: ui.Box, mut v: ui.View<Msg>, body: (mut ui.View<Msg>) -> ()) {
@@ -223,7 +211,7 @@ pub fn in_the_middle(s: State, key: str, label: str, close: Msg, low: f32, at: u
                 body(mut v)
             }
         }
-        notice_bar(s, mut v)
+        if !(on_card(s) && s.whats_new is .None && s.page() is .Add) { notice_bar(s, mut v) }
     }
 }
 
@@ -254,7 +242,11 @@ pub fn settings(s: State, mut v: ui.View<Msg>) {
                     .View => view_page(s.choices, mut v)
                     .General => general_page(s, mut v)
                     .Account { email } => if s.accounts.find_index({ a => a.login.email == email }) is .Some(i) { account_page(s, i, mut v) } else { v.row("gone", ui.Box { h: fixed(28.0), align: .Center, pad: ui.Insets.xy(12.0, 0.0) }) { mut v => v.text("t", "Removed", v.style(font(13.0, ui.FACE_REGULAR, HOUR))) } }
-                    .Add => first_page(mut v)
+                    .Add => if connecting(s) {
+                        v.col("first", ui.Box { h: .Fill, align: .Center, justify: .Center, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 59.0 } }) { mut v =>
+                            v.col("words", ui.Box { w: fixed(342.0), h: .Hug }) { mut v => first_steps(s, mut v) }
+                        }
+                    }
                 }
             }
         }

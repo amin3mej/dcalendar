@@ -107,6 +107,7 @@ priv fn overlay() -> ui.Id { ui.key("root").child("settings") }
 priv fn sheet() -> ui.Id { overlay().child("center").child("sheet") }
 priv fn rows() -> ui.Id { sheet().child("both").child("side").child("all") }
 priv fn page() -> ui.Id { sheet().child("both").child("page") }
+priv fn first_button() -> ui.Id { page().child("first").child("words").child("buttons").child("main") }
 priv fn row_of(i: u64) -> ui.Id { rows().child("account${i}") }
 
 priv fn Open.remove(mut o: Open, i: u64) {
@@ -229,14 +230,14 @@ test "saved logins that cannot be read stay untouched until the owner starts aga
         Drawer.put(damaged)
         let o = launch()
         o.comma()
-        o.click(add())
+        assert !o.shows(add()) && !o.shows(first_button())
         signed_in(mut o.s, o.s.attempt, .Ok(Login { email: "c@example.com", refresh: "3" }))
         o.store()
         assert Drawer.text() == damaged && o.shows(notice_button())
         o.click(notice_button())
         o.store()
         assert Drawer.text() == damaged && launch().s.keys is .Unreadable
-        o.click(add())
+        o.click(first_button())
         signed_in(mut o.s, o.s.attempt, .Ok(Login { email: "c@example.com", refresh: "3" }))
         o.store()
         assert launch().emails() == ["c@example.com"]
@@ -324,8 +325,8 @@ test "at the smallest window, Settings and the toolbar fit and the last calendar
 
 test "Settings without an account offers to add one" {
     let o = open(scene("settings-empty"))
-    assert o.shows(page().child("first")) && !o.shows(row_of(0))
-    o.click(add())
+    assert !o.shows(row_of(0)) && !o.shows(add()) && !o.shows(notice_button())
+    o.click(first_button())
     assert o.s.sign_in is .Waiting
 }
 
