@@ -1,4 +1,3 @@
-// Shows today's number in the Dock. macOS loads this plug-in itself, so it also works while Dcalendar is closed.
 import AppKit
 
 @objc(DcalendarDock) final class DcalendarDock: NSObject, NSDockTilePlugIn {
@@ -7,7 +6,6 @@ import AppKit
 
     override init() {
         super.init()
-        // Also posted when a new time zone or a wake from sleep changes the day.
         NotificationCenter.default.addObserver(self, selector: #selector(changed), name: .NSCalendarDayChanged, object: nil)
         styles = [\UserDefaults.AppleIconAppearanceTheme, \.AppleInterfaceStyle].map {
             UserDefaults.standard.observe($0) { [weak self] _, _ in self?.changed() }
@@ -19,7 +17,6 @@ import AppKit
         show()
     }
 
-    /// The day change arrives on another thread.
     @objc private func changed() {
         DispatchQueue.main.async { self.show() }
     }
@@ -28,14 +25,12 @@ import AppKit
         guard let tile else { return }
         let name = picture(on: Date(), icons: UserDefaults.standard.AppleIconAppearanceTheme,
                            system: UserDefaults.standard.AppleInterfaceStyle)
-        // Without a picture the Dock keeps the normal app icon.
         let file = Bundle(for: Self.self).url(forResource: name, withExtension: "png")
         tile.contentView = file.flatMap(NSImage.init(contentsOf:)).map(Face.init)
         tile.display()
     }
 }
 
-/// macOS icons fill 824 of 1024 points. The rest is an empty edge.
 private final class Face: NSView {
     private let image: NSImage
     init(_ image: NSImage) {

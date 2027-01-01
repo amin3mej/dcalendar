@@ -79,6 +79,16 @@ priv fn whole(title: str, from: str, to: str) -> str { "{\"summary\":\"${title}\
 
 priv struct Reply { calendar: str, status: u16, events: str }
 
+priv layer Amsterdam: std.sys.Clock {
+    fn now() -> u64 { 0 }
+    fn wall() -> std.time.Timestamp { std.time.Timestamp { ns: 0 } }
+    fn sleep(_d: std.time.Duration) { () }
+    fn zone_offset(t: std.time.Timestamp) -> i64 fails { std.sys.IoError } {
+        let s = t.ns / 1_000_000_000
+        if s >= 1806195600 && s < 1824944400 { 7200 } else { 3600 }
+    }
+}
+
 priv fn google_answers(mut s: State, i: u64, calendars: str, answers: Vec<Reply>) -> u64 {
     provide { std.sys.MemFs, Amsterdam, http.Client.Stub(http.ClientStubConfig.empty()) } {
         let _ = try std.sys.write_text("client", r#"{"installed":{"client_id":"c","client_secret":"s"}}"#)

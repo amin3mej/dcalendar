@@ -1,5 +1,4 @@
 #!/bin/sh
-# Builds .build/Dcalendar.app, with today's number in the Dock. Needs Xcode for the icon.
 set -eu
 cd "$(dirname "$0")/.."
 PATH="$HOME/.blood/bin:$PATH"
@@ -15,12 +14,10 @@ if [ "$(echo "$identity" | wc -l)" -gt 1 ]; then
     exit 1
 fi
 
-# The steps do not need each other, so they run side by side.
 blood build -o .build/dcalendar & build=$!
 swiftc -O -target "$(uname -m)-apple-macos15.0" -module-name Dock -emit-library -Xlinker -bundle \
     icon/dock.swift icon/day.swift -o "$tmp"/Dock & dock=$!
 swiftc -parse-as-library icon/check.swift icon/day.swift -o "$tmp"/dcalendar-check & check=$!
-# Drawing starts Icon Composer 62 times, so only when the drawing changed.
 if [ ! -f "$tmp"/done ] || [ icon/draw.swift -nt "$tmp"/done ]; then
     swiftc icon/draw.swift -o "$tmp"/draw
     "$tmp"/draw "$tmp" "$(xcode-select -p)/../Applications/Icon Composer.app/Contents/Executables/ictool"

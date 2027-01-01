@@ -1,5 +1,3 @@
-// Draws the icon: one picture for each day, in light and dark, and the app icon without a number.
-// Apple's Icon Composer adds the glass edge. Run by scripts/app: draw <output folder> <Icon Composer's ictool>
 import AppKit
 
 let output = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
@@ -17,7 +15,6 @@ func outline(_ path: CGPath) -> String {
     return data
 }
 
-/// The day on a 1024 square. The gaps and shifts are set by eye, so each number looks centered.
 func number(_ day: String) -> CGPath {
     let font = NSFont.systemFont(ofSize: 600, weight: .init(0.49), width: .compressed)
     let scale = 648 / font.capHeight, stretch = scale * 0.975
@@ -38,7 +35,6 @@ func number(_ day: String) -> CGPath {
     return shape.copy(using: &move)!.normalized(using: .winding)
 }
 
-/// The cut moves up for digits that it would make hard to read.
 func sliced(_ shape: CGPath, lift: CGFloat) -> CGPath {
     let cut = CGMutablePath()
     cut.addLines(between: [CGPoint(x: 0, y: 696 - lift), CGPoint(x: 1024, y: 548 - lift),
@@ -47,7 +43,6 @@ func sliced(_ shape: CGPath, lift: CGFloat) -> CGPath {
     return shape.subtracting(cut)
 }
 
-/// Writes an Icon Composer document: red with white, and coral on black in dark mode.
 func write(_ shape: CGPath, to package: URL) throws {
     let assets = package.appendingPathComponent("Assets")
     try FileManager.default.createDirectory(at: assets, withIntermediateDirectories: true)
@@ -77,7 +72,6 @@ func write(_ shape: CGPath, to package: URL) throws {
     """.write(to: package.appendingPathComponent("icon.json"), atomically: true, encoding: .utf8)
 }
 
-/// 256 pixels is the largest size in the Dock: 128 points on a Retina screen.
 func render(_ package: URL, _ mode: String, to picture: URL) throws {
     let tool = Process()
     tool.executableURL = URL(fileURLWithPath: composer)
@@ -91,7 +85,6 @@ func render(_ package: URL, _ mode: String, to picture: URL) throws {
 
 let pictures = output.appendingPathComponent("pictures")
 try FileManager.default.createDirectory(at: pictures, withIntermediateDirectories: true)
-// Two days at a time, because each picture starts Icon Composer once.
 DispatchQueue.concurrentPerform(iterations: 2) { half in
     for day in stride(from: half + 1, through: 31, by: 2) {
         let text = String(day), package = output.appendingPathComponent("day-\(half).icon")
