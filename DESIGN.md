@@ -230,6 +230,6 @@ Pictures: `views-no-weekend-week-dark`, `views-no-weekend-week-light`, `views-no
 ### First start and empty states
 Pictures: `start-dark`, `start-light`, `start-waiting-dark`, `start-failed-dark`, `empty-week-dark`, `empty-hidden-calendars-dark`, `empty-offline-dark`, `empty-not-loaded-dark`, `empty-signed-out-dark`.
 
-- **First start:** a card 400 wide, radius 16, `POPOVER`, title 20, text 14, button 32 high in `LINK`. Only when there is no account.
-- **Empty week:** one line of 13 in the all-day row, only when everything is loaded. "Next: …" uses weeks that are already loaded. Hidden calendars use the same place, with Show all.
-- **Old events:** the line says from when they are, with the time of the last good load.
+- **First start:** a card 400 wide, radius 16, `POPOVER`, title 20, text 14, button 32 high in the blue of the main buttons (`ACTION`, text `ON_ACTION`). Next to the button only the copy icon, the same as next to "Add calendar account" in Settings: it copies the sign-in link and then shows a check mark. Only when there is no account.
+- **Empty week:** one line of 13 in the all-day row, only when everything is loaded. "Next: …" uses weeks that are already loaded. The date is written as in the details: "Tuesday, February 9". Hidden calendars use the same place, with Show all.
+- **Old events:** the line says from when they are, with the time of the last good load: "from 09:12", "from yesterday, 09:12" or "from Monday, January 4, 09:12".
