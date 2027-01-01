@@ -16,16 +16,92 @@ pub const SELECTED: u32 = 0x505159
 @derive(Copy)
 pub struct Ink { bar: u32, fill: u32, title: u32, time: u32, strong: u32 }
 
-// shortcut: fixed colors for three sample calendars, compute them from the Google color once accounts exist
-pub fn ink(cal: u64, past: bool) -> Ink {
-    match (cal, past) {
-        (0, false) => Ink { bar: 0x9B97EF, fill: 0x333454, title: 0xE7E5FF, time: 0xC7C4F7, strong: 0xB6B1FF }
-        (0, true) => Ink { bar: 0x7270AF, fill: 0x2A2A3C, title: 0xC6C5E1, time: 0xA7A5CB, strong: 0xB6B1FF }
-        (1, false) => Ink { bar: 0x5AC1A6, fill: 0x1E403A, title: 0xCCF7EA, time: 0xA9DCCD, strong: 0x5AC1A6 }
-        (1, true) => Ink { bar: 0x468E7C, fill: 0x223431, title: 0xB5D3CA, time: 0x93B8AD, strong: 0x5AC1A6 }
-        (_, false) => Ink { bar: 0xFFAD5C, fill: 0x493524, title: 0xFFE5C7, time: 0xF3C595, strong: 0xFFAD5C }
-        (_, true) => Ink { bar: 0xB98250, fill: 0x362C24, title: 0xDCC8B2, time: 0xBFA78C, strong: 0xFFAD5C }
+/// The colors of one event, from the color Google gives it. Keeps the hue and follows the OKLCH table in DESIGN.md.
+pub fn ink(hex: u32, past: bool) -> Ink {
+    let (l0, c0, h) = to_oklch(hex)
+    let l = std.f64.clamp(l0, 0.72, 0.81)
+    let c = std.num.min(c0, 0.14)
+    // Gray stays gray: text takes the hue only as far as the color itself has one.
+    let tint = std.num.min(c0 / 0.1, 1.0)
+    // Dark yellow and orange turn muddy sooner than other hues.
+    let fill = std.num.min(c * 0.42, if h > 0.5 && h < 1.95 { 0.04 } else { 0.055 })
+    let strong = from_oklch(std.num.max(l, 0.79), c, h)
+    if past {
+        Ink { bar: from_oklch(l * 0.8, c * 0.73, h), fill: from_oklch(0.3, fill * 0.58, h), title: from_oklch(0.84, 0.037 * tint, h), time: from_oklch(0.745, 0.05 * tint, h), strong }
+    } else {
+        Ink { bar: from_oklch(l, c, h), fill: from_oklch(0.34, fill, h), title: from_oklch(0.937, 0.045 * tint, h), time: from_oklch(0.85, 0.07 * tint, h), strong }
     }
 }
+
+/// Lightness, chroma and hue in radians.
+priv fn to_oklch(hex: u32) -> (f64, f64, f64) {
+    let r = linear(hex >> 16)
+    let g = linear(hex >> 8)
+    let b = linear(hex)
+    let l = std.f64.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b)
+    let m = std.f64.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b)
+    let s = std.f64.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b)
+    let a = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s
+    let bb = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s
+    (0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, std.f64.hypot(a, bb), std.f64.atan2(bb, a))
+}
+
+/// Lowers the chroma until the screen can show the color.
+priv fn from_oklch(l: f64, c: f64, h: f64) -> u32 {
+    let chroma = c
+    loop {
+        let a = chroma * std.f64.cos(h)
+        let b = chroma * std.f64.sin(h)
+        let x = cube(l + 0.3963377774 * a + 0.2158037573 * b)
+        let y = cube(l - 0.1055613458 * a - 0.0638541728 * b)
+        let z = cube(l - 0.0894841775 * a - 1.291485548 * b)
+        let red = 4.0767416621 * x - 3.3077115913 * y + 0.2309699292 * z
+        let green = 0.0 - 1.2684380046 * x + 2.6097574011 * y - 0.3413193965 * z
+        let blue = 0.0 - 0.0041960863 * x - 0.7034186147 * y + 1.707614701 * z
+        let low = std.num.min(red, std.num.min(green, blue))
+        let high = std.num.max(red, std.num.max(green, blue))
+        if chroma < 0.002 || (low >= 0.0 && high <= 1.0) { return (encoded(red) << 16) | (encoded(green) << 8) | encoded(blue) }
+        chroma -= 0.002
+    }
+}
+
+priv fn cube(x: f64) -> f64 { x * x * x }
+
+priv fn linear(channel: u32) -> f64 {
+    let v = (channel & 255).to_f64() / 255.0
+    if v <= 0.04045 { v / 12.92 } else { std.f64.pow((v + 0.055) / 1.055, 2.4) }
+}
+
+priv fn encoded(v: f64) -> u32 {
+    let x = std.f64.clamp(v, 0.0, 1.0)
+    let e = if x <= 0.0031308 { x * 12.92 } else { 1.055 * std.f64.pow(x, 1.0 / 2.4) - 0.055 }
+    std.f64.round(e * 255.0).to_u32()
+}
+
+/// Google's API still answers with the calendar colors of its old design. These are the ones its own calendar shows today.
+pub fn google_color(hex: u32) -> u32 {
+    match hex {
+        0xAC725E => 0x795548, 0xD06B64 => 0xE67C73, 0xF83A22 => 0xD50000, 0xFA573C => 0xF4511E
+        0xFF7537 => 0xEF6C00, 0xFFAD46 => 0xF09300, 0x42D692 => 0x009688, 0x16A765 => 0x0B8043
+        0x7BD148 => 0x7CB342, 0xB3DC6C => 0xC0CA33, 0xFBE983 => 0xE4C441, 0xFAD165 => 0xF6BF26
+        0x92E1C0 => 0x33B679, 0x9FE1E7 => 0x039BE5, 0x9FC6E7 => 0x4285F4, 0x4986E7 => 0x3F51B5
+        0x9A9CFF => 0x7986CB, 0xB99AFF => 0xB39DDB, 0xC2C2C2 => 0x616161, 0xCABDBF => 0xA79B8E
+        0xCCA6AC => 0xAD1457, 0xF691B2 => 0xD81B60, 0xCD74E6 => 0x8E24AA, 0xA47AE2 => 0x9E69AF
+        _ => hex
+    }
+}
+
+/// The eleven colors that a single event can have, by Google's `colorId`.
+pub fn event_color(id: str) -> Option<u32> {
+    match id {
+        "1" => .Some(0x7986CB), "2" => .Some(0x33B679), "3" => .Some(0x8E24AA), "4" => .Some(0xE67C73)
+        "5" => .Some(0xF6BF26), "6" => .Some(0xF4511E), "7" => .Some(0x039BE5), "8" => .Some(0x616161)
+        "9" => .Some(0x3F51B5), "10" => .Some(0x0B8043), "11" => .Some(0xD50000)
+        _ => .None
+    }
+}
+
+/// For a calendar without a readable color.
+pub const PLAIN: u32 = 0x616161
 
 pub fn rgb(hex: u32) -> ui.Color { ui.Color.from_rgb(hex, 1.0) }

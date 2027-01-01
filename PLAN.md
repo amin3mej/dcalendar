@@ -1,13 +1,12 @@
 # Plan
 
 ## Where we are
-The Mac week view works in dark mode with sample events. Day, Month, search, create, Join and the mini month are drawn but do nothing yet.
+The Mac week view works in dark mode with real Google calendars, from more than one account. Day, Month, search and create are drawn but do nothing yet.
 
 ## Next
-1. Google accounts: sign in, more than one account, real events and real calendar colors.
-2. Event details, create, edit, move, Undo.
-3. Month view, mini month, search, all shortcuts, light mode.
-4. iPhone.
+1. Event details, create, edit, move, Undo.
+2. Month view, mini month, search, all shortcuts, light mode.
+3. iPhone.
 
 ## The process
 Add the next stage only when the current one rarely needs correction.
@@ -19,6 +18,9 @@ Add the next stage only when the current one rarely needs correction.
 No timers or automatic replies until the owner says so.
 
 ## Google setup (checked in Google's help pages on 2027-01-01)
+- The Google Cloud project is "Dcalendar". It has no billing account, and the free limit from April 2027 is 5,000 requests a day.
+- The client file is `~/Library/Application Support/Dcalendar/google-client.json`. Logins are in the Keychain under "Dcalendar".
+- "In production" needs a public home page and a privacy page. Until they exist the project is in "Testing": every account must be on the list of test users, and logins end after 7 days.
 - "Personal" projects allow only the account that created them, and this cannot be changed later. They do not fit several accounts.
 - "External" in "Testing" signs accounts out after 7 days.
 - Use "External" with status "In production", unverified. Sign-in shows a warning to click through. Limit: 100 users.

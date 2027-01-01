@@ -6,61 +6,34 @@ pub const GUTTER: f32 = 75.5
 /// Where the grid starts when the app opens: 16 pt above 08:00.
 pub const MORNING: f32 = HOUR_H * 8.0 - 16.0
 
-@derive(Copy, Eq) pub enum Msg { Today, Week(i64), Show(u64) }
-
-@derive(Copy) pub struct State {
-    /// Weeks from the current one.
-    week: i64 = 0
-    shown: [bool; 3] = [true, true, true]
-    /// Asks the window to scroll the grid to the morning.
-    to_morning: bool = true
-}
-
 pub fn y_of(minute: i64) -> f32 { minute.to_f32() * HOUR_H / 60.0 }
 
-pub fn clock(minute: i64) -> str {
-    let h = minute / 60
-    let m = minute % 60
-    let hh = if h < 10 { "0${h}" } else { "${h}" }
-    if m < 10 { "${hh}:0${m}" } else { "${hh}:${m}" }
-}
-
-/// Month and year of a week. A week across two months names both: "Dec 2026 – Jan" and "2027".
-pub fn heading(first: std.time.Date) -> (str, str) {
-    let last = std.time.add_days(first, 6)
-    let end = std.time.month_short(last.month)
-    let start = std.time.month_short(first.month)
-    let months = if first.year != last.year { "${start} ${first.year} – ${end}" }
-        else if first.month != last.month { "${start} – ${end}" }
-        else { std.time.month_long(first.month) }
-    (move months, "${last.year}")
-}
-
-/// Minutes until the next shown event today, or none when one is running or nothing is left.
-pub fn free_min(s: State) -> Option<i64> {
-    let next: Option<i64> = .None
-    for e in EVENTS {
-        if e.day != TODAY || !s.shown[e.cal] || e.end <= NOW_MIN { continue }
-        if e.start <= NOW_MIN { return .None }
-        let left = e.start - NOW_MIN
-        if next is .Some(n) && n <= left { continue }
-        next = .Some(left)
-    }
-    next
-}
-
-priv fn font(pt: f32, face: u8, hex: u32) -> ui.Style {
+pub fn font(pt: f32, face: u8, hex: u32) -> ui.Style {
     ui.Style { font: ui.Font.sized(pt, face), color: .Some(rgb(hex)) }
 }
 
-priv fn fixed(pt: f32) -> ui.Sizing { .Fixed { pt } }
+pub fn fixed(pt: f32) -> ui.Sizing { .Fixed { pt } }
 
-priv fn symbol(mut v: ui.View<Msg>, key: str, name: str, box_pt: f32, pt: f32, hex: u32) {
+pub fn symbol(mut v: ui.View<Msg>, key: str, name: str, box_pt: f32, pt: f32, hex: u32) {
     v.system_symbol(key, name, box_pt, pt, 1, ui.IconTint.Color { color: rgb(hex) })
 }
 
+/// Shortens text to one line of this width. Blood only wraps.
+pub fn fitted(text: str, pt: f32, face: u8, w: f32, mut v: ui.View<Msg>) -> str {
+    let f = ui.Font.sized(pt, face)
+    if v.measure_text(text, f) <= w { return text.clone() }
+    // No letter is narrower than 2 pt, so the rest of a very long text is not worth measuring.
+    let end = std.num.min(text.len(), (std.num.max(w, 0.0) / 2.0).to_u64() * 4)
+    while end > 0 {
+        end = text.floor_char_boundary(end - 1)
+        let cut = "${text[0..end].trim()}…"
+        if v.measure_text(cut, f) <= w { return cut }
+    }
+    ""
+}
+
 /// Floating glass control that holds a group of buttons.
-priv fn pill(v: ui.View<Msg>, pad: f32) -> ui.Style {
+pub fn pill(v: ui.View<Msg>, pad: f32) -> ui.Style {
     ui.Style {
         corners: .Capsule, bg: .Some(rgb(CONTROL)), glass: .Pill, pad: ui.Insets.xy(pad, 0.0)
         border_w: 1.0, border: .Some(rgb(SELECTED))
@@ -68,7 +41,7 @@ priv fn pill(v: ui.View<Msg>, pad: f32) -> ui.Style {
 }
 
 priv fn toolbar(s: State, mut v: ui.View<Msg>) {
-    let (months, year) = heading(std.time.add_days(monday(), s.week * 7))
+    let (months, year) = heading(std.time.civil_from_days(s.first()))
     let bold = v.style(font(22.0, ui.FACE_BOLD, TEXT))
     let light = v.style(font(22.0, ui.FACE_REGULAR, TEXT_2))
     let medium = v.style(font(13.5, ui.FACE_MEDIUM, TEXT))
@@ -76,7 +49,12 @@ priv fn toolbar(s: State, mut v: ui.View<Msg>) {
     let nav = v.style(pill(v, 6.0))
     let tap = v.style(ui.Style { corners: .Capsule, hover_bg: .Some(rgb(SELECTED)), pressed_bg: .Some(rgb(SELECTED)) })
     v.row("toolbar", ui.Box { h: fixed(62.0), align: .Center, pad: ui.Insets { left: 98.0, top: 0.0, right: 18.0, bottom: 0.0 } }) { mut v =>
-        symbol(mut v, "mini", "calendar", 22.0, 20.0, TEXT_2)
+        // shortcut: opens the calendar list, the mini month joins it in its own task
+        v.row("mini", ui.Box { w: .Hug, style: tap }) { mut v =>
+            v.on_click(.Panel)
+            v.describe_label("Calendars")
+            symbol(mut v, "i", "calendar", 22.0, 20.0, if s.panel { TEXT } else { TEXT_2 })
+        }
         v.spacer("g1", fixed(16.0), fixed(1.0))
         v.text("month", months, bold)
         v.spacer("g2", fixed(6.0), fixed(1.0))
@@ -99,17 +77,7 @@ priv fn toolbar(s: State, mut v: ui.View<Msg>) {
             }
         }
         v.space()
-        for i in 0..3u64 {
-            v.row_ix(i, ui.Box { w: .Hug, h: fixed(28.0), align: .Center, gap: 8.0, pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
-                v.on_click(.Show(i))
-                v.describe_switch(s.shown[i])
-                let on = v.style(ui.Style { radius: 4.0, bg: .Some(rgb(if s.shown[i] { ink(i, false).bar } else { CONTROL })) })
-                v.row("box", ui.Box { w: fixed(14.0), h: fixed(14.0), align: .Center, justify: .Center, style: on }) { mut v =>
-                    if s.shown[i] { v.system_symbol("i", "checkmark", 14.0, 11.0, 3, ui.IconTint.Color { color: rgb(GRID) }) }
-                }
-                v.text("name", CALENDARS[i], plain)
-            }
-        }
+        if fits(s, mut v) { calendars(s, 0, mut v) }
         v.space()
         // shortcut: Day, Month, search and create are drawn but do nothing, wire each when its screen is built
         let track = v.style(ui.Style { corners: .Capsule, bg: .Some(rgb(TRACK)), pad: ui.Insets.all(3.0) })
@@ -128,17 +96,44 @@ priv fn toolbar(s: State, mut v: ui.View<Msg>) {
     }
 }
 
+/// The toolbar has room for a few calendars. More of them are in the panel.
+priv fn fits(s: State, mut v: ui.View<Msg>) -> bool {
+    if s.panel || s.accounts.len() != 1 { return false }
+    let wide: f32 = 0.0
+    for c in s.accounts[0].calendars { wide += v.measure_text(c.name, ui.Font.sized(13.5, ui.FACE_MEDIUM)) + 42.0 }
+    wide < v.width() - 860.0
+}
+
+/// One checkbox with a name for each calendar of an account.
+pub fn calendars(s: State, account: u64, mut v: ui.View<Msg>) {
+    let plain = v.style(font(13.5, ui.FACE_MEDIUM, TEXT_2))
+    let a = s.accounts[account]
+    for i in 0..a.calendars.len() {
+        let c = a.calendars[i]
+        v.row_ix(i, ui.Box { w: .Hug, h: fixed(28.0), align: .Center, gap: 8.0, pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
+            v.on_click(.Show { account, cal: i })
+            v.describe_switch(c.shown)
+            v.describe_label(c.name)
+            let on = v.style(ui.Style { radius: 4.0, bg: .Some(rgb(if c.shown { ink(c.color, false).bar } else { CONTROL })) })
+            v.row("box", ui.Box { w: fixed(14.0), h: fixed(14.0), align: .Center, justify: .Center, style: on }) { mut v =>
+                if c.shown { v.system_symbol("i", "checkmark", 14.0, 11.0, 3, ui.IconTint.Color { color: rgb(GRID) }) }
+            }
+            v.text("name", if s.panel { fitted(c.name, 13.5, ui.FACE_MEDIUM, PANEL - 66.0, mut v) } else { c.name.clone() }, plain)
+        }
+    }
+}
+
 priv fn day_names(s: State, mut v: ui.View<Msg>) {
     let zone = v.style(font(12.0, ui.FACE_REGULAR, HOUR))
     v.row("days", ui.Box { h: fixed(47.0), align: .Center }) { mut v =>
         v.row("zone", ui.Box { w: fixed(GUTTER), align: .Center, gap: 4.0, pad: ui.Insets { left: 18.5, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
-            v.text("t", "CET", zone)
+            v.text("t", s.zone, zone)
             symbol(mut v, "i", "chevron.down", 10.0, 8.0, HOUR)
         }
         for d in 0..7i64 {
-            let date = std.time.add_days(monday(), s.week * 7 + d)
+            let date = std.time.civil_from_days(s.first() + d)
             let n: u8 = date.day
-            let today = s.week == 0 && d == TODAY
+            let today = s.week == 0 && d == s.weekday()
             let weekend = d > 4
             let number = v.style(font(if today { 20.0 } else { 24.0 }, ui.FACE_SEMIBOLD, if today { GRID } else if weekend { HOUR } else { TEXT }))
             let name = v.style(font(14.0, ui.FACE_MEDIUM, if today { NOW } else if weekend { HOUR } else { TEXT }))
@@ -157,34 +152,61 @@ priv fn day_names(s: State, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn all_day(s: State, mut v: ui.View<Msg>) {
+/// Events of a whole day or more, over all their days. The row grows when they overlap.
+priv fn all_day(s: State, events: Vec<Event>, mut v: ui.View<Msg>) {
     let label = v.style(font(12.0, ui.FACE_REGULAR, HOUR))
-    v.row("all-day", ui.Box { h: fixed(35.0) }) { mut v =>
+    let day_w = (v.width() - GUTTER - if s.panel { PANEL } else { 0.0 }) / 7.0
+    let spans: Vec<(i64, i64)> = []
+    let which: Vec<u64> = []
+    for i in 0..events.len() {
+        if !events[i].all_day { continue }
+        let first = std.num.max(events[i].day, 0)
+        // A last day that ends at midnight is the day before.
+        let last = std.num.min(events[i].day + (events[i].end + 1439) / 1440, 7)
+        if last > first { spans.push((first, last)); which.push(i) }
+    }
+    let places = lanes(spans)
+    let rows: u64 = 1
+    for (lane, _) in places { rows = std.num.max(rows, lane + 1) }
+    // shortcut: every row is shown, fold them behind the arrow if weeks with many all-day events get in the way
+    v.stack("all-day", ui.Box { h: fixed(35.0 + (rows - 1).to_f32() * 26.0) }) { mut v =>
         v.row("label", ui.Box { w: fixed(GUTTER), h: fixed(33.0), align: .Center, gap: 5.0, pad: ui.Insets { left: 11.0, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
             symbol(mut v, "i", "chevron.down", 9.0, 8.0, HOUR)
             v.text("t", "All-day", label)
         }
-        for d in 0..7i64 {
-            v.row_ix(d.to_u64(), ui.Box { pad: ui.Insets { left: 3.5, top: 3.0, right: 5.0, bottom: 0.0 } }) { mut v =>
-                if s.week == 0 && d == ALL_DAY.day && s.shown[ALL_DAY.cal] {
-                    let c = ink(ALL_DAY.cal, false)
-                    let card = v.style(ui.Style { radius: 6.0, bg: .Some(rgb(c.fill)), pad: ui.Insets.xy(11.0, 0.0) })
-                    let title = v.style(font(13.0, ui.FACE_MEDIUM, c.title))
-                    v.row("event", ui.Box { h: fixed(24.0), align: .Center, gap: 7.0, style: card }) { mut v =>
-                        symbol(mut v, "i", "birthday.cake", 14.0, 12.0, c.title)
-                        v.text("t", ALL_DAY.title, title)
-                    }
+        for k in 0..which.len() {
+            let e = events[which[k]]
+            let (first, last) = spans[k]
+            let c = ink(e.color ?? PLAIN, e.past(s.now()))
+            let card = v.style(ui.Style { radius: 6.0, bg: .Some(rgb(c.fill)), pad: ui.Insets.xy(11.0, 0.0), clip_children: true })
+            let title = v.style(font(13.0, ui.FACE_MEDIUM, c.title))
+            let w = (last - first).to_f32() * day_w - 8.5
+            let birthday = e.kind is .Birthday
+            let name = fitted(e.title, 13.0, ui.FACE_MEDIUM, w - if birthday { 44.0 } else { 22.0 }, mut v)
+            v.row_ix(k, ui.Box { pad: ui.Insets { left: GUTTER + first.to_f32() * day_w + 3.5, top: 3.0 + places[k].0.to_f32() * 26.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+                v.row("event", ui.Box { w: fixed(w), h: fixed(24.0), align: .Center, gap: 7.0, style: card }) { mut v =>
+                    v.describe_label(e.title)
+                    if birthday { symbol(mut v, "i", "birthday.cake", 14.0, 12.0, c.title) }
+                    v.text("t", name, title)
                 }
             }
         }
     }
 }
 
-/// `narrow` columns drop the end time of short events and the Join icon, as in `design/mac/08-mini-month.png`.
-priv fn event(e: Event, narrow: bool, mut v: ui.View<Msg>) {
-    let past = e.day < TODAY || (e.day == TODAY && e.end <= NOW_MIN)
-    let c = ink(e.cal, past)
-    let len = e.end - e.start
+/// The part of an event that falls on day `d`, in minutes of that day.
+pub fn part_of(e: Event, d: i64) -> Option<(i64, i64)> {
+    if e.all_day { return .None }
+    let from = std.num.max(e.start + (e.day - d) * 1440, 0)
+    let to = std.num.min(e.end + (e.day - d) * 1440, 1440)
+    if to < from || (to == from && e.end > e.start) || from >= 1440 { .None } else { .Some((from, to)) }
+}
+
+/// `w` is the width of the card, `drop` how far below its top the event starts. `tight` ones share their column with other events and keep only what fits beside them.
+priv fn event(e: Event, w: f32, drop: f32, len: i64, now: i64, today: bool, tight: bool, mut v: ui.View<Msg>) {
+    let past = e.past(now)
+    let c = ink(e.color ?? PLAIN, past)
+    if len < 15 { return tiny(e, c, w, drop, len, mut v) }
     let h = y_of(len) - 1.0
     let short = len <= 30
     let card = v.style(ui.Style { radius: if len < 30 { 4.0 } else { 6.0 }, bg: .Some(rgb(c.fill)), clip_children: true })
@@ -192,53 +214,93 @@ priv fn event(e: Event, narrow: bool, mut v: ui.View<Msg>) {
     let title = v.style(font(if short { 12.0 } else { 13.2 }, ui.FACE_SEMIBOLD, c.title))
     let time = v.style(font(if short { 11.0 } else { 12.5 }, ui.FACE_TABULAR_MONO, c.time))
     let range = "${clock(e.start)}–${clock(e.end)}"
+    // 20 is only the camera, 42 only the word, as in `design/mac/08-mini-month.png`.
+    let join: f32 = if e.link == "" || !today || past || len < 25 { 0.0 } else if tight { 20.0 } else if short || w < 170.0 { 42.0 } else { 62.0 }
+    // Beside other events there is no room next to the title, so the button takes the place of the time.
+    let below = tight && !short && join > 0.0
+    let room = w - 20.5 - if below { 0.0 } else { join }
     v.row("card", ui.Box { h: fixed(h), align: .Center, style: card, pad: ui.Insets { left: 3.5, top: 0.0, right: 8.0, bottom: 0.0 } }) { mut v =>
         v.describe_label("${e.title}, ${range}")
         v.rect("bar", ui.Box { w: fixed(3.0), h: fixed(h - if short { 5.0 } else { 10.0 }), style: bar })
         v.spacer("g", fixed(6.0), fixed(1.0))
         if short {
-            v.text("title", e.title, title)
+            let small = ui.Font.sized(11.0, ui.FACE_TABULAR_MONO)
+            let wide = v.measure_text(e.title, ui.Font.sized(12.0, ui.FACE_SEMIBOLD)) + v.measure_text(range, small) + 4.0
+            let when = if join > 0.0 || tight { "" } else if wide <= room { range.clone() } else { clock(e.start) }
+            v.text("title", fitted(e.title, 12.0, ui.FACE_SEMIBOLD, room - v.measure_text(when, small) - 4.0, mut v), title)
             v.space()
-            v.text("time", if narrow { clock(e.start) } else { range.clone() }, time)
+            if when != "" { v.text("time", when, time) }
         } else {
-            v.col("text", ui.Box { h: .Fill, gap: 3.0, pad: ui.Insets { left: 0.0, top: if e.call { 9.0 } else { 7.0 }, right: 0.0, bottom: 0.0 } }) { mut v =>
-                v.text("title", e.title, title)
-                v.text("time", range, time)
+            v.col("text", ui.Box { h: .Fill, gap: 3.0, pad: ui.Insets { left: 0.0, top: if join > 0.0 && !tight { 9.0 } else { 7.0 }, right: 0.0, bottom: 0.0 } }) { mut v =>
+                // Only a tall event has room for a title of more lines.
+                v.text("title", if tight || h < 70.0 { fitted(e.title, 13.2, ui.FACE_SEMIBOLD, room - if e.kind is .Focus { 16.0 } else { 0.0 }, mut v) } else { e.title.clone() }, title)
+                if below { join_button(e, c, join, 20.0, mut v) }
+                else if !tight { v.text("time", range.clone(), time) }
+                // Half a time would be wrong, so it shows whole or not at all.
+                else if v.measure_text(clock(e.start), ui.Font.sized(12.5, ui.FACE_TABULAR_MONO)) <= room { v.text("time", clock(e.start), time) }
             }
-            if e.focus {
+            if e.kind is .Focus && !tight {
                 v.col("focus", ui.Box { w: .Hug, h: .Fill, pad: ui.Insets { left: 0.0, top: 7.0, right: 0.0, bottom: 0.0 } }) { mut v =>
                     symbol(mut v, "i", "headphones", 16.0, 13.0, c.title)
                 }
             }
-            if e.call && !past {
-                // shortcut: sample events have no call link, open it here once events come from Google
-                let join = v.style(ui.Style { corners: .Capsule, bg: .Some(rgb(c.strong)) })
-                let word = v.style(font(13.0, ui.FACE_SEMIBOLD, GRID))
-                v.row("join", ui.Box { w: fixed(if narrow { 42.0 } else { 62.0 }), h: fixed(26.0), align: .Center, justify: .Center, gap: 4.0, style: join }) { mut v =>
-                    if !narrow { symbol(mut v, "i", "video.fill", 15.0, 10.0, GRID) }
-                    v.text("t", "Join", word)
-                }
-            }
+        }
+        if join > 0.0 && !below { join_button(e, c, join, std.num.min(h - 6.0, if tight { 20.0 } else { 26.0 }), mut v) }
+    }
+}
+
+/// Under 15 minutes the text is taller than the event, so it stands over a strip of the true length.
+priv fn tiny(e: Event, c: Ink, w: f32, drop: f32, len: i64, mut v: ui.View<Msg>) {
+    let strip = v.style(ui.Style { radius: 1.0, bg: .Some(rgb(c.fill)) })
+    let bar = v.style(ui.Style { radius: 1.0, bg: .Some(rgb(c.bar)) })
+    let title = v.style(font(11.0, ui.FACE_SEMIBOLD, c.title))
+    let h = std.num.max(y_of(len) - 1.0, 2.0)
+    v.stack("card", ui.Box { h: fixed(12.0) }) { mut v =>
+        v.describe_label("${e.title}, ${clock(e.start)}–${clock(e.end)}")
+        v.stack("strip", ui.Box { pad: ui.Insets { left: 0.0, top: std.num.min(drop, 12.0 - h), right: 0.0, bottom: 0.0 } }) { mut v =>
+            v.rect("fill", ui.Box { h: fixed(h), style: strip })
+            v.rect("bar", ui.Box { w: fixed(6.5), h: fixed(h), style: bar })
+        }
+        v.row("line", ui.Box { h: fixed(12.0) }) { mut v =>
+            v.spacer("g", fixed(12.5), fixed(1.0))
+            v.text("title", fitted(e.title, 11.0, ui.FACE_SEMIBOLD, w - 12.5, mut v), title)
         }
     }
 }
 
-priv fn now_line(s: State, mut v: ui.View<Msg>) {
+priv fn join_button(e: Event, c: Ink, w: f32, h: f32, mut v: ui.View<Msg>) {
+    let back = v.style(ui.Style { corners: .Capsule, bg: .Some(rgb(c.strong)) })
+    let word = v.style(font(if h < 26.0 { 11.5 } else { 13.0 }, ui.FACE_SEMIBOLD, GRID))
+    v.row("join", ui.Box { w: fixed(w), h: fixed(h), align: .Center, justify: .Center, gap: 4.0, style: back }) { mut v =>
+        v.on_click(.Join { link: e.link.clone() })
+        v.describe_label("Join ${e.title}")
+        if w != 42.0 { symbol(mut v, "i", "video.fill", 15.0, 10.0, GRID) }
+        if w > 20.0 { v.text("t", "Join", word) }
+    }
+}
+
+priv fn now_line(s: State, events: Vec<Event>, mut v: ui.View<Msg>) {
     let red = v.style(ui.Style { bg: .Some(rgb(NOW)) })
     let dot = v.style(ui.Style { corners: .Circle, bg: .Some(rgb(NOW)) })
     let time = v.style(font(13.0, ui.FACE_SEMIBOLD, NOW))
     let free = v.style(font(12.0, ui.FACE_REGULAR, TEXT_2))
-    v.col("now", ui.Box { pad: ui.Insets { left: 0.0, top: y_of(NOW_MIN) - 9.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+    let left = free_min(s, events)
+    v.col("now", ui.Box { pad: ui.Insets { left: 0.0, top: y_of(s.now_min) - 9.0, right: 0.0, bottom: 0.0 } }) { mut v =>
         v.row("line", ui.Box { h: fixed(18.0), align: .Center }) { mut v =>
             v.margin_x(-3.5, 0.0)
             v.rect("dot", ui.Box { w: fixed(7.0), h: fixed(7.0), style: dot })
             v.rect("tick", ui.Box { w: fixed(6.0), h: fixed(1.5), style: red })
             v.spacer("g1", fixed(5.0), fixed(1.0))
-            v.text("t", clock(NOW_MIN), time)
+            v.text("t", clock(s.now_min), time)
             v.spacer("g2", fixed(5.0), fixed(1.0))
+            // Less than half an hour leaves no room below the line, so the text goes on it.
+            if left is .Some(n) && n < 30 {
+                v.text("free", "${n} min free", free)
+                v.spacer("g3", fixed(5.0), fixed(1.0))
+            }
             v.rect("rest", ui.Box { h: fixed(1.5), style: red })
         }
-        if free_min(s) is .Some(n) {
+        if left is .Some(n) && n >= 30 {
             v.row("free", ui.Box { h: fixed(17.0), align: .Center, gap: 5.0, pad: ui.Insets { left: 8.0, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
                 symbol(mut v, "i", "arrow.down", 13.0, 11.0, TEXT_2)
                 v.text("t", "${n} min free", free)
@@ -247,8 +309,8 @@ priv fn now_line(s: State, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn grid(s: State, mut v: ui.View<Msg>) {
-    let narrow = v.width() < 1380.0
+priv fn grid(s: State, events: Vec<Event>, mut v: ui.View<Msg>) {
+    let day_w = (v.width() - GUTTER - if s.panel { PANEL } else { 0.0 }) / 7.0
     let line = v.style(ui.Style { bg: .Some(rgb(LINE)) })
     let weekend = v.style(ui.Style { bg: .Some(rgb(WEEKEND)) })
     let hour = v.style(font(12.0, ui.FACE_TABULAR_MONO, HOUR))
@@ -274,16 +336,32 @@ priv fn grid(s: State, mut v: ui.View<Msg>) {
                 v.spacer("gutter", fixed(GUTTER), fixed(1.0))
                 for d in 0..7i64 {
                     v.stack_ix(d.to_u64(), ui.Box { h: .Fill }) { mut v =>
-                        if s.week == 0 {
-                            // shortcut: overlapping events cover each other, split the column once that design exists
-                            for i in 0..EVENTS.len() {
-                                let e = EVENTS[i]
-                                if e.day == d && s.shown[e.cal] {
-                                    v.col_ix(i, ui.Box { pad: ui.Insets { left: 4.0, top: y_of(e.start) + 1.0, right: 5.0, bottom: 0.0 } }) { mut v => event(EVENTS[i], narrow, mut v) }
-                                }
+                        let today = s.week == 0 && d == s.weekday()
+                        let spans: Vec<(i64, i64)> = []
+                        let which: Vec<u64> = []
+                        for i in 0..events.len() {
+                            if part_of(events[i], d) is .Some(p) {
+                                // Text needs the height of 15 minutes, so shorter events next to each other go side by side.
+                                // In the last 15 minutes of the day that room is above the event.
+                                let from = std.num.min(p.0, 1425)
+                                spans.push((from, std.num.max(p.1, from + 15)))
+                                which.push(i)
                             }
-                            if d == TODAY { now_line(s, mut v) }
                         }
+                        let places = lanes(spans)
+                        for k in 0..which.len() {
+                            let .Some((start, end)) = part_of(events[which[k]], d) else { continue }
+                            let (lane, count) = places[k]
+                            let w = (day_w - 9.0) / count.to_f32()
+                            // The text of a tiny event is 12 pt high and must not fall below midnight. Its strip stays at the true time.
+                            let at = y_of(start) + 1.0
+                            let top = std.num.min(at, y_of(1440) - 12.0)
+                            v.col_ix(which[k], ui.Box { pad: ui.Insets { left: 4.0 + lane.to_f32() * w, top, right: 0.0, bottom: 0.0 } }) { mut v =>
+                                let card = w - if lane + 1 < count { 2.0 } else { 0.0 }
+                                v.col("lane", ui.Box { w: fixed(card) }) { mut v => event(events[which[k]], card, at - top, end - start, s.now(), today, count > 1, mut v) }
+                            }
+                        }
+                        if today { now_line(s, events, mut v) }
                     }
                 }
             }
@@ -291,23 +369,27 @@ priv fn grid(s: State, mut v: ui.View<Msg>) {
     }
 }
 
+/// Where the scrolling grid sits in the window.
+pub fn grid_id() -> ui.Id { ui.key("root").child("app").child("body").child("week").child("grid") }
+
 pub fn draw(s: State, mut v: ui.View<Msg>) {
-    let root = v.style(ui.Style { bg: .Some(rgb(GRID)) })
-    v.col("root", ui.Box { h: .Fill, style: root }) { mut v =>
+    let back = v.style(ui.Style { bg: .Some(rgb(GRID)) })
+    let events = visible(s)
+    v.stack("root", ui.Box { h: .Fill, style: back }) { mut v =>
         v.key(ui.KeyIn.Char { ch: 't' }, ui.Mods {}, .Today)
         v.key(ui.KeyIn.Left, ui.Mods {}, .Week(-1))
         v.key(ui.KeyIn.Right, ui.Mods {}, .Week(1))
-        toolbar(s, mut v)
-        day_names(s, mut v)
-        all_day(s, mut v)
-        grid(s, mut v)
-    }
-}
-
-pub fn on(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {
-    match msg {
-        .Today => { s.week = 0; s.to_morning = true }
-        .Week(n) => s.week += n
-        .Show(i) => s.shown[i] = !s.shown[i]
+        v.col("app", ui.Box { h: .Fill }) { mut v =>
+            toolbar(s, mut v)
+            v.row("body", ui.Box { h: .Fill }) { mut v =>
+                if s.panel { panel(s, mut v) }
+                v.col("week", ui.Box { h: .Fill }) { mut v =>
+                    day_names(s, mut v)
+                    all_day(s, events, mut v)
+                    grid(s, events, mut v)
+                }
+            }
+        }
+        notice_bar(s, mut v)
     }
 }

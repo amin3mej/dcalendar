@@ -12,14 +12,20 @@ A simple calendar for one person, written in [Blood](https://github.com/anomalyc
 export PATH="$HOME/.blood/bin:$PATH"
 scripts/check          # types, lint, tests, build, and a picture of the real app
 .build/dcalendar             # open the app (only when the owner wants to see it)
+.build/dcalendar --sample    # the sample week; `--sample busy|panel|start|waiting|offline|unloaded|signed-out` shows other states
 scripts/app            # build .build/Dcalendar.app, with the icon and the number in the Dock
 ```
 
 ## Map
-- `main.blood`: window and main loop
-- `week.blood`: state, messages and the week view
-- `theme.blood`: every color
-- `sample.blood`: the sample week from the design
+- `main.blood`: window, main loop, and everything outside the window: clock, browser, and the three workers
+- `state.blood`: what the app knows, and what each message changes
+- `week.blood`: the week view
+- `panel.blood`: accounts and calendars at the left, and the line for problems
+- `google.blood`: reads calendars and events
+- `signin.blood`: Google sign-in in the browser
+- `keychain.blood`: the saved logins
+- `theme.blood`: every color, and how a Google color becomes one of ours
+- `sample.blood`: the sample week from the design, and harder cases
 - `icon/`: the icon in Swift. `draw.swift` draws it, `dock.swift` is the plug-in that shows today's number in the Dock
 
 ## Rules

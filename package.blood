@@ -3,10 +3,22 @@ Package {
     name: "dcalendar"
     version: "0.1.0"
     entry: "dcalendar.main"
+    caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio]
+    // The Keychain runs in its own worker, and Blood wants this line for a C service outside `main`.
+    ffi: .Some { value: Ffi { symbols: ["blood_ui_desktop_cred_*"] } }
     deps: [
         Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] },
         Dep { name: "ui.app", source: .Blood, allow_ffi: true },
         Dep { name: "ui.tokens", source: .Blood },
         Dep { name: "motion", source: .Blood },
+        Dep { name: "ui.desktop", source: .Blood, allow_ffi: true },
+        Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] },
+        Dep { name: "crypto.awslc", source: .Blood, caps: [.Random], allow_ffi: true },
+        Dep { name: "tls.awslc", source: .Blood, caps: [.Fs, .Random], allow_ffi: true },
+    ]
+    grants: [
+        Grant { via: ["http", "schedule"], source: .Blood, caps: [.Clock] },
+        Grant { via: ["http", "tls"], source: .Blood, caps: [.Fs] },
+        Grant { via: ["http", "tls.io"], source: .Blood, caps: [.Fs, .Net] },
     ]
 }
