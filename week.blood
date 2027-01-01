@@ -291,8 +291,10 @@ priv fn now_line(s: State, events: Vec<Event>, mut v: ui.View<Msg>) {
     let dot = v.style(ui.Style { corners: .Circle, bg: .Some(rgb(NOW)) })
     let time = v.style(font(13.0, ui.FACE_SEMIBOLD, NOW_TEXT))
     let free = v.style(font(12.0, ui.FACE_REGULAR, TEXT_2))
-    let covered = events.any({ e => e.declined && !e.all_day && e.day * 1440 + e.start < s.now() + 30 && !e.past(s.now()) })
-    let left = if covered { Option<i64>.None } else { free_min(s, events) }
+    let soon = free_min(s, events)
+    let below: i64 = if soon is .Some(n) && n < 30 { 10 } else { 30 }
+    let covered = events.any({ e => e.declined && !e.all_day && e.day * 1440 + e.start < s.now() + below && !e.past(s.now()) })
+    let left = if covered { Option<i64>.None } else { soon }
     v.col("now", ui.Box { pad: ui.Insets { left: 0.0, top: y_of(s.now_min) - 9.0, right: 0.0, bottom: 0.0 } }) { mut v =>
         v.row("line", ui.Box { h: fixed(18.0), align: .Center }) { mut v =>
             v.margin_x(-3.5, 0.0)
