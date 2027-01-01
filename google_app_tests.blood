@@ -3,7 +3,7 @@ namespace dcalendar
 priv fn App.opens_window(mut a: App) needs { std.sys.Host } {
     let command = std.sys.command("/usr/bin/env")
     command.args = ["TZ=Europe/Amsterdam", ".build/try-google"]
-    for arg in if a.real { ["app".clone(), a.folder.clone()].to_vec() } else { ["fake".clone(), a.folder.clone(), "${a.port}", "app".clone(), a.folder.clone()].to_vec() } { command.args.push(arg.clone()) }
+    for arg in if a.real { ["app", a.folder.clone()].to_vec() } else { ["fake", a.folder.clone(), "${a.port}", "app", a.folder.clone()].to_vec() } { command.args.push(arg.clone()) }
     command.args.push("--headless-daemon")
     let started = try std.sys.spawn_io(command, std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Inherit, own_group: false, reset_sigpipe: true })
     let .Ok(child) = move started else { return }
