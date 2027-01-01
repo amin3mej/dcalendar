@@ -4,7 +4,7 @@ priv const WORDS: f64 = 4.5
 priv const ICONS: f64 = 3.0
 priv const GOOGLE: u64 = 60
 
-pub const COLORS: [(str, dcalendar.Paint); 36] = [
+pub const COLORS: [(str, dcalendar.Paint); 35] = [
     ("GRID", dcalendar.GRID)
     ("WEEKEND", dcalendar.WEEKEND)
     ("PAST_WEEKEND", dcalendar.PAST_WEEKEND)
@@ -36,7 +36,6 @@ pub const COLORS: [(str, dcalendar.Paint); 36] = [
     ("KEY", dcalendar.KEY)
     ("SHADE", dcalendar.SHADE)
     ("SWITCH_OFF", dcalendar.SWITCH_OFF)
-    ("KNOB", dcalendar.KNOB)
     ("GOOGLE_BLUE", dcalendar.GOOGLE_BLUE)
     ("GOOGLE_GREEN", dcalendar.GOOGLE_GREEN)
     ("GOOGLE_YELLOW", dcalendar.GOOGLE_YELLOW)

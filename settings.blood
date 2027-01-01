@@ -106,7 +106,7 @@ pub fn switch_row(key: str, name: str, on: bool, move msg: Msg, mut v: ui.View<M
         v.text("t", name, v.style(font(13.5, ui.FACE_MEDIUM, TEXT)))
         v.space()
         v.row("switch", ui.Box { w: fixed(34.0), h: fixed(20.0), align: .Center, justify: if on { .End } else { .Start }, pad: ui.Insets.xy(2.0, 0.0), style: track }) { mut v =>
-            v.rect("knob", ui.Box { w: fixed(16.0), h: fixed(16.0), style: v.style(ui.Style { corners: .Circle, bg: .Some(rgb(KNOB)) }) })
+            v.rect("knob", ui.Box { w: fixed(16.0), h: fixed(16.0), style: v.style(ui.Style { corners: .Circle, bg: .Some(rgb(ON_ACTION)) }) })
         }
     }
 }
