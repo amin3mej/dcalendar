@@ -91,7 +91,7 @@ Red is only for now and today. Never use it as a button color.
 ## 6. Behavior
 - **Move:** snaps to 15 minutes and shows the new time while moving. The old place stays visible as an outline.
 - **Event without guests:** saved at once, with Undo.
-- **Event with guests:** nothing is sent until "Send to 4 guests" is pressed. Until then the old time still counts. This comes from the iPhone design and also applies on Mac.
+- **Event with guests:** nothing is saved or sent until "Send to 4 guests" or "No email" is pressed. Until then the old time still counts. A new event has only Send. See section 10.
 - **Details and create:** a popover that points to its event on Mac, a bottom sheet on iPhone.
 - **Guests:** the name in your own contacts wins, then the one in your company's directory. Only these show alone. The mouse on such a name shows the address in its place. A name that somebody else wrote, in the event or in an email, always has its address below it in small text. Without a name, the address shows. A long address is never cut; under the mouse it shows its end.
 - **Shortcuts (Mac):** hold Command to see them. D, W, M for views, T for today, arrows for previous and next, / to search, G for the mini month, Command-J to join, Command-Z to undo, Command-comma for settings.
@@ -121,4 +121,119 @@ Red is only for now and today. Never use it as a button color.
 - Where no number is possible (Finder, app switcher, iPhone), a circle with the same cut.
 
 ## 9. Not designed yet
-Ask the owner before inventing these: Google sign-in, Mac Day view, no internet, sync errors, an empty week, an invitation you have not answered on Mac, and overlapping events on Mac.
+Ask the owner before inventing these: Mac Day view, overlapping events on Mac, and "This and all following" for repeated events beyond its place in the line at the bottom.
+
+## 10. Accepted designs for the Mac
+The owner accepted these pictures on 2027-01-01. They are built in steps, so the app does not have all of it yet. Where this section and an older one disagree, this section wins. All sizes are in pt, and the pictures have 2 pixels for 1 pt. Colors are names from `theme.blood`. macOS draws the real menus and messages, so those can look a little different from the pictures.
+
+### Questions and news in the line at the bottom
+Pictures in `design/mac/`: `events-questions`, `events-question-dark`, `events-question-light`, `events-question-guests-dark`, `events-question-guests-light`, `events-question-small`, `events-problems`.
+
+- The line asks every question about a repeated event: move, change the length, save, delete, and answer an invitation. It also asks when an event with guests is moved, changed in length or deleted.
+- It names the event and the new time, with the color of the calendar in front, because the event can be far away or in another week. A long title is shortened, never the buttons.
+- **Repeated, no guests:** the buttons are the answers: Only this one, All, Cancel. Return means Only this one. "This and all following" gets its place between the two later.
+- **Guests, once:** No email, Send to 4 guests, Cancel.
+- **Repeated and with guests:** a choice of Only this one or All, with Only this one chosen, and then the same three buttons. That is one click for this one, two for all.
+- Return never sends and never means No email. Both need a click.
+- **At the event until the answer:** the old place is a dashed outline, and the new place has the tint, a dashed edge and "not saved". With guests the old event stays as it is, because it still counts, and the new place says "not sent". A new length shows the old end as a dashed line. An event to delete is a dashed outline. An invitation has a blue edge around the chosen answer.
+- **Until the answer** the line stays, without a time limit, and nothing is saved or sent. A click elsewhere is not an answer: the owner can look at events and other weeks. Other news waits. Another change cannot start: the line gets a 2 wide edge in `LINK` for one second.
+- Escape closes an open panel first, then it cancels the question. Cancel and Escape put everything back. After Save in the form, the form opens again with its text. Quitting the app cancels the question. Restart for an update hides while a question is open.
+- When the event changes in Google while the question is open, the question goes away and the line says so.
+- **Sizes:** 40 high, or 54 with a second line of 12 pt in `TEXT_2`. Buttons 28 high, Send 30. 8 between the buttons, and Cancel has no background. The widest question, with "This and all following", fits at 1180.
+
+### Email to guests
+- **No email** is there when an event that already exists changes: time, place, text, guests, or delete. One short sentence says what can still happen. For a change: "Without an email, the change can still show up in their calendars." For a new guest: "Without an email, Jo may never see the event." For delete: "Without an email, it can just disappear from their calendars."
+- **A new event with guests has no No email.** Google warns that events made this way can be lost for some guests.
+- Send uses `sendUpdates=all` and No email uses `none`. Always set it, because Google's default is `externalOnly`. Answering an invitation is not a change to the guests: its answer always goes to the organizer.
+- After Send there is no Undo, and the line says what was sent. After No email there is Undo, also without an email.
+- When only the own reminder changed, the button says Save and guests get nothing.
+- `attendees` is written as a whole list. Read the newest one first, or answers of guests get lost.
+- When the connection breaks during Send, look at Google first. Never send twice by itself.
+
+What Google says, read on 2027-01-01:
+- `none` means "No notifications are sent." For a new event there is a warning: "significant adverse effects, including events not syncing to external calendars or events being lost altogether for some users" ([insert](https://developers.google.com/workspace/calendar/api/v3/reference/events/insert)). The pages for [patch](https://developers.google.com/workspace/calendar/api/v3/reference/events/patch) and [delete](https://developers.google.com/workspace/calendar/api/v3/reference/events/delete) do not have this warning.
+- "Any future changes made by the organizer to the event are propagated to the attendees", such as the time, title and description. Some guests only get an invitation into their calendar after they answer the email ([guide](https://developers.google.com/workspace/calendar/api/concepts/inviting-attendees-to-events)).
+- So guests with Google Calendar probably see a change without an email, and guests with another calendar probably never hear of it. Google does not say this in one place.
+
+Try with the test calendar and a second test account, before this is built:
+1. A new time, a new guest, a removed guest and a delete with `none`: what does a guest with Google Calendar see, and how soon?
+2. The same for a guest with another calendar.
+3. Undo after No email: does the old time come back for the guest?
+4. What happens to dates of a repeated event that were changed alone, when All gets a new time?
+
+### Event form
+Pictures: `events-form-dark`, `events-form-light`, `events-form-small`, `events-form-lists`, `events-guests-and-call`.
+
+- 335 wide, padding 18, at most 560 high. The small form stays as it is. "More options" opens the rest. Edit opens everything when the event has guests, a call, a place, notes or a repeat.
+- Order: calendar, title, day and times, all day and repeat, guests, call, place, notes, reminder and busy or free, buttons.
+- Title and buttons stay in place, only the middle scrolls. At 1180x480 the form is 464 high.
+- Rows are 36 high, guests 30, list rows 28, suggestions 40. Icon 18, then 12. Fields and chips 26 high, radius 7, `CONTROL`. Quiet text on `CONTROL` or `HOVER` is `SOFT`, on `SELECTED` it is `TEXT`.
+- Notes grow from 1 to 6 lines, then they scroll. Return makes a new line there, Command-Return saves. With guests, Command-Return does nothing.
+- A list opens inside the form, below its chip. Only one is open.
+- **Buttons:** Create or Save without guests. Send to 4 guests for a new event, and No email next to it for a change; then "Fewer options" goes away to make room. "Send to 5 people" when a removed guest also gets an email. The owner is never counted. A repeated event has "Save…", and the line at the bottom asks the rest.
+- **Guests:** at most 5 suggestions by name and address. Up, Down, Return. More than 6 guests become one line with the count, the answers and "Show all".
+- **Google Meet:** needs `conferenceDataVersion=1`. The link can come later: ask again, then show "No call yet" with Try again. Removing shows a line through it, with Keep, until Save.
+- **Repeat:** seven choices, and "Until", with no end as the first choice. Other repeats from Google are shown in words and cannot be changed here.
+
+### Invitations and declined events
+Pictures: `events-answers`, `events-answers-week-dark`, `events-answers-week-light`, `events-answers-month-dark`, `events-answers-month-light`, `events-invitation-dark`, `events-invitation-light`.
+
+| | Week | Month | Search |
+|---|---|---|---|
+| You go | as before | as before | as before |
+| Maybe | tint, bar in pieces: 6 on, 4 off | dot of 8, left half filled | "Maybe" in the second line |
+| Not answered | no tint, 1 wide outline in the bar color | ring of 8, 1.5 wide | bar as an outline, "Not answered" |
+| Declined | no box, past bar color, title `HOUR`, medium, struck through, on one line | past dot, title struck through | past bar, struck through, "Declined" |
+
+- A declined event has no Join and no reminder, is never the next event, and does not count as busy. Open and Maybe keep Join.
+- Where Blood cannot strike text through, draw a 1 high rect as wide as the measured title.
+- Details: Yes, Maybe, No below the calendar, 30 high. A click answers at once. A note is written first and goes with the answer to the organizer.
+- View-only events say why, with a lock, at the end of the details.
+
+### Menus, moving and blocking time
+Pictures: `events-menu-dark`, `events-menu-light`, `events-menus-and-links`, `events-length-dark`, `events-block-dark`, `events-blocked-dark`, `events-blocked-light`.
+
+- Right-click menu: 224 wide, rows 28, radius 10, padding 4, `CONTROL` in dark and `POPOVER` in light. It stays 8 inside the window. Arrows, Return and Escape work. What is not possible is not in it.
+- Keys for the event with open details: E, Command-C, Command-D, Delete. Command-V pastes. A copy has no guests and no call.
+- **Another calendar:** in the same account at once, with Undo. In another account it is a new event and then a delete, so never lose both. It asks only when a call is lost. With guests it is not possible. Google only moves normal events, no focus time or birthdays ([move](https://developers.google.com/workspace/calendar/api/v3/reference/events/move)).
+- **Blocked time:** an own private event called "Busy", without place, notes, guests or reminder. Both keep the address of the other in `extendedProperties.private`. The week shows one event with two bars, 3 wide and 2 apart. When the private calendar is hidden, the block shows as "Busy". Move, length and delete go to both, with one Undo.
+- **Links:** a web address in the notes stands on its own line and opens in the browser, only http and https. The place opens a map.
+
+### Settings
+Pictures: `settings-view-dark`, `settings-view-light`, `settings-account-dark`, `settings-account-light`, `settings-general-dark`, `settings-events-dark`, `settings-reminders-dark`, `settings-shortcuts-dark`, `settings-menu-dark`, `settings-mouse-dark`, `settings-small-dark`, `settings-sign-in-again-dark`, `settings-no-account-dark`.
+
+- **Panel:** 760 wide, `min(480, window height - 90)` high, radius 16, in the middle, but at least 74 above the bottom, so the line with Undo stays free. At 1180x480 it is 390 high and starts at 16. Same size on every page.
+- **List:** 232 wide, padding 18 top and 10 sides, rows 30, 2 apart, radius 8. Icon 16, then 10, text 13.5 medium. "Settings" 17 semibold. In a low window: 14 at the top, 6 below "Settings", 10 above "Calendar accounts".
+- **Page:** padding 18 top and 28 sides, title 20 semibold, rows 42 high, 62 with a second line, 36 for shortcuts. A 1 wide line between rows, 16 between groups.
+- Switch 34x20 with a knob of 16. Menu button 28 high, radius 8. Parts 28 high, as Day, Week, Month. Open menu: radius 10, rows 28, 4 below its button. Calendar rows 34, checkbox 16.
+- **Colors:** list `SIDE`, chosen row `SIDE_WEEK`, page `GRID`, lines `LINE`, menu button `CONTROL`, row under the mouse `TRACK`, open menu `POPOVER` with `EDGE`. New: switch on and main button `#3672E0` dark, `#225FDB` light. Switch off `#505159` dark, `#C9CCD4` light.
+- It opens on Calendar view, and without an account on Add calendar account. A click anywhere on a switch row changes it and saves at once. Escape closes an open menu first. Only the calendars scroll, and long names end in "…".
+- A signed-out account has a sign in the list and "Sign in again" on its page, not in red.
+- Settings now chooses light or dark, the time format, and the start of the week. Sections 3 and 5 say what Auto, System and the first start show.
+- Time examples are always 14:30 and 2:30 PM. Show reminders is off until the owner turns it on, also when a picture shows it on.
+- The Google sign has four colors. Try `canvas` first. If that fails, use a plain gray "G" and show it to the owner.
+
+### Menu bar, reminders and closed window
+Pictures: `menu-bar-dark`, `menu-bar-light`, `menu-bar-menu-dark`, `menu-bar-menus`, `reminders`, `reminders-question-dark`, `reminders-question-after`, `closed-window`.
+
+- **Menu bar:** a calendar with today's number. From one hour before, the title and the minutes. For a call it becomes a camera from five minutes before. "now" for the first five minutes. A title is cut after 24 characters. There is no Join button in the menu bar: **Join is the first line of its menu.**
+- **Menu:** Join, the rest of today, or the next day with events when today is over, then Open Dcalendar, Settings and Quit.
+- **Reminder:** title, time, and the call or the place. Join is the only button, and there is no Snooze. After sleep, an event with a call still reminds until it ends, others until 10 minutes after the start.
+- "Get a reminder before your events?" comes once, after What’s new is closed. Only after Turn on does macOS ask.
+- Closing the window does not end the app. The Dock, the menu and a reminder open it again.
+
+### View choices
+Pictures: `views-no-weekend-week-dark`, `views-no-weekend-week-light`, `views-no-weekend-month-dark`, `views-week-numbers-dark`, `views-week-numbers-off-month-dark`, `views-sunday-week-dark`, `views-sunday-month-dark`, `views-12-hours-week-dark`, `views-12-hours-month-dark`, `views-times-by-width`, `views-small-months`.
+
+- **Weekends hidden:** day width = (window - 75.5 - panel) / 5. At the right of Friday: "Sat", "Sun" or both in 12 pt, with up to 3 dots of 6 in the calendar colors, when something is hidden there. A narrow column has only the dots. A click shows all seven days until the owner goes to another week. Search and the small month do the same. An event that goes on into the weekend gets an arrow. The small months always show seven days.
+- **Week numbers** are off at first. On: "Week 1" after the year, 13.5 pt in `HOUR`, and a column of 22 with 10.5 pt text in the small month. The number is that of the week's Thursday, for every week start. Off: **the left column of the month goes away**, the days get wider, and a click on a day number opens its week.
+- **Week start** Monday, Sunday or Saturday. Saturday and Sunday stay gray wherever they stand.
+- **Small months:** none to three, one at first. The panel scrolls.
+- **12-hour times:** "9 AM" at the left, "10:20 AM" at the red line, "9:30–10:30 AM", and "11:00 AM–12:00 PM" when the two differ. When space is short: the range, then the start, then no time. Never cut a time. In the month the time is 58 wide instead of 37, and it goes away when a day is narrower than 150.
+
+### First start and empty states
+Pictures: `start-dark`, `start-light`, `start-waiting-dark`, `start-failed-dark`, `empty-week-dark`, `empty-hidden-calendars-dark`, `empty-offline-dark`, `empty-not-loaded-dark`, `empty-signed-out-dark`.
+
+- **First start:** a card 400 wide, radius 16, `POPOVER`, title 20, text 14, button 32 high in `LINK`. Only when there is no account.
+- **Empty week:** one line of 13 in the all-day row, only when everything is loaded. "Next: …" uses weeks that are already loaded. Hidden calendars use the same place, with Show all.
+- **Old events:** the line says from when they are, with the time of the last good load.
