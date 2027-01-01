@@ -3,15 +3,15 @@ import AppKit
 
 @objc(DcalendarDock) final class DcalendarDock: NSObject, NSDockTilePlugIn {
     private var tile: NSDockTile?
-    private var theme: NSKeyValueObservation?
+    private var styles: [NSKeyValueObservation] = []
 
     override init() {
         super.init()
         // Also posted when a new time zone or a wake from sleep changes the day.
         NotificationCenter.default.addObserver(self, selector: #selector(changed), name: .NSCalendarDayChanged, object: nil)
-        DistributedNotificationCenter.default().addObserver(
-            self, selector: #selector(changed), name: .init("AppleInterfaceThemeChangedNotification"), object: nil)
-        theme = UserDefaults.standard.observe(\.AppleIconAppearanceTheme) { [weak self] _, _ in self?.changed() }
+        styles = [\UserDefaults.AppleIconAppearanceTheme, \.AppleInterfaceStyle].map {
+            UserDefaults.standard.observe($0) { [weak self] _, _ in self?.changed() }
+        }
     }
 
     func setDockTile(_ tile: NSDockTile?) {
@@ -27,7 +27,7 @@ import AppKit
     private func show() {
         guard let tile else { return }
         let name = picture(on: Date(), icons: UserDefaults.standard.AppleIconAppearanceTheme,
-                           system: UserDefaults.standard.string(forKey: "AppleInterfaceStyle"))
+                           system: UserDefaults.standard.AppleInterfaceStyle)
         // Without a picture the Dock keeps the normal app icon.
         let file = Bundle(for: Self.self).url(forResource: name, withExtension: "png")
         tile.contentView = file.flatMap(NSImage.init(contentsOf:)).map(Face.init)
@@ -50,4 +50,5 @@ private final class Face: NSView {
 
 private extension UserDefaults {
     @objc dynamic var AppleIconAppearanceTheme: String? { string(forKey: "AppleIconAppearanceTheme") }
+    @objc dynamic var AppleInterfaceStyle: String? { string(forKey: "AppleInterfaceStyle") }
 }
