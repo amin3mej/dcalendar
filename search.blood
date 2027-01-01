@@ -113,7 +113,7 @@ priv fn loaded_hits(s: State, text: str) -> Vec<Hit> {
             let .Some(events) = a.weeks.get_view(monday) else { continue }
             for e in events {
                 let c = a.calendars[e.cal]
-                if !c.shown || monday + e.day >= today + DAYS_AHEAD || (monday + e.day - today + DAYS_BACK) * 1440 + e.end <= 0 { continue }
+                if !c.shown || !s.allows(e) || monday + e.day >= today + DAYS_AHEAD || (monday + e.day - today + DAYS_BACK) * 1440 + e.end <= 0 { continue }
                 let all = std.text.lower("${e.title}\n${e.place}\n${e.notes}\n${std.text.join(e.guests.map({ g => g.name.clone() }), "\n")}")
                 let key = event_key(a, c, e)
                 if words.any({ w => !all.contains(w) }) || seen.contains(key) { continue }
@@ -154,7 +154,7 @@ pub fn found(mut s: State, number: u64, id: u64, move got: Result<Hits, Problem>
         .Ok(hits) => {
             for name in hits.failed { q.troubles.push(("Could not search “${name}”.", "Try again", .Look(number))) }
             q.more = q.more || hits.more
-            take_in(s, mut q, hits.found)
+            take_in(s, mut q, hits.found.filter({ h => s.allows(h.event) }))
         }
     }
     s.search = .Some(q)
@@ -195,8 +195,7 @@ priv fn hit_row(s: State, q: Search, i: u64, mut v: ui.View<Msg>) {
     let h = q.hits[i]
     let past = i >= q.ahead
     let back = v.style(ui.Style { radius: 8.0, bg: if i == q.at { .Some(rgb(HOVER)) } else { .None }, hover_bg: .Some(rgb(HOVER)), pressed_bg: .Some(rgb(HOVER)) })
-    let bar = v.style(ui.Style { radius: 1.5, bg: .Some(rgb(ink(h.event.color ?? PLAIN, past).bar)) })
-    let title = v.style(font(13.5, ui.FACE_SEMIBOLD, if past { TEXT_2 } else { TEXT }))
+    let bar = v.style(ui.Style { radius: 1.5, bg: .Some(rgb(ink_of(h.event, past, GRID).bar)) })
     let quiet = v.style(font(12.0, ui.FACE_REGULAR, SOFT))
     let date = std.time.civil_from_days(h.day)
     let year = if date.year == s.today.year { "" } else { ", ${date.year}" }
@@ -205,10 +204,10 @@ priv fn hit_row(s: State, q: Search, i: u64, mut v: ui.View<Msg>) {
     let room = SEARCH_W - 62.0 - if h.event.series != "" { 22.0 } else { 0.0 }
     v.row_ix(i, ui.Box { h: fixed(SEARCH_ROW), align: .Center, gap: 10.0, pad: ui.Insets.xy(10.0, 0.0), style: back }) { mut v =>
         v.on_click(.Pick(i))
-        v.describe_label("${h.event.title}, ${line}")
+        v.describe_label(told(h.event, "${h.event.title}, ${line}"))
         v.rect("bar", ui.Box { w: fixed(3.0), h: fixed(28.0), style: bar })
         v.col("words", ui.Box { h: .Hug, gap: 2.0 }) { mut v =>
-            v.text("title", fitted(h.event.title, 13.5, ui.FACE_SEMIBOLD, room, mut v), title)
+            name_of(h.event, "title", fitted(h.event.title, 13.5, ui.FACE_SEMIBOLD, room, mut v), 13.5, ui.FACE_SEMIBOLD, if h.event.declined { SOFT } else if past { TEXT_2 } else { TEXT }, mut v)
             v.text("line", fitted(line, 12.0, ui.FACE_REGULAR, room, mut v), quiet)
         }
         if h.event.series != "" { symbol(mut v, "repeats", "repeat", 16.0, 11.0, SOFT) }

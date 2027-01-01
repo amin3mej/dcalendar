@@ -398,6 +398,7 @@ test "quitting waits for every save" {
 test "events stand at their true time and never cover each other" {
     provide { std.sys.Host } {
         let a = App.new("2027-01-06T09:20:00Z")?
+        a.write("settings.json", r#"{"declined":false}"#)
         a.signed_in_as(["ana"])
         a.account("ana", WORK)
         a.events("ana /work/ timeMin=2027-01-03", [

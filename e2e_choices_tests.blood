@@ -1,0 +1,128 @@
+namespace dcalendar
+
+priv const NO: str = ",\"hangoutLink\":\"https://meet.google.com/sample\",\"attendees\":[{\"self\":true,\"responseStatus\":\"declined\"}]"
+
+priv fn with_choices(saved: str) -> App needs { std.sys.Host } fails { std.sys.IoError } {
+    let a = App.new("2027-01-06T09:20:00Z")?
+    a.signed_in_as(["ana"])
+    a.account("ana", WORK)
+    let week: Vec<str> = [standup(), item("Sales call", "2027-01-06T10:30:00+01:00", "2027-01-06T10:45:00+01:00", NO), r#"{"id":"fair","summary":"Trade fair","start":{"date":"2027-01-07"},"end":{"date":"2027-01-08"},"attendees":[{"self":true,"responseStatus":"declined"}]}"#]
+    a.events("ana /work/ timeMin=2027-01-03", week)
+    a.events("ana /work/ timeMin=2026-12-27", week)
+    a.events("ana /work/ q=call", [item("Old call", "2026-11-04T10:00:00+01:00", "2026-11-04T11:00:00+01:00", NO), item("Spring call", "2027-03-03T10:00:00+01:00", "2027-03-03T11:00:00+01:00", "")])
+    if saved != "" { a.write("settings.json", saved) }
+    a.start()
+    a.sees("Standup, 11:00–12:00")
+    a
+}
+
+priv fn App.choose(mut a: App, name: str) needs { std.sys.Host } {
+    a.tell("Settings")
+    a.sees("Close settings")
+    a.tell(name)
+    a.tell("escape")
+    a.loses("Close settings")
+}
+
+priv fn App.finds_declined(mut a: App, declined: bool) needs { std.sys.Host } {
+    a.tell("type /")
+    a.sees("Close search")
+    a.tell("type call")
+    a.sees("Spring call")
+    a.loses("Searching…")
+    a.must(a.shows("Old call") == declined && a.shows("Sales call") == declined, "search finds declined events: ${declined}")
+    a.tell("escape")
+    a.loses("Close search")
+}
+
+test "declined events show as declined, and one choice hides them in the week, the month and search, also after a restart" {
+    provide { std.sys.Host } {
+        let a = with_choices("")?
+        a.must(a.shows("Sales call, 10:30–10:45, declined") && a.shows("Trade fair, declined"), "they are there, and say that they are declined")
+        a.must(a.shows("40 min free") && !a.shows("Join Sales call"), "a declined event takes no time and offers no call")
+        a.tell("Month")
+        a.sees("Sales call, 10:30–10:45, declined")
+        a.must(a.shows("Trade fair, declined"), "the month has them too")
+        a.finds_declined(true)
+        a.choose("Declined events")
+        a.loses("Sales call")
+        a.must(!a.shows("Trade fair") && a.shows("Standup, 11:00–12:00"), "only they are gone from the month")
+        a.finds_declined(false)
+        a.gives("settings.json", "\"declined\":false")
+        a.restart()
+        a.sees("Standup, 11:00–12:00")
+        a.must(!a.shows("Sales call") && !a.shows("Trade fair"), "they stay hidden in the week")
+        a.choose("Declined events")
+        a.sees("Sales call, 10:30–10:45, declined")
+        a.done()
+    }
+}
+
+test "week numbers show in the week, the month and the left panel only when chosen, and a week still opens without them" {
+    provide { std.sys.Host } {
+        let a = with_choices("")?
+        a.must(!a.shows("Week 1"), "no number at first")
+        a.tell("Mini month and calendars")
+        a.sees("Later months")
+        let plain = a.box("January 4, 2027").x
+        a.choose("Week numbers")
+        a.sees("Week 1")
+        a.must(a.box("January 4, 2027").x > plain + 10.0, "the left panel makes room for the numbers")
+        a.tell("Month")
+        a.sees("Open week 2")
+        let wide = a.box("Open week 2").w
+        a.choose("Week numbers")
+        a.must(a.box("Open week 2").w < wide, "the number is gone from the month")
+        a.tell("Open week 2")
+        a.sees("Next week")
+        a.must(a.shows("11") && !a.shows("Week 2"), "the second week is open, without a number")
+        a.done()
+    }
+}
+
+test "the left panel shows none, one, two or three months, and keeps the choice" {
+    provide { std.sys.Host } {
+        let a = with_choices("")?
+        a.tell("Mini month and calendars")
+        for (months, last) in [(1u64, "January 20, 2027"), (2, "February 20, 2027"), (3, "March 20, 2027"), (0, "")] {
+            a.choose("Months in the left panel: ${months}")
+            a.gives("settings.json", "\"months\":${months}")
+            a.restart()
+            a.sees("Standup, 11:00–12:00")
+            a.tell("Mini month and calendars")
+            a.sees("Add a Google account")
+            let days: Vec<str> = ["January 20, 2027", "February 20, 2027", "March 20, 2027", "April 20, 2027"]
+            let shown = days.filter({ d => a.shows(d) })
+            a.must(shown.len() == months && (months == 0 || shown[months - 1] == last), "${months} months show, not ${shown.len()}")
+        }
+        a.done()
+    }
+}
+
+test "in the smallest window, the calendars below three months can be reached" {
+    provide { std.sys.Host } {
+        let a = with_choices(r#"{"months":3}"#)?
+        a.tell("smallest window")
+        a.tell("Mini month and calendars")
+        a.sees("March 20, 2027")
+        a.tell("wheel January 20, 2027")
+        a.settle()
+        a.must(a.box("Work").y < 480.0, "the calendars scroll into sight")
+        a.tell("Work")
+        a.loses("Standup")
+        a.done()
+    }
+}
+
+test "a broken file of choices, and one from another version, still open the app" {
+    provide { std.sys.Host } {
+        for (saved, months) in [("{\"mon", 1u64), ("{\"months\":\"two\"}", 1), ("{\"months\":99,\"from_later\":true}", 3), ("{}", 1)] {
+            let a = with_choices(saved)?
+            a.must(a.shows("Sales call, 10:30–10:45, declined"), "a missing choice has its first value")
+            a.tell("Mini month and calendars")
+            a.sees("January 20, 2027")
+            a.must(a.shows("February 20, 2027") == (months > 1) && !a.shows("April 20, 2027"), "${saved} gives ${months} months")
+            a.done()
+        }
+    }
+}

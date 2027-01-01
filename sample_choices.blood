@@ -1,0 +1,27 @@
+namespace dcalendar
+
+priv const DECLINED: [Event; 5] = [
+    Event { day: 1, start: 870, end: 900, title: "Vendor intro", cal: 0, declined: true, id: "no-1" },
+    Event { day: 3, start: 720, end: 765, title: "Sales call", cal: 0, declined: true, id: "no-2" },
+    Event { day: 4, start: 660, end: 780, title: "Quarterly numbers with every team", cal: 2, declined: true, id: "no-3" },
+    Event { day: 5, start: 840, end: 850, title: "Quick check", cal: 1, declined: true, id: "no-4" },
+    Event { day: 2, start: 0, end: 2880, title: "Trade fair", cal: 1, all_day: true, declined: true, id: "no-5" },
+]
+
+pub fn choice_scene(name: str) -> Option<State> {
+    let s = if name.starts_with("month-") { month_scene("month") ?? return .None } else { sample() }
+    match name {
+        "declined" | "month-declined" => {
+            let monday = std.time.days_from_civil(s.today) - s.weekday()
+            let events = s.accounts[0].weeks.lookup(monday) ?? []
+            for e in DECLINED { events.push(e.clone()) }
+            s.accounts[0].weeks.insert(monday, move events)
+        }
+        "numbers" | "month-numbers" => { s.panel = true; s.choices.week_numbers = true }
+        "months-none" => { s.panel = true; s.choices.months = 0 }
+        "months-two" => { s.panel = true; s.choices.months = 2 }
+        "months-three" => { s.panel = true; s.choices.months = 3 }
+        _ => return .None
+    }
+    .Some(move s)
+}

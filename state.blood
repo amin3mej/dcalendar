@@ -1,7 +1,7 @@
 namespace dcalendar
 
 @derive(Eq) pub enum Msg {
-    Today, Week(i64), Show { account: u64, cal: u64 }, Panel, Settings, SignIn, CopySignIn, Cancel, Reload, Keys, Remove(u64), Undo, Join { link: str }, JoinOnce { link: str }, Restart, KeepOld, WhatsNew
+    Today, Week(i64), Show { account: u64, cal: u64 }, Panel, Settings, SignIn, CopySignIn, Cancel, Reload, Keys, Remove(u64), Undo, Join { link: str }, JoinOnce { link: str }, Restart, KeepOld, WhatsNew, Choose(Choices)
     View(View), Day(i64), WeekOf(i64), Mini(i64)
     Details { id: str, day: u64 }, CloseDetails, Copy { link: str }
     Search, Type(str), Look(u64), Step(i64), Pick(u64)
@@ -10,7 +10,7 @@ namespace dcalendar
 
 @derive(Copy, Eq) pub enum View { Week, Month }
 
-@derive(Eq) pub enum Ask { SignIn { attempt: u64 }, Cancel, ReadKeys, SaveKeys, Open { link: str }, Copy { link: str }, Find }
+@derive(Eq) pub enum Ask { SignIn { attempt: u64 }, Cancel, ReadKeys, SaveKeys, SaveChoices, Open { link: str }, Copy { link: str }, Find }
 
 @derive(Eq) pub enum SignIn { Idle, Waiting, Finishing, Failed { why: str } }
 
@@ -44,6 +44,7 @@ pub struct State {
     month: i64 = 0, mini: i64 = 0
     accounts: Vec<Account> = []
     panel: bool = false
+    choices: Choices = Choices {}
     details: Option<Details> = .None
     search: Option<Search> = .None
     settings: bool = false
@@ -92,7 +93,7 @@ pub fn visible_in(s: State, first: i64) -> Vec<Event> {
         let .Some(events) = a.weeks.get_view(first) else { continue }
         for e in events {
             let c = a.calendars[e.cal]
-            if c.shown { out.push(Event { color: .Some(e.color ?? c.color), id: event_key(a, c, e), ..e.clone() }) }
+            if c.shown && s.allows(e) { out.push(Event { color: .Some(e.color ?? c.color), id: event_key(a, c, e), ..e.clone() }) }
         }
     }
     out
@@ -116,7 +117,7 @@ pub fn free_min(s: State, events: Vec<Event>) -> Option<i64> {
     let next: Option<i64> = .None
     for e in events {
         let left = e.day * 1440 + e.start - now
-        if e.all_day || e.past(now) || left + s.now_min >= 1440 { continue }
+        if e.all_day || e.declined || e.past(now) || left + s.now_min >= 1440 { continue }
         if left <= 0 { return .None }
         if next is .Some(n) && n <= left { continue }
         next = .Some(left)
@@ -333,7 +334,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     if msg != .Tick { s.details = .None }
     let search = if msg == .Tick { Option<Search>.None } else { s.search.take() }
     if search is .Some(q) && q.waiting.len() > 0 { s.asks.push(.Find) }
-    if !again && !(msg is .Tick | .Undo | .Settings | .Cancel | .Keys | .Remove(_) | .WhatsNew) { s.removed.clear() }
+    if !again && !(msg is .Tick | .Undo | .Settings | .Cancel | .Keys | .Remove(_) | .WhatsNew | .Choose(_)) { s.removed.clear() }
     let way: Way = if msg is .CopySignIn { .Copying } else { .Browser }
     match move msg {
         .Today => { s.week = 0; s.month = 0; s.to_morning = true; s.keep_mini() }
@@ -342,6 +343,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Day(day) => s.jump(day)
         .WeekOf(day) => { s.look_at(.Week); s.jump(day) }
         .Mini(n) => s.mini += n
+        .Choose(c) => { s.choices = c; s.keep_mini(); s.asks.push(.SaveChoices) }
         .Show { account, cal } => {
             let shown = !s.accounts[account].calendars[cal].shown
             let id = s.accounts[account].calendars[cal].id.clone()

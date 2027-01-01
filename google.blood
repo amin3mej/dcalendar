@@ -27,6 +27,7 @@ pub struct Event {
     link: str = "", kind: Kind = .Plain
     all_day: bool = false
     id: str = "", place: str = "", notes: str = "", guests: Vec<Guest> = [], series: str = ""
+    declined: bool = false
 }
 
 @derive(Copy, Eq) pub enum Answer { Yes, No, Maybe, Waiting }
@@ -215,7 +216,6 @@ priv fn minute_of(text: str, first: i64) -> i64 needs { std.sys.Clock } fails { 
 
 priv fn event_of(item: EventItem, cal: u64, first: i64) -> Option<Event> needs { std.sys.Clock } {
     if item.status == "cancelled" || item.event_type == "workingLocation" { return .None }
-    for a in item.attendees { if a.me && a.response_status == "declined" { return .None } }
     let whole = item.start.date != ""
     let (from, to) = try {
         if whole {
@@ -237,6 +237,7 @@ priv fn event_of(item: EventItem, cal: u64, first: i64) -> Option<Event> needs {
         all_day: whole || to - from >= 1440
         id: item.id.clone(), place: item.location.trim(), notes: plain(item.description)
         guests: item.attendees.filter({ a => !a.resource }).map({ a => guest_of(a) }), series: item.recurring_event_id.clone()
+        declined: item.attendees.any({ a => a.me && a.response_status == "declined" })
     })
 }
 

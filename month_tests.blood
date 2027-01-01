@@ -209,8 +209,12 @@ test "the mini month opens, turns its pages alone, and jumps to a date in both v
         assert d.s.week == 2 && d.shows("Product sync, 11:00–12:00") && d.says("Book club")
         d.click("December 31, 2026")
         assert d.shows("New Year’s Eve") && d.shows("Dec 2026 – Jan")
-        for _ in 0..3 { d.click("Later months") }
-        assert d.shows("New Year’s Eve") && !d.shows("January 20, 2027") && d.shows("March 17, 2027") && d.shows("April 30, 2027")
+        for _ in 0..4 { d.click("Later months") }
+        assert d.shows("New Year’s Eve") && !d.shows("March 17, 2027") && d.shows("April 30, 2027") && !d.shows("May 31, 2027")
+        let calendars = d.all("Calendars")[0].y
+        d.click("Later months")
+        assert d.shows("May 31, 2027") && d.all("Calendars")[0].y == calendars
+        d.click("Earlier months")
         d.click("April 30, 2027")
         assert d.shows("April") && d.s.week == 16
 
@@ -218,10 +222,11 @@ test "the mini month opens, turns its pages alone, and jumps to a date in both v
         assert d.shows("Previous month") && d.shows("Open week 17")
         d.click("Today")
         assert d.shows("Cabin weekend") && d.shows("January 20, 2027")
+        d.click("Later months")
         d.click("February 10, 2027")
         assert d.shows("Open week 6") && !d.shows("Cabin weekend") && d.s.week == 5
         for _ in 0..11 { d.click("Later months") }
-        assert d.shows("December") && d.shows("January 2028")
+        assert !d.shows("December") && d.shows("January 2028")
         d.click("January 5, 2028")
         assert d.shows("2028") && d.shows("Open week 52")
         d.click("Work")
@@ -431,6 +436,7 @@ test "at midnight the shown month moves on, and a chosen week or month stays" {
         let chosen = desk(last_of_january(), false)
         defer chosen.r.close()
         chosen.click("Mini month and calendars")
+        chosen.click("Later months")
         chosen.click("February 17, 2027")
         chosen.midnight()
         assert chosen.shows("17") && chosen.s.week == 2

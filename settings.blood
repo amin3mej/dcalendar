@@ -39,6 +39,25 @@ priv fn account(s: State, i: u64, mut v: ui.View<Msg>) {
     }
 }
 
+priv fn choice_line(key: str, name: str, on: bool, radio: bool, move msg: Msg, mut v: ui.View<Msg>) {
+    v.row(key, ui.Box { h: fixed(28.0), align: .Center, gap: 8.0 }) { mut v =>
+        v.on_click(move msg)
+        if radio { v.describe_radio(on) } else { v.describe_switch(on) }
+        v.describe_label(name)
+        symbol(mut v, "i", if on { "checkmark.square.fill" } else { "square" }, 18.0, 14.0, TEXT_2)
+        v.text("t", name, v.style(font(13.5, ui.FACE_MEDIUM, TEXT)))
+    }
+}
+
+priv fn choice_lines(c: Choices, mut v: ui.View<Msg>) {
+    v.col("choices", ui.Box { h: .Hug }) { mut v =>
+        choice_line("declined", "Declined events", c.declined, false, .Choose(Choices { declined: !c.declined, ..c }), mut v)
+        choice_line("numbers", "Week numbers", c.week_numbers, false, .Choose(Choices { week_numbers: !c.week_numbers, ..c }), mut v)
+        for months in 0..4i64 { v.col_ix(months.to_u64(), ui.Box { h: .Hug }) { mut v => choice_line("months", "Months in the left panel: ${months}", c.months == months, true, .Choose(Choices { months, ..c }), mut v) } }
+        for (key, name, theme) in [("auto", "Theme: Auto", Theme.Auto), ("light", "Theme: Light", Theme.Light), ("dark", "Theme: Dark", Theme.Dark)] { choice_line(key, name, c.theme == theme, true, .Choose(Choices { theme, ..c }), mut v) }
+    }
+}
+
 pub fn sheet_style(bg: Paint) -> ui.Style { ui.Style { overlay: true, blocks_input: true, radius: 16.0, bg: .Some(rgb(bg)), border_w: 1.0, border: .Some(rgb(EDGE)) } }
 
 pub fn in_the_middle(s: State, key: str, label: str, close: Msg, at: ui.Box, mut v: ui.View<Msg>, body: (mut ui.View<Msg>) -> ()) {
@@ -65,7 +84,7 @@ pub fn settings(s: State, mut v: ui.View<Msg>) {
     let head = v.style(font(13.0, ui.FACE_SEMIBOLD, TEXT_2))
     let quiet = v.style(font(12.0, ui.FACE_REGULAR, HOUR))
     let tap = v.style(ui.Style { corners: .Circle, hover_bg: .Some(rgb(SELECTED)), pressed_bg: .Some(rgb(SELECTED)) })
-    let tall: f32 = 0.0
+    let tall: f32 = 262.0
     for a in s.accounts { tall += 66.0 + a.calendars.len().to_f32() * 32.0 }
     let back = v.style(ui.Style { pad: ui.Insets.all(20.0), ..sheet_style(TRACK) })
     in_the_middle(s, "settings", "Settings", .Settings, ui.Box { w: fixed(SHEET), h: .Hug, gap: 12.0, style: back }, mut v) { mut v =>
@@ -92,11 +111,10 @@ pub fn settings(s: State, mut v: ui.View<Msg>) {
             }
         }
         if s.accounts.len() == 0 { v.text("none", "No account yet. Add one to see your calendars.", v.style(font(13.0, ui.FACE_REGULAR, HOUR))) }
-        else {
-            v.scroll("list", ui.Box { h: fixed(std.num.min(tall - 10.0, v.height() - 288.0)) }) { mut v =>
-                v.col("all", ui.Box { h: .Hug, gap: 10.0 }) { mut v =>
-                    for i in 0..s.accounts.len() { account(s, i, mut v) }
-                }
+        v.scroll("list", ui.Box { h: fixed(std.num.min(tall - 10.0, v.height() - 288.0)) }) { mut v =>
+            v.col("all", ui.Box { h: .Hug, gap: 10.0 }) { mut v =>
+                choice_lines(s.choices, mut v)
+                for i in 0..s.accounts.len() { account(s, i, mut v) }
             }
         }
         if s.version == "" || news_since(s, ALL_NEWS).len() == 0 { v.text("version", if s.version == "" { "Local build" } else { "Dcalendar ${s.version}" }, quiet) }

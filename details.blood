@@ -76,7 +76,7 @@ priv fn event_of_key(s: State, monday: i64, id: str) -> Option<(Event, Calendar)
         let .Some(events) = a.weeks.get_view(monday) else { continue }
         for e in events {
             let c = a.calendars[e.cal]
-            if c.shown && event_key(a, c, e) == id { return .Some((Event { color: .Some(e.color ?? c.color), ..e.clone() }, c.clone())) }
+            if c.shown && s.allows(e) && event_key(a, c, e) == id { return .Some((Event { color: .Some(e.color ?? c.color), ..e.clone() }, c.clone())) }
         }
     }
     .None

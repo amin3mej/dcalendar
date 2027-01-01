@@ -62,6 +62,8 @@ priv fn live(args: Vec<str>, fakes: bool) -> u8 needs { ui.WindowHost, ui.deskto
     let s = State { keys: .Reading, asks: [.ReadKeys], update: update_state(args), version: Updates.version() }
     let seen = "${std.sys.Env.var("HOME") ?? ""}/Library/Application Support/Dcalendar/last-version"
     read_news(mut s, seen)
+    let choices = "${std.sys.Env.var("HOME") ?? ""}/Library/Application Support/Dcalendar/settings.json"
+    s.choices = read_choices(choices)
     let loads = std.sync.Channel.new<Load>(0)
     let signs = std.sync.Channel.new<u64>(0)
     let keys = std.sync.Channel.new<KeyJob>(0)
@@ -103,6 +105,7 @@ priv fn live(args: Vec<str>, fakes: bool) -> u8 needs { ui.WindowHost, ui.deskto
                     .Cancel => signs.send(0).is_ok()
                     .ReadKeys => keys.send(.Read).is_ok()
                     .SaveKeys => { s.saving += 1; keys.send(.Save { logins: s.accounts.map({ a => a.login.clone() }) }).is_ok() }
+                    .SaveChoices => save_choices(choices, s.choices)
                     .Find => queries.send(question(s)).is_ok()
                     .Copy { link } => if fakes { provide { FileClipboard } { copy_link(mut s, link, std.sys.Clock.now()) } } else {
                         provide { MacClipboard(r.window_handle(ui.app.MAIN)) } { copy_link(mut s, link, std.sys.Clock.now()) }
@@ -184,7 +187,7 @@ priv fn watch_command(mut r: ui.app.Runner<ui.app.Main, Msg>, mut s: State) need
 priv fn look(r: ui.app.Runner<ui.app.Main, Msg>, mut s: State) needs { Look } {
     Look.watch(r.window_handle(ui.app.MAIN))
     Look.menu(r.window_handle(ui.app.MAIN))
-    s.light = Look.light() == 1
+    s.light = if s.choices.theme is .Auto { Look.light() == 1 } else { s.choices.theme is .Light }
 }
 
 priv fn visit(mut s: State, attempt: u64, url: str, signs: std.sync.Channel<u64>) needs { ui.desktop.Host, Clipboard, std.sys.Clock } {
