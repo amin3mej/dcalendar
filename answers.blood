@@ -1,16 +1,16 @@
 namespace dcalendar
 
-pub fn answer_from(text: str) -> Answer { match text { "accepted" => .Yes, "declined" => .No, "tentative" => .Maybe, _ => .Waiting } }
+pub fn Event.waits(e: Event) -> bool { e.mine is .Some(.Waiting) }
 
-pub fn Event.waits(e: Event) -> bool { e.answer is .Waiting }
+pub fn Event.maybe(e: Event) -> bool { e.mine is .Some(.Maybe) }
 
-pub fn answer_words(e: Event) -> str { if e.declined { "Declined" } else { match e.answer { .Maybe => "Maybe", .Waiting => "Not answered", .Yes | .No => "" } } }
+pub fn answer_words(e: Event) -> str { if e.declined { "Declined" } else if e.maybe() { "Maybe" } else if e.waits() { "Not answered" } else { "" } }
 
 pub fn outline(e: Event, c: Ink, plain: ui.Style) -> ui.Style { if e.waits() { ui.Style { border_w: 1.0, border: .Some(rgb(c.check)), ..plain } } else { plain } }
 
 pub fn answer_bar(e: Event, color: Paint, w: f32, h: f32, radius: f32, mut v: ui.View<Msg>) {
     let solid = v.style(ui.Style { radius, bg: .Some(rgb(color)) })
-    if !(e.answer is .Maybe) { v.rect("bar", ui.Box { w: fixed(w), h: fixed(h), style: solid }); return }
+    if !e.maybe() { v.rect("bar", ui.Box { w: fixed(w), h: fixed(h), style: solid }); return }
     let piece = v.style(ui.Style { bg: .Some(rgb(color)) })
     v.col("bar", ui.Box { w: fixed(w), h: fixed(h), gap: 4.0, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
         for i in 0..((h + 9.0) / 10.0).to_u64() { v.row_ix(i, ui.Box { w: fixed(w), h: fixed(std.num.min(6.0, h - i.to_f32() * 10.0)), style: piece }) { _v => () } }
@@ -19,7 +19,7 @@ pub fn answer_bar(e: Event, color: Paint, w: f32, h: f32, radius: f32, mut v: ui
 
 pub fn answer_dot(e: Event, c: Ink, mut v: ui.View<Msg>) {
     let full = v.style(ui.Style { corners: .Circle, bg: .Some(rgb(c.bar)) })
-    if !(e.answer is .Maybe | .Waiting) { v.rect("dot", ui.Box { w: fixed(7.0), h: fixed(7.0), style: full }); v.spacer("g1", fixed(5.5), fixed(1.0)); return }
+    if !(e.maybe() || e.waits()) { v.rect("dot", ui.Box { w: fixed(7.0), h: fixed(7.0), style: full }); v.spacer("g1", fixed(5.5), fixed(1.0)); return }
     let ring = v.style(ui.Style { corners: .Circle, border_w: if e.waits() { 1.5 } else { 1.0 }, border: .Some(rgb(c.check)) })
     v.stack("dot", ui.Box { w: fixed(8.0), h: fixed(8.0) }) { mut v =>
         if !e.waits() { v.row("half", ui.Box { w: fixed(4.0), h: fixed(8.0), style: v.style(ui.Style { clip_children: true }) }) { mut v => v.rect("r", ui.Box { w: fixed(8.0), h: fixed(8.0), style: v.style(ui.Style { corners: .Circle, bg: .Some(rgb(c.check)) }) }) } }

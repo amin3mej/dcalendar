@@ -11,15 +11,15 @@ priv const DECLINED: [Event; 5] = [
 priv const TEAM: [str; 16] = ["Design reviews", "Office holidays", "Support shifts", "Company events", "Launches", "Training", "Meeting rooms on the second floor of the new building in Amsterdam", "Interviews", "Time off, Product", "Time off, Design", "Birthdays", "Releases", "Team lunches", "Visitors", "Travel", "Sales calls"]
 
 priv const ANSWERS: [Event; 9] = [
-    Event { day: 4, start: 630, end: 690, title: "Design critique", cal: 0, answer: .Maybe, id: "answer-1" },
-    Event { day: 3, start: 0, end: 1440, title: "Office day", cal: 0, all_day: true, answer: .Waiting, id: "answer-2" },
-    Event { day: 1, start: 0, end: 1440, title: "Open house", cal: 1, all_day: true, answer: .Maybe, id: "answer-3" },
-    Event { day: 2, start: 990, end: 1050, title: "Budget call", cal: 0, answer: .Waiting, link: "https://meet.google.com/sample", id: "answer-4" },
-    Event { day: 4, start: 735, end: 810, title: "Partner lunch", cal: 0, answer: .No, declined: true, id: "answer-5" },
-    Event { day: 4, start: 570, end: 585, title: "Standup", cal: 0, answer: .Maybe, id: "answer-6" },
-    Event { day: 3, start: 960, end: 990, title: "Pricing review", cal: 0, answer: .Waiting, id: "answer-7" },
-    Event { day: 5, start: 840, end: 850, title: "Quick check", cal: 1, answer: .Waiting, id: "answer-8" },
-    Event { day: 5, start: 780, end: 790, title: "Quick call", cal: 1, answer: .Maybe, id: "answer-9" },
+    Event { day: 4, start: 630, end: 690, title: "Design critique", cal: 0, mine: .Some(.Maybe), id: "answer-1" },
+    Event { day: 3, start: 0, end: 1440, title: "Office day", cal: 0, all_day: true, mine: .Some(.Waiting), id: "answer-2" },
+    Event { day: 1, start: 0, end: 1440, title: "Open house", cal: 1, all_day: true, mine: .Some(.Maybe), id: "answer-3" },
+    Event { day: 2, start: 990, end: 1050, title: "Budget call", cal: 0, mine: .Some(.Waiting), link: "https://meet.google.com/sample", id: "answer-4" },
+    Event { day: 4, start: 735, end: 810, title: "Partner lunch", cal: 0, mine: .Some(.No), declined: true, id: "answer-5" },
+    Event { day: 4, start: 570, end: 585, title: "Standup", cal: 0, mine: .Some(.Maybe), id: "answer-6" },
+    Event { day: 3, start: 960, end: 990, title: "Pricing review", cal: 0, mine: .Some(.Waiting), id: "answer-7" },
+    Event { day: 5, start: 840, end: 850, title: "Quick check", cal: 1, mine: .Some(.Waiting), id: "answer-8" },
+    Event { day: 5, start: 780, end: 790, title: "Quick call", cal: 1, mine: .Some(.Maybe), id: "answer-9" },
 ]
 
 priv fn settings_scene(name: str) -> State {
@@ -50,7 +50,7 @@ pub fn choice_scene(name: str) -> Option<State> {
         }
         "answers" | "month-answers" | "search-answers" => {
             let monday = std.time.days_from_civil(s.today) - s.weekday()
-            let events = (s.accounts[0].weeks.lookup(monday) ?? []).map({ e => if e.title == "Roadmap workshop" { Event { answer: .Waiting, ..e.clone() } } else { e.clone() } })
+            let events = (s.accounts[0].weeks.lookup(monday) ?? []).map({ e => if e.title == "Roadmap workshop" { Event { mine: .Some(.Waiting), ..e.clone() } } else { e.clone() } })
             for e in ANSWERS { events.push(e.clone()) }
             s.accounts[0].weeks.insert(monday, move events)
             if name == "search-answers" {
