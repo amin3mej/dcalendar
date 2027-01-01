@@ -1,0 +1,28 @@
+name: A problem or an idea
+description: Something in Dcalendar is wrong, or could be better
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Everything here is public.** Leave out real events, names, email addresses, meeting links, sign-in links and the Google client file. Look at every picture before you add it.
+
+        Dcalendar is made for one person, so an answer can take time and many ideas will not fit.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, or what is your idea?
+      description: For a problem, say what you did and what you expected.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version of Dcalendar and macOS
+      description: The version of Dcalendar is at the bottom of Settings.
+  - type: checkboxes
+    id: private
+    attributes:
+      label: Before you send it
+      options:
+        - label: My text and pictures show no private details.
+          required: true

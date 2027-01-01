@@ -34,7 +34,7 @@ A simple calendar for one person: its owner. It replaces Notion Calendar in dail
 
 ## Not included
 - Booking links and sharing free time slots.
-- Accounts, teams, billing or an App Store release. Nobody else uses it.
+- Accounts, teams, billing or an App Store release. The code is public, but the app is made for its owner only.
 - Tasks, notes, email or AI features.
 
 When a feature is not on this page, the answer is no until the owner says yes.
