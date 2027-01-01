@@ -4,16 +4,18 @@ pub fn main() -> u8 {
     let args = provide { std.sys.Host } { std.os.args() }
     if args.get_cloned(0) == .Some("fake") && args.len() > 2 {
         let folder = args[1].clone()
-        let own = "${folder}/${dcalendar.trial_account(args)}"
         return provide {
             std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, crypto.awslc.Sys, crypto.awslc.Live, tls.awslc.Sys, tls.awslc.Live, http.LiteralLookup
-            http.Client.Reactor(http.ClientReactorConfig { allow_http: true, allow_private_ips: true }), dcalendar.FakeGoogle(args[2]), dcalendar.Guarded(own), dcalendar.TrialSafe(own)
-        } { dcalendar.trial(folder, "${folder}/fake-google-client.json", args.slice(3, args.len()), { url => if (try std.sys.write_text("${folder}/fake-visited", url)) is .Err(_) { std.sys.Stdio.eprintln("The fake browser did not open.") } }) }
+            http.Client.Reactor(http.ClientReactorConfig { allow_http: true, allow_private_ips: true }), dcalendar.FakeGoogle(args[2])
+        } { guarded(folder, "${folder}/fake-google-client.json", args.slice(3, args.len()), { url => if (try std.sys.write_text("${folder}/fake-visited", url)) is .Err(_) { std.sys.Stdio.eprintln("The fake browser did not open.") } }) }
     }
     let support = provide { std.sys.Host } { "${std.sys.Env.var("HOME") ?? ""}/Library/Application Support" }
-    let own = "${support}/Dcalendar Test/${dcalendar.trial_account(args)}"
     provide {
         std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live
-        crypto.awslc.Sys, crypto.awslc.Live, tls.awslc.Sys, tls.awslc.Live, http.DnsLookup, http.Client.Live, dcalendar.Guarded(own), dcalendar.TrialSafe(own)
-    } { dcalendar.trial("${support}/Dcalendar Test", "${support}/Dcalendar/google-client.json", args, { url => if (try ui.desktop.open_url(url)) is .Err(_) { std.sys.Stdio.eprintln("The browser did not open.") } }) }
+        crypto.awslc.Sys, crypto.awslc.Live, tls.awslc.Sys, tls.awslc.Live, http.DnsLookup, http.Client.Live
+    } { guarded("${support}/Dcalendar Test", "${support}/Dcalendar/google-client.json", args, { url => if (try ui.desktop.open_url(url)) is .Err(_) { std.sys.Stdio.eprintln("The browser did not open.") } }) }
+}
+
+priv fn guarded(root: str, client_file: str, args: Vec<str>, visit: (str) -> ()) -> u8 needs { http.Client, std.sys.Net, std.sys.Random, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+    provide { dcalendar.Guarded(root), dcalendar.TrialSafe("${root}/${dcalendar.trial_account(args)}") } { dcalendar.trial(root, client_file, args, visit) }
 }
