@@ -187,7 +187,7 @@ priv fn all_day(s: State, events: Vec<Event>, mut v: ui.View<Msg>) {
             let e = events[which[k]]
             let (first, last) = spans[k]
             let c = ink(e.color ?? PLAIN, e.past(s.now()))
-            let card = if e.id == GHOST { ui.StyleId.none() } else { v.style(ui.Style { radius: 6.0, bg: .Some(rgb(c.fill)), pad: ui.Insets.xy(11.0, 0.0), clip_children: true }) }
+            let card = if e.id == GHOST || !(e.doubt is .None) { ui.StyleId.none() } else { v.style(ui.Style { radius: 6.0, bg: .Some(rgb(c.fill)), pad: ui.Insets.xy(11.0, 0.0), clip_children: true }) }
             let title = v.style(font(13.0, ui.FACE_MEDIUM, c.title))
             let w = (last - first).to_f32() * day_w - 8.5
             let birthday = e.kind is .Birthday
@@ -197,6 +197,7 @@ priv fn all_day(s: State, events: Vec<Event>, mut v: ui.View<Msg>) {
                     v.on_click(.Details { id: e.id.clone(), day: 0 })
                     if e.simple && e.id != HELD { grip(e.id, 0, .All, day_w, mut v) }
                     if e.id == GHOST { ghost(e, w, 24.0, mut v); return }
+                    if !(e.doubt is .None) { unclear(e, w, 24.0, mut v); return }
                     v.describe_label(e.title)
                     if birthday { symbol(mut v, "i", "birthday.cake", 14.0, 12.0, c.title) }
                     v.text("t", name, title)
@@ -204,13 +205,6 @@ priv fn all_day(s: State, events: Vec<Event>, mut v: ui.View<Msg>) {
             }
         }
     }
-}
-
-pub fn time_words(e: Event, size: f32, room: f32, mut v: ui.View<Msg>) -> str {
-    let range = "${clock(e.start)}–${clock(e.end)}"
-    let .Some(now) = e.waits else { return range }
-    let whole = "${range} · ${now.word}"
-    if v.measure_text(whole, ui.Font.sized(size, ui.FACE_TABULAR_MONO)) <= room { whole } else { range }
 }
 
 pub fn part_of(e: Event, d: i64) -> Option<(i64, i64)> {
@@ -221,6 +215,7 @@ pub fn part_of(e: Event, d: i64) -> Option<(i64, i64)> {
 }
 
 priv fn event(e: Event, w: f32, drop: f32, len: i64, now: i64, today: bool, tight: bool, mut v: ui.View<Msg>) {
+    if !(e.doubt is .None) { unclear(e, w, std.num.max(y_of(len) - 1.0, 12.0), mut v); return }
     let past = e.past(now)
     let c = ink(e.color ?? PLAIN, past)
     if len < 15 { return tiny(e, c, w, drop, len, mut v) }
@@ -230,7 +225,7 @@ priv fn event(e: Event, w: f32, drop: f32, len: i64, now: i64, today: bool, tigh
     let bar = v.style(ui.Style { radius: 1.5, bg: .Some(rgb(if e.id == DRAFT { c.fill } else { c.bar })) })
     let title = v.style(font(if short { 12.0 } else { 13.2 }, ui.FACE_SEMIBOLD, c.title))
     let time = v.style(font(if short { 11.0 } else { 12.5 }, ui.FACE_TABULAR_MONO, c.time))
-    let range = if e.id == DRAFT { length(e.end - e.start) } else { time_words(e, if short { 11.0 } else { 12.5 }, w - 24.0, mut v) }
+    let range = if e.id == DRAFT { length(e.end - e.start) } else { "${clock(e.start)}–${clock(e.end)}" }
     let join: f32 = if e.link == "" || !today || past || len < 25 { 0.0 } else if tight { 20.0 } else if short || w < 170.0 { 42.0 } else { 62.0 }
     let below = tight && !short && join > 0.0
     let room = w - 20.5 - if below { 0.0 } else { join }
@@ -381,18 +376,13 @@ priv fn grid(s: State, events: Vec<Event>, mut v: ui.View<Msg>) {
                                 v.col("lane", ui.Box { w: fixed(card), pad: ui.Insets.xy(0.0, reach) }) { mut v =>
                                     v.on_click(.Details { id: events[which[k]].id.clone(), day: d.to_u64() })
                                     if events[which[k]].simple && events[which[k]].id != DRAFT { grip(events[which[k]].id, d.to_u64(), .All, day_w, mut v) }
-                                    if events[which[k]].waits is .Some(now) && now.word == "not deleted" { ghost(events[which[k]], card, std.num.max(y_of(end - start) - 1.0, 12.0), mut v) }
-                                    else { event(events[which[k]], card, at - top, end - start, s.now(), today, count > 1, mut v) }
+                                    event(events[which[k]], card, at - top, end - start, s.now(), today, count > 1, mut v)
                                 }
                             }
                         }
                         let held: Option<Hold> = if s.edit.hold is .Some(h) && h.day == d.to_u64() && !(h.edge is .All) { .Some(h.clone()) } else { .None }
                         for k in 0..which.len() {
                             let e = events[which[k]]
-                            if e.waits is .Some(_) && part_of(e, d) is .Some(p) {
-                                let w = (day_w - 9.0) / places[k].1.to_f32()
-                                v.col_ix(200_000 + which[k], ui.Box { pad: ui.Insets { left: 4.0 + places[k].0.to_f32() * w, top: y_of(p.0) + 1.0, right: 0.0, bottom: 0.0 } }) { mut v => waiting_edge(e, w, y_of(p.1 - p.0) - 1.0, mut v) }
-                            }
                             let .Some(p) = part_of(e, d) else { continue }
                             if !e.simple || e.id == DRAFT || p.1 - p.0 < 15 { continue }
                             let (lane, count) = places[k]
@@ -411,12 +401,10 @@ priv fn grid(s: State, events: Vec<Event>, mut v: ui.View<Msg>) {
                             if e.id != GHOST && e.id != HELD { continue }
                             let .Some((start, end)) = part_of(e, d) else { continue }
                             v.col_ix(i, ui.Box { pad: ui.Insets { left: 4.0, top: y_of(start) + 1.0, right: 0.0, bottom: 0.0 } }) { mut v =>
-                                v.col("lane", ui.Box { w: fixed(day_w - 9.0), style: if e.id == HELD && e.waits is .None { v.style(ui.Style { radius: 6.0, border_w: 1.0, border: .Some(rgb(ink(e.color ?? PLAIN, false).strong)), shadow_blur: 18.0, shadow_dy: 6.0, shadow_alpha: 0.35 }) } else { ui.StyleId.none() } }) { mut v =>
+                                v.col("lane", ui.Box { w: fixed(day_w - 9.0), style: if e.id == HELD { v.style(ui.Style { radius: 6.0, border_w: 1.0, border: .Some(rgb(ink(e.color ?? PLAIN, false).strong)), shadow_blur: 18.0, shadow_dy: 6.0, shadow_alpha: 0.35 }) } else { ui.StyleId.none() } }) { mut v =>
                                     if e.id == GHOST {
                                         grip(GHOST, d.to_u64(), .All, day_w, mut v)
                                         ghost(e, day_w - 9.0, std.num.max(y_of(end - start) - 1.0, 12.0), mut v)
-                                    } else if e.waits is .Some(_) {
-                                        v.stack("asked", ui.Box { h: .Hug }) { mut v => event(e, day_w - 9.0, 0.0, end - start, std.i64.MIN, false, false, mut v); waiting_edge(e, day_w - 9.0, y_of(end - start) - 1.0, mut v) }
                                     } else { event(e, day_w - 9.0, 0.0, end - start, std.i64.MIN, false, false, mut v) }
                                 }
                             }

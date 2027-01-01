@@ -18,10 +18,11 @@ pub struct Edits {
     now: Option<Change> = .None
     last: Option<Change> = .None
     said: Option<Said> = .None
-    hold: Option<Hold> = .None, aside: Vec<(Change, i64)> = []
+    hold: Option<Hold> = .None, unpulled: Option<Draft> = .None, aside: Vec<(Change, i64)> = []
     stale: bool = false
     last_email: str = "", last_calendar: str = ""
     seed: str = "", drafts: u64 = 0, now_s: i64 = 0
+    notes: Vec<(str, str)> = []
     nudged_s: i64 = 0, leaving: bool = false, focus: bool = false
 }
 
@@ -123,6 +124,7 @@ pub fn set_aside(mut s: State) {
     if c.act is .Update && c.draft is .Some(d) { s.edit.unsaved.push(Draft { why: "It is not clear if Google has this change. Save tries it again.", ..d.clone() }) }
     if c.act is .Create | .Restore { s.edit.aside.push((c.clone(), s.edit.now_s + 3600)) }
     put_back(mut s, c)
+    give_back_note(mut s, c)
     ask_again(mut s, c.email)
     s.edit.say(match c.act {
         .Create => "“${c.event.title}” can still appear in Google Calendar for a while. If you create it again, it could be there twice."
@@ -320,17 +322,17 @@ pub fn google_answered(mut s: State, move got: Verdict) {
             .Delete => "Deleted ${name}."
             .Restore => "${name} is back."
             .Update => if c.undoes { "${name} is as it was." } else if c.old is .Some(old) && !same_times(old, c.event) && !c.event.whole { "${name} is now on ${short_day(std.time.civil_from_days(c.event.day))}, ${clock(c.event.start)}–${clock(c.event.end)}." } else { "Changed ${name}." }
-            .Answer => answer_words(c)
+            .Answer => answered_words(c)
         } }
         s.edit.say(words, if next is .Some(_) { .Undo } else { .Nothing })
         s.edit.last = next
-        if !(c.act is .Delete) { renew_drafts(mut s, { old => if old.event.id == c.event.id && old.email == c.email && old.calendar == c.calendar { .Some(done.event.clone()) } else { .None } }) }
+        if !(c.act is .Delete) { renew_drafts(mut s, { old => if old.event.id == c.event.id && old.event.etag == c.event.etag && old.email == c.email && old.calendar == c.calendar { .Some(done.event.clone()) } else { .None } }) }
         keep_text(mut s, c, c.event)
         return
     }
     s.edit.leaving = false
     ask_again(mut s, c.email)
-    keep_note(mut s, c)
+    give_back_note(mut s, c)
     match got {
         .Now { event } => {
             settle(mut s, c, .Some(event.clone()))
@@ -339,7 +341,7 @@ pub fn google_answered(mut s: State, move got: Verdict) {
                 .Delete => "${name} changed in Google, so it was not deleted. You see the version from Google."
                 .Restore => "“${event.title}” is in your calendar. You see the version from Google."
                 .Update => if landed(c, event) { "${name} is changed." } else { "${name} changed in Google, so your change was not saved. You see the version from Google." }
-                .Answer => "${name} changed in Google, so your answer was not sent. You see the version from Google."
+                .Answer => "${name} changed in Google, so ${not_sent(c)}. You see the version from Google."
             })
             keep_text(mut s, c, event)
             if c.act is .Update && c.draft is .Some(d) && !landed(c, event) { 
@@ -355,7 +357,7 @@ pub fn google_answered(mut s: State, move got: Verdict) {
                 .Delete => "Google says that ${name} is deleted. Dcalendar cannot undo that. Look in the trash of Google Calendar."
                 .Restore => "${name} is not back, because Google has another version of it. Look in the trash of Google Calendar."
                 .Update => "Google says that ${name} is deleted, so it was not changed."
-                .Answer => "Google says that ${name} is deleted, so your answer was not sent."
+                .Answer => "Google says that ${name} is deleted, so ${not_sent(c)}."
             })
             if (c.again || c.act is .Update) && c.draft is .Some(d) { keep(mut s, Draft { id: new_draft_id(mut s), old: .None, ..d.clone() }, "Google says that this event is deleted. Create makes a new one.") }
         }
@@ -371,7 +373,7 @@ pub fn google_answered(mut s: State, move got: Verdict) {
                 keep(mut s, d, "Not saved. ${reason}")
             }
             if c.draft is .None || got is .NotAllowed {
-                s.edit.say("${name} ${match c.act { .Create => "is not saved", .Delete => "is not deleted", .Restore => "is not back", .Update => "is not changed", .Answer => "is not answered" }}. ${reason}", if got is .NotAllowed { .SignIn } else if c.undoes { .Undo } else { .Nothing })
+                s.edit.say(if c.act is .Answer && c.undoes { "Your answer to ${name} is not taken back. ${reason}" } else { "${name} ${match c.act { .Create => "is not saved", .Delete => "is not deleted", .Restore => "is not back", .Update => "is not changed", .Answer => "is not answered" }}. ${reason}" }, if got is .NotAllowed { .SignIn } else if c.undoes { .Undo } else { .Nothing })
                 if c.undoes && !(got is .NotAllowed) { s.edit.last = .Some(Change { sent: false, ..c.clone() }) }
             }
         }
@@ -434,7 +436,7 @@ pub fn edit_line(s: State) -> Option<(str, str, Msg)> {
         return .Some(("${text} ${c.unsure}", "Try again", .Edit(.Retry)))
     }
     if s.stopped && (s.edit.draft is .Some(_) || s.edit.unsaved.len() > 0) && sign_in_line(s) is .Some(line) { return .Some(line) }
-    if s.edit.draft is .Some(d) && s.accounts.any({ a => a.login.email == d.email && a.reads_only }) { return .Some(("Sign in once more to create events.", "Sign in", .SignIn)) }
+    if s.edit.draft is .Some(d) && s.accounts.any({ a => a.login.email == d.email && a.reads_only }) { return .Some(("Sign in once more to ${if d.old is .Some(_) { "change" } else { "create" }} events.", "Sign in", .SignIn)) }
     if s.edit.said is .Some(said) && s.edit.now_s < said.until && !(said.offer is .Nothing && s.accounts.any({ a => a.problem is .SignedOut | .Offline })) {
         return .Some(match said.offer { .Undo => (said.text.clone(), "Undo", .Edit(.Undo)), .SignIn => (said.text.clone(), "Sign in", .SignIn), .Nothing | .Warning => (said.text.clone(), "", .Tick) })
     }

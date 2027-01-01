@@ -520,6 +520,11 @@ test "with an old login everything stays readable, nothing is sent, and the app 
             d.save()
             sent("still nothing", [])
             assert d.shows("Gym, 18:00–19:00") && d.says("“Gym” is not deleted. Sign in once more")
+            d.s.edit.now_s += 20
+            let_undo_end(mut d.s)
+            d.click("Gym, 18:00–19:00")
+            d.click("Edit")
+            assert edit_line(d.s) is .Some((line, _, _)) && line == "Sign in once more to change events."
             d.click("Sign in")
             assert d.s.sign_in is .Waiting
         } }

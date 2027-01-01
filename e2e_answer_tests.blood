@@ -54,7 +54,7 @@ test "one click answers an invitation, with a note, tells only the organizer, an
         a.sees("“Ten”")
         a.must(a.at_google("me@example.com") == "tentative Ten", "the note goes with the answer, not ${a.at_google("me@example.com")}")
         let sent = a.patches()
-        a.must(sent.len() == 3 && sent.all({ k => k.contains("sendUpdates=all") && k.contains("attendeesOmitted") && !k.contains("sam@example.com") && !k.contains("nora@example.com") && !k.contains("if-match: ") }), "an answer changes only the own answer")
+        a.must(sent.len() == 3 && sent.all({ k => k.contains("sendUpdates=externalOnly") && k.contains("attendeesOmitted") && !k.contains("sam@example.com") && !k.contains("nora@example.com") && !k.contains("if-match: ") }), "an answer changes only the own answer")
         a.tell("Answer Maybe")
         a.settle()
         a.must(a.patches().len() == 3, "the same answer is not sent twice")
@@ -126,6 +126,102 @@ test "the calendar of somebody else has no answer buttons" {
         a.tell("Not mine, 12:00–13:00")
         a.sees("3 guests")
         a.must(!a.shows("Answer Yes") && !a.shows("Invited by"), "you cannot answer for your partner")
+        a.done()
+    }
+}
+
+test "a note stays with its event until it is sent: after a refusal, after Set aside, and when the details close" {
+    provide { std.sys.Host } {
+        let a = invited_app()?
+        a.tell("Add a note")
+        a.tell("type Late")
+        a.sees("Now click an answer.")
+        a.tell("escape")
+        a.loses("Now click an answer.")
+        a.tell("Planning, 12:00–13:00")
+        a.sees("Now click an answer.")
+        a.on("PATCH /events/plan", 403, "{}")
+        a.hold = "PATCH /events/plan"
+        a.tell("Answer Yes")
+        a.holds()
+        a.tell("escape")
+        a.release()
+        a.sees("“Planning” is not answered.")
+        a.tell("Planning, 12:00–13:00")
+        a.sees("Now click an answer.")
+        a.routes.clear()
+        a.on("PATCH /events/plan", 503, "{}")
+        a.tell("Answer Yes")
+        a.sees("It is not clear if “Planning” is answered.")
+        a.sees("Not clear if this answer was sent.")
+        a.tell("Set aside")
+        a.sees("Your answer to “Planning” may be sent or not.")
+        a.tell("escape")
+        a.sees("Planning, 12:00–13:00")
+        a.tell("Planning, 12:00–13:00")
+        a.sees("Now click an answer.")
+        a.routes.clear()
+        a.tell("Answer Yes")
+        a.sees("You answered Yes to “Planning”.")
+        a.must(a.at_google("me@example.com") == "accepted Late", "the note goes out with the answer, not ${a.at_google("me@example.com")}")
+        a.settle()
+        a.must(!a.shows("Now click an answer."), "a sent note is no longer open")
+        a.done()
+    }
+}
+
+test "search does not offer a declined event as a normal one" {
+    provide { std.sys.Host } {
+        let a = invited_app()?
+        a.tell("Answer No")
+        a.sees("You answered No to “Planning”.")
+        a.settle()
+        a.tell("escape")
+        a.tell("type /")
+        a.sees("Finds titles")
+        a.tell("type not mine")
+        a.sees("Not mine, Thu, Jan 7")
+        for _ in 0..8u64 { a.tell("erase") }
+        a.tell("type plan")
+        a.sees("Searching…")
+        a.loses("Searching…")
+        a.must(!a.shows("Planning, Wed, Jan 6 · 12:00–13:00 · Me"), "a declined event is not a normal result")
+        a.done()
+    }
+}
+
+test "one date of a repeated invitation is answered alone, and the line names the day" {
+    provide { std.sys.Host } {
+        let a = invited_app()?
+        a.changes_plan(r#"{"recurringEventId":"weekly"}"#)
+        a.write("now", "2027-01-06T09:40:00Z")
+        a.settle()
+        a.tell("Answer Yes")
+        a.sees("Say yes to “Planning”?")
+        a.must(a.patches().len() == 0, "nothing is sent before the answer to the question")
+        a.tell("Only this one")
+        a.sees("You answered Yes to “Planning”, only on")
+        a.must(a.patches().all({ k => k.contains("/events/plan?") }) && a.patches().len() == 1, "only this date is answered")
+        a.done()
+    }
+}
+
+test "an Undo that does not reach Google says that the answer still stands" {
+    provide { std.sys.Host } {
+        let a = invited_app()?
+        a.tell("Answer Yes")
+        a.sees("You answered Yes to “Planning”.")
+        a.changes_plan(r#"{"start":{"dateTime":"2027-01-06T15:00:00+01:00"},"end":{"dateTime":"2027-01-06T16:00:00+01:00"}}"#)
+        a.tell("Undo")
+        a.sees("“Planning” changed in Google, so your answer was not taken back.")
+        a.must(a.at_google("me@example.com") == "accepted", "the answer still stands")
+        a.tell("Answer No")
+        a.sees("You answered No to “Planning”.")
+        a.on("PATCH /events/plan", 429, "{}")
+        let tries = a.patches().len()
+        a.tell("Undo")
+        a.sees("Your answer to “Planning” is not taken back. Google asks to wait a moment.")
+        a.must(a.patches().len() == tries + 3, "429 is too fast, as 403 can be")
         a.done()
     }
 }

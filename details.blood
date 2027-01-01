@@ -4,7 +4,7 @@ pub struct Details {
     id: str, day: u64
     anchor: ui.Rect = ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
     content_h: f32 = 0.0
-    copied: str = "", menu: bool = false, note: Option<str> = .None
+    copied: str = "", menu: bool = false, noting: bool = false
     crowded: bool = false
 }
 
@@ -90,7 +90,8 @@ priv fn event_of_key(s: State, monday: i64, id: str) -> Option<(Event, Calendar)
             if c.shown && event_key(a, c, e) == id { return .Some((Event { color: .Some(e.color ?? c.color), ..e.clone() }, c.clone())) }
         }
     }
-    .None
+    let (e, c) = doubted(s)?
+    if e.id == id { .Some((Event { day: e.day - monday, ..e }, c)) } else { .None }
 }
 
 @derive(Copy) priv enum Side { Right, Left, Below }

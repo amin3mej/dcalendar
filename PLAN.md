@@ -26,8 +26,10 @@ The Mac week view works, light or dark as the Mac is, with real Google calendars
 - All dates cannot move onto a day where one date was deleted or changed alone. Google would hide the date that lands there. Another time of the day works.
 - All dates of a monthly or yearly event can change their time, but not their day, when the rule names a weekday or a day of the month. Google Calendar can do that.
 - All dates cannot change to whole days or back.
-- In the month, an event that waits for an answer looks as before. The line at the bottom names it.
+- A note that was not sent yet stays with its event until the app quits.
+- Google does not document who gets an email after an answer with `externalOnly`. Other guests with another calendar could get one.
 - Dragging works in the week, not in the month. For another week, use Edit.
+- For an event of a day or longer, the form does not show the last day, and a new end time stays on that last day. Drag the edge in the week to make it shorter.
 - While you drag in the grid, it does not scroll by itself.
 - Changing "this and all following" events of a repeated event is left out. Google needs two separate changes for it.
 - Tinted and clear Dock icons show as light or dark. Draw them when the owner uses that style.

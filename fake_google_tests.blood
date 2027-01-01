@@ -114,6 +114,7 @@ pub fn World.answer(mut w: World, req: http.ClientRequest) -> (u16, str) {
     w.rows[i].version = w.versions
     if req.method is .Delete {
         w.rows[i].doc = merged(w.rows[i].doc, std.json.Value.parse(r#"{"status":"cancelled"}"#) ?? return (500, ""), false)
+        w.rows.retain({ r => !r.is_date_of(calendar, id) })
         w.tell_guests(calendar, id, false)
         return (204, "")
     }

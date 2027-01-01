@@ -4,8 +4,6 @@ namespace dcalendar
 
 @derive(Copy, Eq) pub enum Decision { One, All, Cancel }
 
-pub struct Waits { word: str, was_end: i64 }
-
 pub fn must_ask(mut s: State, c: Change) -> bool {
     if s.edit.question is .Some(_) { s.edit.refuse(); return true }
     if c.event.series == "" || !(c.scope is .Unasked) { return false }
@@ -66,46 +64,23 @@ pub fn question_words(s: State, c: Change) -> str {
 }
 
 pub fn waiting_on(s: State, mut all: Vec<Event>, first: i64) {
-    let saving = s.edit.now is .Some(c) && c.scope is .All && !c.undoes
-    let c = (if s.edit.question is .Some(_) { s.edit.question.clone() } else if saving { s.edit.now.clone() } else { s.edit.settling.clone() }) ?? return
     let asks = s.edit.question is .Some(_)
-    let key = key_of(c)
+    let saving = s.edit.now is .Some(n) && n.scope is .All && !n.undoes
+    let c = (if asks { s.edit.question.clone() } else if saving { s.edit.now.clone() } else { s.edit.settling.clone() }) ?? return
+    let i = all.find_index({ e => e.id == key_of(c) }) ?? all.len()
     let old = c.old ?? c.event
-    let at = all.find_index({ e => e.id == key })
-    if c.act is .Delete && !asks { all.retain({ e => e.id != key }); return }
-    if c.act is .Delete { if at is .Some(i) { all[i].waits = .Some(Waits { word: "not deleted", was_end: old.end }) }; return }
-    if !(c.act is .Update) { return }
-    let color = if at is .Some(i) { all[i].color } else { c.event.color }
-    let next = Event { id: key.clone(), day: c.event.day - first, color, waits: if asks { .Some(Waits { word: "not saved", was_end: old.end }) } else { .None }, ..c.event.clone() }
-    if !asks { if at is .Some(i) { all.remove(i) catch { std.NotFound {} => return }; if touches(c.event, first) { all.push(next) } }; return }
-    if old.day == c.event.day && old.start == c.event.start && old.all_day == c.event.all_day {
-        if at is .Some(i) { all[i] = next }
+    if c.act is .Delete {
+        if i == all.len() { return }
+        if asks { all[i] = Event { doubt: .Delete, doubt_word: "not deleted", ..all[i].clone() } } else { let _ = all.remove(i) ?? return }
         return
     }
-    if at is .Some(i) { all[i].id = GHOST }
-    if touches(c.event, first) { all.push(Event { id: if c.event.all_day { key } else { HELD }, ..next }) }
-}
-
-pub fn waiting_edge(e: Event, w: f32, h: f32, mut v: ui.View<Msg>) {
-    let .Some(now) = e.waits else { return }
-    if now.word == "not deleted" { return }
-    let c = ink(e.color ?? PLAIN, false)
-    v.stack("waiting", ui.Box { w: fixed(w), h: fixed(h) }) { mut v =>
-        for (key, left, top, long, across) in [("top", 0.0f32, 0.0f32, w, true), ("bottom", 0.0, h - 1.0, w, true), ("left", 0.0, 0.0, h, false), ("right", w - 1.0, 0.0, h, false)] {
-            v.col(key, ui.Box { h: .Hug, pad: ui.Insets { left, top, right: 0.0, bottom: 0.0 } }) { mut v => dashes(long, across, c.strong, mut v) }
-        }
-        if e.id != HELD && now.was_end != e.end && now.was_end > e.start && now.was_end < e.end {
-            v.col("old-end", ui.Box { h: .Hug, pad: ui.Insets { left: 0.0, top: y_of(now.was_end - e.start) - 1.0, right: 0.0, bottom: 0.0 } }) { mut v => dashes(w, true, c.strong, mut v) }
-        }
-    }
-}
-
-pub fn struck(key: str, text: str, size: f32, face: u8, color: Paint, mut v: ui.View<Msg>) {
-    let wide = v.measure_text(text, ui.Font.sized(size, face))
-    v.stack(key, ui.Box { w: fixed(wide), h: fixed(size + 3.0) }) { mut v =>
-        v.text("t", text, v.style(font(size, face, color)))
-        v.col("strike", ui.Box { h: .Hug, pad: ui.Insets { left: 0.0, top: (size + 3.0) / 2.0 + 0.5, right: 0.0, bottom: 0.0 } }) { mut v => v.rect("line", ui.Box { w: fixed(wide), h: fixed(1.0), style: v.style(ui.Style { bg: .Some(rgb(color)) }) }) }
-    }
+    if !(c.act is .Update) { return }
+    let color = if i < all.len() { all[i].color } else { c.event.color }
+    let moved = old.day * 1440 + old.start != c.event.day * 1440 + c.event.start
+    if i < all.len() { if asks && moved { all[i] = Event { id: GHOST, ..all[i].clone() } } else { let _ = all.remove(i) ?? return } }
+    if !touches(c.event, first) { return }
+    let next = Event { id: key_of(c), day: c.event.day - first, color, ..c.event.clone() }
+    all.push(if asks { Event { doubt: .Change, doubt_word: "not saved", was_end: if moved { .None } else { .Some(old.end) }, ..next } } else { next })
 }
 
 pub fn question_bar(s: State, c: Change, mut v: ui.View<Msg>) {

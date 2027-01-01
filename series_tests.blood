@@ -23,7 +23,7 @@ test "moving a repeated event asks first, and only this one changes one date, wi
                 let at = d.carry("Lunch, 13:00–14:00", 0, 180)
                 d.drop(at)
                 d.save()
-                assert d.shows("Move “Lunch” to Mon, 16:00?") && d.shows("Lunch, the old place") && d.shows("Lunch, 16:00–17:00 · not saved")
+                assert d.shows("Move “Lunch” to Mon, 16:00?") && d.shows("Lunch, the old place") && d.shows("Lunch, 16:00–17:00, not saved")
                 if answer == "Escape" { d.type_key(ui.engine.HOST_KEY_ESCAPE) } else { d.click(answer) }
                 d.save()
                 assert !d.shows("Only this one") && !d.shows("Lunch, the old place")
@@ -48,7 +48,7 @@ test "moving all keeps the dates that were deleted alone deleted, also after Und
             let d = start()
             defer d.r.close()
             d.delete("Lunch, 13:00–14:00")
-            assert d.shows("Delete “Lunch”?") && d.shows("Lunch, not deleted")
+            assert d.shows("Delete “Lunch”?") && d.shows("Lunch, 13:00–14:00, not deleted")
             d.step("Only this one")
             std.test.assert_eq("one date is deleted", d.lunches(), ["2 13:00–14:00 Lunch", "4 13:00–14:00 Lunch"])
             let _ = Fake.sent()
@@ -193,7 +193,7 @@ test "Save in the form asks too, and Cancel brings the form back with its text" 
             d.click("Edit")
             d.replace("Title", "Brunch")
             d.type_key(ui.engine.HOST_KEY_ENTER)
-            assert d.shows("Save your changes to “Lunch”?") && d.shows("Brunch, 13:00–14:00 · not saved")
+            assert d.shows("Save your changes to “Lunch”?") && d.shows("Brunch, 13:00–14:00, not saved")
             d.click("Cancel")
             assert d.s.edit.draft is .Some(form) && form.title == "Brunch"
             d.type_key(ui.engine.HOST_KEY_ENTER)
@@ -221,7 +221,7 @@ test "a repeated invitation can be answered once or for all dates" {
             assert d.shows("You answered Maybe to “Lunch”, only on Mon, Jan 4.") && visible(d.s).filter({ e => e.mine == .Some(.Yes) }).len() == 2
             d.step("Undo")
             assert visible(d.s).all({ e => e.mine == .Some(.Yes) })
-            for line in Fake.sent() { std.test.assert_eq(line, line.contains("sendUpdates=all") && !line.contains("nora"), true) }
+            for line in Fake.sent() { std.test.assert_eq(line, line.contains("sendUpdates=externalOnly") && !line.contains("nora"), true) }
         } }
     }
 }

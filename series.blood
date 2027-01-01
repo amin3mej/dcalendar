@@ -66,9 +66,10 @@ priv fn changed_alone(c: Change, m: Master, token: str) -> Option<Alone> needs {
     let long = wall_minutes(m.item.end) ?? 0
     long -= wall_minutes(m.item.start) ?? 0
     let usual = own_answer(m.item)
+    let zone = part(if m.item.start.time_zone == "" { "UTC" } else { m.item.start.time_zone })
     let next = ""
     for _ in 0..4u64 {
-        let reply = answer(try http.Client.execute(get("${API}/calendars/${part(c.calendar)}/events/${part(c.event.series)}/instances?showDeleted=true&maxResults=2500&timeZone=${part(if m.item.start.time_zone == "" { "UTC" } else { m.item.start.time_zone.clone() })}&pageToken=${part(next)}", token)?.with_timeout(WRITE_TIMEOUT)))?
+        let reply = answer(try http.Client.execute(get("${API}/calendars/${part(c.calendar)}/events/${part(c.event.series)}/instances?showDeleted=true&maxResults=2500&timeZone=${zone}&pageToken=${part(next)}", token)?.with_timeout(WRITE_TIMEOUT)))?
         let page = read<EventPage>(reply.bytes())?
         for e in page.items {
             let was = wall_minutes(e.original_start_time) ?? continue

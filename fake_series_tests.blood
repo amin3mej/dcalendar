@@ -7,7 +7,7 @@ priv fn object_of(v: std.json.Value, key: str) -> std.json.Value {
     std.json.Value.Null
 }
 
-priv fn Row.is_date_of(r: Row, calendar: str, id: str) -> bool { r.calendar == calendar && r.id.starts_with("${id}_") }
+pub fn Row.is_date_of(r: Row, calendar: str, id: str) -> bool { r.calendar == calendar && r.id.starts_with("${id}_") }
 
 priv fn with_offsets(doc: std.json.Value) -> std.json.Value {
     let out = doc.clone()
@@ -70,7 +70,7 @@ pub fn World.listed(w: World, calendar: str) -> Vec<Row> {
     let out: Vec<Row> = []
     for r in w.rows {
         if r.calendar != calendar || r.id.contains("_") { continue }
-        if r.doc.get_view("recurrence") is .Some(_) { if field_of(r.doc, "status") != "cancelled" { for d in w.dates(calendar, r.id) { out.push(d.clone()) } } } else { out.push(r.clone()) }
+        if r.doc.get_view("recurrence") is .Some(_) && field_of(object_of(r.doc, "start"), "timeZone") != "" { if field_of(r.doc, "status") != "cancelled" { for d in w.dates(calendar, r.id) { out.push(d.clone()) } } } else { out.push(r.clone()) }
     }
     out
 }

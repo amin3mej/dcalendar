@@ -16,7 +16,8 @@ pub struct Query { number: u64, words: Vec<str>, today: i64, accounts: Vec<Asked
 priv fn hit_of(item: EventItem, login: Login, c: Calendar) -> Option<Hit> needs { std.sys.Clock } {
     let written = if item.start.date != "" { item.start.date.clone() } else { item.start.date_time.split("T")[0].clone() }
     let near = std.time.days_from_civil(std.time.parse_date(written) ?? return .None) - 1
-    let .Some(e) = event_of(item, 0, near) else { return .None }
+    let e = event_of(item, 0, near)?
+    if e.mine is .Some(.No) { return .None }
     .Some(Hit {
         key: "${login.email} ${c.id} ${e.id}", day: near + e.day, calendar: c.name.clone()
         event: Event { color: .Some(e.color ?? c.color), ..e.clone() }
