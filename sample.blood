@@ -85,6 +85,11 @@ pub fn scene(name: str) -> State {
         "keys" => { s.command = true; return s }
         "details-guests" => { strangers(mut s); return s }
         "update-newest" => { s.sample = false; s.version = "0.6.0"; s.checked_ns = 1; return s }
+        "edit-long" => if changeable(s, id_of(s, "Dinner with parents"), s.first()) is .Some(c) {
+            s.edit.draft = .Some(draft_of(Change { event: Event { end: c.event.start + 1500, all_day: true, ..c.event.clone() }, ..c.clone() }))
+            show_draft(mut s, .None)
+            return s
+        }
         "details-links" => {
             let monday = s.first()
             let events = (s.accounts[0].weeks.lookup(monday) ?? []).map({ e => if e.title == "Design review" { Event { place: "Studio, 2nd floor", notes: "Read this first: https://example.com/plan.\nThen decide what goes into the demo on Friday.", ..e.clone() } } else { e.clone() } })

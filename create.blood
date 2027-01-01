@@ -149,9 +149,15 @@ priv fn begin(mut s: State, day: i64, start: i64, end: i64, whole: bool) -> bool
     true
 }
 
+priv fn Draft.ends_on(d: Draft, days: i64) -> Draft {
+    let nights = std.num.max(days, 0)
+    let end = d.end - d.nights * 1440 + nights * 1440
+    Draft { nights, end, drop: .None, why: "", real: (d.start, end), ..d.clone() }
+}
+
 pub fn move_draft(mut s: State, day: i64, before: Option<Details>) {
     let .Some(d) = s.edit.draft.clone() else { return }
-    s.edit.draft = .Some(if d.drop is .LastDay { Draft { days: std.num.max(day - d.day + 1, 1), drop: .None, ..d } } else { Draft { day, drop: .None, real: (d.start, d.end), ..d } })
+    s.edit.draft = .Some(if d.drop is .LastDay && !d.whole { d.ends_on(day - d.day) } else if d.drop is .LastDay { Draft { days: std.num.max(day - d.day + 1, 1), drop: .None, ..d } } else { Draft { day, drop: .None, real: (d.start, d.end), ..d } })
     show_draft(mut s, before)
 }
 
@@ -369,6 +375,20 @@ pub fn form(s: State, mut v: ui.View<Msg>) {
             v.text("dash", "–", quiet)
             v.spacer("g3", fixed(6.0), fixed(1.0))
             input("to", "End", d.to, fixed(56.0), mut v, { move t => step(.To(t)) })
+        }
+    }
+    if !d.whole && d.nights > 0 {
+        v.row("until", ui.Box { h: fixed(34.0), align: .End }) { mut v =>
+            v.spacer("g", fixed(30.0), fixed(1.0))
+            v.row("words", ui.Box { w: .Hug, h: fixed(26.0), align: .Center }) { mut v => v.text("t", "Ends", quiet) }
+            v.space()
+            v.row("last", ui.Box { w: .Hug, h: fixed(26.0), align: .Center, gap: 7.0, pad: ui.Insets.xy(9.0, 0.0), style: v.style(chip(mut v)) }) { mut v =>
+                let last = short_day(std.time.civil_from_days(d.day + d.nights))
+                v.on_click(step(.Drop(.LastDay)))
+                v.describe_label("Last day: ${last}")
+                v.text("t", last, words)
+                symbol(mut v, "i", "chevron.down", 12.0, 9.5, TEXT_2)
+            }
         }
     }
     let bad = d.bad_time()

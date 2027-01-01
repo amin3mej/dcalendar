@@ -48,3 +48,30 @@ test "the form says at once when a time cannot be, and Fewer options hides the r
         } }
     }
 }
+
+test "an event over two days shows its last day in the form, and can end earlier or later" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, gym("2027-01-05T17:00:00Z", "2027-01-06T18:00:00Z"))
+            let d = start()
+            defer d.r.close()
+            d.click("Gym")
+            d.click("Edit")
+            assert d.shows("Last day: Wed, Jan 6")
+            d.replace("End", "20:00")
+            d.click("Save")
+            d.save()
+            assert d.says("“Gym” is now on Tue, Jan 5, 18:00–Wed, Jan 6, 20:00.")
+            d.click("Gym")
+            d.click("Edit")
+            d.click("Last day: Wed, Jan 6")
+            d.click("January 5, 2027")
+            assert !d.says("Last day") && d.s.edit.draft is .Some(x) && x.end == 1200
+            let _ = Fake.sent()
+            d.click("Save")
+            d.save()
+            sent("ends on the first day", ["PATCH ${AT} [\"v2\"] {\"start\":{\"dateTime\":\"2027-01-05T17:00:00Z\"},\"end\":{\"dateTime\":\"2027-01-05T19:00:00Z\"}}"])
+            assert d.shows("Gym, 18:00–20:00")
+        } }
+    }
+}
