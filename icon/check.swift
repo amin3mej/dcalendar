@@ -1,5 +1,3 @@
-// Checks the date rules, then loads the finished plug-in like the Dock does and saves what it shows.
-// Run by scripts/app: dcalendar-check <plug-in> <picture to save>
 import AppKit
 
 @main struct Check {
@@ -33,7 +31,6 @@ import AppKit
         }
         try shown().write(to: URL(fileURLWithPath: CommandLine.arguments[2]))
 
-        // A new system style must show without any other event. These values are only for this program.
         func set(_ icons: String, _ system: String) -> Data {
             UserDefaults.standard.set(icons, forKey: "AppleIconAppearanceTheme")
             UserDefaults.standard.set(system, forKey: "AppleInterfaceStyle")

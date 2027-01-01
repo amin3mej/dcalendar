@@ -1,0 +1,680 @@
+namespace dcalendar
+
+priv const PATIENCE_NS: u64 = 20_000_000_000
+priv const QUIET_NS: u64 = 400_000_000
+
+priv const WORK: str = r##"{"items":[{"id":"work","summary":"Work","backgroundColor":"#9fe1e7","selected":true},{"id":"home","summary":"Home","selected":true},{"id":"old","summary":"Old","hidden":true}]}"##
+
+priv struct Route { ask: str, status: u16, body: str }
+
+priv linear struct App {
+    folder: str, port: u16 = 0, routes: Vec<Route> = [], asked: Vec<str> = [], hold: str = ""
+    google: Option<std.os.Fd> = .None, held: Option<(std.os.Fd, str)> = .None, program: Option<std.sys.IoChild> = .None
+}
+
+@derive(Copy)
+priv struct Box { x: f64, y: f64, w: f64, h: f64 }
+
+priv fn App.new(now: str) -> App needs { std.sys.Host } fails { std.sys.IoError } {
+    let folder = std.r#test.TempDir.with_prefix("dcalendar")?.keep()
+    let a = App { folder }
+    a.write("now", now)
+    a.write("google-client.json", r#"{"installed":{"client_id":"this-app","client_secret":"hush"}}"#)
+    a.write("localtime", "Europe/Amsterdam")
+    a.google_up()
+    a
+}
+
+priv fn App.write(a: App, name: str, text: str) needs { std.sys.Host } { let _ = try std.sys.write_text("${a.folder}/fake-${name}", text) }
+
+priv fn App.read(a: App, name: str) -> str needs { std.sys.Host } { std.sys.Fs.read_text("${a.folder}/fake-${name}") ?? "" }
+
+priv fn App.google_up(mut a: App) needs { std.sys.Host } {
+    let opened = try std.sys.Net.listen(std.sys.SocketAddr.localhost(a.port), std.sys.ListenOptions {})
+    let .Ok(fd) = move opened else { return }
+    let _ = try std.sys.Net.set_nonblocking(fd, true)
+    a.port = std.sys.Net.local_port(fd) ?? 0
+    if std.mem.replace(mut a.google, .Some(move fd)) is .Some(old) { std.sys.Net.close_quiet(move old) }
+}
+
+priv fn App.google_down(mut a: App) needs { std.sys.Host } {
+    if a.google.take() is .Some(fd) { std.sys.Net.close_quiet(move fd) }
+}
+
+priv fn App.start(mut a: App) needs { std.sys.Host } {
+    let command = std.sys.command("/usr/bin/env")
+    command.args = ["TZ=Europe/Amsterdam", ".build/dcalendar", "--headless-daemon", a.folder.clone(), "${a.port}"]
+    let started = try std.sys.spawn_io(command, std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Inherit, own_group: false, reset_sigpipe: true })
+    let .Ok(child) = move started else { return }
+    if std.mem.replace(mut a.program, .Some(move child)) is .Some(old) { old.abort() }
+}
+
+priv fn App.kill(mut a: App) needs { std.sys.Host } {
+    if a.program.take() is .Some(child) { child.abort() }
+}
+
+priv fn App.restart(mut a: App) needs { std.sys.Host } {
+    a.kill()
+    a.write("screen", "")
+    a.start()
+}
+
+priv fn App.done(move a: App) needs { std.sys.Host } {
+    a.kill()
+    let App { folder, google, held, program, .. } = move a
+    if move google is .Some(fd) { std.sys.Net.close_quiet(move fd) }
+    if move held is .Some((fd, _)) { std.sys.Net.close_quiet(move fd) }
+    if move program is .Some(child) { child.abort() }
+    let _ = try std.sys.Fs.remove_tree(folder)
+}
+
+priv fn App.must(mut a: App, ok: bool, why: str) needs { std.sys.Host } {
+    if ok { return }
+    a.kill()
+    std.sys.Stdio.eprintln("FAILED: ${why}\nGoogle was asked:\n${std.text.join(a.asked, "\n")}\nThe window:\n${a.read("screen")}")
+    assert false
+}
+
+priv fn App.on(mut a: App, ask: str, status: u16, body: str) { a.routes.push(Route { ask: ask.clone(), status, body: body.clone() }) }
+
+priv fn App.account(mut a: App, name: str, calendars: str) {
+    a.on("refresh_token=${name}", 200, "{\"access_token\":\"${name}\",\"expires_in\":3600}")
+    a.on("${name} /calendarList?", 200, calendars)
+    a.on("${name} /events?", 200, "{}")
+}
+
+priv fn App.events(mut a: App, ask: str, events: Vec<str>) { a.on(ask, 200, "{\"items\":[${std.text.join(events, ",")}]}") }
+
+priv fn App.signed_in_as(a: App, names: Vec<str>) needs { std.sys.Host } {
+    a.write("logins", "[${std.text.join(names.map({ n => "{\"email\":\"${n}@example.com\",\"refresh\":\"${n}\"}" }), ",")}]")
+}
+
+priv fn item(title: str, from: str, to: str, more: str) -> str {
+    "{\"summary\":\"${title}\",\"start\":{\"dateTime\":\"${from}\"},\"end\":{\"dateTime\":\"${to}\"}${more}}"
+}
+
+priv fn standup() -> str { item("Standup", "2027-01-06T11:00:00+01:00", "2027-01-06T12:00:00+01:00", "") }
+
+priv fn matches(asked: str, route: str) -> bool {
+    for word in route.split(" ") { if !asked.contains(word) { return false } }
+    true
+}
+
+priv fn App.reply(mut a: App, move fd: std.os.Fd, asked: str) needs { std.sys.Host } {
+    defer std.sys.Net.close_quiet(move fd)
+    let status: u16 = 404
+    let body = "{}"
+    for r in a.routes { if matches(asked, r.ask) { status = r.status; body = r.body.clone() } }
+    let _ = try std.sys.Net.send(fd, "HTTP/1.1 ${status} X\r\nContent-Type: application/json\r\nContent-Length: ${body.len()}\r\nConnection: close\r\n\r\n${body}")
+}
+
+priv fn App.serve(mut a: App) needs { std.sys.Host } {
+    let peer = {
+        if a.google is .Some(fd) { try std.sys.Net.accept_nonblocking(fd) } else { return }
+    }
+    let .Ok(fd) = move peer else { return }
+    let _ = try std.sys.Net.set_nonblocking(fd, true)
+    let raw = std.bytes.Bytes.new()
+    let start = std.sys.Clock.now()
+    let whole = false
+    while !whole && std.sys.Clock.now() - start < 2_000_000_000 {
+        if (std.sys.Net.recv_upto(fd, mut raw, 65536) ?? 0) == 0 { std.time.sleep(std.time.millis(1)) }
+        let text = raw.to_str() ?? ""
+        let head = text.find("\r\n\r\n") ?? continue
+        let length = header(text, "content-length")
+        whole = text.len() >= head + 4 + (std.num.parse_u64(length) ?? 0)
+    }
+    let text = raw.to_str() ?? ""
+    let body = text[(text.find("\r\n\r\n") ?? 0)..text.len()].trim()
+    let asked = "${header(text, "authorization")} ${text.lines()[0]} ${body}"
+    a.asked.push(asked.clone())
+    if a.hold == "" || !matches(asked, a.hold) { a.reply(move fd, asked); return }
+    a.hold = ""
+    if std.mem.replace(mut a.held, .Some((move fd, asked))) is .Some((old, _)) { std.sys.Net.close_quiet(move old) }
+}
+
+priv fn header(text: str, name: str) -> str {
+    for line in text.lines() { if std.text.ascii_lower_str(line).starts_with("${name}: ") { return line[name.len() + 2..line.len()].trim() } }
+    ""
+}
+
+priv fn App.release(mut a: App) needs { std.sys.Host } {
+    if a.held.take() is .Some((fd, asked)) { a.reply(move fd, asked) }
+}
+
+priv fn App.boxes(a: App, text: str) -> Vec<Box> needs { std.sys.Host } {
+    let out: Vec<Box> = []
+    for line in a.read("screen").lines() {
+        let part = line.split("|")
+        if part.len() != 6 || !part[0].contains(text) { continue }
+        out.push(Box { x: std.num.parse_f64(part[2]) ?? 0.0, y: std.num.parse_f64(part[3]) ?? 0.0, w: std.num.parse_f64(part[4]) ?? 0.0, h: std.num.parse_f64(part[5]) ?? 0.0 })
+    }
+    out
+}
+
+priv fn App.shows(a: App, text: str) -> bool needs { std.sys.Host } { a.boxes(text).len() > 0 }
+
+priv fn App.box(mut a: App, text: str) -> Box needs { std.sys.Host } {
+    a.must(a.shows(text), "the window shows “${text}”")
+    let all = a.boxes(text)
+    all[0]
+}
+
+priv fn App.sees(mut a: App, text: str) needs { std.sys.Host } {
+    let start = std.sys.Clock.now()
+    while !a.shows(text) && std.sys.Clock.now() - start < PATIENCE_NS { a.serve(); std.time.sleep(std.time.millis(5)) }
+    a.must(a.shows(text), "the window shows “${text}”")
+}
+
+priv fn App.loses(mut a: App, text: str) needs { std.sys.Host } {
+    let start = std.sys.Clock.now()
+    while a.shows(text) && std.sys.Clock.now() - start < PATIENCE_NS { a.serve(); std.time.sleep(std.time.millis(5)) }
+    a.must(!a.shows(text), "the window no longer shows “${text}”")
+}
+
+priv fn App.settle(mut a: App) needs { std.sys.Host } {
+    let start = std.sys.Clock.now()
+    while std.sys.Clock.now() - start < QUIET_NS { a.serve(); std.time.sleep(std.time.millis(5)) }
+}
+
+priv fn App.gives(mut a: App, name: str, word: str) needs { std.sys.Host } {
+    let start = std.sys.Clock.now()
+    while !a.read(name).contains(word) && std.sys.Clock.now() - start < PATIENCE_NS { a.serve(); std.time.sleep(std.time.millis(5)) }
+    a.must(a.read(name).contains(word), "${name} has “${word}”, not “${a.read(name)}”")
+}
+
+priv fn App.tell(mut a: App, order: str) needs { std.sys.Host } {
+    a.write("order", order)
+    let start = std.sys.Clock.now()
+    while a.read("order") != "" && std.sys.Clock.now() - start < PATIENCE_NS { a.serve(); std.time.sleep(std.time.millis(5)) }
+    a.must(a.read("order") == "", "the window takes “${order}”")
+}
+
+priv fn App.asked_times(a: App, ask: str) -> u64 { a.asked.filter({ k => matches(k, ask) }).len() }
+
+priv fn App.browser(a: App, query: str, good_state: bool) -> str needs { std.sys.Host } {
+    let asked = a.read("visited").replace("?", "&")
+    let port = std.num.parse_u64((std.url.query_param(asked, "redirect_uri") ?? "").replace("http://127.0.0.1:", "")) ?? 0
+    let state = if good_state { std.url.query_param(asked, "state") ?? "" } else { "wrong" }
+    let opened = try std.sys.Net.connect(std.sys.SocketAddr.localhost(port.to_u16()), .None)
+    let .Ok(fd) = move opened else { return "no answer" }
+    defer std.sys.Net.close_quiet(move fd)
+    let _ = try std.sys.Net.send(fd, "GET /?state=${state}&${query} HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\n\r\n")
+    let raw = std.bytes.Bytes.new()
+    while (std.sys.Net.recv_upto(fd, mut raw, 65536) ?? 0) > 0 { () }
+    raw.to_str() ?? ""
+}
+
+priv fn App.accept_sign_in(mut a: App, name: str, scope: str) {
+    a.on("grant_type=authorization_code", 200, "{\"access_token\":\"${name}\",\"expires_in\":3600,\"refresh_token\":\"${name}\",\"scope\":\"${scope}\"}")
+    a.on("${name} /calendarList/primary", 200, "{\"id\":\"ana@example.com\"}")
+}
+
+priv fn near(a: f64, b: f64) -> bool { std.f64.abs(a - b) < 0.6 }
+
+test "first start: sign in, see the week, and still be signed in after a restart" {
+    provide { std.sys.Host } {
+        let a = App.new("2027-01-06T09:20:00Z")?
+        a.account("ana", WORK)
+        a.events("ana /work/ timeMin=2027-01-03", [standup()])
+        a.accept_sign_in("ana", "${SCOPE_EVENTS} ${SCOPE_CALENDARS}")
+        a.start()
+        a.sees("Your calendars are not connected yet.")
+        a.tell("Sign in with Google")
+        a.sees("Finish the sign-in in your browser.")
+        a.gives("visited", "https://accounts.google.com/o/oauth2/v2/auth?")
+        let url = a.read("visited")
+        a.must(url.contains("calendar.calendarlist.readonly%20") && url.contains("calendar.events.readonly&") && !url.contains("hush"), "the browser asks for reading only")
+        a.must(a.browser("code=stolen", false).contains("404 Not Found"), "an answer to another sign-in is ignored")
+        a.must(a.browser("code=4%2Fgood", true).contains("Done."), "the browser says it is done")
+        a.sees("Standup, 11:00–12:00")
+        a.sees("40 min free")
+        a.loses("Finish the sign-in")
+        let trade = a.asked.filter({ k => k.contains("authorization_code") })
+        a.must(trade.len() == 1 && trade[0].contains("code=4%2Fgood"), "the code is used once")
+        let verifier = std.url.query_param(trade[0].replace(" ", "&"), "code_verifier") ?? ""
+        a.must(url.contains("code_challenge=${std.enc.base64_str(std.crypto.sha256(verifier), .UrlNoPad)}&code_challenge_method=S256"), "the code belongs to this sign-in")
+        a.gives("logins", "ana@example.com")
+        a.restart()
+        a.sees("Standup, 11:00–12:00")
+        a.done()
+    }
+}
+
+test "a sign-in can be stopped, refused or incomplete, and adds nothing" {
+    provide { std.sys.Host } {
+        let a = App.new("2027-01-06T09:20:00Z")?
+        a.accept_sign_in("ana", SCOPE_EVENTS)
+        a.start()
+        a.tell("Sign in with Google")
+        a.sees("Finish the sign-in")
+        a.tell("Cancel")
+        a.sees("Your calendars are not connected yet.")
+        a.write("visited", "")
+        a.tell("Sign in with Google")
+        a.gives("visited", "state=")
+        a.must(a.browser("error=access_denied", true).contains("did not give access"), "the browser says that access was refused")
+        a.sees("Google did not give access.")
+        a.write("visited", "")
+        a.tell("Try again")
+        a.gives("visited", "state=")
+        let _ = a.browser("code=good", true)
+        a.sees("Dcalendar needs both boxes ticked at Google.")
+        a.write("browser", "broken")
+        a.tell("Try again")
+        a.sees("Could not open your browser.")
+        a.must(a.read("logins") == "", "no login is saved")
+        a.done()
+    }
+}
+
+test "two accounts: both show, one that fails does not hold back the other, and a removed one stays away" {
+    provide { std.sys.Host } {
+        let a = App.new("2027-01-06T09:20:00Z")?
+        a.signed_in_as(["ben", "ana"])
+        a.account("ana", WORK)
+        a.events("ana /work/ timeMin=2027-01-03", [standup()])
+        a.on("refresh_token=ben", 503, "")
+        a.start()
+        a.sees("Standup")
+        a.sees("Google had a problem (503).")
+        a.must(!a.shows("min free"), "no free time is claimed while an account is missing")
+        a.account("ben", r#"{"items":[{"id":"club","summary":"Club","selected":true}]}"#)
+        a.events("ben /club/ timeMin=2027-01-03", [item("Rowing", "2027-01-07T18:00:00+01:00", "2027-01-07T19:00:00+01:00", "")])
+        a.tell("Try again")
+        a.sees("Rowing, 18:00–19:00")
+        a.sees("40 min free")
+        a.tell("Calendars")
+        a.sees("ben@example.com")
+        a.sees("Club")
+        a.tell("Remove ben@example.com")
+        a.loses("Rowing")
+        a.loses("ben@example.com")
+        a.gives("logins", "ana@example.com")
+        a.must(!a.read("logins").contains("ben"), "the removed login is gone")
+        a.accept_sign_in("ana", "${SCOPE_EVENTS} ${SCOPE_CALENDARS}")
+        a.tell("Add a Google account")
+        a.gives("visited", "state=")
+        let _ = a.browser("code=good", true)
+        a.loses("Finish the sign-in")
+        a.sees("Standup")
+        a.must(a.boxes("Remove ana@example.com").len() == 1, "signing in again does not add the account twice")
+        a.restart()
+        a.sees("Standup")
+        a.must(!a.shows("Rowing"), "the removed account does not come back")
+        a.done()
+    }
+}
+
+test "a hidden calendar stays hidden and does not count for free time" {
+    provide { std.sys.Host } {
+        let a = App.new("2027-01-06T09:20:00Z")?
+        a.signed_in_as(["ana"])
+        a.account("ana", WORK)
+        a.events("ana /work/ timeMin=2027-01-03", [standup()])
+        a.events("ana /home/ timeMin=2027-01-03", [item("Dinner", "2027-01-06T13:00:00+01:00", "2027-01-06T14:00:00+01:00", "")])
+        a.start()
+        a.sees("40 min free")
+        a.must(!a.shows("Old"), "a calendar that is hidden at Google is not listed")
+        a.tell("Work")
+        a.loses("Standup")
+        a.sees("160 min free")
+        let before = a.asked_times("timeMin=2027-01-03")
+        a.write("now", "2027-01-06T09:36:00Z")
+        a.sees("144 min free")
+        let start = std.sys.Clock.now()
+        while a.asked_times("timeMin=2027-01-03") < before + 2 && std.sys.Clock.now() - start < PATIENCE_NS { a.settle() }
+        a.must(a.asked_times("timeMin=2027-01-03") == before + 2, "Google is asked again after 15 minutes")
+        a.settle()
+        a.must(!a.shows("Standup") && a.shows("Dinner"), "the calendar is still hidden after a new answer")
+        a.tell("Work")
+        a.sees("Standup")
+        a.done()
+    }
+}
+
+test "another week and back to today, with the mouse and with the keys" {
+    provide { std.sys.Host } {
+        let a = App.new("2027-01-06T09:20:00Z")?
+        a.signed_in_as(["ana"])
+        a.account("ana", WORK)
+        a.events("ana /work/ timeMin=2027-01-03", [standup()])
+        a.events("ana /work/ timeMin=2027-01-10", [item("Offsite", "2027-01-12T09:00:00+01:00", "2027-01-12T10:00:00+01:00", "")])
+        a.start()
+        a.sees("Standup")
+        a.sees("10:20")
+        a.tell("Next week")
+        a.sees("Offsite")
+        a.must(!a.shows("Standup") && !a.shows("10:20") && !a.shows("min free"), "another week shows nothing of today")
+        a.tell("Today")
+        a.sees("Standup")
+        a.tell("left")
+        a.sees("Dec 2026 – Jan")
+        a.loses("Loading this week")
+        a.must(!a.shows("Standup"), "last week is empty")
+        a.tell("right")
+        a.tell("right")
+        a.sees("Offsite")
+        a.tell("t")
+        a.sees("Standup")
+        a.must(a.box("08:00").y > 144.0 && a.box("08:00").y < 200.0, "the grid stands at the morning")
+        a.write("now", "2027-01-10T22:30:00Z")
+        a.sees("23:30")
+        a.settle()
+        a.must(a.shows("Standup"), "Sunday still belongs to this week")
+        a.write("now", "2027-01-10T23:30:00Z")
+        a.sees("Offsite")
+        a.done()
+    }
+}
+
+test "no connection is never shown as an empty week" {
+    provide { std.sys.Host } {
+        let a = App.new("2027-01-06T09:20:00Z")?
+        a.signed_in_as(["ana"])
+        a.account("ana", WORK)
+        a.events("ana /work/ timeMin=2027-01-03", [standup()])
+        a.google_down()
+        a.start()
+        a.sees("No connection to Google. This week is not loaded.")
+        a.must(!a.shows("min free"), "no free time is claimed")
+        a.google_up()
+        a.tell("Try again")
+        a.sees("Standup")
+        a.loses("No connection")
+        a.google_down()
+        a.write("now", "2027-01-06T09:36:00Z")
+        a.sees("No connection to Google. These events may be old.")
+        a.must(a.shows("Standup") && !a.shows("min free"), "the events stay, without a claim about free time")
+        a.tell("Next week")
+        a.sees("No connection to Google. This week is not loaded.")
+        a.tell("Today")
+        a.sees("These events may be old.")
+        a.google_up()
+        a.write("now", "2027-01-06T09:38:00Z")
+        a.loses("No connection")
+        a.sees("22 min free")
+        a.done()
+    }
+}
+
+test "answers that Google breaks off or refuses are problems, never an empty week" {
+    provide { std.sys.Host } {
+        let a = App.new("2027-01-06T09:20:00Z")?
+        a.signed_in_as(["ana"])
+        a.account("ana", "<html>")
+        a.start()
+        a.sees("Google sent an answer this app cannot read. This week is not loaded.")
+        a.on("ana /calendarList?", 429, "")
+        a.tell("Try again")
+        a.sees("Google asks to wait a moment. This week is not loaded.")
+        a.on("ana /calendarList?", 200, r#"{"items":[{"id":"work","summary":"Work","selected":true}],"nextPageToken":"a b"}"#)
+        a.on("ana /calendarList? pageToken=a%20b", 200, r#"{"items":[{"id":"club","summary":"Club","selected":true}]}"#)
+        a.on("ana /work/ timeMin=2027-01-03", 200, "{\"items\":[${standup()}],\"nextPageToken\":\"two\"}")
+        a.events("ana /work/ timeMin=2027-01-03 pageToken=two", [item("Retro", "2027-01-08T15:00:00+01:00", "2027-01-08T16:00:00+01:00", "")])
+        a.events("ana /club/ timeMin=2027-01-03", [item("Rowing", "2027-01-07T18:00:00+01:00", "2027-01-07T19:00:00+01:00", "")])
+        a.tell("Try again")
+        a.sees("Standup")
+        a.must(a.shows("Retro") && a.shows("Rowing") && a.shows("40 min free"), "all pages are there")
+        a.on("ana /work/ timeMin=2027-01-03 pageToken=two", 503, "")
+        a.events("ana /club/ timeMin=2027-01-03", [item("Swimming", "2027-01-07T18:00:00+01:00", "2027-01-07T19:00:00+01:00", "")])
+        a.write("now", "2027-01-06T09:36:00Z")
+        a.sees("Could not load “Work”.")
+        a.sees("Swimming")
+        a.must(a.shows("Standup") && a.shows("Retro") && !a.shows("Rowing"), "the calendar that failed keeps its events, the other one is new")
+        a.tell("Next week")
+        a.loses("Could not load")
+        a.loses("Loading this week")
+        a.tell("Today")
+        a.sees("Standup")
+        a.must(!a.shows("min free"), "the incomplete week claims no free time")
+        a.done()
+    }
+}
+
+test "when Google ends a login, the app asks for a new sign-in only then" {
+    provide { std.sys.Host } {
+        let a = App.new("2027-01-06T09:20:00Z")?
+        a.signed_in_as(["ana"])
+        a.account("ana", WORK)
+        a.on("refresh_token=ana", 401, r#"{"error":"invalid_client"}"#)
+        a.start()
+        a.sees("Google does not know this app's client file.")
+        a.on("refresh_token=ana", 200, r#"{"access_token":"early","expires_in":3600}"#)
+        a.account("early", WORK)
+        a.events("early /work/ timeMin=2027-01-03", [standup()])
+        a.tell("Try again")
+        a.sees("Standup")
+        a.on("early /calendarList?", 401, "{}")
+        a.on("refresh_token=ana", 200, r#"{"access_token":"later","expires_in":3600}"#)
+        a.account("later", WORK)
+        a.events("later /work/ timeMin=2027-01-03", [item("Moved", "2027-01-06T11:00:00+01:00", "2027-01-06T12:00:00+01:00", "")])
+        a.write("now", "2027-01-06T09:36:00Z")
+        a.sees("Moved")
+        a.must(!a.shows("signed you out"), "a token that ends early is renewed")
+        a.on("later /calendarList?", 401, "{}")
+        a.on("refresh_token=ana", 400, r#"{"error":"invalid_grant"}"#)
+        a.write("now", "2027-01-06T09:52:00Z")
+        a.sees("Google signed you out of ana@example.com. These events may be old.")
+        a.must(a.shows("Moved"), "the events stay")
+        a.account("new", WORK)
+        a.events("new /work/ timeMin=2027-01-03", [standup()])
+        a.accept_sign_in("new", "${SCOPE_EVENTS} ${SCOPE_CALENDARS}")
+        a.tell("Sign in")
+        a.gives("visited", "state=")
+        let _ = a.browser("code=good", true)
+        a.sees("Standup")
+        a.loses("signed you out")
+        a.gives("logins", "\"refresh\":\"new\"")
+        a.must(!a.read("logins").contains("\"refresh\":\"ana\""), "the new login replaces the old one")
+        a.done()
+    }
+}
+
+test "saved logins are never lost" {
+    provide { std.sys.Host } {
+        let a = App.new("2027-01-06T09:20:00Z")?
+        a.signed_in_as(["ana", "ben"])
+        let saved = a.read("logins")
+        for name in ["ana", "ben"] { a.account(name, WORK) }
+        a.events("ana /work/ timeMin=2027-01-03", [item("Call", "2027-01-06T11:00:00+01:00", "2027-01-06T12:00:00+01:00", ",\"location\":\"https://meet.example.com/a\"")])
+        a.write("keychain", "locked")
+        a.start()
+        a.sees("macOS did not let Dcalendar read your saved logins.")
+        a.tell("Calendars")
+        a.sees("Add a Google account")
+        a.tell("Add a Google account")
+        a.settle()
+        a.must(!a.shows("Finish the sign-in") && a.read("visited") == "", "no sign-in starts before the saved logins were read")
+        a.write("keychain", "")
+        a.tell("Try again")
+        a.sees("Call")
+        a.must(a.read("logins") == saved, "the saved logins are untouched")
+        a.write("keychain", "locked")
+        a.tell("Remove ben@example.com")
+        a.sees("macOS did not save your accounts.")
+        a.write("browser", "broken")
+        a.tell("Join Call")
+        a.settle()
+        a.must(a.shows("macOS did not save your accounts."), "a call that does not open does not hide the warning")
+        a.write("browser", "")
+        a.tell("Add a Google account")
+        a.sees("Finish the sign-in")
+        a.tell("Cancel")
+        a.sees("macOS did not save your accounts.")
+        a.write("keychain", "")
+        a.tell("Try again")
+        a.loses("macOS did not save your accounts.")
+        a.must(!a.read("logins").contains("ben") && a.read("logins").contains("ana"), "the shorter list is saved")
+        a.write("keychain", "slow")
+        a.tell("Remove ana@example.com")
+        a.tell("quit")
+        a.gives("logins", "[]")
+        a.done()
+    }
+}
+
+test "events stand at their true time and never cover each other" {
+    provide { std.sys.Host } {
+        let a = App.new("2027-01-06T09:20:00Z")?
+        a.signed_in_as(["ana"])
+        a.account("ana", WORK)
+        a.events("ana /work/ timeMin=2027-01-03", [
+            item("Long", "2027-01-05T10:00:00+01:00", "2027-01-05T12:00:00+01:00", "")
+            item("Early", "2027-01-05T10:00:00+01:00", "2027-01-05T10:30:00+01:00", "")
+            item("Late", "2027-01-05T10:40:00+01:00", "2027-01-05T11:40:00+01:00", "")
+            item("Alone", "2027-01-05T12:00:00+01:00", "2027-01-05T13:00:00+01:00", "")
+            item("New York", "2027-01-05T09:30:00-05:00", "2027-01-05T10:00:00-05:00", "")
+            item("Night train", "2027-01-07T23:00:00+01:00", "2027-01-08T01:00:00+01:00", "")
+            item("Sunday party", "2027-01-03T22:00:00+01:00", "2027-01-04T02:00:00+01:00", "")
+            item("Before midnight", "2027-01-06T23:30:00+01:00", "2027-01-06T23:55:00+01:00", "")
+            item("At midnight", "2027-01-06T23:55:00+01:00", "2027-01-07T00:00:00+01:00", "")
+        ])
+        a.events("ana /home/ timeMin=2027-01-03", [
+            r#"{"summary":"Trip","start":{"date":"2027-01-05"},"end":{"date":"2027-01-08"}}"#
+            item("Whole day", "2027-01-08T10:00:00+01:00", "2027-01-09T10:00:00+01:00", "")
+            item("", "2027-01-08T12:00:00+01:00", "2027-01-08T13:00:00+01:00", "")
+            item("Cancelled", "2027-01-05T10:00:00Z", "2027-01-05T11:00:00Z", ",\"status\":\"cancelled\"")
+            item("Declined", "2027-01-05T10:00:00Z", "2027-01-05T11:00:00Z", ",\"attendees\":[{\"self\":true,\"responseStatus\":\"declined\"}]")
+            item("Office", "2027-01-05T10:00:00Z", "2027-01-05T11:00:00Z", ",\"eventType\":\"workingLocation\"")
+            item("Last week", "2027-01-03T22:00:00+01:00", "2027-01-04T00:00:00+01:00", "")
+            item("Coming week", "2027-01-11T00:00:00+01:00", "2027-01-11T01:00:00+01:00", "")
+        ])
+        a.start()
+        a.sees("Long, 10:00–12:00")
+        let hour = a.box("11:00").y - a.box("10:00").y
+        let long = a.box("Long,")
+        let early = a.box("Early,")
+        let late = a.box("Late,")
+        let alone = a.box("Alone,")
+        a.must(near(hour, 52.0) && near(long.h, 2.0 * hour - 1.0) && near(early.h, hour / 2.0 - 1.0), "the height is the length")
+        a.must(near(late.y - long.y, hour * 2.0 / 3.0) && near(alone.y - long.y, hour * 2.0), "the place is the time")
+        a.must(long.x + long.w <= early.x && near(early.x, late.x) && near(alone.w, long.w + early.w + 2.0), "only events at the same time share the width")
+        a.must(a.shows("New York, 15:30–16:00"), "an event from another time zone stands at the local time")
+        let night = a.boxes("Night train, ")
+        a.must(night.len() == 2 && night[1].x > night[0].x && near(night[0].h, hour - 1.0) && near(night[1].h, hour - 1.0), "a night shows on both days")
+        let party = a.box("Sunday party, ")
+        a.must(a.boxes("Sunday party, ").len() == 1 && party.x < long.x && near(party.h, 2.0 * hour - 1.0), "a night from last week shows on Monday")
+        let before = a.box("Before midnight, ")
+        let last = a.box("At midnight, ")
+        a.must(before.x + before.w <= last.x && last.y + last.h <= a.box("23:00").y + 7.1 + hour + 0.5, "the last minutes of a day stay inside it and cover nothing")
+        let day = a.box("Tuesday").x - a.box("Monday").x
+        let trip = a.box("Trip")
+        a.must(near(trip.w, 3.0 * 186.93 - 8.5) && trip.y < 144.0 && day > 180.0, "a trip ends on the day before Google's end date")
+        a.must(a.box("Whole day").y < 144.0, "24 hours are a whole day")
+        a.must(a.shows("Busy, 12:00–13:00"), "an event without a name is busy")
+        for name in ["Cancelled", "Declined", "Office", "Last week", "Coming week"] { a.must(!a.shows(name), "${name} is left out") }
+        a.done()
+    }
+}
+
+test "Join opens the call in the browser, and only a safe link" {
+    provide { std.sys.Host } {
+        let a = App.new("2027-01-06T09:20:00Z")?
+        a.signed_in_as(["ana"])
+        a.account("ana", WORK)
+        a.events("ana /work/ timeMin=2027-01-03", [
+            item("Call", "2027-01-06T11:00:00+01:00", "2027-01-06T12:00:00+01:00", ",\"hangoutLink\":\"file:///etc/passwd\",\"location\":\"https://meet.example.com/a\"")
+            item("Trap", "2027-01-06T13:00:00+01:00", "2027-01-06T14:00:00+01:00", ",\"location\":\"javascript:alert(1)\"")
+            item("Over", "2027-01-06T08:00:00+01:00", "2027-01-06T09:00:00+01:00", ",\"location\":\"https://meet.example.com/b\"")
+        ])
+        a.write("browser", "broken")
+        a.start()
+        a.sees("Join Call")
+        a.must(a.shows("Trap") && !a.shows("Join Trap"), "another kind of link cannot be joined")
+        a.must(a.shows("Over") && !a.shows("Join Over"), "a past call cannot be joined")
+        a.tell("Join Call")
+        a.sees("Your browser did not open the call.")
+        a.write("browser", "")
+        a.tell("Try again")
+        a.loses("Your browser did not open the call.")
+        a.gives("visited", "https://meet.example.com/a")
+        a.done()
+    }
+}
+
+test "summer time: events keep their time, and loaded weeks stay without a connection" {
+    provide { std.sys.Host } {
+        let a = App.new("2027-03-24T09:20:00Z")?
+        a.signed_in_as(["ana"])
+        a.account("ana", WORK)
+        a.events("ana /work/ timeMin=2027-03-21", [item("Spring", "2027-03-28T00:30:00Z", "2027-03-28T01:30:00Z", "")])
+        a.events("ana /work/ timeMin=2027-03-28", [item("Summer", "2027-03-30T08:00:00Z", "2027-03-30T09:00:00Z", "")])
+        a.events("ana /work/ timeMin=2027-10-24", [item("Autumn", "2027-10-31T00:45:00Z", "2027-10-31T01:15:00Z", "")])
+        a.start()
+        a.sees("Spring, 01:30–03:30")
+        a.sees("CET")
+        a.tell("right")
+        a.sees("Summer, 10:00–11:00")
+        a.sees("CEST")
+        a.google_down()
+        a.tell("left")
+        a.sees("These events may be old.")
+        a.must(a.shows("Spring"), "the week before summer time is still there")
+        a.tell("right")
+        a.sees("Summer")
+        a.google_up()
+        a.write("now", "2027-10-27T09:20:00Z")
+        a.tell("t")
+        a.sees("Autumn, 02:45–03:15")
+        a.done()
+    }
+}
+
+test "in another place every week is loaded again" {
+    provide { std.sys.Host } {
+        let a = App.new("2027-01-06T09:20:00Z")?
+        a.signed_in_as(["ana"])
+        a.account("ana", WORK)
+        a.events("ana /work/ timeMin=2027-01-03", [standup()])
+        a.start()
+        a.sees("Standup")
+        a.settle()
+        let before = a.asked_times("timeMin=2027-01-03")
+        a.events("ana /work/ timeMin=2027-01-03", [item("Lunch", "2027-01-06T12:00:00+01:00", "2027-01-06T13:00:00+01:00", "")])
+        a.write("localtime", "Africa/Algiers")
+        a.sees("Lunch")
+        a.must(a.asked_times("timeMin=2027-01-03") == before + 2, "the week is asked once more")
+        a.done()
+    }
+}
+
+test "late answers: each goes to its own week, and one to an old login changes nothing" {
+    provide { std.sys.Host } {
+        let a = App.new("2027-01-06T09:20:00Z")?
+        a.signed_in_as(["ana"])
+        a.account("ana", WORK)
+        a.events("ana /work/ timeMin=2027-01-03", [standup()])
+        a.events("ana /work/ timeMin=2027-01-10", [item("Offsite", "2027-01-12T09:00:00+01:00", "2027-01-12T10:00:00+01:00", "")])
+        a.hold = "/work/ timeMin=2027-01-03"
+        a.start()
+        a.sees("Loading this week…")
+        while a.held.is_none() { a.settle() }
+        a.tell("Next week")
+        a.settle()
+        a.must(a.shows("Loading this week…") && !a.shows("Offsite"), "the answer is not there yet")
+        a.release()
+        a.sees("Offsite")
+        a.must(!a.shows("Standup"), "the late week does not show in this one")
+        a.tell("Today")
+        a.sees("Standup")
+        a.hold = "ana /calendarList?"
+        a.write("now", "2027-01-06T09:36:00Z")
+        while a.held.is_none() { a.settle() }
+        a.account("new", WORK)
+        a.accept_sign_in("new", "${SCOPE_EVENTS} ${SCOPE_CALENDARS}")
+        a.events("new /work/ timeMin=2027-01-03", [item("Fresh", "2027-01-06T11:00:00+01:00", "2027-01-06T12:00:00+01:00", "")])
+        a.tell("Calendars")
+        a.tell("Add a Google account")
+        a.gives("visited", "state=")
+        let _ = a.browser("code=good", true)
+        a.gives("logins", "\"refresh\":\"new\"")
+        a.on("ana /calendarList?", 401, "{}")
+        a.on("refresh_token=ana", 400, r#"{"error":"invalid_grant"}"#)
+        a.release()
+        a.sees("Fresh")
+        a.must(a.asked_times("refresh_token=ana") == 2, "Google said that the old login ended")
+        a.must(!a.shows("signed you out"), "the old answer does not end the new login")
+        a.done()
+    }
+}

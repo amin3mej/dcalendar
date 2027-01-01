@@ -1,0 +1,102 @@
+namespace dcalendar
+
+priv fn inside(folder: str, path: str) -> str {
+    let parts = path.split("/")
+    "${folder}/fake-${parts[parts.len() - 1]}"
+}
+
+pub layer FakeFs(folder: str): std.sys.Fs needs { std.sys.Fs } {
+    fn read(path: str) -> Vec<u8> fails { std.sys.IoError } { std.sys.Fs.read(inside(folder, path))? }
+    fn read_text(path: str) -> str fails { std.sys.IoError, std.Malformed } { std.sys.Fs.read_text(inside(folder, path))? }
+    fn read_link(path: str) -> str fails { std.sys.IoError } { std.sys.Fs.read_text(inside(folder, path)) ?? "" }
+    fn write(path: str, bytes: Vec<u8>) fails { std.sys.IoError } { std.sys.Fs.write(inside(folder, path), bytes)? }
+    fn remove(path: str) fails { std.sys.IoError } { std.sys.Fs.remove(inside(folder, path))? }
+    ..
+}
+
+priv fn said(name: str, word: str) -> bool needs { std.sys.Fs } { (std.sys.Fs.read_text(name) ?? "") == word }
+
+pub layer FakeClock: std.sys.Clock needs { std.sys.Clock, std.sys.Fs } {
+    fn wall() -> std.time.Timestamp { std.time.parse_rfc3339(std.sys.Fs.read_text("now") ?? "") ?? std.time.Timestamp { ns: 0 } }
+    ..
+}
+
+pub layer FakeKeychain: Logins needs { std.sys.Fs, std.sys.Clock } {
+    fn read() -> Option<Vec<Login>> {
+        if said("keychain", "locked") { return .None }
+        .Some(std.json.decode<Vec<Login>>(std.sys.Fs.read_text("logins") ?? "[]") ?? [])
+    }
+    fn save(logins: Vec<Login>) -> bool {
+        if said("keychain", "slow") { std.time.sleep(std.time.millis(500)) }
+        !said("keychain", "locked") && (try std.sys.Fs.write("logins", std.bytes.of_str(std.json.encode(logins)))).is_ok()
+    }
+}
+
+priv fn on_this_mac(port: str, req: http.ClientRequest) -> http.ClientRequest {
+    let out = req.clone()
+    out.url = "http://127.0.0.1:${port}/${req.url.replace("https://", "")}"
+    out
+}
+
+pub layer FakeGoogle(port: str): http.Client needs { http.Client } {
+    fn open(req: http.ClientRequest) -> http.OpenedResponse fails { http.ClientError } { http.Client.open(on_this_mac(port, req))? }
+    fn execute_all(reqs: [http.ClientRequest], max_in_flight: u64) -> Vec<Result<http.ClientResponse, http.ClientError>> {
+        let all: Vec<http.ClientRequest> = []
+        for req in reqs { all.push(on_this_mac(port, req)) }
+        http.Client.execute_all(all, max_in_flight)
+    }
+    ..
+}
+
+pub layer FakeBrowser: ui.desktop.Host needs { ui.desktop.Host, std.sys.Fs } {
+    fn open_url(url: str) fails { ui.desktop.Error } {
+        if said("browser", "broken") { fail .Unsupported }
+        std.sys.Fs.write("visited", std.bytes.of_str(url)) catch { std.sys.IoError { .. } => fail .Unsupported }
+    }
+    ..
+}
+
+priv struct Seen { name: str, state: str, x: f32, y: f32, w: f32, h: f32 }
+
+priv fn seen(scene: ui.Scene<Msg>) -> Vec<Seen> {
+    let nodes: Vec<ui.engine.A11yNode> = []
+    let removed: Vec<u64> = []
+    let text: Vec<u8> = []
+    scene.a11y.pack_full(mut nodes, mut removed, mut text)
+    let corners: Map<u64, (f32, f32)> = Map.new()
+    let out: Vec<Seen> = []
+    for n in nodes {
+        let (left, top) = corners.lookup(n.parent) ?? (0.0, 0.0)
+        corners.insert(n.id, (left + n.x, top + n.y))
+        let name = std.text.from_utf8_slice(text.view_of()[n.label_at.to_u64()..(n.label_at + n.label_len).to_u64()]) ?? ""
+        let value = std.text.from_utf8_slice(text.view_of()[n.value_at.to_u64()..(n.value_at + n.value_len).to_u64()]) ?? ""
+        out.push(Seen { name, state: "${n.role}/${n.flags}/${value}", x: left + n.x, y: top + n.y, w: n.w, h: n.h })
+    }
+    out
+}
+
+pub fn from_outside(mut r: ui.app.Runner<ui.app.Main, Msg>, mut told: str) needs { ui.WindowHost, std.sys.Fs, std.sys.Clock } {
+    std.time.sleep(std.time.millis(10))
+    r.wake_now()
+    let host = r.window_handle(ui.app.MAIN)
+    let .Some(ix) = r.find_slot(ui.app.MAIN) else { return }
+    let slot = r.take_slot(ix)
+    let .Some(win) = move slot else { return }
+    let all = seen(win.session.scene)
+    r.restore_slot(ix, move win)
+
+    let text = std.text.join(all.filter({ n => n.name != "" }).map({ n => "${n.name}|${n.state}|${n.x}|${n.y}|${n.w}|${n.h}" }), "\n")
+    if text != told && (try std.sys.Fs.write("screen", std.bytes.of_str(text))).is_ok() { told = text }
+
+    let order = std.sys.Fs.read_text("order") ?? return
+    let key = match order { "left" => ui.engine.HOST_KEY_LEFT, "right" => ui.engine.HOST_KEY_RIGHT, "t" => 116, _ => 0 }
+    if order == "quit" { r.request_quit() }
+    else if key != 0 { let _ = ui.WindowHost.post_event(host, 7, 0, key.to_i64(), 0) }
+    else {
+        let i = all.find_index({ n => n.name == order && n.w > 0.0 }) ?? return
+        let x = ((all[i].x + all[i].w / 2.0) * 16.0).to_i64()
+        let y = ((all[i].y + all[i].h / 2.0) * 16.0).to_i64()
+        for kind in [3u64, 4u64, 5u64] { let _ = ui.WindowHost.post_event(host, kind, 0, x, y) }
+    }
+    std.sys.Fs.remove("order") catch { std.sys.IoError { .. } => r.request_quit() }
+}

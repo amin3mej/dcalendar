@@ -1,5 +1,4 @@
 #!/bin/sh
-# Builds .build/Dcalendar.app, with today's number in the Dock. Needs Xcode for the icon.
 set -eu
 cd "$(dirname "$0")/.."
 PATH="$HOME/.blood/bin:$PATH"
@@ -8,12 +7,10 @@ plugin=$app/Contents/PlugIns/Dock.docktileplugin
 tmp=.build/icon
 mkdir -p $tmp
 
-# The steps do not need each other, so they run side by side.
 blood build -o .build/dcalendar & build=$!
 swiftc -O -target "$(uname -m)-apple-macos15.0" -module-name Dock -emit-library -Xlinker -bundle \
     icon/dock.swift icon/day.swift -o $tmp/Dock & dock=$!
 swiftc -parse-as-library icon/check.swift icon/day.swift -o $tmp/dcalendar-check & check=$!
-# Drawing starts Icon Composer 62 times, so only when the drawing changed.
 if [ ! -f $tmp/done ] || [ icon/draw.swift -nt $tmp/done ]; then
     swiftc icon/draw.swift -o $tmp/draw
     $tmp/draw $tmp "$(xcode-select -p)/../Applications/Icon Composer.app/Contents/Executables/ictool"
@@ -30,8 +27,9 @@ cp icon/app.plist "$app/Contents/Info.plist"
 cp $tmp/Dock "$plugin/Contents/MacOS/Dock"
 cp icon/dock.plist "$plugin/Contents/Info.plist"
 cp $tmp/pictures/*.png "$plugin/Contents/Resources/"
-xcrun actool $tmp/Dcalendar.icon --compile "$app/Contents/Resources" --app-icon Dcalendar --platform macosx \
-    --minimum-deployment-target 15.0 --output-partial-info-plist $tmp/partial.plist --warnings --errors --output-format human-readable-text
+xcrun actool "$PWD/$tmp/Dcalendar.icon" --compile "$PWD/$app/Contents/Resources" --app-icon Dcalendar --platform macosx \
+    --minimum-deployment-target 15.0 --output-partial-info-plist "$PWD/$tmp/partial.plist" --warnings --errors --output-format human-readable-text
+test -f "$app/Contents/Resources/Assets.car"
 codesign --force --sign - "$plugin"
 codesign --force --sign - "$app"
 

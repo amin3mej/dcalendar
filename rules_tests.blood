@@ -1,0 +1,35 @@
+namespace dcalendar
+
+priv fn found_in(name: str, text: str) -> str needs { std.sys.Host } fails { std.sys.IoError } {
+    let folder = std.sys.Env.var("TMPDIR") ?? "/tmp"
+    let path = "${folder}/${std.sys.Clock.now()}-${name}"
+    std.sys.write_text(path, text)?
+    let command = std.sys.command(".build/rules")
+    command.args = [path.clone()]
+    let child = std.sys.spawn_io(command, std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Capture, own_group: false, reset_sigpipe: true })?
+    let out = child.close()?
+    out.stderr.trim().replace(path, "")
+}
+
+test "the rules find every kind of comment and leave text alone" {
+    provide { std.sys.Host } {
+        let bad = [
+            ("a.blood", "let a = \"$${f(\"x\")}\"\nlet c = 1 // no", ":2: comment")
+            ("a.blood", "x\n/// no", ":2: comment")
+            ("a.blood", "let b = '\"' // no", ":1: comment")
+            ("a.swift", "let a = 1 /* no */", ":1: comment")
+            ("a", "#!/bin/sh\necho 'a\n# b'\n# no", ":4: comment")
+            ("a.yml", "name: don't # no", ":1: comment")
+            ("a.plist", "<plist>\n<!-- no -->", ":2: comment")
+            ("a.py", "x", ":1: scripts/rules.blood does not know this kind of file yet")
+        ]
+        for (name, text, want) in bad { assert found_in(name, text)? == want }
+        let good = [
+            ("a.blood", "let a = \"https://x $${f(\"y // z\")}\"\nlet b = '\"'\nlet q = r#\"// \"no\" /* \"#")
+            ("a.swift", "let u = \"https://a \\(b(\"//\"))\"\nlet t = \"\"\"\n// \"in\" text\n\"\"\"")
+            ("a", "#!/bin/sh\necho \"a # b\" $${x#y} $$# '# c'")
+            ("a.yml", "name: don't a#b\nx: '# y'")
+        ]
+        for (name, text) in good { assert found_in(name, text)? == "" }
+    }
+}

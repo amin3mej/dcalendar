@@ -26,6 +26,10 @@ scripts/app            # build .build/Dcalendar.app, with the icon and the numbe
 - `keychain.blood`: the saved logins
 - `theme.blood`: every color, and how a Google color becomes one of ours
 - `sample.blood`: the sample week from the design, and harder cases
+- `fake.blood`: the fake Google, logins, files, clock and browser behind `.build/dcalendar --headless-daemon <folder> <port>`, which opens no window
+- `e2e_tests.blood`: starts the built app with those fakes, and clicks and reads it from outside
+- `scripts/rules.blood`: fails on comments, long files and colors outside `theme.blood`
+- `scripts/toolchain`: installs the pinned Blood for CI. A new version needs its hashes there
 - `icon/`: the icon in Swift. `draw.swift` draws it, `dock.swift` is the plug-in that shows today's number in the Dock
 
 ## Rules

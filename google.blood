@@ -1,4 +1,3 @@
-/// Reads calendars and events from Google. Read access only: nothing here can change a calendar.
 namespace dcalendar
 
 pub const SCOPE_CALENDARS: str = "https://www.googleapis.com/auth/calendar.calendarlist.readonly"
@@ -6,38 +5,29 @@ pub const SCOPE_EVENTS: str = "https://www.googleapis.com/auth/calendar.events.r
 priv const API: str = "https://www.googleapis.com/calendar/v3"
 priv const TOKEN_URL: str = "https://oauth2.googleapis.com/token"
 
-/// The app's own identity at Google, from the client file.
 pub struct Client { id: str, secret: str }
 
-/// One signed-in account, as kept in the Keychain.
 @derive(std.Json) pub struct Login { email: str, refresh: str }
 
 @derive(Eq) pub enum Problem {
     None
-    /// The login ended or was taken back.
     SignedOut
     Offline
-    /// Google refused or sent something unreadable. The text is for the owner.
     Google { why: str }
 }
 
 @derive(Copy, Eq) pub enum Kind { Plain, Focus, Birthday }
 
-/// Times are minutes after the midnight that starts `day`, which counts from the week's Monday and can be before it.
 pub struct Event {
     day: i64, start: i64, end: i64, title: str
-    /// Index in the account's calendars.
     cal: u64
-    /// The event's own color, when it has one.
     color: Option<u32> = .None
     link: str = "", kind: Kind = .Plain
-    /// In the all-day row: all-day events and everything of 24 hours or more.
     all_day: bool = false
 }
 
 pub struct Calendar { id: str, name: str, color: u32, shown: bool = true }
 
-/// What one account answered for one week. `failed` are the calendars without a full answer; they have no events here.
 pub struct Loaded { calendars: Vec<Calendar>, events: Vec<Event>, failed: Vec<u64> = [] }
 
 pub struct Token { value: str, until_s: i64 }
@@ -100,7 +90,6 @@ priv fn get(url: str, token: str) -> http.ClientRequest fails { Problem } {
     http.ClientRequest.get(url).with_bearer(token) catch { _ => fail .SignedOut }
 }
 
-/// Trades a code or a refresh token for an access token.
 priv fn trade(client: Client, form: str) -> TokenReply needs { http.Client } fails { Problem } {
     let body = "${form}&client_id=${part(client.id)}&client_secret=${part(client.secret)}"
     let request = http.ClientRequest.post(TOKEN_URL).with_text_body(body)
@@ -117,13 +106,11 @@ priv fn trade(client: Client, form: str) -> TokenReply needs { http.Client } fai
 
 pub fn part(text: str) -> str { std.enc.percent_encode(text, .Component) }
 
-/// Finishes a sign-in. Both permissions must be given: Google lets the owner untick them one by one.
 pub fn sign_in(client: Client, code: str, verifier: str, redirect: str) -> Login needs { http.Client } fails { Problem } {
     let reply = trade(client, "grant_type=authorization_code&code=${part(code)}&code_verifier=${part(verifier)}&redirect_uri=${part(redirect)}")?
     let given = reply.scope.split(" ")
     if !given.contains(SCOPE_CALENDARS) || !given.contains(SCOPE_EVENTS) { fail .Google { why: "Dcalendar needs both boxes ticked at Google." } }
     if reply.refresh_token == "" { fail .Google { why: UNREADABLE } }
-    // The id of the main calendar is the account's address, so no extra permission is needed to learn it.
     let main = answer(try http.Client.execute(get("${API}/users/me/calendarList/primary", reply.access_token)?))?
     Login { email: read<CalendarItem>(main.bytes())?.id, refresh: reply.refresh_token }
 }
@@ -135,7 +122,6 @@ pub fn fresh_token(client: Client, login: Login) -> Token needs { http.Client, s
 
 pub fn now_s() -> i64 needs { std.sys.Clock } { std.sys.Clock.wall().ns / 1_000_000_000 }
 
-/// Everything of one account for the week that starts at `first` (days since 1970).
 pub fn load_week(token: str, first: i64) -> Loaded needs { http.Client, std.sys.Clock } fails { Problem } {
     let calendars: Vec<Calendar> = []
     let page = ""
@@ -155,7 +141,6 @@ pub fn load_week(token: str, first: i64) -> Loaded needs { http.Client, std.sys.
 
     let events: Vec<Event> = []
     let failed: Vec<u64> = []
-    // One day more on both sides, because the week starts at local midnight and not at midnight UTC.
     let from = std.time.format_date(std.time.civil_from_days(first - 1))
     let to = std.time.format_date(std.time.civil_from_days(first + 8))
     let open: Vec<(u64, str)> = []
@@ -176,7 +161,6 @@ pub fn load_week(token: str, first: i64) -> Loaded needs { http.Client, std.sys.
                     for item in got.items { if event_of(item, i, first) is .Some(e) { events.push(e.clone()) } }
                     if got.next_page_token != "" { more.push((i, got.next_page_token.clone())) }
                 }
-                // One calendar that Google refuses must not hide the others.
                 .Err(.Google { .. }) => failed.push(i)
                 .Err(p) => fail p
             }
@@ -187,7 +171,6 @@ pub fn load_week(token: str, first: i64) -> Loaded needs { http.Client, std.sys.
     Loaded { calendars, events, failed }
 }
 
-/// Loads with the token at hand, or a new one. Google can end a token early, so one refusal is not yet a lost login.
 pub fn load(client: Client, login: Login, first: i64, mut token: Option<Token>) -> Loaded needs { http.Client, std.sys.Clock } fails { Problem } {
     if token is .Some(t) && t.until_s > now_s() {
         let got = try load_week(t.value, first)
@@ -207,17 +190,15 @@ priv fn calendar_color(text: str) -> u32 {
     if text.len() != 7 || !text.starts_with("#") { return PLAIN }
     let b = std.enc.hex_decode_vec(text.replace("#", "")) ?? return PLAIN
     if b.len() != 3 { return PLAIN }
-    google_color((b[0].to_u32() << 16) | (b[1].to_u32() << 8) | b[2].to_u32())
+    todays_google_color((b[0].to_u32() << 16) | (b[1].to_u32() << 8) | b[2].to_u32())
 }
 
-/// Local minutes since the week's first midnight.
 priv fn minute_of(text: str, first: i64) -> i64 needs { std.sys.Clock } fails { std.Malformed } {
     let t = std.time.parse_rfc3339(text)?
     let at = std.time.local(t) ?? std.time.utc(t)
     (std.time.days_from_civil(at.date) - first) * 1440 + at.time.hour.to_i64() * 60 + at.time.minute.to_i64()
 }
 
-/// None for events the week does not show: cancelled, declined, a place of work, or another week.
 priv fn event_of(item: EventItem, cal: u64, first: i64) -> Option<Event> needs { std.sys.Clock } {
     if item.status == "cancelled" || item.event_type == "workingLocation" { return .None }
     for a in item.attendees { if a.me && a.response_status == "declined" { return .None } }
@@ -228,7 +209,6 @@ priv fn event_of(item: EventItem, cal: u64, first: i64) -> Option<Event> needs {
         } else {
             let a = minute_of(item.start.date_time, first)?
             let b = minute_of(item.end.date_time, first)?
-            // When summer time ends, an hour comes twice and an event can end "before" it starts. Then its length counts.
             let length = (std.time.parse_rfc3339(item.end.date_time)?.ns - std.time.parse_rfc3339(item.start.date_time)?.ns) / 60_000_000_000
             (a, if b > a { b } else { a + std.num.max(length, 0) })
         }
@@ -244,7 +224,6 @@ priv fn event_of(item: EventItem, cal: u64, first: i64) -> Option<Event> needs {
     })
 }
 
-/// Only https links: a calendar entry can come from a stranger.
 priv fn call_link(item: EventItem) -> str {
     if item.hangout_link.starts_with("https://") { return item.hangout_link.clone() }
     for e in item.conference_data.entry_points {
