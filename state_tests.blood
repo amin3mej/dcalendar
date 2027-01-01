@@ -192,6 +192,13 @@ test "a call the browser did not open says so until the next step" {
     assert notice(s) is .None && s.asks.len() == 1
 }
 
+test "a call that did not open does not hide that accounts are not saved" {
+    let s = live_state()
+    s.keys = .Unsaved
+    s.unopened = "https://example.com"
+    assert notice(s) is .Some(n) && n.2 == .Keys
+}
+
 test "only known names show another sample" {
     assert visible(scene("--headless-render")).len() == 13 && visible(scene("busy")).len() == 26
 }
