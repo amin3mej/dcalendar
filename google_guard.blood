@@ -49,6 +49,8 @@ pub fn own_calendars(folder: str, login: Login) -> Vec<str> needs { std.sys.Fs }
     own
 }
 
+priv fn is_test_id(id: str) -> bool { id.len() > 32 && id.len() < 64 && (std.enc.hex_decode_vec(id[0..32]) ?? []).len() == 16 && !id.contains("_") }
+
 priv fn forbidden(req: http.ClientRequest, calendars: Vec<str>, people: Vec<str>, events: Vec<str>) -> str {
     if !req.url.starts_with("${API}/") { return "it goes to another address" }
     let body = match req.body { .Json { data } => data.clone(), .Empty => "{}", _ => "" }
@@ -63,8 +65,8 @@ priv fn forbidden(req: http.ClientRequest, calendars: Vec<str>, people: Vec<str>
         let .List { items } = guests else { return "its guests are unreadable" }
         for i in 0..items.len() { if !people.contains(std.text.lower(text_in(items[i], "email"))) { return "it has a guest who is not a test account" } }
     }
-    if parts.len() == 3 { return if req.method is .Post && text_in(doc, "id") != "" && !text_in(doc, "id").contains("_") { "" } else { "it makes an event without a number" } }
-    if !(req.method is .Patch | .Delete) || !events.any({ e => e.ends_with(" ${parts[3].split("_")[0]}") }) { return "it changes an event that the test did not make" }
+    if parts.len() == 3 { return if req.method is .Post && is_test_id(text_in(doc, "id")) { "" } else { "it makes an event without a number of the tests" } }
+    if !(req.method is .Patch | .Delete) || !is_test_id(parts[3].split("_")[0]) || !events.any({ e => e.ends_with(" ${parts[3].split("_")[0]}") }) { return "it changes an event that the test did not make" }
     ""
 }
 
