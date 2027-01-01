@@ -229,7 +229,7 @@ priv fn clean(a: TestAccount) -> bool needs { http.Client, std.sys.Fs, std.sys.S
     let own = own_calendars(a.folder, a.login)?
     for line in notes(a.folder, "events")? {
         let parts = line.split(" ")
-        if parts.len() != 2 || parts[1] == "" || !own.any({ c => part(c) == parts[0] }) { std.sys.Stdio.eprintln("A damaged line in the list for cleaning up was skipped."); continue }
+        if parts.len() != 2 || !is_test_id(parts[1]) || !own.any({ c => part(c) == parts[0] }) { std.sys.Stdio.eprintln("A damaged line in the list for cleaning up was skipped."); continue }
         let gone = try plain_call(.Delete, "/calendars/${parts[0]}/events/${parts[1]}?${SILENT}", a.token.value, "")
         if gone is .Err(p) && !(why(p) is "Google had a problem (404)." | "Google had a problem (410).") { left.push(line.clone()) }
     }
