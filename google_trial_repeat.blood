@@ -36,6 +36,14 @@ pub fn repeat_steps(client: Client, a: TestAccount, calendar: str, seed: str) ->
         good = tell("the app: Undo takes all its dates away${if gone == "cancelled" { "" } else { ". ${app_says(s)}" }}", gone == "cancelled") && good
     }
 
+    let last = today
+    while std.time.civil_from_days(last).day.to_i64() != 31 { last += 1 }
+    let next = last + 1
+    while std.time.civil_from_days(next).day.to_i64() != 31 { next += 1 }
+    app_changes(client, mut s, .Create, .None, Event { id: "${seed}r6", day: last, repeat: Repeat { often: .Month, until: .Some(next) }, ..fresh.clone() }, mut token)
+    let ends = days_from(trial_dates(calendar, "${seed}r6", value)?, last)
+    good = tell("the app: a monthly event on the 31st skips the months without one${if ends == [0, next - last] { "" } else { ". ${app_says(s)} Days ${written(ends)}" }}", ends == [0, next - last]) && good
+
     let once = "${seed}r7"
     app_changes(client, mut s, .Create, .None, Event { id: once.clone(), ..fresh.clone() }, mut token)
     let single = event_now(calendar, once, value)?
