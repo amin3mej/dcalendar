@@ -6,9 +6,9 @@ pub struct Later { id: str, at: i64, was: i64, gone: bool, timed: bool = false, 
 
 pub fn Change.many(c: Change) -> bool { c.scope is .All | .Following }
 
-pub fn only_all(c: Change) -> bool { c.event.series != "" && (c.repeats() || c.event.limit is .Birthday) }
+pub fn only_all(c: Change) -> bool { c.event.series != "" && c.blocking is .None && (c.repeats() || c.event.limit is .Birthday) }
 
-pub fn can_follow(c: Change) -> bool { !(c.event.limit is .Birthday) && c.act is .Delete | .Update && c.event.series != "" && c.scope is .Unasked && c.run.alone == 0 && !has_guests(c) }
+pub fn can_follow(c: Change) -> bool { c.act is .Delete | .Update && c.event.series != "" && c.scope is .Unasked && c.run.alone == 0 && (c.blocking is .Some(_) || (!has_guests(c) && !(c.event.limit is .Birthday))) }
 
 pub fn instant_of(w: When) -> Option<i64> {
     if w.date != "" { return wall_minutes(w) }

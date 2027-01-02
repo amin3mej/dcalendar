@@ -10,7 +10,7 @@ priv fn pair_doc(id: str, title: str, at: str) -> str {
 
 priv fn Player.lunches_left(p: Player) -> u64 { visible(p.d.s).filter({ e => e.title == "Lunch" && e.id != GHOST && e.id != DRAFT }).len() }
 
-priv fn Player.choose(mut p: Player) needs { ui.WindowHost, std.test.Asserts } {
+pub fn Player.choose(mut p: Player) needs { ui.WindowHost, std.test.Asserts } {
     if p.d.s.edit.question is .None { return }
     let all = ["Only this one", "This and all following", "All", "Change all", "Cancel"].to_vec().filter({ n => p.d.shows(n) })
     if all.len() == 0 { return }
@@ -49,7 +49,7 @@ priv fn Player.touch(mut p: Player) needs { ui.WindowHost, std.test.Asserts } {
     }
 }
 
-priv fn Player.follow_up(mut p: Player) needs { ui.WindowHost } {
+pub fn Player.follow_up(mut p: Player) needs { ui.WindowHost } {
     let .Some(said) = p.d.s.edit.said.clone() else { return }
     if p.d.s.edit.now is .Some(_) || p.d.s.edit.question is .Some(_) { return }
     let step: Option<EditStep> = match said.offer { .Again { .. } => .Some(.Again), .Show { .. } => .Some(.Show), .Undo { .. } => if p.roll(2) == 0 { .Some(.Undo) } else { .None }, _ => .None }

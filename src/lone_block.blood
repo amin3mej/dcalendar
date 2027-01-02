@@ -64,6 +64,48 @@ pub fn link_blocks(mut s: State) {
         tie_up(mut s.accounts[c.account].weeks, { e => if e.id == event && e.cal == c.cal { .Some(tie.clone()) } else { e.tie.clone() } })
         tie_up(mut s.accounts[c.account].soon, { e => if e.id == event && e.cal == c.cal { .Some(tie.clone()) } else { e.tie.clone() } })
     }
+    for ahead in [false, true] { link_near(mut s, ahead) }
+}
+
+priv struct Stray { account: u64, monday: i64, at: u64, calendar: str, event: Event }
+
+priv fn link_near(mut s: State, ahead: bool) {
+    let strays: Vec<Stray> = []
+    for i in 0..s.accounts.len() {
+        for monday in (if ahead { s.accounts[i].soon } else { s.accounts[i].weeks }).keys() {
+            let .Some(events) = (if ahead { s.accounts[i].soon } else { s.accounts[i].weeks }).get_view(monday) else { continue }
+            for at in 0..events.len() {
+                if events[at].tie is .Some(t) && !t.blocks && t.series != "" && !has_date(s, t.id) { strays.push(Stray { account: i, monday, at, calendar: s.accounts[i].calendars[events[at].cal].id.clone(), event: events[at].clone() }) }
+            }
+        }
+    }
+    for b in strays {
+        let .Some(t) = b.event.tie.clone() else { continue }
+        let best: Option<(u64, u64, i64)> = .None
+        for i in 0..s.accounts.len() {
+            let .Some(events) = (if ahead { s.accounts[i].soon } else { s.accounts[i].weeks }).get_view(b.monday) else { continue }
+            for at in 0..events.len() {
+                let e = events[at]
+                if e.series != t.series || e.tie is .Some(_) { continue }
+                let gap = (e.day - b.event.day) * 1440 + e.start - b.event.start
+                let far = std.num.max(gap, 0 - gap)
+                if best is .None || (best is .Some(x) && far < x.2) { best = .Some((i, at, far)) }
+            }
+        }
+        let .Some((i, at, _)) = best else { continue }
+        let .Some(event) = (if ahead { s.accounts[i].soon } else { s.accounts[i].weeks }).lookup(b.monday) else { continue }
+        let (id, link) = (event[at].id.clone(), Tie { blocks: true, calendar: b.calendar.clone(), id: b.event.id.clone(), lone: true })
+        let here = Tie { id: id.clone(), ..t.clone() }
+        for a in mut s.accounts { if ahead { tie_up(mut a.soon, { e => near_tie(e, id, link, b.event.id, here) }) } else { tie_up(mut a.weeks, { e => near_tie(e, id, link, b.event.id, here) }) } }
+    }
+}
+
+priv fn near_tie(e: Event, event: str, link: Tie, block: str, here: Tie) -> Option<Tie> { if e.id == event { .Some(link.clone()) } else if e.id == block { .Some(here.clone()) } else { e.tie.clone() } }
+
+priv fn has_date(s: State, id: str) -> bool {
+    let out = false
+    for ahead in [false, true] { each_loaded(s, ahead, { _, _, e => if e.id == id { out = true } }) }
+    out
 }
 
 pub fn blocking_event(s: State, d: Details) -> Option<Change> {
@@ -75,6 +117,19 @@ pub fn blocking_event(s: State, d: Details) -> Option<Change> {
 
 pub const SAID_NO: str = "You declined its event. You can delete it."
 
+pub fn other_date(s: State, e: Event) -> Option<Change> {
+    let t = e.tie.clone()?
+    if t.blocks || t.series == "" || e.series == "" || lonely(s, e) == "" || lonely(s, e) == SAID_NO { return .None }
+    let found = Option<Change>.None
+    each_loaded(s, false, { i, monday, o =>
+        let a = s.accounts[i]
+        if found is .None && o.series == t.series && is_mine(a, a.calendars[o.cal], o) {
+            found = .Some(Change { act: .Update, email: a.login.email.clone(), calendar: a.calendars[o.cal].id.clone(), event: Event { day: o.day + monday, ..o.clone() } })
+        }
+    })
+    found
+}
+
 pub fn lonely(s: State, e: Event) -> str {
     let .Some(t) = e.tie else { return "" }
     let (there, declined) = (false, false)
@@ -85,12 +140,19 @@ pub fn lonely(s: State, e: Event) -> str {
 
 pub fn blocked_before(job: Job, token: str) -> Option<Verdict> needs { http.Client, std.sys.Clock } fails { Problem } {
     if job.blocks == "" || job.lost { return .None }
+    for key in job.blocks.split(" ") { if blocked_as(job, key, token)? is .Some(no) { return .Some(no.clone()) } }
+    .None
+}
+
+priv fn blocked_as(job: Job, key: str, token: str) -> Option<Verdict> needs { http.Client, std.sys.Clock } fails { Problem } {
     let page = ""
     while true {
-        let url = "${API}/calendars/${part(job.calendar)}/events?maxResults=250&privateExtendedProperty=${part("${TIE_KEYS[1]}=${job.blocks}")}&pageToken=${part(page)}"
+        let url = "${API}/calendars/${part(job.calendar)}/events?maxResults=250&privateExtendedProperty=${part("${TIE_KEYS[1]}=${key}")}&pageToken=${part(page)}"
         let got = read<EventPage>(answer(try http.Client.execute(get(url, token)?))?.bytes())?
         for e in got.items {
             if e.status == "cancelled" || e.id == job.id || std.text.lower(e.creator.email) != std.text.lower(job.login.email) { continue }
+            let (since, day) = (e.extended_properties.own.dcalendar_block_from.clone(), ending_of(job.blocks.split(" ")[0]))
+            if since != "" && day.len() >= 8 && day[0..8] < since { continue }
             let on = if absolute(e, true) is .Some(x) { ", on ${short_day(std.time.civil_from_days(x.day))}" } else { "" }
             return .Some(.Refused { why: "There already is a block for it${on}." })
         }

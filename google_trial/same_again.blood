@@ -11,7 +11,7 @@ priv fn own_change(a: TestAccount, calendar: str, id: str, body: str) -> bool ne
     request(.Patch, Job { act: .Update, login: a.login.clone(), calendar: calendar.clone(), id: id.clone() }, a.token.value, read_item(calendar, id, a.token.value)?.etag, body)? is .Ok { .. }
 }
 
-pub fn same_again_steps(a: TestAccount, here: str, there: str, seed: str) -> bool needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Problem } {
+pub fn same_again_steps(client: Client, a: TestAccount, here: str, there: str, seed: str) -> bool needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Problem } {
     let value = a.token.value.clone()
     let day = now_s() / 86400 + 2
     let (id, block) = ("${seed}e1", "${seed}e1b")
@@ -47,7 +47,94 @@ pub fn same_again_steps(a: TestAccount, here: str, there: str, seed: str) -> boo
         let same = ready && want == have && first is .Done { .. } && again is .Done { writes: 0 }
         good = tell("a repeated block ${what} is the same as its event${if same { "" } else { ". Changed ${ready}. First ${same_words(first)}, again ${same_words(again)}. Event: ${std.text.join(want, ", ")}. Block: ${std.text.join(have, ", ")}" }}", same) && good
     }
-    good
+    app_block_steps(client, a, here, there, "${seed}e2", day)? && good
 }
 
 priv fn same_words(s: Same) -> str { match s { .Done { writes } => "${writes} requests", .Refused { why } => "refused, ${why}", .Unsure { why } => "not sure, ${why}" } }
+
+priv fn busy_times(calendar: str, series: str, token: str) -> Vec<str> needs { http.Client } fails { Problem } {
+    let page = read<EventPage>(answer(try http.Client.execute(get("${API}/calendars/${part(calendar)}/events?singleEvents=true&maxResults=2500&privateExtendedProperty=${part("${TIE_KEYS[2]}=${series}")}", token)?))?.bytes())?
+    let out = page.items.filter({ e => e.status != "cancelled" }).map({ e => "${instant_of(e.start) ?? 0} ${instant_of(e.end) ?? 0}" })
+    out.sort()
+    out
+}
+
+priv fn real_times(calendar: str, id: str, from: u64, token: str) -> Vec<str> needs { http.Client } fails { Problem } {
+    let all = date_times(calendar, id, token)?.map({ d => std.text.join(d.split(" ").slice(1, 3), " ") })
+    all.sort()
+    all.slice(std.num.min(from, all.len()), all.len())
+}
+
+priv fn date_change(s: State, a: TestAccount, here: str, id: str, n: u64, monday: i64, token: str) -> Option<Change> needs { http.Client } fails { Problem } {
+    let ends = date_times(here, id, token)?.map({ d => d.split(" ")[0].clone() })
+    ends.sort()
+    changeable(s, "${a.login.email} ${here} ${id}_${ends.get_cloned(n) ?? return .None}", monday)
+}
+
+pub fn app_block_steps(client: Client, a: TestAccount, here: str, there: str, base: str, soon_day: i64) -> bool needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Problem } {
+    let value = a.token.value.clone()
+    let token = Option.Some(a.token.clone())
+    let day = soon_day + 7 - since_monday(soon_day)
+    let good = true
+    for (name, n, scope, from) in [("only this one", 1u64, Scope.One, 1u64), ("this and all following", 2, .Following, 2), ("all", 0, .All, 0)] {
+        let id = "${base}${n}"
+        let _ = plain_call(.Post, "/calendars/${part(here)}/events?sendUpdates=none", value, "{\"id\":\"${id}\",\"summary\":\"Swim\",\"start\":{\"dateTime\":\"${day_text(day)}T09:00:00\",\"timeZone\":\"Europe/Amsterdam\"},\"end\":{\"dateTime\":\"${day_text(day)}T10:00:00\",\"timeZone\":\"Europe/Amsterdam\"},\"recurrence\":[\"RRULE:FREQ=DAILY;COUNT=6\"]}")?
+        let s = loaded_app(a, day, day)?
+        s.edit.seed = "${base}s"
+        let c = date_change(s, a, here, id, n, day, value)? ?? return tell("the app: may block the time of a repeated event", false)
+        block_dates(mut s, Change { blocking: .Some(Blocking { email: a.login.email.clone(), calendar: there.clone() }), place: "The other one", ..c }, scope)
+        let _ = finish_app(client, mut s, mut token)
+        let want = if scope is .One { real_times(here, id, 1, value)?.slice(0, 1) } else { real_times(here, id, from, value)? }
+        let have = busy_times(there, id, value)?
+        good = tell("the app: blocks ${name} of a repeated event${if want == have { "" } else { ". ${app_says(s)} Wanted ${want}, got ${have}" }}", want == have) && good
+
+        s = loaded_app(a, day, day)?
+        let all = date_change(s, a, here, id, 1, day, value)? ?? return tell("the app: may change all dates with a block", false)
+        save_change(mut s, Change { act: .Update, scope: .All, old: .Some(all.event.clone()), event: Event { start: all.event.start + 60, end: all.event.end + 60, began: "", ended: "", ..all.event.clone() }, ..all })
+        let _ = finish_app(client, mut s, mut token)
+        let (moved, along) = (if scope is .One { real_times(here, id, 1, value)?.slice(0, 1) } else { real_times(here, id, from, value)? }, busy_times(there, id, value)?)
+        let fits = moved == along && moved != want
+        good = tell("the app: after all dates moved, the block of ${name} is there too${if fits { "" } else { ". ${app_says(s)} Wanted ${moved}, got ${along}" }}", fits) && good
+        undo_change(mut s)
+        let _ = finish_app(client, mut s, mut token)
+        let back = busy_times(there, id, value)?
+        good = tell("the app: and back with one Undo${if back == want { "" } else { ". ${app_says(s)} Wanted ${want}, got ${back}" }}", back == want) && good
+
+        s = loaded_app(a, day, day)?
+        let later = date_change(s, a, here, id, 3, day, value)? ?? return tell("the app: may change later dates with a block", false)
+        let heir = "${id}${if scope is .One { "o" } else if scope is .All { "l" } else { "f" }}"
+        save_change(mut s, Change { act: .Update, scope: .Following, run: Run { split: .Some(Split { id: heir.clone() }) }, old: .Some(later.event.clone()), event: Event { start: later.event.start + 90, end: later.event.end + 90, began: "", ended: "", ..later.event.clone() }, ..later })
+        let _ = finish_app(client, mut s, mut token)
+        let (one, two) = (busy_times(there, id, value)?, busy_times(there, heir, value)?)
+        let (old, new) = if scope is .One { (want.clone(), Vec<str>.new()) } else { (real_times(here, id, from, value)?, real_times(here, heir, 0, value)?) }
+        let split = one == old && two == new && (scope is .One || new.len() == 3)
+        good = tell("the app: after later dates moved, each part has its own block (${name})${if split { "" } else { ". ${app_says(s)} Wanted ${old} and ${new}, got ${one} and ${two}" }}", split) && good
+        undo_change(mut s)
+        let _ = finish_app(client, mut s, mut token)
+        let whole = (busy_times(there, id, value)?, busy_times(there, heir, value)?)
+        good = tell("the app: and one block again with one Undo${if whole.0 == want && whole.1.len() == 0 { "" } else { ". ${app_says(s)} Got ${whole.0} and ${whole.1}" }}", whole.0 == want && whole.1.len() == 0) && good
+        if !(scope is .Following) { continue }
+
+        s = loaded_app(a, day, day)?
+        let next = date_change(s, a, here, id, 1, day, value)? ?? return tell("the app: may move all dates by a day", false)
+        save_change(mut s, Change { act: .Update, scope: .All, old: .Some(next.event.clone()), event: Event { day: next.event.day + 1, began: "", ended: "", ..next.event.clone() }, ..next })
+        let _ = finish_app(client, mut s, mut token)
+        let (days, blocks) = (real_times(here, id, from, value)?, busy_times(there, id, value)?)
+        good = tell("the app: after all dates moved by a day, the block starts a day later${if days == blocks && days != want { "" } else { ". ${app_says(s)} Wanted ${days}, got ${blocks}" }}", days == blocks && days != want) && good
+        undo_change(mut s)
+        let _ = finish_app(client, mut s, mut token)
+        good = tell("the app: and a day earlier with one Undo", busy_times(there, id, value)? == want) && good
+
+        s = loaded_app(a, day, day)?
+        let first = date_change(s, a, here, id, 0, day, value)? ?? return tell("the app: may block all dates after the later ones", false)
+        block_dates(mut s, Change { blocking: .Some(Blocking { email: a.login.email.clone(), calendar: there.clone() }), place: "The other one", ..first }, .All)
+        let _ = finish_app(client, mut s, mut token)
+        let (every, busy) = (real_times(here, id, 0, value)?, busy_times(there, id, value)?)
+        good = tell("the app: all after this and all following blocks all dates${if every == busy { "" } else { ". ${app_says(s)} Wanted ${every}, got ${busy}" }}", every == busy) && good
+        undo_change(mut s)
+        let _ = finish_app(client, mut s, mut token)
+        let short = busy_times(there, id, value)?
+        good = tell("the app: and only the later ones with one Undo${if short == want { "" } else { ". ${app_says(s)} Wanted ${want}, got ${short}" }}", short == want) && good
+    }
+    good
+}

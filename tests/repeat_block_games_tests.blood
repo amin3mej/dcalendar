@@ -1,0 +1,128 @@
+namespace dcalendar
+
+priv fn lunches_at_home() -> Vec<str> needs { Fake } {
+    let out: Vec<str> = []
+    for r in Fake.all() {
+        let parts = r.split(" ")
+        if parts[0] == AT_HOME && r.ends_with(" confirmed Lunch") && !parts[1].contains("_") { for t in times_of(AT_HOME, parts[1]) { out.push(std.text.join(t.split(" ").slice(1, 3), " ")) } }
+    }
+    out.sort()
+    out
+}
+
+priv fn busy_at_work() -> Vec<str> needs { Fake } {
+    let out = as_block()
+    out.sort()
+    out
+}
+
+priv fn Player.play_lunch(mut p: Player) needs { ui.WindowHost, std.test.Asserts } {
+    if p.d.s.details is .Some(_) { p.d.type_key(ui.engine.HOST_KEY_ESCAPE) }
+    if p.d.s.edit.now is .Some(_) || p.d.s.edit.question is .Some(_) { return }
+    let all = visible(p.d.s).filter({ e => e.title == "Lunch" && e.id != GHOST && e.id != HELD && e.start >= 510 && e.end <= 1200 })
+    if all.len() == 0 { return }
+    let i = p.roll(all.len())
+    let name = event_name(all[i])
+    let nth = all[0..i].to_vec().filter({ o => event_name(o) == name }).len()
+    if p.roll(5) == 0 {
+        p.told("delete-${all[i].day}")
+        let at = p.d.all(name)[nth].clone()
+        p.d.right_click(at.x + 9.0, at.y + 5.0)
+        p.d.click("Delete")
+    } else {
+        p.told("drag-${all[i].day}")
+        p.d.carry_nth(name, nth, 0, [-60i64, -30, 30, 60][p.roll(4)])
+    }
+}
+
+priv fn Player.match_it(mut p: Player) needs { ui.WindowHost, http.Client, std.sys.Clock, std.sys.Fs, std.test.Asserts } {
+    if p.d.s.edit.now is .Some(_) || p.d.s.edit.question is .Some(_) { return }
+    if cut_line(p.d.s) is .Some((_, word, pressed)) {
+        p.told("cut-${word}")
+        let _ = p.d.r.send(mut p.d.s, ui.app.MAIN, pressed.clone(), on)
+        p.d.save()
+        p.d.load()
+        return
+    }
+    for e in visible(p.d.s).filter({ e => (e.title == "Lunch" || e.title == "Busy") && e.id != GHOST && e.id != HELD }) {
+        p.d.s.details = .Some(Details { id: e.id.clone(), day: e.day.to_u64() })
+        p.d.settle()
+        if p.d.shows("Match the blocked time") { p.told("match-${e.day}"); p.d.step("Match the blocked time"); break }
+    }
+    if p.d.s.details is .Some(_) { p.d.type_key(ui.engine.HOST_KEY_ESCAPE) }
+}
+
+priv fn block_round(game: u64) needs { ui.WindowHost, std.sys.Fs, std.sys.Clock, std.test.Asserts } {
+    provide { FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+        Fake.calendars(WORK_AND_HOME)
+        Fake.add(AT_HOME, lunch_series("RRULE:FREQ=DAILY;COUNT=5"))
+        let p = Player { d: start(), dice: game * 7919 }
+        defer p.d.r.close()
+        p.d.s.edit.seed = "b${game}x"
+        let all = game % 3 != 0
+        if all { p.d.block_lunch("All") } else {
+            let c = changeable(p.d.s, "${ME} home-123 ${times_of(AT_HOME, "lunch")[2].split(" ")[0]}", p.d.s.first()) ?? return
+            s_ask_block(mut p.d, c)
+            p.d.step("This and all following")
+        }
+        std.test.assert_eq("the start", busy_at_work(), lunches_at_home().slice(if all { 0 } else { 2 }, 5))
+        for _ in 0..6 {
+            p.play_lunch()
+            p.choose()
+            if p.roll(4) == 0 {
+                p.told("CUT")
+                for _ in 0..p.roll(4) { let _ = p.d.save_one() }
+                let cut = p.d.s.cut.record.clone()
+                let closed = std.mem.replace(mut p.d, start())
+                closed.r.close()
+                let noted = ""
+                assert keep_unfinished("unfinished", Cut { record: cut }, mut noted)
+                p.d.s.cut = read_unfinished("unfinished")
+                p.starts += 1
+                p.d.s.edit.seed = "b${game}x${p.starts}y"
+            }
+            p.answer()
+            match p.roll(5) { 0 => p.undo(), 1 => p.follow_up(), 2 => { p.told("load"); p.d.load() }, 3 => p.match_it(), _ => () }
+            p.choose()
+            p.answer()
+            if p.d.s.edit.now is .Some(c) && c.unsure() != "" {
+                let aside = p.roll(4) == 0
+                p.told(if aside { "aside" } else { "retry" })
+                let _ = p.d.r.send(mut p.d.s, ui.app.MAIN, .Edit(if aside { EditStep.Aside } else { EditStep.Retry }), on)
+                p.d.settle()
+            }
+            for line in Fake.sent() { std.test.assert_eq("${p.story}: ${line}", line.starts_with("GET ") || line.contains("sendUpdates=none"), true) }
+        }
+        Fake.trouble([])
+        Fake.arrive()
+        for _ in 0..4 {
+            if p.d.s.edit.question is .Some(_) { p.click("Cancel") }
+            p.d.s.edit.now_s += 600
+            let _ = p.d.r.send(mut p.d.s, ui.app.MAIN, .Edit(.Retry), on)
+            p.d.save()
+            p.d.load()
+            p.match_it()
+        }
+        if all && busy_at_work().len() > 0 && busy_at_work().len() < lunches_at_home().len() && changeable(p.d.s, "${ME} home-123 ${std.text.join(times_of(AT_HOME, "lunch"), " ").split(" ")[0]}", p.d.s.first()) is .Some(c) {
+            p.told("fill")
+            s_ask_block(mut p.d, c)
+            p.d.step("All")
+        }
+        let (block, event) = (busy_at_work(), lunches_at_home())
+        let (said, shown) = (p.d.line(), std.text.join(p.d.shown(), "; "))
+        let place = "${p.story}: the app says ${said}. It shows ${shown}"
+        if event.len() > 0 { for b in block { std.test.assert_eq("${b} blocks an event, ${place}", event.contains(b), true) } }
+        let days = event.map({ x => (std.num.parse_i64(x.split(" ")[0]) ?? 0) / 1440 })
+        let same = days.clone()
+        let twice = days.any({ x => same.filter({ y => y == x }).len() > 1 })
+        if block.len() > 0 && event.len() > 0 && !twice && all { std.test.assert_eq("the same dates, ${place}", block, event) }
+    } }
+}
+
+priv fn block_play(first: u64, last: u64) needs { ui.WindowHost, std.test.Asserts } { provide { Amsterdam } { for game in first..=last { provide { std.sys.MemFs } { block_round(game) } } } }
+
+test "a repeated event with a block in any order of changes, losses, starts and Undo: the block has the same dates at the end, part 1" { provide { std.sys.Host, ui.WindowHost } { block_play(1, 4) } }
+
+test "a repeated event with a block in any order of changes, losses, starts and Undo: the block has the same dates at the end, part 2" { provide { std.sys.Host, ui.WindowHost } { block_play(5, 8) } }
+
+test "a repeated event with a block in any order of changes, losses, starts and Undo: the block has the same dates at the end, part 3" { provide { std.sys.Host, ui.WindowHost } { block_play(9, 12) } }

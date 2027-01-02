@@ -1,0 +1,358 @@
+namespace dcalendar
+
+priv fn lunch_desk(more: str = "") -> Desk needs { ui.WindowHost, http.Client, std.sys.Clock, std.sys.Fs, std.test.Asserts, Fake } {
+    Fake.calendars(WORK_AND_HOME)
+    Fake.add(AT_HOME, lunch_series(MWF, more))
+    start()
+}
+
+pub fn Desk.block_lunch(mut d: Desk, answer: str) needs { ui.WindowHost, http.Client, std.sys.Clock, std.sys.Fs, std.test.Asserts } {
+    d.click("Lunch, 13:00–14:00")
+    d.click("More")
+    d.click("Block time in…")
+    d.click("Block in My work")
+    assert d.says("Block the time of “Lunch” in My work?")
+    d.step(answer)
+    if d.s.details is .Some(_) { d.click("Close") }
+}
+
+priv fn as_event() -> Vec<str> needs { Fake } { times_of(AT_HOME, "lunch").map({ t => std.text.join(t.split(" ").slice(1, 3), " ") }) }
+
+priv fn as_block() -> Vec<str> needs { Fake } {
+    let out: Vec<str> = []
+    for r in Fake.all() {
+        let parts = r.split(" ")
+        if parts[0] == ME && parts[2] == "confirmed" && !parts[1].contains("_") { for t in times_of(ME, parts[1]) { out.push(std.text.join(t.split(" ").slice(1, 3), " ")) } }
+    }
+    out
+}
+
+test "Block time in asks which dates, and All makes one repeated block that shows as one with each date, with Undo" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = lunch_desk()
+            defer d.r.close()
+            let _ = Fake.sent()
+            d.block_lunch("All")
+            std.test.assert_eq("the line", d.line(), "“Lunch” blocks time in My work on all dates.")
+            std.test.assert_eq("the same", as_block(), as_event())
+            std.test.assert_eq("as one", d.shown(), ["Lunch 0 13:00–14:00, two bars", "Lunch 2 13:00–14:00, two bars", "Lunch 4 13:00–14:00, two bars"])
+            d.step("Undo")
+            std.test.assert_eq("Undo: ${d.line()}", (as_block(), d.shown().len()), ([], 3))
+            d.block_lunch("All")
+            std.test.assert_eq("a second time", as_block(), as_event())
+        } }
+    }
+}
+
+test "a change to all dates takes the block along, and one Undo brings both back" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for act in ["move", "delete"] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                let d = lunch_desk()
+                defer d.r.close()
+                d.block_lunch("All")
+                let was = as_event()
+                if act == "move" { d.carry_nth("Lunch, 13:00–14:00", 0, 0, 120) } else { d.delete("Lunch, 13:00–14:00") }
+                d.step("All")
+                std.test.assert_eq("${act}: ${d.line()}", (as_block(), as_event() == was), (as_event(), false))
+                std.test.assert_eq("${act}, shown", d.shown().all({ e => e.ends_with("two bars") }), true)
+                d.step("Undo")
+                std.test.assert_eq("${act}, Undo: ${d.line()}", (as_event(), as_block()), (was.clone(), was.clone()))
+            } }
+        }
+    }
+}
+
+test "when the block cannot follow, the line says so for all dates, and Try again makes it the same" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = lunch_desk()
+            defer d.r.close()
+            d.block_lunch("All")
+            d.carry_nth("Lunch, 13:00–14:00", 0, 0, 120)
+            d.click("All")
+            while !(d.s.edit.now is .Some(c) && c.mirrors) { if !d.save_one() { break } }
+            Fake.trouble([.NoConnection])
+            d.save()
+            Fake.trouble([])
+            std.test.assert_eq("the line: ${d.line()}", d.says("“Lunch” is changed on all dates. Its blocked time in My work is still as before."), true)
+            d.step("Try again")
+            std.test.assert_eq("the same: ${d.line()}", as_block(), as_event())
+        } }
+    }
+}
+
+test "Remove takes the block of all dates away, with Undo, and the event stays" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = lunch_desk()
+            defer d.r.close()
+            d.block_lunch("All")
+            let was = as_event()
+            d.click("Lunch, 13:00–14:00")
+            d.step("Remove the blocked time")
+            std.test.assert_eq("${d.line()}", (d.line(), as_block(), as_event()), ("“Lunch” no longer blocks time in My work on all dates.", [], was.clone()))
+            d.step("Undo")
+            std.test.assert_eq("back: ${d.line()}", as_block(), was)
+        } }
+    }
+}
+
+test "only this one blocks one date, and a change of that date takes it along" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = lunch_desk()
+            defer d.r.close()
+            d.block_lunch("Only this one")
+            std.test.assert_eq("${d.line()}", d.shown(), ["Lunch 0 13:00–14:00, two bars", "Lunch 2 13:00–14:00", "Lunch 4 13:00–14:00"])
+            d.carry_nth("Lunch, 13:00–14:00", 0, 0, 60)
+            d.step("Only this one")
+            std.test.assert_eq("moved: ${d.line()}", d.shown()[0], "Lunch 0 14:00–15:00, two bars")
+        } }
+    }
+}
+
+test "dates that were blocked alone go along when all dates change, also with their link, and Undo brings them back" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for act in ["move", "longer", "delete"] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                let d = lunch_desk()
+                defer d.r.close()
+                d.block_lunch("Only this one")
+                let first = d.shown()
+                if act == "delete" { d.delete("Lunch, 13:00–14:00") } else if act == "move" { d.carry_nth("Lunch, 13:00–14:00", 0, 0, 120) } else {
+                    let c = changeable(d.s, "${ME} home-123 ${times_of(AT_HOME, "lunch")[0].split(" ")[0]}", d.s.first()) ?? return
+                    save_change(mut d.s, Change { act: .Update, old: .Some(c.event.clone()), event: Event { end: c.event.end + 30, ended: "", ..c.event.clone() }, ..c })
+                    d.settle()
+                }
+                d.step("All")
+                let want = match act { "move" => ["Lunch 0 15:00–16:00, two bars", "Lunch 2 15:00–16:00", "Lunch 4 15:00–16:00"].to_vec(), "longer" => ["Lunch 0 13:00–14:30, two bars", "Lunch 2 13:00–14:30", "Lunch 4 13:00–14:30"].to_vec(), _ => Vec<str>.new() }
+                std.test.assert_eq("${act}: ${d.line()} ${std.text.join(Fake.all(), " / ")}", d.shown(), want)
+                d.step("Undo")
+                std.test.assert_eq("${act}, Undo: ${d.line()} ${std.text.join(Fake.all(), " / ")}", d.shown(), first)
+            } }
+        }
+    }
+}
+
+test "All after only this one leaves one block for each date" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = lunch_desk()
+            defer d.r.close()
+            d.block_lunch("Only this one")
+            let c = changeable(d.s, "${ME} home-123 ${times_of(AT_HOME, "lunch")[1].split(" ")[0]}", d.s.first()) ?? return
+            block_dates(mut d.s, Change { blocking: .Some(Blocking { email: ME, calendar: ME }), place: "My work", ..c }, .All)
+            d.save()
+            d.load()
+            std.test.assert_eq("${d.line()}", (d.shown(), Fake.all().filter({ r => r.starts_with("${ME} ") && r.contains(" confirmed Busy") && !r.contains("_") }).len()), (["Lunch 0 13:00–14:00, two bars", "Lunch 2 13:00–14:00, two bars", "Lunch 4 13:00–14:00, two bars"], 1))
+        } }
+    }
+}
+
+test "after the app was closed between the event and its block, the next start asks, and Match makes them the same" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for act in ["move", "delete", "make"] {
+            for step in 0..9u64 {
+                provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                    let d = lunch_desk()
+                    defer d.r.close()
+                    if act != "make" {
+                        d.block_lunch("All")
+                        if act == "delete" { d.delete("Lunch, 13:00–14:00") } else { d.carry_nth("Lunch, 13:00–14:00", 0, 0, 120) }
+                        d.click("All")
+                    } else {
+                        d.click("Lunch, 13:00–14:00")
+                        d.click("More")
+                        d.click("Block time in…")
+                        d.click("Block in My work")
+                        d.click("All")
+                    }
+                    let quiet: Vec<Trouble> = []
+                    for _ in 0..step { quiet.push(NO_TROUBLE) }
+                    for _ in 0..30u64 { quiet.push(.NoConnection) }
+                    Fake.trouble(quiet)
+                    let noted = ""
+                    for _ in 0..12u64 {
+                        let job = next_job(mut d.s)
+                        assert keep_unfinished("unfinished", d.s.cut, mut noted)
+                        let .Some(j) = job else { break }
+                        let token = Option<Token>.Some(Token { value: "t", until_s: 9_999_999_999, writes: true })
+                        google_answered(mut d.s, write(Client { id: "c", secret: "s" }, j, mut token))
+                    }
+                    Fake.trouble([])
+                    let open = noted != ""
+                    let d2 = start()
+                    defer d2.r.close()
+                    d2.s.cut = read_unfinished("unfinished")
+                    d2.settle()
+                    if open {
+                        std.test.assert_eq("${act}, step ${step}, asks: ${d2.line()}", d2.shows("Match"), true)
+                        d2.step("Match")
+                    }
+                    let fits = as_block() == as_event()
+                    std.test.assert_eq("${act}, step ${step}, noted ${open}: ${d.line()} then ${d2.line()}", fits, true)
+                    std.test.assert_eq("${act}, step ${step}, the file is gone", d2.s.cut.record is .None, true)
+                } }
+            }
+        }
+    }
+}
+
+test "a change on the phone shows both times, and one Match makes all dates of the block the same" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for (what, which, body) in [("all dates", 99u64, r#"{"start":{"dateTime":"2027-01-04T10:00:00+01:00"},"end":{"dateTime":"2027-01-04T11:00:00+01:00"}}"#), ("one date", 0, r#"{"start":{"dateTime":"2027-01-04T09:00:00+01:00"},"end":{"dateTime":"2027-01-04T10:30:00+01:00"}}"#), ("longer", 99, r#"{"end":{"dateTime":"2027-01-04T15:00:00+01:00"}}"#)] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                let d = lunch_desk()
+                defer d.r.close()
+                d.block_lunch("All")
+                let id = if which == 99 { "lunch" } else { times_of(AT_HOME, "lunch")[which].split(" ")[0].clone() }
+                assert change_it(AT_HOME, id, body)
+                d.load()
+                let first = visible(d.s).filter({ e => e.title == "Lunch" })[0].clone()
+                std.test.assert_eq("${what}, apart: ${d.shown()}", d.shown().any({ e => e.starts_with("Busy") }), true)
+                d.s.details = .Some(Details { id: first.id.clone(), day: first.day.to_u64() })
+                d.settle()
+                d.step("Match the blocked time")
+                std.test.assert_eq("${what}: ${d.line()}", (as_block(), d.shown().all({ e => e.ends_with("two bars") })), (as_event(), true))
+            } }
+        }
+    }
+}
+
+test "where Notion Calendar blocks one of the dates, no second block is made" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, NOTION_BUSY.replace("2027-01-07T16:", "2027-01-08T13:").replace("2027-01-07T17:", "2027-01-08T14:"))
+            let d = lunch_desk()
+            defer d.r.close()
+            let _ = Fake.sent()
+            d.click("Lunch, 13:00–14:00")
+            d.click("More")
+            d.click("Block time in…")
+            d.click("Block in My work")
+            d.click("All")
+            d.save()
+            std.test.assert_eq("${d.line()}", d.says("Notion Calendar already blocks one of these dates in My work.") && Fake.sent().len() == 0, true)
+            if d.s.details is .Some(_) { d.click("Close") }
+            d.block_lunch("Only this one")
+            std.test.assert_eq("another date alone: ${d.line()}", d.shown()[0], "Lunch 0 13:00–14:00, two bars")
+        } }
+    }
+}
+
+test "the block can be in another account, and an event with guests blocks all dates without a word to them" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = lunch_desk(r#","attendees":[{"email":"me@example.com","self":true,"responseStatus":"accepted"},{"email":"maya@example.com","responseStatus":"accepted"}]"#)
+            defer d.r.close()
+            let home = d.s.accounts[0].calendars.find_index({ c => c.id == AT_HOME }) ?? 0
+            let other = Account { id: 2, login: Login { email: "ana@example.org", refresh: "r2" }, calendars: [d.s.accounts[0].calendars.filter({ c => c.id == ME })[0].clone()] }
+            d.s.accounts[0].calendars = [d.s.accounts[0].calendars[home].clone()]
+            let monday = d.s.first()
+            d.s.accounts[0].weeks.for_each_mut({ _, mut events => for i in 0..events.len() { events[i].cal = 0 } })
+            other.weeks.insert(monday, [])
+            d.s.accounts[0].soon.clear()
+            d.s.accounts.push(move other)
+            d.settle()
+            let _ = Fake.sent()
+            d.click("Lunch, 13:00–14:00")
+            d.click("More")
+            d.click("Block time in…")
+            d.click("Block in My work")
+            d.click("All")
+            d.save()
+            std.test.assert_eq("${d.line()}", (as_block(), d.line()), (as_event(), "“Lunch” blocks time in My work on all dates."))
+            std.test.assert_eq("no email, and nothing to the event", Fake.sent().all({ k => k.contains("sendUpdates=none") && !k.contains("events/lunch") }), true)
+        } }
+    }
+}
+
+priv fn first_six(all: Vec<str>) -> Vec<str> { all.slice(0, std.num.min(all.len(), 6)) }
+
+priv fn later_than(all: Vec<str>, day: i64) -> Vec<str> { all.filter({ t => (std.num.parse_i64(t.split(" ")[0]) ?? 0) >= day * 1440 }) }
+
+test "a block from one date on has only the later dates, and follows a change of all dates, with Undo" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for rule in [MWF, "RRULE:FREQ=DAILY", "RRULE:FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE"] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                Fake.calendars(WORK_AND_HOME)
+                Fake.add(AT_HOME, lunch_series(rule))
+                let d = start()
+                defer d.r.close()
+                let c = changeable(d.s, "${ME} home-123 ${times_of(AT_HOME, "lunch")[1].split(" ")[0]}", d.s.first()) ?? return
+                let day = c.event.day
+                s_ask_block(mut d, c)
+                d.step("This and all following")
+                std.test.assert_eq("${rule}: ${d.line()}", (d.says("blocks time in My work from Wed, Jan 6 on.") || d.says("from Tue, Jan 5 on."), first_six(as_block())), (true, first_six(later_than(as_event(), day))))
+                let was = first_six(as_block())
+                d.carry_nth("Lunch, 13:00–14:00", 0, 0, 120)
+                d.step("All")
+                std.test.assert_eq("${rule}, moved: ${d.line()}", first_six(as_block()), first_six(later_than(as_event(), day)))
+                d.step("Undo")
+                std.test.assert_eq("${rule}, Undo: ${d.line()}", first_six(as_block()), was)
+            } }
+        }
+    }
+}
+
+priv fn s_ask_block(mut d: Desk, c: Change) needs { ui.WindowHost } {
+    d.s.ask(Change { act: .Update, old: .None, mail: .Silent, blocking: .Some(Blocking { email: ME, calendar: ME }), place: "My work", scope: .Unasked, ..c.clone() })
+    d.settle()
+}
+
+test "after a change or a delete of this and all following, each event has its own block, and Undo leaves one" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for (act, how) in [("move", "All"), ("delete", "All"), ("move", "Only this one"), ("move", "This and all following"), ("delete", "This and all following")] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                let d = lunch_desk()
+                defer d.r.close()
+                let c = changeable(d.s, "${ME} home-123 ${times_of(AT_HOME, "lunch")[if how == "All" { 0u64 } else { 2 }].split(" ")[0]}", d.s.first()) ?? return
+                s_ask_block(mut d, c)
+                d.step(how)
+                let (was, events) = (as_block(), as_event())
+                let wanted = was.len()
+                if how != "Only this one" { assert wanted > 0 }
+                if act == "move" { d.carry_nth("Lunch, 13:00–14:00", 1, 0, 120) } else { let e = changeable(d.s, "${ME} home-123 ${times_of(AT_HOME, "lunch")[1].split(" ")[0]}", d.s.first()) ?? return; save_change(mut d.s, e); d.settle() }
+                d.step("This and all following")
+                let all: Vec<str> = []
+                for r in Fake.all() { let p = r.split(" "); if p[0] == AT_HOME && p[2] == "confirmed" && !p[1].contains("_") { for t in times_of(AT_HOME, p[1]) { all.push(std.text.join(t.split(" ").slice(1, 3), " ")) } } }
+                let busy = as_block()
+                for b in singles() { busy.push(b.clone()) }
+                all.sort()
+                busy.sort()
+                if how == "All" { std.test.assert_eq("${act}, ${how}: ${d.line()}", busy, all) } else { std.test.assert_eq("${act}, ${how}, no loose one: ${d.line()} ${busy} of ${all}", busy.all({ b => all.contains(b) }) && busy.len() == (if act == "delete" { 0u64 } else { if how == "Only this one" { 1 } else { wanted } }), true) }
+                d.step("Undo")
+                let back = as_block()
+                for b in singles() { back.push(b.clone()) }
+                back.sort()
+                std.test.assert_eq("${act}, ${how}, Undo: ${d.line()}", (as_event(), back.len()), (events, if how == "Only this one" { 1u64 } else { wanted }))
+            } }
+        }
+    }
+}
+
+priv fn singles() -> Vec<str> needs { Fake } { Fake.single_times(ME) }
+
+test "a new repeat and a new end take the block along, and one Undo brings both back" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for act in ["repeat", "end"] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                Fake.calendars(WORK_AND_HOME)
+                Fake.add(AT_HOME, lunch_series("RRULE:FREQ=WEEKLY;WKST=MO;UNTIL=20270305T225959Z;BYDAY=MO"))
+                let d = start()
+                defer d.r.close()
+                d.block_lunch("All")
+                let was = as_event()
+                d.edit("Lunch, 13:00–14:00")
+                if act == "repeat" { d.repeat("Every week", "Every day") } else { d.click("Until: Fri, Mar 5"); d.click("No end") }
+                d.click("Save")
+                d.step("Change all")
+                std.test.assert_eq("${act}: ${d.line()}", (as_block(), as_event() == was), (as_event(), false))
+                d.step("Undo")
+                std.test.assert_eq("${act}, Undo: ${d.line()}", (as_event(), as_block()), (was.clone(), was.clone()))
+            } }
+        }
+    }
+}

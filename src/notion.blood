@@ -73,3 +73,14 @@ pub fn notion_rows(s: State, d: Details, mut v: ui.View<Msg>) {
         block_line("notion-${b.key}", "Blocks time in", b.color, b.name, show, "By Notion Calendar. It stays as it is.", mut v)
     }
 }
+
+pub fn notion_blocks_series(s: State, series: str, b: Blocking) -> bool {
+    for ahead in [false, true] {
+        for a in s.accounts {
+            for monday in (if ahead { a.soon } else { a.weeks }).keys() {
+                if notion_pairs(s, monday, ahead).any({ p => p.event.event.series == series && p.block.key.starts_with("${b.email} ${b.calendar} ") }) { return true }
+            }
+        }
+    }
+    false
+}
