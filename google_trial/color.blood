@@ -6,7 +6,7 @@ pub fn color_steps(client: Client, a: TestAccount, calendar: str, seed: str) -> 
     let value = a.token.value.clone()
     let token = Option.Some(a.token.clone())
     let good = true
-    for (id, more, what) in [("${seed}e1", "", "an event"), ("${seed}e2", ",\"recurrence\":[\"RRULE:FREQ=DAILY;COUNT=2\"]", "all dates of a repeated event")] {
+    for (id, more, what) in [("${seed}h1", "", "an event"), ("${seed}h2", ",\"recurrence\":[\"RRULE:FREQ=DAILY;COUNT=2\"]", "all dates of a repeated event")] {
         let _ = plain_call(.Post, "/calendars/${part(calendar)}/events?sendUpdates=none", value, "{\"id\":\"${id}\",\"summary\":\"Color\",${at_body(day, 9, 10)}${more}}")?
         let first = raw_event(calendar, id, value)?
         let key = "${a.login.email} ${calendar} ${if more == "" { id.clone() } else { trial_dates(calendar, id, value)?[0].id.clone() }}"
@@ -22,7 +22,7 @@ pub fn color_steps(client: Client, a: TestAccount, calendar: str, seed: str) -> 
         let apart = fields_apart(first, raw_event(calendar, id, value)?)
         good = tell("the app: a color for ${what}, the calendar color again, and Undo, and nothing else changes${if seen == ["11", "", ""] && apart.len() == 0 { "" } else { ", but: ${std.text.join(seen, "/")} ${std.text.join(apart, " ")}" }}", seen == ["11", "", ""] && apart.len() == 0) && good
     }
-    let id = "${seed}e2"
+    let id = "${seed}h2"
     let _ = change_now(a, calendar, id, "{\"colorId\":\"11\"}")?
     let date = trial_dates(calendar, id, value)?[0].id.clone()
     let seen: Vec<str> = []

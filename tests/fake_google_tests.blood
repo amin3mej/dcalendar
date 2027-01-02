@@ -203,7 +203,7 @@ priv layer FakeWorld: Fake {
     let world: std.sync.Shared<std.sync.Mutex<World>> = new_world()
     fn add(calendar: str, doc: str) {
         std.sync.Shared.with_mutex<World, ()>(world, |mut w: World| {
-            let parsed = std.json.Value.parse(doc) ?? return
+            let parsed = with_label(std.json.Value.parse(doc) ?? return) ?? return
             w.versions += 1
             w.rows.push(Row { calendar: calendar.clone(), id: field_of(parsed, "id"), version: w.versions, doc: parsed })
         })
@@ -244,14 +244,14 @@ priv layer FakeWorld: Fake {
     fn slow_links() { std.sync.Shared.with_mutex<World, ()>(world, |mut w: World| { w.links = "pending" }) }
     fn change(id: str, doc: str) {
         std.sync.Shared.with_mutex<World, ()>(world, |mut w: World| {
-            let parsed = std.json.Value.parse(doc) ?? return
+            let parsed = with_label(std.json.Value.parse(doc) ?? return) ?? return
             w.versions += 1
             for r in mut w.rows { if r.id == id && !r.left { r.version = w.versions; r.doc = merged(merged(r.doc, std.json.Value.parse(r#"{"updated":"2027-01-06T09:40:00.000Z"}"#) ?? return, false), parsed, false) } }
         })
     }
     fn change_date(series: str, id: str, doc: str) {
         std.sync.Shared.with_mutex<World, ()>(world, |mut w: World| {
-            let parsed = std.json.Value.parse(doc) ?? return
+            let parsed = with_label(std.json.Value.parse(doc) ?? return) ?? return
             if !w.rows.any({ r => r.id == id }) { for r in w.dates("me@example.com", series) { if r.id == id { w.rows.push(r.clone()) } } }
             w.versions += 1
             for r in mut w.rows { if r.id == id { r.version = w.versions; r.doc = merged(r.doc, parsed, false) } }
