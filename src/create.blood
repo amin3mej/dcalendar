@@ -220,7 +220,8 @@ priv fn save_draft(mut s: State, d: Draft, mail: Mail = .Unasked) -> str {
     }
     s.edit.last_email = d.email.clone()
     s.edit.last_calendar = d.calendar.clone()
-    let fresh = Change { act: .Create, note: if d.copy is .Some(e) { left_out(e) } else { "" }, email: d.email.clone(), calendar: d.calendar.clone(), event: d.event(), draft: .Some(Draft { why: "", ..d.clone() }), mail, run: Run { permit: permit.clone() } }
+    let made = d.event()
+    let fresh = Change { act: .Create, note: if d.copy is .Some(e) { left_out(e, made) } else { "" }, email: d.email.clone(), calendar: d.calendar.clone(), event: made.clone(), draft: .Some(Draft { why: "", ..d.clone() }), mail, run: Run { permit: permit.clone() } }
     save_change(mut s, match set_aside_before(mut s, fresh.event, d.email, d.calendar) {
         .Some(c) => if c.act is .Create { Change { event: Event { id: c.event.id.clone(), ..fresh.event.clone() }, retyped: true, run: Run { lost: true, permit }, ..fresh } } else { Change { draft: fresh.draft.clone(), mail, retyped: true, run: Run { stage: .Ready, look: false, lost: true, permit, ..c.run.clone() }, ..c } }
         .None => fresh
