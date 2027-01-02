@@ -67,7 +67,7 @@ pub fn bar_of(s: State, all: Vec<Coming>, now_s: i64) -> Bar needs { std.sys.Clo
         let first = group[group.find_index({ c => c.link != "" }) ?? 0]
         let left = first.at - now
         if first.link != "" && left <= NEAR { b.icon = "video.fill" }
-        b.title = "${short(first.title, 24)}${if group.len() > 1 { " +${group.len() - 1}" } else { "" }} ${if left > 0 { "in ${left} min" } else { "now" }}"
+        b.title = "${short(first.title, 24)}${if group.len() > 1 { " +${group.len() - 1}" } else { "" }} ${if left > 0 { "in ${length(left)}" } else { "now" }}"
     }
 
     let calls = next.filter({ c => c.link != "" })
@@ -75,7 +75,7 @@ pub fn bar_of(s: State, all: Vec<Coming>, now_s: i64) -> Bar needs { std.sys.Clo
     for c in calls {
         if c.at != calls[0].at { continue }
         let left = c.at - now
-        b.rows.push("join\t${b.act(.Join { link: c.link.clone() })}\tJoin ${short(c.title, 40)}\t${if left <= 0 { "now" } else if left < 60 { "in ${left} min" } else { clock(c.start, s.half()) }}")
+        b.rows.push("join\t${b.act(.Join { link: c.link.clone() })}\tJoin ${short(c.title, 40)}\t${if left <= 0 { "now" } else if left < 60 { "in ${length(left)}" } else { clock(c.start, s.half()) }}")
     }
 
     if s.accounts.len() == 0 {

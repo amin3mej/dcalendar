@@ -334,9 +334,10 @@ priv fn guest_of(a: Attendee) -> Guest {
 }
 
 priv fn call_link(item: EventItem) -> str {
-    if item.hangout_link.starts_with("https://") { return item.hangout_link.clone() }
+    if is_call(item.hangout_link) { return item.hangout_link.clone() }
     for e in (std.json.decode<Conference>(item.conference_data.encode()) ?? Conference {}).entry_points {
-        if e.entry_point_type == "video" && e.uri.starts_with("https://") { return e.uri.clone() }
+        if e.entry_point_type == "video" && is_call(e.uri) { return e.uri.clone() }
     }
-    if item.location.starts_with("https://") && !item.location.contains(" ") { item.location.clone() } else { "" }
+    let place = item.location.trim()
+    if is_call(place) { place } else { "" }
 }

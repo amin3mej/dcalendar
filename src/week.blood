@@ -329,7 +329,7 @@ priv fn now_line(s: State, events: Vec<Event>, mut v: ui.View<Msg>) {
             v.text("t", clock(s.now_min, s.half()), time)
             v.spacer("g2", fixed(5.0), fixed(1.0))
             if left is .Some(n) && n < 30 {
-                v.text("free", "${n} min free", free)
+                v.text("free", "${length(n)} free", free)
                 v.spacer("g3", fixed(5.0), fixed(1.0))
             }
             v.rect("rest", ui.Box { h: fixed(1.5), style: red })
@@ -337,7 +337,7 @@ priv fn now_line(s: State, events: Vec<Event>, mut v: ui.View<Msg>) {
         if left is .Some(n) && n >= 30 {
             v.row("free", ui.Box { h: fixed(17.0), align: .Center, gap: 5.0, pad: ui.Insets { left: 8.0, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
                 symbol(mut v, "i", "arrow.down", 13.0, 11.0, TEXT_2)
-                v.text("t", "${n} min free", free)
+                v.text("t", "${length(n)} free", free)
             }
         }
     }

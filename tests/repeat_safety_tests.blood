@@ -43,6 +43,30 @@ test "a repeat that was not saved is never called saved" {
     }
 }
 
+test "after a lost answer a repeat that somebody removed meanwhile is never called changed" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for more in [WITH_NORA, ""] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                Fake.add(ME, lunch_series("RRULE:FREQ=WEEKLY", more))
+                let d = start()
+                defer d.r.close()
+                d.edit("Lunch, 13:00–14:00")
+                d.repeat("Every week", "Every day")
+                d.click("Save")
+                Fake.trouble([NO_TROUBLE, NO_TROUBLE, NO_TROUBLE, NO_TROUBLE, .LostAnswer, .NoConnection])
+                d.click(if more == "" { "Change all" } else { "Send to 1 guest" })
+                d.save()
+                Fake.trouble([])
+                assert d.says("It is not clear")
+                Fake.change("lunch", r#"{"recurrence":[]}"#)
+                d.step(if more == "" { "Try again" } else { "Check again" })
+                std.test.assert_eq("no false word: ${d.line()}", d.says("Changed all dates"), false)
+                std.test.assert_eq("says what it knows: ${d.line()}", d.says("It is not clear") && d.shows("Set aside"), true)
+            } }
+        }
+    }
+}
+
 test "after Only this one the date can still be edited" {
     provide { std.sys.Host, ui.WindowHost } {
         provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
