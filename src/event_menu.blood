@@ -125,7 +125,7 @@ pub fn do_with(mut s: State, act: Deed, m: EventMenu, mut cmds: ui.Cmds<Msg>) {
     match act {
         .Open => s.details = .Some(Details { id: m.key.clone(), day: m.day })
         .Edit => edit_step(mut s, .Edit, .Some(Details { id: m.key.clone(), day: m.day }), mut cmds)
-        .Delete => if !s.edit.refuses() { delete_event(mut s, m.key, monday) }
+        .Delete => if changeable(s, m.key, monday) is .None { say_why_not(mut s, details_of(m)) } else if !s.edit.refuses() { delete_event(mut s, m.key, monday) }
         .Move | .Told | .Answer => ()
         .Block => block_step(mut s, .Ask, .Some(details_of(m)))
         .Unblock => { block_step(mut s, .Remove, .Some(details_of(m))); s.details = .None }
@@ -135,6 +135,14 @@ pub fn do_with(mut s: State, act: Deed, m: EventMenu, mut cmds: ui.Cmds<Msg>) {
         .New => if s.edit.question is .Some(_) { s.edit.refuse() } else if s.view is .Month { edit_step(mut s, .Day(m.on), .None, mut cmds) } else if begin(mut s, m.on, m.minute, std.num.min(m.minute + s.choices.length, 1440), false) { show_draft(mut s, .None) }
         .Paste => if s.copied is .Some(c) { make_copy(mut s, c, m.on, if s.view is .Month { c.event.start } else { m.minute }) }
     }
+}
+
+priv fn say_why_not(mut s: State, d: Details) {
+    let .Some(h) = home_of(s, d.id, d.monday(s)) else { return }
+    s.details = .Some(d.clone())
+    if s.edit.held() is .Some(_) || (s.edit.said is .Some(said) && !(said.offer is .Nothing)) { return }
+    let why = if h.event.tie is .Some(t) && !t.blocks && partner(s, h.event.id, t) is .Some(p) { "It blocks time for “${p.event.title}” in “${calendar_name(s, p.calendar)}”." } else { why_locked(s, d) }
+    s.edit.say("“${h.event.title}” can’t be deleted here. ${if why == "" { ELSEWHERE_ONLY } else { why }}")
 }
 
 priv fn place_of(s: State, m: EventMenu, which: Deed) -> i64 {
@@ -198,11 +206,11 @@ pub fn menu_keys(s: State, mut v: ui.View<Msg>) {
     if d.id == DRAFT { return }
     v.key(ui.KeyIn.Char { ch: 'c' }, command, .With(.Copy))
     v.key(ui.KeyIn.Char { ch: 'z' }, command, if s.removed.len() > 0 { .Undo } else { .Edit(.Undo) })
+    for key in [ui.KeyIn.Backspace, ui.KeyIn.Delete] { v.key(key, ui.Mods {}, .With(.Delete)) }
     if changeable(s, d.id, d.monday(s)) is .None { return }
     v.key(ui.KeyIn.Char { ch: 'd' }, command, .With(.Duplicate))
     v.key(ui.KeyIn.Char { ch: 'e' }, ui.Mods {}, .With(.Edit))
     v.key(ui.KeyIn.Char { ch: 'E' }, ui.Mods {}, .With(.Edit))
-    for key in [ui.KeyIn.Backspace, ui.KeyIn.Delete] { v.key(key, ui.Mods {}, .With(.Delete)) }
 }
 
 pub fn event_menu(s: State, mut v: ui.View<Msg>) {
