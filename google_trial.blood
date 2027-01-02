@@ -99,6 +99,12 @@ pub fn trial_steps(client: Client, login: Login, calendars: Vec<str>, seed: str,
     good = tell("create an event in another time zone", write(client, third, mut token) is .Saved { .. }) && good
     good = trial_undo_steps(client, third, mut token)? && good
 
+    let lines = Event { id: "${seed}5", notes: "a < b & c\nsecond line", ..event.clone() }
+    let long = Job { id: lines.id.clone(), body: event_json(lines, .None, place), ..job.clone() }
+    let saved = write(client, long, mut token)
+    let kept = request(.Get, long, value, "", "")?
+    good = tell("create an event with notes of two lines, and get exactly these lines back as plain text", saved is .Saved { .. } && kept is .Ok { item, simple } && absolute(item, simple) is .Some(e) && e.notes == lines.notes && !e.formatted) && good
+
     let own = Job { calendar: login.email.clone(), id: "${seed}4", body: event_json(Event { id: "${seed}4", ..event.clone() }, .None, place), ..job.clone() }
     let made = write(client, own, mut token)
     let mine = request(.Get, own, value, "", "")?
@@ -148,14 +154,14 @@ priv fn trial_undo_steps(client: Client, job: Job, mut token: Option<Token>) -> 
             "move to another day and time" => Option.Some(Change { event: Event { day: old.day + 1, start: old.start + 45, end: old.end + 45, began: "", ended: "", ..old.clone() }, old: .Some(old.clone()), ..held })
             "change the length" => Option.Some(Change { event: Event { end: old.end + 45, began: "", ended: "", ..old.clone() }, old: .Some(old.clone()), ..held })
             "change only the start" => Option.Some(Change { event: Event { start: old.start + 15, began: "", ..old.clone() }, old: .Some(old.clone()), ..held })
-            "edit the title, the place and the notes" => Draft { title: "Test four", place: "Room 5", notes: "c < d & e", ..form }.edits()
+            "edit the title, the place and the notes" => Draft { title: "Test four", place: "Room 5", notes: "c < d & e\nsecond line", ..form }.edits()
             _ => Draft { whole: true, days: 2, ..form }.edits()
         }
         let change = next ?? return tell(name, false)
         save_change(mut s, change.clone())
         let done = trial_change(client, mut s, mut token)
         let changed = request(.Get, job, value, "", "")?
-        let right = changed is .Ok { item: now, simple: known } && absolute(now, known) is .Some(event) && event.simple && same_event(event, change.event)
+        let right = changed is .Ok { item: now, simple: known } && absolute(now, known) is .Some(event) && event.simple && !event.formatted && same_event(event, change.event)
         good = tell("the app: ${name}", done is .Saved { .. } && right) && good
         undo_change(mut s)
         let undone = trial_change(client, mut s, mut token)
