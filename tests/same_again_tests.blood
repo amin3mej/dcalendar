@@ -313,3 +313,15 @@ test "a date that was moved in the block and deleted in the event is not put bac
         } }
     }
 }
+
+test "a date that was deleted before the event became whole days is not missing in the block" {
+    provide { std.sys.Host } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.calendars(WORK_AND_HOME)
+            Fake.add(AT_HOME, r#"{"id":"lunch","status":"confirmed","summary":"Trip","eventType":"default","organizer":{"self":true},"creator":{"email":"me@example.com"},"start":{"date":"2027-01-04"},"end":{"date":"2027-01-05"},"recurrence":["RRULE:FREQ=WEEKLY;COUNT=4"]}"#)
+            Fake.add(AT_HOME, r#"{"id":"lunch_20270111T120000Z","recurringEventId":"lunch","status":"cancelled","originalStartTime":{"dateTime":"2027-01-11T13:00:00+01:00","timeZone":"Europe/Amsterdam"}}"#)
+            let got = same_now()
+            std.test.assert_eq("said ${got}, event ${times_of(AT_HOME, "lunch")}, block ${times_of(ME, "block")}, ${Fake.shows("block")}", both_same(), true)
+        } }
+    }
+}

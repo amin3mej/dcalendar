@@ -32,6 +32,8 @@ pub fn same_again_steps(a: TestAccount, here: str, there: str, seed: str) -> boo
         ("after a date was moved in both and then deleted in the event", "twice", "${ends[5]}", "{\"start\":{\"dateTime\":\"${utc_text(day + 5, 7)}\"},\"end\":{\"dateTime\":\"${utc_text(day + 5, 9)}\"}}")
         ("after a new end", here.clone(), id.clone(), r#"{"recurrence":["RRULE:FREQ=DAILY;COUNT=6"]}"#)
         ("after a new time", here.clone(), id.clone(), "{${times.replace("T18:", "T20:").replace("T19:", "T21:")}}")
+        ("after it became whole days", here.clone(), id.clone(), "{\"start\":{\"date\":\"${day_text(day)}\",\"dateTime\":null,\"timeZone\":null},\"end\":{\"date\":\"${day_text(day + 1)}\",\"dateTime\":null,\"timeZone\":null}}")
+        ("after it got a time again", here.clone(), id.clone(), "{${times.replace("\"dateTime\"", "\"date\":null,\"dateTime\"")}}")
         ("after a delete", here.clone(), id.clone(), r#"{"status":"cancelled"}"#)
         ("after its Undo", here.clone(), id.clone(), r#"{"status":"confirmed"}"#)
     ] {

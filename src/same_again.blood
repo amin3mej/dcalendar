@@ -46,7 +46,7 @@ pub fn shape_of(s: Series) -> Option<Shape> {
     for d in s.dates {
         let at = wall_minutes(d.original_start_time)?
         if d.status == "cancelled" {
-            if !s.item.recurrence.any({ line => line.starts_with("EXDATE") && line.contains(stamp(at, s.item.start.date != "")) }) { gone.push(at) }
+            if (d.original_start_time.date != "") == (s.item.start.date != "") && !s.item.recurrence.any({ line => line.starts_with("EXDATE") && line.contains(stamp(at, s.item.start.date != "")) }) { gone.push(at) }
         } else if !is_regular(s.item, d) { moved.push((ending_of(d.id), d.start.clone(), d.end.clone())) }
     }
     gone.sort()
