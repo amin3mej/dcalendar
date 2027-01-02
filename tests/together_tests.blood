@@ -161,3 +161,27 @@ test "the block takes only the time along, never the reminder or free time of it
         } }
     }
 }
+
+test "the right-click menu blocks time by the same rules as the three dots" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.calendars(WORK_AND_HOME)
+            Fake.add("home-123", TEETH)
+            Fake.add(ME, lunch_series(DAILY))
+            let d = start()
+            defer d.r.close()
+            d.menu_of("Lunch, 13:00–14:00")
+            assert !d.shows("Block time in…")
+            d.type_key(ui.engine.HOST_KEY_ESCAPE)
+            d.menu_of("Dentist, 16:00–17:00")
+            assert d.shows("Move to")
+            d.click("Block time in…")
+            assert d.shows("Block this time in")
+            d.step("Block in My work")
+            std.test.assert_eq("one event", d.shown().filter({ e => e.contains("Dentist") }), ["Dentist 3 16:00–17:00, two bars"])
+            d.click("Close")
+            d.menu_of("Dentist, 16:00–17:00")
+            assert !d.shows("Block time in…") && d.shows("Events that block time can’t move")
+        } }
+    }
+}

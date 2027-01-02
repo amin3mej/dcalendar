@@ -14,6 +14,8 @@ priv struct Extended { @std.Json(rename: "private") own: Ties = Ties {} }
 @derive(std.Json) @std.Json(rename_all: "camelCase")
 priv struct Ties { dcalendar_block: str = "", dcalendar_block_for: str = "" }
 
+pub const BLOCK_IN: str = "Block time in…"
+
 priv const TIE_KEYS: [str; 2] = ["dcalendarBlock", "dcalendarBlockFor"]
 
 pub fn tie_of(item: EventItem) -> Option<Tie> {
