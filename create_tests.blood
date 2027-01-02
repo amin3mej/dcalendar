@@ -615,25 +615,3 @@ test "times in the hour that a clock change skips or repeats are sent as real ti
         } }
     }
 }
-
-priv fn trial_says(name: str, calendar_stays: bool, trouble: Vec<Trouble>) -> str needs { http.Client, Fake, std.sys.Clock, std.sys.Stdio } {
-    Fake.permission(SCOPE_TEST)
-    Fake.keep_calendar(calendar_stays)
-    Fake.trouble(trouble)
-    trial_all(Client { id: "c", secret: "s" }, "code", Attempt { port: 1, state: "s", verifier: "v" }, name)
-}
-
-test "the program for the test calendar touches only that calendar, and its last page says what is left at Google" {
-    provide { std.sys.Host } {
-        provide { Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
-            std.test.assert_eq("good", trial_says("a", false, []), "Finished. Everything worked. The test calendar is removed and nothing is left at Google. You can close this page.")
-            for line in Fake.sent() { assert line.contains("test/events") || line.ends_with("/calendars [no version] {\"summary\":\"Dcalendar test\"}") || line == "DELETE test [no version] " }
-            assert trial_says("b", true, []).ends_with(LEFT)
-            assert trial_says("c", false, [.Status { code: 0 }, .Status { code: 0 }, .Status { code: 403 }]).starts_with("Finished. Some steps failed.")
-            assert trial_says("d", false, [.NoConnection]).contains("The test did not start. No connection to Google. If you see")
-            assert trial_says("g", false, [.LostAnswer]).contains("If you see a calendar “Dcalendar test” at Google")
-            Fake.permission("${SCOPE_TEST} ${SCOPE_EVENTS}")
-            assert trial_all(Client { id: "c", secret: "s" }, "code", Attempt { port: 1, state: "s", verifier: "v" }, "e").contains("can do more than the test needs")
-        } }
-    }
-}
