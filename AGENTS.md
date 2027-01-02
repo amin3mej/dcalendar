@@ -12,7 +12,7 @@ A simple calendar for one person, written in [Blood](https://github.com/anomalyc
 ```sh
 export PATH="$HOME/.blood/bin:$PATH"
 scripts/check          # types, lint, links in the documents, tests, build, and a picture of the real app
-.build/dcalendar       # the sample week; `--sample NAME` shows another screen, the names are in `SCENES` of `look_tests.blood`. Only `create-time` is missing there, because its button is pale on purpose. It follows the Mac; `--headless-render FILE` makes a dark picture, and a light one with `--light`
+.build/dcalendar --sample  # the sample week; `--sample NAME` shows another screen, the names are in `SCENES` of `look_tests.blood`. Only `create-time` is missing there, because its button is pale on purpose. It follows the Mac; `--headless-render FILE` makes a dark picture, and a light one with `--light`
 scripts/check-lock     # proves that a build outside /Applications never asks for the real logins
 scripts/try-google     # tests the real Google with the two saved test accounts, without the steps that send an email. No question and no browser needed
 scripts/try-google with-emails  # every step. Only for the release thread, once before a release
@@ -33,6 +33,7 @@ Tests are in `tests/`: every file that ends with `_tests.blood`. The rest of the
 - `panel.blood`: accounts and calendars at the left, and the line for problems
 - `details.blood`: the panel of one event
 - `empty.blood`: the card of the first start, and the quiet line of a week without events or with every calendar hidden
+- `install.blood`: the card of an app that is not in Applications. Its button copies the app there and opens it, and never replaces another one
 - `loaded.blood`: when a week was last loaded, and the words for it. Everything that says how old events are uses it
 - `people.blood`: the names of guests: asks Google for contacts, and decides which name shows and if it is proven
 - `search.blood`: the search panel, its results and the jump to an event. `search_google.blood` asks Google for matching events
@@ -61,6 +62,7 @@ Tests are in `tests/`: every file that ends with `_tests.blood`. The rest of the
 - `series.blood`: a change to all dates of a repeated event. It first reads, then sends one request that is never computed twice
 - `block.blood`: blocks the time of an event in another calendar: the panel, the pair of events, and one change that the other follows, with one Undo. It never writes into the event, and takes an older link out (`without_link`)
 - `lone_block.blood`: which event a block belongs to. Only the block knows its event, also an invitation. The link back (`Tie.lone`) is made in memory after every load and change, and never goes to Google
+- `notion.blood`: blocks that Notion Calendar made. It knows them by the text in their notes, and shows them as one with the event at the same time. Only a look: the app never changes such a block along
 - `over.blood`: moves an event to a calendar of another account: first a new event there, and only when Google proved it, the old one is deleted. It says before what the new event would lose
 - `repeat.blood`: how an event repeats: the choices and “Until” in the form, the rule for Google, and the words for rules that the app cannot make
 - `create.blood`: the form for a new event, also used to edit one
@@ -72,7 +74,7 @@ Tests are in `tests/`: every file that ends with `_tests.blood`. The rest of the
 - `answers.blood`: how your own answer shows at an event: yes, maybe, not answered or declined
 - `move.blood`: dragging an event to another time or length
 - `google_trial/`, with its steps in `google_trial/steps.blood`: the test program for the real Google. Only its `sign-in` opens the browser, so ask the owner first. `google_trial/guard.blood` stops every request that is not for the tests, and keeps the test logins in a file outside the repository. `google_app_tests.blood` uses the whole app, without a window, in the same program: once with the fake Google, and in `scripts/try-google` with the real one
-- The other files in `google_trial/` are steps of that program: `guests`, `meet`, `block`, `lone_block`, `repeat`, `series`, `following`, `shared` and `move_over`. `guests`, `lone_block`, `shared` and `move_over` use both test accounts: one invites, shares a test calendar or gives an event away, the other answers, changes or gets it. `fake_guest_tests.blood` and `fake_series_tests.blood` make the fake Google treat guests and repeated events as the real one does
+- The other files in `google_trial/` are steps of that program: `guests`, `meet`, `block`, `lone_block`, `repeat`, `series`, `following`, `unknown`, `shared` and `move_over`. `guests`, `lone_block`, `shared` and `move_over` use both test accounts: one invites, shares a test calendar or gives an event away, the other answers, changes or gets it. `fake_guest_tests.blood` and `fake_series_tests.blood` make the fake Google treat guests and repeated events as the real one does
 - `signin.blood`: Google sign-in in the browser. `keychain.blood`: the saved logins
 - `update.blood`: takes a new version, and goes back to the old one when it does not start. The file `attempt` notes a version that did not start, and its disappearance proves that a new one runs. So only the updater itself may delete it: a look by hand looks past it
 - `trial/`: the small program that `scripts/check-update` updates. It has no Keychain code
@@ -112,7 +114,7 @@ Tests are in `tests/`: every file that ends with `_tests.blood`. The rest of the
 - Never switch off a check or a rule to make it pass. Ask the owner.
 - Pictures and commits use sample data only. Never real events, names or accounts, and never a login, a token or the Google client file.
 - No comments of any kind in code: no `//`, `///`, `#`, `<!-- -->` or `shortcut:`. Only a shebang is allowed. This wins over the `ponytail` skill. Known limits go in the list in [docs/plan.md](docs/plan.md).
-- Only `/Applications/Dcalendar.app` uses the owner's calendars and logins. `scripts/try-google` uses only the two test accounts. Every other build shows the sample week or the fakes of the tests, whatever options it gets.
+- Only `/Applications/Dcalendar.app` uses the owner's calendars and logins. `scripts/try-google` uses only the two test accounts. Every other build shows the sample week, the fakes of the tests, or only the card that says to move it to Applications, whatever options it gets.
 - A change in how the app talks to Google runs `scripts/try-google` before the merge. Write only "passed" and the commit in the pull request. Every step in it runs on the fake too.
 - Agents run `scripts/try-google` without emails, because Google refuses invitations after too many of them. Only the release thread runs `scripts/try-google with-emails`, once before a release. A new step that invites a guest, or writes to an event with guests, goes with the steps with emails in `trial_run` and into the list `LEFT_OUT`.
 - A change in `update.blood`, `trial/`, `scripts/stage`, `scripts/app` or `scripts/release` runs `scripts/check-update` and `scripts/check-release` before the merge. GitHub cannot run them, because they need the signing certificate.

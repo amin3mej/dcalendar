@@ -79,8 +79,7 @@ priv fn menu_rows(s: State, m: EventMenu) -> Vec<Vec<(Deed, str, str)>> {
     let top: Vec<(Deed, str, str)> = [(.Open, "Open", "↩")]
     if mine { top.push((.Edit, "Edit", "E")) }
     if h.event.link != "" && !h.event.declined() && !h.event.past(s.minute()) { top.push((.Join, "Join call", if next_call(s) is .Some(e) && e.id == m.key && e.id == s.call { JOIN_KEY } else { "" })) }
-    let middle: Vec<(Deed, str, str)> = [(.Copy, "Copy", "⌘C")]
-    if mine { middle.push((.Duplicate, "Duplicate", "⌘D")) }
+    let middle: Vec<(Deed, str, str)> = [(.Copy, "Copy", "⌘C"), (.Duplicate, "Duplicate", "⌘D")]
     let told = stays(s, h)
     let other: Vec<(Deed, str, str)> = []
     if told != "" { other.push((.Told, told, "")) } else if mine && own_event(s, m.key, monday) && (homes_of(s, h).any({ c => c.id != h.calendar }) || other_homes(s, h.email).len() > 0) { other.push((.Move, "Move to", "")) }
@@ -92,6 +91,15 @@ priv fn menu_rows(s: State, m: EventMenu) -> Vec<Vec<(Deed, str, str)>> {
     out
 }
 
+pub fn left_out(e: Event, new: Event) -> str {
+    let call = (e.link != "" || e.call != "") && new.call == "" && !(e.link != "" && "${new.place} ${new.raw} ${new.notes}".contains(e.link))
+    let out: Vec<str> = []
+    for (there, name) in [(others(e.guests).len() > 0 && new.guests.len() == 0, "the guests"), (e.room, "the room"), (call, "the call"), (e.files, "the attachments"), (e.label != "", "the label"), (e.series != "" && new.repeat.often is .Never, "the repeat")] { if there { out.push(name.clone()) } }
+    if out.len() == 0 { return "" }
+    let last = out.pop() ?? ""
+    if out.len() == 0 { "Without ${last}." } else { "Without ${std.text.join(out, ", ")} and ${last}." }
+}
+
 priv fn copy_of(mut s: State, c: Copied, day: i64, start: i64) -> Draft {
     let e = c.event
     let long = e.end - e.start
@@ -100,7 +108,7 @@ priv fn copy_of(mut s: State, c: Copied, day: i64, start: i64) -> Draft {
     let can = s.accounts.any({ a => a.login.email == c.email && a.calendars.any({ k => k.id == c.calendar && k.shown && k.writable }) })
     let (email, calendar) = if can { (c.email.clone(), c.calendar.clone()) } else { usual_calendar(s) ?? ("", "") }
     Draft {
-        id: new_draft_id(mut s), day, start: from, end: to, email, calendar, title: if e.untitled { "" } else { e.title.clone() }, place: place.clone(), notes: e.notes.clone(), visibility: e.visibility.clone(), transparency: e.transparency.clone(), alerts: if e.default_alerts || (e.whole && e.alerts.len() == 0 && e.mails.len() == 0) { .None } else { .Some(e.alerts.clone()) }, mails: e.mails.clone()
+        copy: .Some(e.clone()), id: new_draft_id(mut s), day, start: from, end: to, email, calendar, title: if e.untitled { "" } else { e.title.clone() }, place: place.clone(), notes: e.notes.clone(), visibility: e.visibility.clone(), transparency: e.transparency.clone(), alerts: if e.default_alerts || (e.whole && e.alerts.len() == 0 && e.mails.len() == 0) { .None } else { .Some(e.alerts.clone()) }, mails: e.mails.clone()
         whole: e.whole, days: if e.whole { std.num.max(long / 1440, 1) } else { 1 }, nights: nights(from, to), from: clock(from, s.half()), to: clock(to, s.half()), half: s.half(), sure: (from, to), more: place != "" || e.notes != "", real: (from, to)
     }
 }
@@ -135,6 +143,18 @@ pub fn do_with(mut s: State, act: Deed, m: EventMenu, mut cmds: ui.Cmds<Msg>) {
         .New => if s.edit.question is .Some(_) { s.edit.refuse() } else if s.view is .Month { edit_step(mut s, .Day(m.on), .None, mut cmds) } else if begin(mut s, m.on, m.minute, std.num.min(m.minute + s.choices.length, 1440), false) { show_draft(mut s, .None) }
         .Paste => if s.copied is .Some(c) { make_copy(mut s, c, m.on, if s.view is .Month { c.event.start } else { m.minute }) }
     }
+}
+
+pub fn delete_open(mut s: State, d: Details) {
+    let monday = d.monday(s)
+    if !s.edit.refuses() && changeable(s, d.id, monday) is .Some(_) { delete_event(mut s, d.id, monday); return }
+    s.details = .Some(d.clone())
+    if s.edit.taken() { return }
+    let .Some(h) = home_of(s, d.id, monday) else { return }
+    let cannot = "can’t be deleted here."
+    if s.edit.said is .Some(said) && !(said.offer is .Nothing) && !said.text.contains(cannot) { return }
+    let why = if h.event.tie is .Some(t) && !t.blocks && partner(s, h.event.id, t) is .Some(p) { "It blocks time for “${short(p.event.title, 40)}” in “${short(calendar_name(s, p.calendar), 24)}”." } else { why_locked(s, d) }
+    s.edit.say("“${short(h.event.title, 40)}” ${cannot} ${if why == "" { "Try again in a moment." } else { why }}", .Warning)
 }
 
 priv fn place_of(s: State, m: EventMenu, which: Deed) -> i64 {
@@ -190,19 +210,21 @@ pub fn asks_empty(on: i64, mut v: ui.View<Msg>) {
 
 pub fn menu_open(s: State) -> bool { s.event_menu is .Some(m) && menu_rows(s, m).len() > 0 }
 
+priv fn writes_note(s: State, d: Details) -> bool { invite_of(s, d) is .Some(i) && i.typing is .Some(_) }
+
 pub fn menu_keys(s: State, mut v: ui.View<Msg>) {
     let command = ui.Mods { cmd: true }
     if menu_open(s) { return }
-    if s.copied is .Some(_) && s.free() && s.view is .Week { v.key(ui.KeyIn.Char { ch: 'v' }, command, .Paste) }
+    if s.copied is .Some(_) && s.uncovered() && s.view is .Week && !(s.details is .Some(d) && (d.id == DRAFT || writes_note(s, d))) { v.key(ui.KeyIn.Char { ch: 'v' }, command, .Paste) }
     let .Some(d) = s.details else { return }
     if d.id == DRAFT { return }
     v.key(ui.KeyIn.Char { ch: 'c' }, command, .With(.Copy))
     v.key(ui.KeyIn.Char { ch: 'z' }, command, if s.removed.len() > 0 { .Undo } else { .Edit(.Undo) })
+    if !writes_note(s, d) { v.key(ui.KeyIn.Char { ch: 'd' }, command, .With(.Duplicate)) }
+    if d.block is .None { for key in [ui.KeyIn.Backspace, ui.KeyIn.Delete] { v.key(key, ui.Mods {}, .With(.Delete)) } }
     if changeable(s, d.id, d.monday(s)) is .None { return }
-    v.key(ui.KeyIn.Char { ch: 'd' }, command, .With(.Duplicate))
     v.key(ui.KeyIn.Char { ch: 'e' }, ui.Mods {}, .With(.Edit))
     v.key(ui.KeyIn.Char { ch: 'E' }, ui.Mods {}, .With(.Edit))
-    for key in [ui.KeyIn.Backspace, ui.KeyIn.Delete] { v.key(key, ui.Mods {}, .With(.Delete)) }
 }
 
 pub fn event_menu(s: State, mut v: ui.View<Msg>) {

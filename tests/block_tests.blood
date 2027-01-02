@@ -189,7 +189,9 @@ test "a hidden private calendar leaves a Busy event that can only change with it
             d.settle()
             std.test.assert_eq("only Busy", d.shown(), ["Busy 3 16:00–17:00"])
             d.click("Busy, 16:00–17:00")
-            assert d.shows("Blocked by an event in") && !d.shows("Edit") && !d.shows("More")
+            assert d.shows("Blocked by an event in") && !d.shows("Edit")
+            d.click("More")
+            assert d.shows("Duplicate") && !d.shows("Delete")
         } }
     }
 }

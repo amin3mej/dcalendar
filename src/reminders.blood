@@ -35,9 +35,18 @@ priv fn local(at: i64) -> (i64, i64) needs { std.sys.Clock } {
     (std.time.days_from_civil(d.date), d.time.hour.to_i64() * 60 + d.time.minute.to_i64())
 }
 
+priv fn soon_weeks(s: State) -> Vec<i64> {
+    let out: Vec<i64> = []
+    for a in s.accounts { for monday in a.soon.keys() { if monday >= s.this_week() && !out.contains(monday) { out.push(monday) } } }
+    out
+}
+
 pub fn coming(s: State, now_s: i64) -> Vec<Coming> needs { std.sys.Clock } {
     let out: Vec<Coming> = []
     let places: Map<str, u64> = Map.new()
+    let blocks: Map<str, str> = Map.new()
+    let stand_ins: Vec<u64> = []
+    for monday in soon_weeks(s) { for p in notion_pairs(s, monday, true) { blocks.insert(p.block.key.clone(), if p.event.event.uid == "" { p.event.event.id.clone() } else { p.event.event.uid.clone() }) } }
     let patient = s.waits_for_google(now_s)
     for a in s.accounts {
         for monday in a.soon.keys() {
@@ -49,8 +58,9 @@ pub fn coming(s: State, now_s: i64) -> Vec<Coming> needs { std.sys.Clock } {
                 let first = monday + e.day
                 let days = std.num.max((e.end - e.start) / 1440, 1)
                 let (at, until) = if e.whole { (seconds(first, 0) / 60, seconds(first + days, 0) / 60) } else if e.at == 0 { (seconds(first, e.start) / 60, seconds(first, e.end) / 60) } else { (e.at, std.num.max(e.until, e.at)) }
-                let id = "${if e.uid == "" { e.id } else { e.uid }} ${if e.whole { first } else { at }}"
                 let event = event_key(a, c, e)
+                let blocked = blocks.lookup(event)
+                let id = "${blocked ?? (if e.uid == "" { e.id } else { e.uid })} ${if e.whole { first } else { at }}"
                 let due = latest_due(at, now_s / 60, if !e.default_alerts { e.alerts } else if e.whole { [] } else { c.alerts })
                 let midnight: i64 = 0
                 let (day, start) = if e.whole { (first, midnight) } else { local(at) }
@@ -60,12 +70,19 @@ pub fn coming(s: State, now_s: i64) -> Vec<Coming> needs { std.sys.Clock } {
                     title: e.title.clone(), place: e.place.clone(), link: e.link.clone(), color: e.color ?? c.color, due, fresh: is_fresh(a, now_s) || !patient
                 }
                 if places.lookup(one.id) is .Some(k) {
+                    if blocked is .None && stand_ins.contains(k) {
+                        let due = if out[k].due is .Some(had) && !(one.due is .Some(d) && d >= had) { Option<i64>.Some(had) } else { one.due }
+                        out[k] = Coming { due, fresh: one.fresh || out[k].fresh, ..one }
+                        stand_ins.retain({ i => i != k })
+                        continue
+                    }
                     if due is .Some(d) && !(out[k].due is .Some(had) && had >= d) { out[k].due = due }
                     if one.fresh { out[k].fresh = true }
                     if out[k].link == "" && one.link != "" { out[k] = Coming { due: out[k].due, fresh: out[k].fresh, ..one } }
                     continue
                 }
                 places.insert(one.id.clone(), out.len())
+                if blocked is .Some(_) { stand_ins.push(out.len()) }
                 out.push(move one)
             }
         }

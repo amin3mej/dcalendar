@@ -7,7 +7,9 @@ priv const NUMBERS: u64 = 9
 pub const JOIN_KEY: str = "⌘J"
 priv const ONCE_NS: u64 = 2_000_000_000
 
-pub fn State.free(s: State) -> bool { s.details is .None && s.search is .None && !s.settings && s.edit.draft is .None && s.whats_new is .None && !menu_open(s) }
+pub fn State.free(s: State) -> bool { s.details is .None && s.uncovered() }
+
+pub fn State.uncovered(s: State) -> bool { s.search is .None && !s.settings && s.edit.draft is .None && s.whats_new is .None && !menu_open(s) }
 
 pub fn State.shows_keys(s: State) -> bool { s.command && s.free() }
 

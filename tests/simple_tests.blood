@@ -2,29 +2,32 @@ namespace dcalendar
 
 priv fn with(more: str) -> str { GYM.replace("\"eventType\":\"default\"", "\"eventType\":\"default\",${more}") }
 
-test "only an event of which the app knows every field can be changed" {
+test "an event that Google locks, or that is not a normal one of yours, cannot be changed" {
     provide { std.sys.Host, ui.WindowHost } {
         provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
             let d = start()
             defer d.r.close()
             let odd = [
                 with(r#""recurrence":["RRULE:FREQ=WEEKLY"]"#),
-                with(r#""attendeesOmitted":true"#), with(r#""attachments":[{"title":"plan"}]"#), with(r#""locked":false"#), with(r#""somethingNew":1"#)
-                GYM.replace("\"default\"", "\"focusTime\""), GYM.replace("\"eventType\":\"default\",", ""), GYM.replace("confirmed", "tentative"), GYM.replace("\"status\":\"confirmed\",", "")
+                with(r#""attendeesOmitted":true"#), with(r#""locked":true"#)
+                GYM.replace("\"default\"", "\"somethingNew\""), GYM.replace("\"eventType\":\"default\",", ""), GYM.replace("\"status\":\"confirmed\",", "")
                 GYM.replace("{\"self\":true}", "{\"self\":false}"), GYM.replace("\"creator\":{\"email\":\"me@example.com\"}", "\"creator\":{}")
             ]
             for i in 0..odd.len() {
                 Fake.add(ME, odd[i])
                 d.load()
                 d.click("Gym, 18:00–19:00")
-                std.test.assert_eq(odd[i], d.shows("Close") && !d.shows("More"), true)
+                std.test.assert_eq(odd[i], d.shows("Close") && !d.shows("Edit"), true)
+                d.click("More")
+                std.test.assert_eq("no Delete: ${odd[i]}", d.shows("Duplicate") && !d.shows("Delete"), true)
                 d.type_key(ui.engine.HOST_KEY_ESCAPE)
                 Fake.forget("gym")
             }
             Fake.add(ME, GYM)
             d.load()
             d.click("Gym, 18:00–19:00")
-            assert d.shows("More")
+            d.click("More")
+            assert d.shows("Edit") && d.shows("Delete")
         } }
     }
 }

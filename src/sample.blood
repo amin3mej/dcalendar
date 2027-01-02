@@ -107,7 +107,7 @@ pub fn scene(name: str) -> State fails { NoScreen } {
             return s
         }
         "create-guests" | "create-names" | "edit-guests" | "edit-guests-changed" | "question-guests" | "question-guests-delete" | "question-guests-repeated" => { party(mut s, name); return s }
-        "block" | "block-calendars" | "blocked" | "blocked-alone" | "blocked-apart" => { blocking(mut s, name); return s }
+        "block" | "block-calendars" | "blocked" | "blocked-alone" | "blocked-apart" | "blocked-notion" => { blocking(mut s, name); return s }
         "create-repeat" | "create-until" | "create-ends" | "edit-repeat" | "edit-repeat-own" | "question-repeat" => { repeated(mut s, name); return s }
         "create-meet" | "edit-meet" | "edit-meet-gone" | "details-no-call" => { calls(mut s, name); return s }
         "details-guests" => { strangers(mut s); return s }
@@ -159,6 +159,7 @@ pub fn scene(name: str) -> State fails { NoScreen } {
         }
         "settings-refused" | "settings-reminders" => { if name == "settings-refused" { s.back.allowed = DENIED; s.back.login = 2 }; s.settings = true; s.turned = .Reminders; return s }
         "details" => { s.details = .Some(Details { id: id_of(s, "Product sync"), day: 2 }); return s }
+        "details-more" => { s.details = .Some(Details { id: id_of(s, "Product sync"), day: 2, menu: true }); s.edit.say("Created “Product sync”. Without the guests, the room, the call, the attachments and the repeat."); return s }
         "busy" | "details-long" | "details-all-day" | "panel" | "keys-panel" | "start" | "waiting" | "offline" | "unloaded" | "signed-out" | "settings" | "settings-removed" | "settings-empty" | "settings-many" | "settings-copied" | "settings-nameless" | "unreadable" | "update" | "update-failed" => ()
         "" | "week" => return s
         _ => fail NoScreen { name: name.clone() }
@@ -252,7 +253,14 @@ priv fn party(mut s: State, name: str) {
             id: "sample", day: s.first() + 3, start: 960, end: 1020, from: "16:00", to: "17:00", real: (960, 1020), sure: (960, 1020), email: "sample@example.com", calendar: "work", title: "Prototype review", more: true
             place: "Studio, 2nd floor", guests: if name == "create-guests" { all.to_vec() } else { [] }, typed: if name == "create-names" { "ma" } else { "" }
         })
-        if name == "create-names" { s.accounts[0].names.insert("marco@example.net", Known { name: "Marco Rossi", source: .Own }); s.accounts[0].names.insert("emma.martens@example.org", Known { name: "Emma Martens", source: .Other }) }
+        if name == "create-names" {
+            s.accounts[0].names.insert("marco@example.net", Known { name: "Marco Rossi", source: .Own })
+            s.accounts[0].names.insert("emma.martens@example.org", Known { name: "Emma Martens", source: .Other })
+            let b = Account { id: 2, login: Login { email: "second@example.com", refresh: "" }, calendars: [Calendar { id: "club", name: "Running club", color: 0xF6BF26, writable: true }] }
+            b.weeks.insert(s.first(), [])
+            for (who, full) in [("malik", "Malik Jansen"), ("lena.maas", "Lena Maas")] { b.names.insert("${who}@example.net", Known { name: full.clone(), source: .Own }) }
+            s.accounts.push(move b)
+        }
         show_draft(mut s, .None)
         return
     }
@@ -301,6 +309,7 @@ priv fn blocking(mut s: State, name: str) {
         events.push(Event { day, start, end, title: title.clone(), place: place.clone(), cal: 1, id: id.clone(), simple: true, creator: "sample@example.com", tie: if tied { Option.Some(Tie { blocks: true, calendar: "work", id: "b${id}" }) } else { Option<Tie>.None } })
         if tied { let later = if name == "blocked-apart" && title == "Dentist" { 60i64 } else { 0 }; events.push(Event { day, start: start + later, end: end + later, title: "Busy", cal: 0, id: "b${id}", simple: true, creator: "sample@example.com", tie: .Some(Tie { blocks: false, id }) }) }
     }
+    if name == "blocked-notion" { for i in 0..events.len() { if events[i].tie is .Some(t) { events[i] = Event { tie: .None, raw: if t.blocks { "" } else { "Event blocked with Notion Calendar" }, notes: if t.blocks { "" } else { "Event blocked with Notion Calendar" }, ..events[i].clone() } } } }
     s.accounts[0].weeks.insert(s.first(), events)
     if name == "blocked-alone" { s.accounts[0].calendars[1].shown = false }
     let d = Details { id: id_of(s, if name == "blocked-alone" { "Busy" } else { "Dentist" }), day: 3 }

@@ -73,27 +73,27 @@ asks() {
     : > "$log"; : > "$work/$name/said"
     open -gn --stderr "$work/$name/said" --env HOME="$work/$name" --env DYLD_INSERT_LIBRARIES="$work/fake.dylib" --env FAKE_LOG="$log" ${fake:+--env "$fake"} "$work/$name/$start" "$@"
     n=0
-    until grep -q '^asked' "$log" || grep -q 'shows sample data' "$work/$name/said"; do
+    until grep -q '^asked' "$log" || grep -q 'is not in Applications' "$work/$name/said"; do
         n=$((n + 1)); [ $n -lt 100 ] || { echo "$name: FAILED, no result after 20 seconds" >&2; exit 1; }
         sleep 0.2
     done
     sleep 3
     grep -q "^kernel $work/$name/.*$program$" "$log" || { echo "$name: FAILED, the fake library did not see this start" >&2; exit 1; }
-    got=sample
+    got=outside
     ! grep -q '^asked' "$log" || got=$(sed -n 's/^asked //p' "$log" | sort -u)
-    if [ "$got" = sample ]; then grep -q 'shows sample data' "$work/$name/said"; fi
+    if [ "$got" = outside ]; then grep -q 'is not in Applications' "$work/$name/said"; fi
     [ "$got" = "$want" ] || { echo "$name: FAILED, got '$got' instead of '$want'" >&2; exit 1; }
     echo "$name: $got"
 }
 real="/Applications/Dcalendar.app/$program"
 jobs=
 asks installed sample-logins "FAKE_KERNEL_PATH=$real" Dcalendar.app & jobs="$jobs $!"
-asks elsewhere sample "" Dcalendar.app & jobs="$jobs $!"
-asks through-a-link sample "" link.app & jobs="$jobs $!"
-asks switched-link sample "FAKE_NAME=$real" Dcalendar.app & jobs="$jobs $!"
-asks no-kernel-answer sample FAKE_KERNEL_PATH=fails Dcalendar.app & jobs="$jobs $!"
-asks random-path sample "" AppTranslocation/7F3A/d/Applications/Dcalendar.app & jobs="$jobs $!"
-asks with-options sample "" Dcalendar.app --args --live --update-check /Applications/Dcalendar.app & jobs="$jobs $!"
+asks elsewhere outside "" Dcalendar.app & jobs="$jobs $!"
+asks through-a-link outside "" link.app & jobs="$jobs $!"
+asks switched-link outside "FAKE_NAME=$real" Dcalendar.app & jobs="$jobs $!"
+asks no-kernel-answer outside FAKE_KERNEL_PATH=fails Dcalendar.app & jobs="$jobs $!"
+asks random-path outside "" AppTranslocation/7F3A/d/Applications/Dcalendar.app & jobs="$jobs $!"
+asks with-options outside "" Dcalendar.app --args --live --update-check /Applications/Dcalendar.app & jobs="$jobs $!"
 failed=0
 for job in $jobs; do wait "$job" || failed=1; done
 exit $failed
