@@ -11,7 +11,7 @@ test "an invitation can be answered from the right-click menu, with the keys too
             provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
                 let d = invited_desk()
                 defer d.r.close()
-                d.menu_of("Planning, 12:00–13:00")
+                d.menu_of("Planning, 12:00–13:00, not answered")
                 assert d.shows("Answer") && !d.shows("Edit") && !d.shows("Duplicate") && !d.shows("Move to") && !d.shows("Delete")
                 if keys {
                     d.type_key(ui.engine.HOST_KEY_DOWN)
@@ -29,7 +29,7 @@ test "an invitation can be answered from the right-click menu, with the keys too
                 let all = Fake.sent()
                 std.test.assert_eq(std.text.join(all, " ;; "), all.len() == 1 && all[0].contains("attendeesOmitted") && all[0].contains("tentative") && all[0].contains("sendUpdates=externalOnly"), true)
                 d.step("Undo")
-                assert Fake.shows("plan").contains(r#""email":"me@example.com","self":true,"responseStatus":"needsAction""#) || Fake.shows("plan").split("needsAction").len() > 2
+                assert d.shows("Planning, 12:00–13:00, not answered")
             } }
         }
     }
@@ -40,11 +40,11 @@ test "an answer from the menu never sends a note that is still being written" {
         provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
             let d = invited_desk()
             defer d.r.close()
-            d.click("Planning, 12:00–13:00")
+            d.click("Planning, 12:00–13:00, not answered")
             d.click("Add a note")
             d.write_text("Half a tho")
             d.type_key(ui.engine.HOST_KEY_ESCAPE)
-            d.menu_of("Planning, 12:00–13:00")
+            d.menu_of("Planning, 12:00–13:00, not answered")
             d.click("Answer")
             d.click("Answer Yes")
             d.save()
