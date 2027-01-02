@@ -354,7 +354,7 @@ priv fn input(key: str, label: str, value: str, w: ui.Sizing, mut v: ui.View<Msg
 }
 
 priv fn Draft.bad_time(d: Draft) -> str {
-    if d.whole { "" } else if minute_from(d.from) is .None || minute_from(d.to) is .None { "Write the time like ${clock(990, d.half)}." } else if d.end <= d.start { "The event has to end after it starts." } else { "" }
+    if d.whole || !(limit(d) is .Free) { "" } else if minute_from(d.from) is .None || minute_from(d.to) is .None { "Write the time like ${clock(990, d.half)}." } else if d.end <= d.start { "The event has to end after it starts." } else { "" }
 }
 
 priv fn option_row(ix: u64, name: str, color: Option<u32>, chosen: bool, move msg: Msg, mut v: ui.View<Msg>, note: str = "") {
