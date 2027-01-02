@@ -54,6 +54,7 @@ pub fn scene(name: str) -> State {
     if month_scene(name) is .Some(month) { return month.clone() }
     if empty_scene(name) is .Some(empty) { return empty.clone() }
     if search_scene(name) is .Some(found) { return found.clone() }
+    if choice_scene(name) is .Some(chosen) { return chosen.clone() }
     if news_scene(name) is .Some(news) { return news.clone() }
     let s = sample()
     match name {
@@ -111,18 +112,18 @@ pub fn scene(name: str) -> State {
             b.weeks.insert(first, [])
             b.nameless = name == "settings-nameless"
             if name == "settings-copied" { s.sample = false; s.sign_in = .Waiting; s.way = .Copied }
-            if name == "settings-removed" { s.sample = false; s.removed.push((1, move b)); return s }
+            if name == "settings-removed" { s.sample = false; s.turned = .Account { email: b.login.email.clone() }; s.removed.push((1, move b)); return s }
             s.accounts.push(move b)
         }
         "details-long" => s.details = .Some(Details { id: id_of(s, "Citron"), day: 6 })
         "details-all-day" => s.details = .Some(Details { id: id_of(s, "Conference in Berlin"), day: 0 })
-        "settings-empty" => { s.sample = false; s.accounts.clear(); s.settings = true }
+        "settings-empty" => { s.sample = false; s.accounts.clear(); s.settings = true; s.turned = .Add }
         "settings-many" => {
             s.sample = false
             s.settings = true
             for i in 2..7u64 {
                 let a = Account { id: i, login: Login { email: "a.very.long.address.for.account.number.${i}@department.example.com", refresh: "" } }
-                for j in 0..8u64 { a.calendars.push(Calendar { id: "${j}", name: "Calendar ${j} with a name that is much too long for one line in the settings", color: PLAIN }) }
+                for j in 0..16u64 { a.calendars.push(Calendar { id: "${j}", name: "Calendar ${j} with a name that is much too long for one line in the settings", color: PLAIN }) }
                 a.weeks.insert(first, [])
                 s.accounts.push(move a)
             }

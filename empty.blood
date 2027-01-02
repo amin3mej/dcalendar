@@ -15,7 +15,7 @@ priv fn next_event(s: State) -> Option<Event> {
     while is_whole(s, monday) {
         let next: Option<Event> = .None
         for e in visible_in(s, monday) {
-            if (monday + e.day) * 1440 + e.start < s.minute() { continue }
+            if e.declined || (monday + e.day) * 1440 + e.start < s.minute() { continue }
             if next is .Some(n) && (n.day - monday) * 1440 + n.start <= e.day * 1440 + e.start { continue }
             next = .Some(Event { day: monday + e.day, ..e.clone() })
         }

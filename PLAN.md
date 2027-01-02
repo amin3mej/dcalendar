@@ -1,7 +1,7 @@
 # Plan
 
 ## Where we are
-The Mac week view works, light or dark as the Mac is, with real Google calendars, from more than one account. The month view and the mini month work too. Settings adds and removes accounts and remembers which calendars you show. Search finds events in every account. Keys work in the week and in the month, and holding Command shows them. You can create, move, edit and delete simple events, with Undo. Day is drawn but does nothing yet.
+The Mac week view works, light or dark as the Mac is or as the owner chooses, with real Google calendars, from more than one account. The month view and the mini month work too. Settings adds and removes accounts and remembers which calendars you show. Search finds events in every account. Keys work in the week and in the month, and holding Command shows them. You can create, move, edit and delete simple events, with Undo. Day is drawn but does nothing yet.
 
 ## Next
 1. Guests and repeated events, and "Repeats" and the reminder in the details. Until then these events are read-only.
@@ -49,6 +49,7 @@ The Mac week view works, light or dark as the Mac is, with real Google calendars
 - Single letters do not work as keys with a keyboard layout without these letters. Add the other letters in `shortcuts.blood` if that gets in the way.
 - Only the first nine calendars, in the order of the panel, have a key.
 - A key that is held down repeats, because Blood does not tell the app about it. Only Command-J waits: two seconds without a press for the same call.
+- When macOS does not save `settings.json`, a choice works until the app quits and nobody is told. Say so in the line at the bottom if it ever happens.
 - Undo after removing an account ends at the next action. Give it more time if that is too short.
 - If the Mac turns off between the swap to a new version and its first window, and that version is broken too, an agent has to put the old one back. It is in `~/Library/Application Support/Dcalendar/Update/spare`.
 - The old version comes back only when the new one opens no window within 45 seconds. Other faults need a new release.
@@ -60,6 +61,10 @@ The Mac week view works, light or dark as the Mac is, with real Google calendars
 - Versions from GitHub are not notarized by Apple. The app's own updates don't need it. A download with a browser, for a second Mac, does.
 - A later version cannot correct a line about an older one, because the lines are in the git tags.
 - On GitHub, a pull request that changes only documents skips the `app` check, and such a push to `main` starts no check.
+- `scripts/try-google` ends with 0 when every step worked, 1 when one failed, and 3 when it could not run: no connection, Google is down, or the test login ended. Only 1 is a mistake in the app.
+- The logins of the two test accounts are in files that any program of the same Mac user can read. Google ends them after six months without a run. Then they need a new sign-in.
+- The sign-in for a test account refuses every account with events in the last or next year. It cannot know an unused account of the owner, so its page shows the address.
+- When the answer to making a test calendar gets lost, an empty calendar "Dcalendar test" stays in the test account, and the next run makes another one.
 
 ## Google
 - The Google client file is never in the repository. Google forbids it for public code, and nobody needs it to build the app.

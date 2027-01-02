@@ -1,6 +1,6 @@
 namespace dcalendar
 
-priv const SCENES: [str; 58] = [
+priv const SCENES: [str; 69] = [
     "week", "busy", "panel", "settings", "settings-empty", "settings-many", "settings-copied", "settings-nameless", "settings-removed", "start", "waiting", "offline", "unloaded", "unreadable", "signed-out", "mini"
     "details", "details-long", "details-guests", "details-links", "details-all-day", "month", "month-full", "month-details", "month-long", "month-long-offline", "month-panel", "month-part", "month-loading", "month-offline", "month-signed-out"
     "search", "search-month", "search-many", "search-open", "search-none", "search-part", "search-offline",
@@ -8,6 +8,7 @@ priv const SCENES: [str; 58] = [
     "keys", "keys-month", "keys-panel",
     "empty", "empty-alone", "hidden", "start-copied", "start-failed", "offline-week", "signed-out-panel",
     "whats-new", "whats-new-many", "whats-new-one", "whats-new-bar", "whats-new-create", "settings-version", "create-old-login"
+    "declined", "month-declined", "numbers", "month-numbers", "months-none", "months-two", "months-three", "settings-general", "settings-account", "settings-again", "settings-calendars"
 ]
 
 priv fn Desk.turn(mut d: Desk) needs { ui.WindowHost, Look } {
@@ -75,6 +76,24 @@ test "an open window follows the Mac at once and keeps what is open" {
                 std.test.assert_eq("${name} keeps its place in the day", d.grid_top(), top)
             }
             d.r.close()
+        }
+    }
+}
+
+test "a chosen theme holds against the Mac at once, and Auto follows it again" {
+    provide { std.sys.Host, ui.WindowHost, Look } {
+        for mac in [0i32, 1i32] {
+            Look.force(mac)
+            let d = desk(sample(), false)
+            defer d.r.close()
+            for theme in [Theme.Light, Theme.Dark, Theme.Auto] {
+                on(mut d.s, .Choose(Choices { theme, ..d.s.choices }), mut ui.Cmds.new<Msg>())
+                d.turn()
+                d.r.wake_now()
+                d.turn()
+                let light = if theme is .Auto { mac == 1 } else { theme is .Light }
+                std.test.assert_eq("the page with a Mac at ${mac}", d.page(), if light { GRID.light } else { GRID.dark })
+            }
         }
     }
 }
