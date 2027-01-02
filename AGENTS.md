@@ -6,6 +6,7 @@ A simple calendar for one person, written in [Blood](https://github.com/anomalyc
 - [docs/design.md](docs/design.md): how it looks and behaves, with the chosen screens in `design/`. Each rule stands there once, under the part of the app where you see it
 - [docs/done.md](docs/done.md): what must be true before a merge
 - [docs/plan.md](docs/plan.md): what comes next
+- [docs/limits.md](docs/limits.md): known limits. Read only the part that you change
 - [docs/google.md](docs/google.md): what the real Google does. Only for a change in what the app sends to Google
 
 ## Commands
@@ -115,7 +116,7 @@ Tests are in `tests/`: every file that ends with `_tests.blood`. The rest of the
 - A script deletes only what it made itself. Keep the answer of `mktemp` in its own line and check it before `cd` or a `trap`: in `/bin/sh`, `cd ""` stays in the checkout.
 - Never switch off a check or a rule to make it pass. Ask the owner.
 - Pictures and commits use sample data only. Never real events, names or accounts, and never a login, a token or the Google client file.
-- No comments of any kind in code: no `//`, `///`, `#`, `<!-- -->` or `shortcut:`. Only a shebang is allowed. This wins over the `ponytail` skill. Known limits go in the list in [docs/plan.md](docs/plan.md).
+- No comments of any kind in code: no `//`, `///`, `#`, `<!-- -->` or `shortcut:`. Only a shebang is allowed. This wins over the `ponytail` skill. Known limits go in [docs/limits.md](docs/limits.md).
 - Only `/Applications/Dcalendar.app` uses the owner's calendars and logins. `scripts/try-google` uses only the two test accounts. Every other build shows the sample week, the fakes of the tests, or only the card that says to move it to Applications, whatever options it gets.
 - A change in how the app talks to Google runs `scripts/try-google` before the merge. Write only "passed" and the commit in the pull request. Every step in it runs on the fake too.
 - Agents run `scripts/try-google` without emails, because Google refuses invitations after too many of them. Only the release thread runs `scripts/try-google with-emails`, once before a release. A new step that invites a guest, or writes to an event with guests, goes with the steps with emails in `trial_run` and into the list `LEFT_OUT`.

@@ -422,13 +422,13 @@ priv fn Open.says(o: Open, text: str) -> bool { (std.text.from_utf8_slice(o.scen
 
 priv fn Open.waits_for(mut o: Open, c: Lines, text: str) needs { Clipboard, ui.desktop.Host, std.sys.Clock, Safe, std.test.Asserts } {
     let start = std.sys.Clock.now()
-    while !o.says(text) && std.sys.Clock.now() - start < 5_000_000_000 { o.pump(c); std.time.sleep(std.time.millis(10)) }
+    while !o.says(text) && std.sys.Clock.now() - start < PATIENCE_NS { o.pump(c); std.time.sleep(std.time.millis(10)) }
     assert o.says(text)
 }
 
 priv fn Open.opened(mut o: Open, c: Lines) -> str needs { Clipboard, ui.desktop.Host, ui.desktop.MemoryDesktopCtrl, std.sys.Clock, Safe, std.test.Asserts } {
     let start = std.sys.Clock.now()
-    while ui.desktop.MemoryDesktopCtrl.opened_urls().len() == 0 && std.sys.Clock.now() - start < 5_000_000_000 { o.pump(c); std.time.sleep(std.time.millis(10)) }
+    while ui.desktop.MemoryDesktopCtrl.opened_urls().len() == 0 && std.sys.Clock.now() - start < PATIENCE_NS { o.pump(c); std.time.sleep(std.time.millis(10)) }
     let all = ui.desktop.MemoryDesktopCtrl.opened_urls()
     assert all.len() == 1
     all[0].clone()

@@ -108,15 +108,20 @@ pub fn send_many(job: Job, c: Change, token: str) -> Verdict needs { http.Client
         return got
     }
     let series = match rule_back(job, c, token)? { .Ok(m) => m.clone(), .Err(v) => return v.clone() }
+    let left = match rest_back(job, c, series, token) { .Ok(n) => n, .Err(why) => return .Unsure { why } }
+    .Saved { etag: series.item.etag.clone(), left }
+}
+
+priv fn rest_back(job: Job, c: Change, series: Master, token: str) -> Result<u64, str> needs { http.Client, std.sys.Clock } {
     let left: u64 = 0
     for (id, body) in c.run.rest {
         match write_own(Job { id: id.clone(), body: body.clone(), act: .Update, all: .None, ..job.clone() }, series, token) {
             .Done => ()
             .Left => left += 1
-            .Stopped { why } => return .Unsure { why }
+            .Stopped { why } => return .Err(why.clone())
         }
     }
-    .Saved { etag: series.item.etag.clone(), left }
+    .Ok(left)
 }
 
 priv fn same_except(was: std.json.Value, now: std.json.Value, free: str) -> bool { changed_keys(was, now).all({ key => free.contains(" ${key} ") }) }
