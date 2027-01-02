@@ -16,7 +16,7 @@ pub struct Edits {
     now: Option<Change> = .None
     last: Option<Change> = .None
     said: Option<Said> = .None
-    hold: Option<Hold> = .None, unpulled: Option<Draft> = .None, aside: Vec<(Change, i64)> = []
+    hold: Option<Hold> = .None, unpulled: Option<Draft> = .None, page: Option<Sheet> = .None, pages: u64 = 0, window: u64 = 1, aside: Vec<(Change, i64)> = []
     stale: bool = false
     last_email: str = "", last_calendar: str = ""
     seed: str = "", drafts: u64 = 0, now_s: i64 = 0
@@ -306,7 +306,7 @@ pub fn google_answered(mut s: State, move got: Verdict) {
             .Create => "Created ${name}."
             .Delete => "Deleted ${name}."
             .Restore => "${name} is back."
-            .Update => if c.undoes { "${name} is as it was." } else if c.old is .Some(old) && !same_times(old, c.event) && !c.event.whole { "${name} is now on ${short_day(std.time.civil_from_days(c.event.day))}, ${clock(c.event.start)}–${clock(c.event.end)}." } else { "Changed ${name}." }
+            .Update => if c.undoes { "${name} is as it was." } else if c.old is .Some(old) && !same_times(old, c.event) && !c.event.whole { "${name} is now on ${short_day(std.time.civil_from_days(c.event.day))}, ${clock(c.event.start)}–${if c.event.end - c.event.start > 1440 { "${short_day(std.time.civil_from_days(c.event.day + (c.event.end - 1) / 1440))}, " } else { "" }}${clock(c.event.end)}." } else { "Changed ${name}." }
         }
         s.edit.say(words, if next is .Some(_) { .Undo } else { .Nothing })
         s.edit.last = next

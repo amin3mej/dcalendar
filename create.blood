@@ -21,7 +21,7 @@ pub struct Draft {
     Pull { day: i64, kind: ui.DragKind, from: i64, to: i64 }
     Hold { key: str, day: u64, edge: Edge }, Drag { kind: ui.DragKind, days: i64, minutes: i64 }
     Stretch { top: bool, kind: ui.DragKind, by: i64 }
-    Title(str), Place(str), Notes(str), From(str), To(str)
+    Title(str), Place(str), Notes(Written), From(str), To(str)
     Pick { email: str, calendar: str }, Drop(Drop)
 }
 
@@ -129,6 +129,7 @@ priv fn show_draft(mut s: State, before: Option<Details>) {
     let fresh = old.id != DRAFT
     s.details = .Some(Details { id: DRAFT, day: (d.day - s.span().0).to_u64(), anchor: if fresh { Details { id: "", day: 0 }.anchor } else { old.anchor }, content_h: if fresh { 0.0 } else { old.content_h } })
     if fresh || before is .None { s.edit.focus = true }
+    open_page(mut s)
 }
 
 pub fn new_draft_id(mut s: State) -> str {
@@ -149,9 +150,15 @@ priv fn begin(mut s: State, day: i64, start: i64, end: i64, whole: bool) -> bool
     true
 }
 
+priv fn Draft.ends_on(d: Draft, days: i64) -> Draft {
+    let nights = std.num.max(days, 0)
+    let end = d.end - d.nights * 1440 + nights * 1440
+    Draft { nights, end, drop: .None, why: "", real: (d.start, end), ..d.clone() }
+}
+
 pub fn move_draft(mut s: State, day: i64, before: Option<Details>) {
     let .Some(d) = s.edit.draft.clone() else { return }
-    s.edit.draft = .Some(if d.drop is .LastDay { Draft { days: std.num.max(day - d.day + 1, 1), drop: .None, ..d } } else { Draft { day, drop: .None, real: (d.start, d.end), ..d } })
+    s.edit.draft = .Some(if d.drop is .LastDay && !d.whole { d.ends_on(day - d.day) } else if d.drop is .LastDay { Draft { days: std.num.max(day - d.day + 1, 1), drop: .None, ..d } } else { Draft { day, drop: .None, real: (d.start, d.end), ..d } })
     show_draft(mut s, before)
 }
 
@@ -171,8 +178,7 @@ pub fn reopen(mut s: State) {
 priv fn save_draft(mut s: State, d: Draft) -> str {
     if s.edit.now is .Some(_) { return s.edit.blocked() }
     if d.title.trim() == "" && !(d.old is .Some(c) && c.event.untitled) { return "Give the event a title first." }
-    if !d.whole && (minute_from(d.from) is .None || minute_from(d.to) is .None) { return "Write the time like 16:00." }
-    if !d.whole && d.end <= d.start { return "The event has to end after it starts." }
+    if d.bad_time() != "" { return d.bad_time() }
     if !s.accounts.any({ a => a.login.email == d.email }) { return "This account is no longer here. Choose another calendar." }
     s.edit.draft = .None
     if d.old is .Some(_) {
@@ -237,6 +243,7 @@ pub fn edit_step(mut s: State, move step: EditStep, move before: Option<Details>
         .Retry => { s.details = before; try_again(mut s) }
         .Aside => { s.details = before; set_aside(mut s) }
         .Quit => { s.details = before; s.edit.leaving = true }
+        .Notes(w) => { s.details = before; write_notes(mut s, w) }
         .Dots => if before is .Some(d) { s.details = .Some(Details { menu: !d.menu, ..d.clone() }) }
         .Delete => if before is .Some(d) { { let held = s.edit.now is .Some(_); if held { s.details = .Some(d.clone()); s.edit.refuse() } else { delete_event(mut s, d.id, d.monday(s)) } } }
         _ => {
@@ -255,8 +262,7 @@ priv fn Draft.changed(move d: Draft, step: EditStep) -> Draft {
     match step {
         .Title(title) => Draft { title: title.clone(), why: "", ..d }
         .Place(place) => Draft { place: place.clone(), ..d }
-        .Notes(notes) => Draft { notes: notes.clone(), ..d }
-        .More => Draft { more: true, ..d }
+        .More => Draft { more: !d.more, ..d }
         .Whole => Draft { whole: !d.whole, ..d }
         .Drop(drop) => Draft { drop: if d.drop == drop { .None } else { drop }, ..d }
         .Pick { email, calendar } => Draft { email: email.clone(), calendar: calendar.clone(), drop: .None, ..d }
@@ -287,6 +293,10 @@ priv fn input(key: str, label: str, value: str, w: ui.Sizing, mut v: ui.View<Msg
     v.field(key, label, value, ui.FieldSpec { w, h: fixed(26.0), font: .Some(ui.Font.sized(13.5, ui.FACE_REGULAR)), style }, { move t => send(move t) })
 }
 
+priv fn Draft.bad_time(d: Draft) -> str {
+    if d.whole { "" } else if minute_from(d.from) is .None || minute_from(d.to) is .None { "Write the time like 16:30." } else if d.end <= d.start { "The event has to end after it starts." } else { "" }
+}
+
 priv fn option_row(ix: u64, name: str, color: Option<u32>, chosen: bool, move msg: Msg, mut v: ui.View<Msg>) {
     let tap = v.style(ui.Style { radius: 7.0, hover_bg: .Some(rgb(SELECTED)), pressed_bg: .Some(rgb(SELECTED)) })
     let words = v.style(font(13.0, ui.FACE_MEDIUM, TEXT))
@@ -311,6 +321,7 @@ pub fn form(s: State, mut v: ui.View<Msg>) {
     let color = PLAIN
     for (email, c) in all { if email == d.email && c.id == d.calendar { name = c.name.clone(); color = c.color } }
     v.key(.Enter, ui.Mods {}, step(.Save))
+    v.key(.Enter, ui.Mods { cmd: true }, step(.Save))
     v.row("calendar", ui.Box { h: fixed(24.0), align: .Center }) { mut v =>
         v.row("pick", ui.Box { w: .Hug, h: .Fill, align: .Center, gap: 7.0 }) { mut v =>
             if d.old is .None { v.on_click(step(.Drop(.Calendars))) }
@@ -361,6 +372,22 @@ pub fn form(s: State, mut v: ui.View<Msg>) {
             input("to", "End", d.to, fixed(56.0), mut v, { move t => step(.To(t)) })
         }
     }
+    if !d.whole && d.nights > 0 {
+        v.row("until", ui.Box { h: fixed(34.0), align: .End }) { mut v =>
+            v.spacer("g", fixed(30.0), fixed(1.0))
+            v.row("words", ui.Box { w: .Hug, h: fixed(26.0), align: .Center }) { mut v => v.text("t", "Ends", quiet) }
+            v.space()
+            v.row("last", ui.Box { w: .Hug, h: fixed(26.0), align: .Center, gap: 7.0, pad: ui.Insets.xy(9.0, 0.0), style: v.style(chip(mut v)) }) { mut v =>
+                let last = short_day(std.time.civil_from_days(d.day + d.nights))
+                v.on_click(step(.Drop(.LastDay)))
+                v.describe_label("Last day: ${last}")
+                v.text("t", last, words)
+                symbol(mut v, "i", "chevron.down", 12.0, 9.5, TEXT_2)
+            }
+        }
+    }
+    let bad = d.bad_time()
+    if bad != "" { v.col("bad", ui.Box { h: .Hug, pad: ui.Insets { left: 0.0, top: 6.0, right: 0.0, bottom: 0.0 } }) { mut v => v.text("t", bad, v.style(font(13.0, ui.FACE_REGULAR, TEXT))) } }
     if d.drop is .Days | .LastDay { v.col("days", ui.Box { h: .Hug, pad: ui.Insets { left: 0.0, top: 8.0, right: 0.0, bottom: 0.0 } }) { mut v => mini_month(s, 0, mut v) } }
     if d.more {
         v.col("more", ui.Box { h: .Hug, gap: 8.0, pad: ui.Insets { left: 0.0, top: 10.0, right: 0.0, bottom: 0.0 } }) { mut v =>
@@ -371,20 +398,21 @@ pub fn form(s: State, mut v: ui.View<Msg>) {
                 symbol(mut v, "i", if d.whole { "checkmark.square.fill" } else { "square" }, 18.0, 14.0, if d.whole { LINK } else { TEXT_2 })
                 v.text("t", "All day", words)
             }
+            divider("thin", mut v)
             v.row("place", ui.Box { h: fixed(26.0), align: .Center, gap: 12.0 }) { mut v =>
                 symbol(mut v, "i", "mappin", 18.0, 14.0, TEXT_2)
                 input("field", "Place", d.place, .Fill, mut v, { move t => step(.Place(t)) })
             }
-            v.row("notes", ui.Box { h: fixed(26.0), align: .Center, gap: 12.0 }) { mut v =>
-                symbol(mut v, "i", "text.alignleft", 18.0, 14.0, TEXT_2)
-                if d.old is .Some(c) && (c.event.formatted || c.event.notes.contains("\n")) && d.notes == c.event.notes { v.text("same", "These notes can only be changed in Google Calendar.", quiet) }
-                else { input("field", "Notes", d.notes, .Fill, mut v, { move t => step(.Notes(t)) }) }
+            v.row("notes", ui.Box { h: .Hug, gap: 12.0 }) { mut v =>
+                v.row("icon", ui.Box { w: .Hug, h: fixed(27.0), align: .Center }) { mut v => symbol(mut v, "i", "text.alignleft", 18.0, 14.0, TEXT_2) }
+                if d.old is .Some(c) && c.event.formatted && d.notes == c.event.notes { v.text("same", "These notes can only be changed in Google Calendar.", quiet) }
+                else { notes_field(s, mut v) }
             }
         }
     }
     let shifted = !d.whole && d.real != (d.start, d.end)
     if shifted { v.col("shifted", ui.Box { h: .Hug, pad: ui.Insets { left: 0.0, top: 10.0, right: 0.0, bottom: 0.0 } }) { mut v => v.text("t", "The clock changes that night. The event is at ${clock(d.real.0)}–${clock(d.real.1)}.", v.style(font(13.0, ui.FACE_REGULAR, TEXT))) } }
-    if d.why != "" {
+    if d.why != "" && d.why != bad {
         v.col("why", ui.Box { h: .Hug, pad: ui.Insets { left: 0.0, top: 10.0, right: 0.0, bottom: 0.0 } }) { mut v =>
             v.text("t", d.why, v.style(ui.Style { font: ui.Font { line_height: 18.0, ..ui.Font.sized(13.0, ui.FACE_REGULAR) }, color: .Some(rgb(TEXT)) }))
         }
@@ -393,14 +421,12 @@ pub fn form(s: State, mut v: ui.View<Msg>) {
     divider("line", mut v)
     v.spacer("g4", fixed(1.0), fixed(5.0))
     v.row("end", ui.Box { h: fixed(30.0), align: .Center }) { mut v =>
-        if !d.more {
-            v.row("options", ui.Box { w: .Hug, h: .Fill, align: .Center }) { mut v =>
-                v.on_click(step(.More))
-                v.text("t", "More options", blue)
-            }
+        v.row("options", ui.Box { w: .Hug, h: .Fill, align: .Center }) { mut v =>
+            v.on_click(step(.More))
+            v.text("t", if d.more { "Fewer options" } else { "More options" }, blue)
         }
         v.space()
-        let back = v.style(ui.Style { corners: .Capsule, bg: .Some(rgb(ACTION)) })
+        let back = v.style(ui.Style { corners: .Capsule, bg: .Some(rgb(ACTION)), opacity: if bad == "" { 1.0 } else { 0.5 } })
         v.row("create", ui.Box { w: fixed(90.0), h: .Fill, align: .Center, justify: .Center, gap: 7.0, style: back }) { mut v =>
             v.on_click(step(.Save))
             v.describe_label(if d.old is .Some(_) { "Save" } else { "Create" })

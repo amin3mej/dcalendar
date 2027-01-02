@@ -1,0 +1,84 @@
+namespace dcalendar
+
+test "the form says at once when a time cannot be, and Fewer options hides the rest without losing it" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = start()
+            defer d.r.close()
+            d.pull(3, 965, 965)
+            d.write_text("Coffee with Sam")
+            d.replace("End", "25:00")
+            assert d.shows("Write the time like 16:30.")
+            d.click("Create")
+            assert d.s.edit.now is .None && d.all("Write the time like 16:30.").len() == 1
+            d.replace("End", "15:00")
+            d.replace("Start", "16:00")
+            d.replace("End", "17:00")
+            assert !d.shows("Write the time like 16:30.")
+            d.click("More options")
+            assert d.shows("All day") && d.shows("Fewer options")
+            d.replace("Place", "Corner café")
+            d.click("Fewer options")
+            assert !d.shows("All day") && d.shows("More options")
+            d.click("Create")
+            d.save()
+            assert Fake.shows("5eed1").contains("Corner café")
+        } }
+    }
+}
+
+test "an event over two days shows its last day in the form, and can end earlier or later" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, gym("2027-01-05T17:00:00Z", "2027-01-06T18:00:00Z"))
+            let d = start()
+            defer d.r.close()
+            d.click("Gym")
+            d.click("Edit")
+            assert d.shows("Last day: Wed, Jan 6")
+            d.replace("End", "20:00")
+            d.click("Save")
+            d.save()
+            assert d.says("“Gym” is now on Tue, Jan 5, 18:00–Wed, Jan 6, 20:00.")
+            d.click("Gym")
+            d.click("Edit")
+            d.click("Last day: Wed, Jan 6")
+            d.click("January 5, 2027")
+            assert !d.says("Last day") && d.s.edit.draft is .Some(x) && x.end == 1200
+            let _ = Fake.sent()
+            d.click("Save")
+            d.save()
+            sent("ends on the first day", ["PATCH ${AT} [\"v2\"] {\"start\":{\"dateTime\":\"2027-01-05T17:00:00Z\"},\"end\":{\"dateTime\":\"2027-01-05T19:00:00Z\"}}"])
+            assert d.shows("Gym, 18:00–20:00")
+        } }
+    }
+}
+
+test "notes take several lines: Return makes a new line, Command-Return saves, and Edit brings them back" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = start()
+            defer d.r.close()
+            d.pull(3, 965, 965)
+            d.write_text("Coffee with Sam")
+            d.click("More options")
+            d.click("Notes")
+            d.write_text("Show the new flow first.")
+            d.type_key(ui.engine.HOST_KEY_ENTER)
+            d.write_text("Then a < b & c.")
+            assert d.s.edit.now is .None && d.s.edit.draft is .Some(x) && x.notes == "Show the new flow first.\nThen a < b & c."
+            d.post(ui.engine.EV_KEY, 1, ui.engine.HOST_KEY_ENTER.to_i64(), 0)
+            d.settle()
+            d.save()
+            sent("two lines", ["${COFFEE}${body("5eed1", "Coffee with Sam", "2027-01-07T15:00:00Z", "2027-01-07T15:30:00Z", ",\"description\":\"Show the new flow first.\\nThen a &lt; b &amp; c.\"")}"])
+            d.load()
+            d.click("Coffee with Sam, 16:00–16:30")
+            d.click("Edit")
+            d.click("Notes")
+            d.write_text("One more: ")
+            assert d.s.edit.draft is .Some(y) && y.notes.contains("One more: ") && y.notes.contains("Show the new flow first.\nThen a < b & c.".split("\n")[1])
+            d.undo_key()
+            assert d.s.edit.now is .None && d.s.edit.draft is .Some(z) && z.notes == "Show the new flow first.\nThen a < b & c."
+        } }
+    }
+}

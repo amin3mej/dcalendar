@@ -57,7 +57,7 @@ pub fn scene(name: str) -> State {
     if news_scene(name) is .Some(news) { return news.clone() }
     let s = sample()
     match name {
-        "create" | "create-more" | "create-month" | "create-calendars" | "create-days" | "create-failed" | "create-clock" | "create-old-login" => { s.accounts[0].reads_only = name == "create-old-login"; draft_scene(mut s, name); return s }
+        "create" | "create-more" | "create-month" | "create-calendars" | "create-days" | "create-failed" | "create-clock" | "create-old-login" | "create-time" | "create-notes" | "create-notes-long" => { s.accounts[0].reads_only = name == "create-old-login"; draft_scene(mut s, name); return s }
         "edit-month" => if changeable(s, id_of(s, "Dinner with parents"), s.first()) is .Some(c) {
             s.look_at(.Month)
             s.edit.draft = .Some(draft_of(c))
@@ -86,6 +86,11 @@ pub fn scene(name: str) -> State {
         "keys" => { s.command = true; return s }
         "details-guests" => { strangers(mut s); return s }
         "update-newest" => { s.sample = false; s.version = "0.6.0"; s.checked_ns = 1; return s }
+        "edit-long" => if changeable(s, id_of(s, "Dinner with parents"), s.first()) is .Some(c) {
+            s.edit.draft = .Some(draft_of(Change { event: Event { end: c.event.start + 1500, all_day: true, ..c.event.clone() }, ..c.clone() }))
+            show_draft(mut s, .None)
+            return s
+        }
         "details" => { s.details = .Some(Details { id: id_of(s, "Product sync"), day: 2 }); return s }
         "busy" | "details-long" | "details-all-day" | "panel" | "keys-panel" | "start" | "waiting" | "offline" | "unloaded" | "signed-out" | "settings" | "settings-removed" | "settings-empty" | "settings-many" | "settings-copied" | "settings-nameless" | "unreadable" | "update" | "update-failed" => ()
         _ => return s
@@ -186,8 +191,8 @@ priv fn draft_scene(mut s: State, name: str) {
     if name == "create-month" { s.look_at(.Month) }
     let day = s.first() + 3
     s.edit.draft = .Some(Draft {
-        id: "sample", day, start: 960, end: 990, from: "16:00", to: "16:30", email: "sample@example.com", calendar: "personal", title: "Coffee with Sam"
-        more: name == "create-more", place: if name == "create-more" { "Corner café" } else { "" }
+        id: "sample", day, start: 960, end: 990, from: "16:00", to: if name == "create-time" { "25:00" } else { "16:30" }, email: "sample@example.com", calendar: "personal", title: "Coffee with Sam"
+        more: name is "create-more" | "create-notes" | "create-notes-long", notes: if name == "create-notes" { "Show the new flow first.\nThen decide what goes into the demo on Friday." } else if name == "create-notes-long" { "One\nTwo\nThree\nFour\nFive\nSix\nSeven\nEight" } else { "" }, place: if name == "create-more" { "Corner café" } else { "" }
         real: if name == "create-clock" { (1020, 1050) } else { (960, 990) }, drop: match name { "create-calendars" => .Calendars, "create-days" => .Days, _ => .None }
         why: if name == "create-failed" { "Not saved. No connection to Google." } else { "" }
     })

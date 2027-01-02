@@ -350,6 +350,7 @@ priv fn follow(mut r: ui.app.Runner<ui.app.Main, Msg>, mut s: State) needs { ui.
     let .Some(ix) = r.find_slot(ui.app.MAIN) else { return }
     let slot = r.take_slot(ix)
     if move slot is .Some(win) {
+        s.edit.window = win.session.window
         let moved = see_call(win.session.scene, mut s)
         if follow_event(win.session.scene, mut s) { moved = true }
         if measure_news(win.session.scene, mut s) { moved = true }
