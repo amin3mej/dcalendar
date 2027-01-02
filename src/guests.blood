@@ -175,27 +175,33 @@ priv fn is_address(text: str) -> bool {
     parts.len() == 2 && parts[0] != "" && parts[1].contains(".") && !parts[1].starts_with(".") && !parts[1].ends_with(".") && !text.contains(" ") && !text.contains(",") && !text.contains("<") && !text.contains(">")
 }
 
-pub fn suggested(s: State, d: Draft) -> Vec<Guest> {
+pub fn suggested(s: State, d: Draft) -> Vec<(Guest, str)> {
     let text = std.text.lower(d.typed.trim())
     if text == "" { return [] }
-    let found: Vec<(Source, str, str)> = []
-    for a in s.accounts {
-        for address in a.names.keys() {
-            let .Some(k) = a.names.lookup(address) else { continue }
-            let fits = std.text.split_whitespace(std.text.lower(k.name)).any({ w => w.starts_with(text) }) || std.text.lower(k.name).starts_with(text) || address.starts_with(text)
-            let taken = address == std.text.lower(d.email) || d.guests.any({ g => g.key() == address }) || found.any({ f => f.2 == address })
-            if fits && !taken { found.push((k.source, k.name.clone(), address.clone())) }
+    let found: Vec<(u64, Source, str, str, str)> = []
+    for home in [true, false] {
+        for a in s.accounts {
+            if (a.login.email == d.email) != home { continue }
+            for address in a.names.keys() {
+                let .Some(k) = a.names.lookup(address) else { continue }
+                let fits = std.text.split_whitespace(std.text.lower(k.name)).any({ w => w.starts_with(text) }) || std.text.lower(k.name).starts_with(text) || address.starts_with(text)
+                let taken = address == std.text.lower(d.email) || d.guests.any({ g => g.key() == address }) || found.any({ f => f.3 == address })
+                let place: u64 = if address == text { 0 } else if home { 1 } else { 2 }
+                if fits && !taken { found.push((place, k.source, k.name.clone(), address.clone(), if home { "" } else { a.login.email.clone() })) }
+            }
         }
     }
-    found.sort_by { (a: (Source, str, str), b: (Source, str, str)) -> std.Ordering => (a.0, std.text.lower(a.1), a.2.clone()).cmp((b.0, std.text.lower(b.1), b.2.clone())) }
-    let new = is_address(text) && !d.guests.any({ g => g.key() == text }) && text != std.text.lower(d.email) && !found.any({ f => f.2 == text })
-    let out: Vec<Guest> = []
-    for (_, name, address) in found { if out.len() + (if new { 1u64 } else { 0 }) < MOST_NAMES { out.push(Guest { name: name.clone(), address: address.clone(), answer: .Waiting }) } }
-    if new { out.push(Guest { name: text.clone(), address: text, answer: .Waiting }) }
+    found.sort_by { (a: (u64, Source, str, str, str), b: (u64, Source, str, str, str)) -> std.Ordering => (a.0, a.1, std.text.lower(a.2), a.3.clone()).cmp((b.0, b.1, std.text.lower(b.2), b.3.clone())) }
+    let new = is_address(text) && !d.guests.any({ g => g.key() == text }) && text != std.text.lower(d.email) && !found.any({ f => f.3 == text })
+    let out: Vec<(Guest, str)> = []
+    for (_, _, name, address, from) in found { if out.len() + (if new { 1u64 } else { 0 }) < MOST_NAMES { out.push((Guest { name: name.clone(), address: address.clone(), answer: .Waiting }, from.clone())) } }
+    if new { out.push((Guest { name: text.clone(), address: text, answer: .Waiting }, "")) }
     out
 }
 
-priv fn guest_field_id() -> ui.Id { details_id().child("sheet").child("scroll").child("content").child("more").child("guests").child("field") }
+priv fn guest_part_id() -> ui.Id { details_id().child("sheet").child("scroll").child("content").child("more") }
+
+priv fn guest_field_id() -> ui.Id { guest_part_id().child("guests").child("field") }
 
 pub fn guest_step(mut s: State, step: GuestStep, before: Option<Details>, mut cmds: ui.Cmds<Msg>) {
     s.details = before.clone()
@@ -208,10 +214,10 @@ pub fn guest_step(mut s: State, step: GuestStep, before: Option<Details>, mut cm
         .Drop(key) => Draft { guests: d.guests.filter({ g => g.key() != key }), ..d }
         .Keep(key) => { let back = (d.old ?? return).event.guests.filter({ g => g.key() == key }); for g in d.guests { back.push(g.clone()) }; Draft { guests: back, ..d } }
         .Add(_) | .Take => {
-            let pick: Option<u64> = match step { .Add(key) => names.find_index({ g => g.key() == key }), _ => if d.at < names.len() { .Some(d.at) } else { .None } }
+            let pick: Option<u64> = match step { .Add(key) => names.find_index({ n => n.0.key() == key }), _ => if d.at < names.len() { .Some(d.at) } else { .None } }
             let .Some(i) = pick else { s.edit.draft = .Some(Draft { why: "Write a full address, like sam@example.org.", ..d }); return }
             let all = d.guests.clone()
-            all.push(names[i].clone())
+            all.push(names[i].0.clone())
             cmds.focus(guest_field_id())
             Draft { guests: all, typed: "", at: 0, why: "", ..d }
         }
@@ -233,9 +239,9 @@ pub fn Draft.sends(d: Draft) -> bool {
 
 pub fn Draft.change(d: Draft) -> Change { d.edits() ?? Change { act: .Create, email: d.email.clone(), calendar: d.calendar.clone(), event: d.event() } }
 
-priv fn face(name: str, mut v: ui.View<Msg>) {
-    let round = v.style(ui.Style { corners: .Circle, bg: .Some(rgb(CONTROL)) })
-    v.row("face", ui.Box { w: fixed(21.0), h: fixed(21.0), align: .Center, justify: .Center, style: round }) { mut v => v.text("t", initials(name), v.style(font(9.5, ui.FACE_SEMIBOLD, TEXT_2))) }
+priv fn face(name: str, pale: bool, mut v: ui.View<Msg>) {
+    let round = v.style(ui.Style { corners: .Circle, bg: if pale { .None } else { .Some(rgb(CONTROL)) } })
+    v.row("face", ui.Box { w: fixed(21.0), h: fixed(21.0), align: .Center, justify: .Center, style: round }) { mut v => v.text("t", initials(name), v.style(font(9.5, ui.FACE_SEMIBOLD, if pale { HOUR } else { TEXT_2 }))) }
 }
 
 priv fn guest_row(s: State, d: Draft, i: u64, g: Guest, gone: bool, mut v: ui.View<Msg>) {
@@ -251,7 +257,7 @@ priv fn guest_row(s: State, d: Draft, i: u64, g: Guest, gone: bool, mut v: ui.Vi
     let name = fitted(shown.name, 13.5, ui.FACE_REGULAR, room, mut v)
     v.row_at("guest", i, ui.Box { h: if known { fixed(30.0) } else { .Hug }, align: .Center, gap: 8.0, pad: ui.Insets { left: 30.0, top: if known { 0.0 } else { 4.0 }, right: 0.0, bottom: if known { 0.0 } else { 4.0 } } }) { mut v =>
         v.describe_label("${shown.name}${if shown.address == "" || shown.address == shown.name { "" } else { ", ${shown.address}" }}${if gone { ", gets a cancellation" } else if fresh { ", gets an invitation" } else { "" }}")
-        face(shown.name, mut v)
+        face(shown.name, false, mut v)
         v.col("who", ui.Box { h: .Hug, gap: 1.0 }) { mut v =>
             if gone { crossed_out("name", name, 13.5, ui.FACE_REGULAR, SOFT, mut v) } else { v.text("name", name, words) }
             if (!shown.sure || twin) && shown.address != shown.name { v.text("address", shown.address, small) }
@@ -284,17 +290,19 @@ pub fn guest_rows(s: State, d: Draft, mut v: ui.View<Msg>) {
     if names.len() > 0 {
         v.col("names", ui.Box { h: .Hug, pad: ui.Insets { left: 22.0, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
             for i in 0..names.len() {
-                let g = names[i]
+                let (g, from) = names[i]
                 let plain = g.name == g.address
-                let back = v.style(ui.Style { radius: 7.0, bg: if i == d.at { .Some(rgb(HOVER)) } else { .None }, hover_bg: .Some(rgb(HOVER)), pressed_bg: .Some(rgb(HOVER)) })
+                let pale = from != "" && i != d.at && !v.hover_within(guest_part_id().child("names").index(i))
+                let under: Option<ui.Color> = if pale { .None } else { .Some(rgb(HOVER)) }
+                let back = v.style(ui.Style { radius: 7.0, bg: if i == d.at { .Some(rgb(HOVER)) } else { .None }, hover_bg: under, pressed_bg: under })
                 v.row_ix(i, ui.Box { h: .Hug, align: .Center, gap: 8.0, pad: ui.Insets.xy(8.0, if plain { 5.5 } else { 4.0 }), style: back }) { mut v =>
                     v.on_click(.Edit(.Guest(.Add(g.key()))))
-                    v.describe_label("Add ${if plain { g.address.clone() } else { "${g.name}, ${g.address}" }}")
+                    v.describe_label("Add ${if plain { g.address.clone() } else { "${g.name}, ${g.address}" }}${if from == "" { "" } else { ", from ${from}" }}")
                     if plain { v.col("t", ui.Box {}) { mut v => v.text("t", "Add ${g.address}", words) } } else {
-                        face(g.name, mut v)
+                        face(g.name, pale, mut v)
                         v.col("who", ui.Box { h: .Hug, gap: 1.0 }) { mut v =>
-                            v.text("name", fitted(g.name, 13.5, ui.FACE_MEDIUM, 190.0, mut v), words)
-                            v.text("address", g.address, v.style(font(12.0, ui.FACE_REGULAR, SOFT)))
+                            v.text("name", fitted(g.name, 13.5, ui.FACE_MEDIUM, 190.0, mut v), if pale { v.style(font(13.5, ui.FACE_REGULAR, HOUR)) } else { words })
+                            v.text("address", g.address, v.style(font(12.0, ui.FACE_REGULAR, if pale { HOUR } else { SOFT })))
                         }
                     }
                     if i == d.at { symbol(mut v, "on", "return", 14.0, 11.5, TEXT_2) }
