@@ -73,7 +73,8 @@ priv fn request_once(method: http.Method, job: Job, token: str, etag: str, body:
     }
     if reply.bytes().len() == 0 { return .Ok { item: EventItem {}, simple: false } }
     let raw = std.json.decode_bytes<std.json.Value>(reply.bytes()) catch { std.json.Bad { .. } => return .Lost { p: .Google { why: UNREADABLE } } }
-    .Ok { item: std.json.decode_bytes<EventItem>(reply.bytes()) catch { std.json.Bad { .. } => return .Lost { p: .Google { why: UNREADABLE } } }, simple: is_simple(raw) }
+    let item = std.json.decode_bytes<EventItem>(reply.bytes()) catch { std.json.Bad { .. } => return .Lost { p: .Google { why: UNREADABLE } } }
+    .Ok { item: item.seen_in(job.calendar, job.login.email), simple: is_simple(raw) }
 }
 
 priv fn never_left(e: http.ClientError) -> bool {

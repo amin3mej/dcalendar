@@ -16,7 +16,7 @@ priv fn with_google(w: f32, h: f32, events: str) -> Screen needs { std.test.Asse
         http.ClientStubCtrl.on_get("/calendar/v3/users/me/calendarList", 200, r##"{"items":[{"id":"me@example.com","summary":"My work","backgroundColor":"#9fe1e7","selected":true}]}"##)
         http.ClientStubCtrl.on_get("/calendar/v3/calendars/me%40example.com/events", 200, "{\"items\":[${events}]}")
         let first = s.first()
-        arrived(mut s, 1, first, 0, try load_week("t", first))
+        arrived(mut s, 1, first, 0, try load_week("t", "me@example.com", first))
     }
     let assert .None = notice(s)
     let scene = ui.Scene.open<Msg>(256, w, h)

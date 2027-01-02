@@ -156,7 +156,7 @@ pub fn fresh_token(client: Client, login: Login) -> Token needs { http.Client, s
 
 pub fn now_s() -> i64 needs { std.sys.Clock } { std.sys.Clock.wall().ns / 1_000_000_000 }
 
-pub fn load_week(token: str, first: i64, weeks: i64 = 1) -> Loaded needs { http.Client, std.sys.Clock } fails { Problem } {
+pub fn load_week(token: str, email: str, first: i64, weeks: i64 = 1) -> Loaded needs { http.Client, std.sys.Clock } fails { Problem } {
     let calendars: Vec<Calendar> = []
     let page = ""
     while true {
@@ -198,7 +198,7 @@ pub fn load_week(token: str, first: i64, weeks: i64 = 1) -> Loaded needs { http.
                 .Ok(got) => {
                     let (got, simple) = got
                     for k in 0..got.items.len() {
-                        let item = got.items[k]
+                        let item = got.items[k].seen_in(calendars[i].id, email)
                         if event_of(item, i, first, simple[k]) is .Some(e) { events.push(e.clone()) }
                         for w in 0..later.len() { if event_of(item, i, first + (w.to_i64() + 1) * 7, simple[k]) is .Some(e) { later[w].push(e.clone()) } }
                     }
@@ -217,12 +217,12 @@ pub fn load_week(token: str, first: i64, weeks: i64 = 1) -> Loaded needs { http.
 
 pub fn load(client: Client, login: Login, first: i64, mut token: Option<Token>, weeks: i64 = 1) -> Loaded needs { http.Client, std.sys.Clock } fails { Problem } {
     if token is .Some(t) && t.until_s > now_s() {
-        let got = try load_week(t.value, first, weeks)
+        let got = try load_week(t.value, login.email, first, weeks)
         if !(got is .Err(.SignedOut)) { return Loaded { writes: t.writes, ..move got? } }
     }
     let t = fresh_token(client, login)?
     token = .Some(t.clone())
-    Loaded { writes: t.writes, ..load_week(t.value, first, weeks)? }
+    Loaded { writes: t.writes, ..load_week(t.value, login.email, first, weeks)? }
 }
 
 priv const HARMLESS: str = " anyoneCanAddSelf colorId created creator description end etag eventLabelId eventType guestsCanInviteOthers guestsCanModify guestsCanSeeOtherGuests htmlLink iCalUID id kind location organizer reminders sequence start status summary transparency updated visibility "
@@ -261,6 +261,10 @@ priv fn minute_of(text: str, first: i64) -> i64 needs { std.sys.Clock } fails { 
     let t = std.time.parse_rfc3339(text)?
     let at = std.time.local(t) ?? std.time.utc(t)
     (std.time.days_from_civil(at.date) - first) * 1440 + at.time.hour.to_i64() * 60 + at.time.minute.to_i64()
+}
+
+pub fn EventItem.seen_in(item: EventItem, calendar: str, email: str) -> EventItem {
+    if calendar == email { item.clone() } else { EventItem { attendees: item.attendees.map({ a => Attendee { me: false, ..a.clone() } }), ..item.clone() } }
 }
 
 priv fn event_of(item: EventItem, cal: u64, first: i64, simple: bool = false) -> Option<Event> needs { std.sys.Clock } {

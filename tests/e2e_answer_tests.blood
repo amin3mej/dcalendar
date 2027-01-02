@@ -123,9 +123,9 @@ test "the calendar of somebody else has no answer buttons" {
     provide { std.sys.Host } {
         let a = invited_app()?
         a.tell("escape")
-        a.tell("Not mine, 12:00–13:00, not answered")
+        a.tell("Not mine, 12:00–13:00")
         a.sees("3 guests")
-        a.must(!a.shows("Answer Yes") && !a.shows("Invited by"), "you cannot answer for your partner")
+        a.must(!a.shows("Answer Yes") && !a.shows("Invited by") && !a.shows("You"), "you cannot answer for your partner")
         a.done()
     }
 }

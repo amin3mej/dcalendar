@@ -48,7 +48,7 @@ pub fn trial_steps(client: Client, login: Login, calendars: Vec<str>, seed: str,
     good = tell("Google says who made the event, and the app may change it", who is .Ok { item, simple } && item.creator.email != "" && simple) && good
 
     let monday = day - (day + 3) % 7
-    let week = load_week(value, monday)?
+    let week = load_week(value, login.email, monday)?
     good = tell("read the week: every calendar answers, and both test calendars can be changed", week.failed.len() == 0 && calendars.all({ id => week.calendars.any({ c => c.id == id && c.writable }) })) && good
     let seen = week.events.filter({ e => e.id == job.id && week.calendars[e.cal].id == calendar }).map({ e => Event { day: e.day + monday, ..e.clone() } })
     good = tell("read the week: the event is there once, as it was made", seen.len() == 1 && seen[0].simple && same_event(seen[0], event)) && good
