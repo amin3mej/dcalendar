@@ -28,12 +28,17 @@ pub fn same_again_steps(a: TestAccount, here: str, there: str, seed: str) -> boo
         ("after one date was deleted", here.clone(), "${id}_${ends[2]}", r#"{"status":"cancelled"}"#)
         ("after a date of the block was moved by hand", there.clone(), "${block}_${ends[3]}", "{\"start\":{\"dateTime\":\"${utc_text(day + 3, 7)}\"},\"end\":{\"dateTime\":\"${utc_text(day + 3, 9)}\"}}")
         ("after a date of the block was deleted by hand", there.clone(), "${block}_${ends[4]}", r#"{"status":"cancelled"}"#)
+        ("after the date that was moved was deleted in both", "both", "${ends[1]}", r#"{"status":"cancelled"}"#)
+        ("after a date was moved in both and then deleted in the event", "twice", "${ends[5]}", "{\"start\":{\"dateTime\":\"${utc_text(day + 5, 7)}\"},\"end\":{\"dateTime\":\"${utc_text(day + 5, 9)}\"}}")
         ("after a new end", here.clone(), id.clone(), r#"{"recurrence":["RRULE:FREQ=DAILY;COUNT=6"]}"#)
         ("after a new time", here.clone(), id.clone(), "{${times.replace("T18:", "T20:").replace("T19:", "T21:")}}")
         ("after a delete", here.clone(), id.clone(), r#"{"status":"cancelled"}"#)
         ("after its Undo", here.clone(), id.clone(), r#"{"status":"confirmed"}"#)
     ] {
-        let ready = which == "" || own_change(a, calendar, which, body)?
+        let ready = if calendar == "both" || calendar == "twice" {
+            let (x, y) = (own_change(a, here, "${id}_${which}", body)?, own_change(a, there, "${block}_${which}", body)?)
+            x && y && (calendar == "both" || own_change(a, here, "${id}_${which}", r#"{"status":"cancelled"}"#)?)
+        } else { which == "" || own_change(a, calendar, which, body)? }
         let first = make_same(job, other, value)?
         let again = make_same(job, other, value)?
         let (want, have) = (date_times(here, id, value)?, date_times(there, block, value)?)
