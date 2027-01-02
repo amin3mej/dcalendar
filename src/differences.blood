@@ -16,7 +16,7 @@ pub fn changed_parts(a: Event, b: Event) -> Vec<Part> {
         (.Alerts, same_alerts(a, b))
         (.Guests, same_people(a.guests, b.guests))
         (.Repeat, a.repeat == b.repeat)
-        (.Tie, a.tie == b.tie)
+        (.Tie, lasting(a.tie) == lasting(b.tie))
     ] { if !same { out.push(part) } }
     out
 }

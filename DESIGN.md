@@ -227,15 +227,15 @@ Pictures: `events-menu-dark`, `events-menu-light`, `events-menus-and-links`.
 ## Blocked time
 Pictures: `events-block-dark`, `events-blocked-dark`, `events-blocked-light`.
 
-- **The block** is an own private event called "Busy", without place, notes, guests or reminder. No address of a private calendar goes into a work calendar.
+- **The block** is an own private event called "Busy", without place, notes, guests or reminder. The app writes nothing about it into the event, so nobody who can see the event learns where else its owner has a calendar.
 - **Look:** the week shows one event with two bars, 3 wide and 2 apart. When the private calendar is hidden, the block shows as "Busy", and its details say where it can change.
 - **Menus:** "Block time in…" is in the menu with the three dots and in the right-click menu. There, "Remove the block in Work" takes it away.
 - **Changes:** move, length and delete go to both, with one Undo. The private event always goes first, also in Undo, so that it never depends on the block. Only Remove takes the block away first.
-- **Words:** every line names the private event and says what happened to both, such as "“Dentist” is changed, but not its blocked time." When the block is not loaded, not there or has another time, the line says that it did not change. Then the details say so too, and there is no second "Block time in…".
+- **Words:** every line names the private event and says what happened to both, such as "“Dentist” is changed, but not its blocked time." When the block has another time, the line says that it did not change, and the details say so too. When the block is not loaded, the app does not know it and says nothing, but it never makes a second one.
 - **After a problem:** when a block did not follow its event, Try again sends only the block, and Command-Z takes the event back, also while its details are open.
 - **Another time:** the details say "Now 17:00–18:00 there, changed in Google." with Match, which moves only the block, with Undo.
 - **An event that you can only read,** such as an invitation: the same menus and the same look. The app never writes to such an event, so only the block knows about the two. When the organizer moves the event, nothing happens by itself: both show, and the details say "Still 12:00–13:00 there." with Match. When you decline it, the block stays "Busy", its details say why, and you can delete it like any event. When the event is not in the loaded calendars, the details of the block say only that. Just before it makes a block, the app asks Google for an older one, and then makes no second.
-- **An event of somebody else** in a shared calendar: the app never writes the block into it either. A block that somebody else made never changes along, and the line says so.
+- **An event of somebody else** in a shared calendar: a block that somebody else made for it never changes along, and the line says so.
 - An event that repeats cannot block time: **not built yet**.
 
 ## Settings
