@@ -192,3 +192,41 @@ test "a change to an event with guests that nobody decided about is never writte
         } }
     }
 }
+
+priv fn Desk.names(mut d: Desk) -> Vec<str> {
+    let found = d.spots().filter({ p => p.name.starts_with("Add ") && p.name.contains("@") })
+    found.sort_by { (a: Spot, b: Spot) -> std.Ordering => a.y.to_i64().cmp(b.y.to_i64()) }
+    found.map({ p => p.name.replace("Add ", "") })
+}
+
+test "people from the account of the chosen calendar stand first, and the others say where they are from" {
+    provide { std.sys.Host, ui.WindowHost } {
+        let d = desk(scene("create-names")?, false)
+        defer d.r.close()
+        for i in 0..2u64 { d.s.accounts[i].names.insert("mara@example.net", Known { name: "Mara Both", source: if i == 0 { .Other } else { .Own } }) }
+        d.settle()
+        std.test.assert_eq("work", d.names(), ["Marco Rossi, marco@example.net", "Maya Patel, maya@example.com", "Emma Martens, emma.martens@example.org", "Mara Both, mara@example.net", "Lena Maas, lena.maas@example.net, from second@example.com"])
+        d.click("Add guests")
+        d.type_key(ui.engine.HOST_KEY_DOWN)
+        d.click("Calendar: Work")
+        d.click("Running club (second@example.com)")
+        std.test.assert_eq("the club", d.names(), ["Lena Maas, lena.maas@example.net", "Malik Jansen, malik@example.net", "Mara Both, mara@example.net", "Marco Rossi, marco@example.net, from sample@example.com", "Maya Patel, maya@example.com, from sample@example.com"])
+        d.click("Add guests")
+        d.type_key(ui.engine.HOST_KEY_ENTER)
+        assert d.shows("Remove Lena Maas") && d.shows("Send to 1 guest")
+    }
+}
+
+test "a full address that matches stands first, also from another account" {
+    provide { std.sys.Host, ui.WindowHost } {
+        let d = desk(scene("create-names")?, false)
+        defer d.r.close()
+        d.s.accounts[0].names.insert("malik@example.network", Known { name: "Another Malik", source: .Own })
+        d.click("Add guests")
+        for _ in 0..2 { d.type_key(ui.engine.HOST_KEY_BACKSPACE) }
+        d.write_text("malik@example.net")
+        std.test.assert_eq("the order", d.names(), ["Malik Jansen, malik@example.net, from second@example.com", "Another Malik, malik@example.network"])
+        d.type_key(ui.engine.HOST_KEY_ENTER)
+        assert d.shows("Remove Malik Jansen")
+    }
+}
