@@ -96,6 +96,23 @@ test "the week starts on the chosen day everywhere, and the week of today stays 
     }
 }
 
+test "a hidden day before Monday says its date, and one after Friday does not" {
+    provide { std.sys.Host } {
+        let a = with_weekend("2027-01-06T09:20:00Z")?
+        a.change(["Weekends", "Start week on: Monday", "Start week on: Saturday"])
+        a.sees("Show the weekend, 1 on Sat 2")
+        a.must(!a.shows("on Sun"), "nothing is on Sunday, January 3")
+        a.change(["Start week on: Saturday", "Start week on: Sunday"])
+        a.loses("Sat 2")
+        a.sees("Show the weekend, 1 on Sat")
+        a.tell("Next week")
+        a.sees("Show the weekend, 2 on Sun 10")
+        a.tell("Show the weekend, 2 on Sun 10")
+        a.sees("Brunch, 11:00–12:00")
+        a.done()
+    }
+}
+
 test "a new first day of the week keeps the days that are open" {
     provide { std.sys.Host } {
         let a = with_weekend("2027-01-06T09:20:00Z")?
@@ -175,8 +192,10 @@ test "with hidden weekends and every first day of the week, a drag and a new eve
 test "the line about a hidden weekend never covers the name or the number of Friday, in every window size" {
     provide { std.sys.Host, ui.WindowHost } {
         for (small, panel) in [(false, false), (false, true), (true, false), (true, true)] {
-            for name in ["no-weekends", "month-no-weekends"] {
+            for (name, starts) in [("no-weekends", Starts.Monday), ("month-no-weekends", Starts.Monday), ("sunday", Starts.Sunday), ("month-sunday", Starts.Sunday)] {
                 let s = scene(name)
+                s.choices.weekends = false
+                std.test.assert_eq("${name} starts on its day", s.choices.starts == starts, true)
                 s.panel = panel
                 s.choices.week_numbers = panel
                 let d = desk(move s, small)

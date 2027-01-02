@@ -62,7 +62,10 @@ priv struct Away { name: str, count: u64, dots: Vec<Paint> }
 priv fn away_on(s: State, events: Vec<Event>, first: i64, d: i64) -> Away {
     let (left, right) = s.columns()
     let now = (std.time.days_from_civil(s.today) - first) * 1440 + s.now_min
-    let out = Away { name: std.time.weekday_short(std.time.weekday(std.time.civil_from_days(first + d))), count: 0, dots: [] }
+    let date = std.time.civil_from_days(first + d)
+    let name = std.time.weekday_short(std.time.weekday(date))
+    let number: u8 = date.day
+    let out = Away { name: if d < left { "${name} ${number}" } else { name }, count: 0, dots: [] }
     for e in events {
         if e.id == GHOST || e.id == HELD || (e.all_day && e.day < right && e.last() > left) { continue }
         if if e.all_day { e.day > d || e.last() <= d } else { part_of(e, d) is .None } { continue }
