@@ -122,7 +122,7 @@ priv fn same_except(was: std.json.Value, now: std.json.Value, free: str) -> bool
         let .Object { keys, values } = a else { return false }
         for i in 0..keys.len() {
             if free.contains(" ${keys[i]} ") { continue }
-            let same = if b.get_view(keys[i]) is .Some(v) { v.encode() == values[i].encode() } else { false }
+            let same = if b.get_view(keys[i]) is .Some(v) { plain_text(keys[i], v.to_owned()) == plain_text(keys[i], values[i].clone()) } else { false }
             if !same { return false }
         }
     }

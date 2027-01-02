@@ -66,7 +66,7 @@ priv fn own_details(date: std.json.Value, series: std.json.Value) -> Vec<str> {
     for (a, b) in [(date.clone(), series.clone()), (series.clone(), date.clone())] {
         let .Object { keys, values } = a else { continue }
         for i in 0..keys.len() {
-            let same = if b.get_view(keys[i]) is .Some(v) { v.encode() == values[i].encode() } else { false }
+            let same = if b.get_view(keys[i]) is .Some(v) { plain_text(keys[i], v.to_owned()) == plain_text(keys[i], values[i].clone()) } else { false }
             if !same && !ITS_OWN.contains(" ${keys[i]} ") && !out.contains(keys[i]) { out.push(keys[i].clone()) }
         }
     }
@@ -127,7 +127,7 @@ priv fn changed_alone(c: Change, m: Master, token: str) -> Option<Alone> needs {
             if plain && !(c.act is .Answer && answered) { continue }
             out.own.push(was)
             out.changed = true
-            out.seen.push(if c.act is .Answer { "${was} ${own_answer(e)}\n" } else { "${was} ${from} ${to} ${std.text.join(details.map({ k => "${k}=${if raw[i].get_view(k) is .Some(v) { v.encode() } else { "" }}" }), " ")}\n" })
+            out.seen.push(if c.act is .Answer { "${was} ${own_answer(e)}\n" } else { "${was} ${from} ${to} ${std.text.join(details.map({ k => "${k}=${if raw[i].get_view(k) is .Some(v) { plain_text(k, v.to_owned()) } else { "" }}" }), " ")}\n" })
             if loses(c, details, from != was, to - from != long, answered) { out.lost += 1 }
         }
         next = page.next_page_token.clone()
