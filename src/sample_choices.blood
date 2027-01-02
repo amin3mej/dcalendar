@@ -28,6 +28,21 @@ priv fn settings_scene(name: str) -> State {
     s
 }
 
+priv fn week_from(mut s: State, starts: Starts) {
+    let moved: Vec<(u64, Event)> = []
+    for i in 0..s.accounts.len() { for (first, events) in s.accounts[i].weeks.entries() { for e in events { moved.push((i, Event { day: first + e.day, ..e.clone() })) } } }
+    let (first, weeks) = (s.first() - 42, 12i64)
+    s.start_weeks_on(starts)
+    for i in 0..s.accounts.len() {
+        for w in 0..weeks {
+            let start = s.week_of(first) + w * 7
+            let events: Vec<Event> = []
+            for (k, e) in moved { if k == i && e.day < start + 7 && e.last() > start { events.push(Event { day: e.day - start, ..e.clone() }) } }
+            s.accounts[i].weeks.insert(start, move events)
+        }
+    }
+}
+
 pub fn choice_scene(name: str) -> Option<State> {
     if name is "settings-general" | "settings-account" | "settings-again" | "settings-calendars" | "settings-events" | "settings-shortcuts" | "settings-hours" | "settings-opens" | "settings-calendar" { return .Some(settings_scene(name)) }
     let s = if name.starts_with("month-") { month_scene("month") ?? return .None } else { sample() }
@@ -40,6 +55,8 @@ pub fn choice_scene(name: str) -> Option<State> {
         }
         "numbers" | "month-numbers" => { s.panel = true; s.choices.week_numbers = true }
         "twelve" | "month-twelve" => s.choices.hours = .Twelve
+        "no-weekends" | "month-no-weekends" => s.choices.weekends = false
+        "sunday" | "month-sunday" => week_from(mut s, .Sunday)
         "months-none" => { s.panel = true; s.choices.months = 0 }
         "months-two" => { s.panel = true; s.choices.months = 2 }
         "months-three" => { s.panel = true; s.choices.months = 3 }

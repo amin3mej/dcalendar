@@ -142,17 +142,22 @@ pub fn calendars(s: State, account: u64, large: bool, w: f32, mut v: ui.View<Msg
     }
 }
 
-priv fn day_names(s: State, mut v: ui.View<Msg>) {
+priv fn day_names(s: State, events: Vec<Event>, mut v: ui.View<Msg>) {
+    let day_w = s.day_width(GUTTER, mut v)
     let zone = v.style(font(12.0, ui.FACE_REGULAR, HOUR))
     v.row("days", ui.Box { h: fixed(47.0), align: .Center }) { mut v =>
         v.row("zone", ui.Box { w: fixed(GUTTER), align: .Center, pad: ui.Insets { left: 18.5, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
             v.text("t", s.zone, zone)
         }
-        for d in 0..7i64 {
+        let (left, right) = s.columns()
+        for d in left..right {
             let date = std.time.civil_from_days(s.first() + d)
             let today = s.week == 0 && d == s.weekday()
             let held = held_event(s) is .Some(e) && e.day == d && !today
-            v.row_ix(d.to_u64(), ui.Box {}) { mut v => day_name(date, today, if held { LINK } else if is_weekend(s.first() + d) { SOFT } else { TEXT }, mut v) }
+            v.row_ix(d.to_u64(), ui.Box { h: .Fill, align: .Center }) { mut v =>
+                day_name(date, today, if held { LINK } else if is_weekend(s.first() + d) { SOFT } else { TEXT }, mut v)
+                if d == right - 1 { away_mark(s, events, s.first(), day_w - 16.0 - day_width(date, today, mut v), mut v) }
+            }
         }
     }
 }
@@ -170,15 +175,21 @@ pub fn day_name(date: std.time.Date, today: bool, hex: Paint, mut v: ui.View<Msg
     }
 }
 
+priv fn day_width(date: std.time.Date, today: bool, mut v: ui.View<Msg>) -> f32 {
+    let n: u8 = date.day
+    v.measure_text(std.time.weekday_long(std.time.weekday(date)), ui.Font.sized(14.0, ui.FACE_MEDIUM)) + if today { 47.0 } else { 25.0 + v.measure_text("${n}", ui.Font.sized(24.0, ui.FACE_SEMIBOLD)) }
+}
+
 priv fn all_day(s: State, events: Vec<Event>, mut v: ui.View<Msg>) {
     let label = v.style(font(12.0, ui.FACE_REGULAR, HOUR))
-    let day_w = (v.width() - GUTTER - if s.panel { PANEL } else { 0.0 }) / 7.0
+    let day_w = s.day_width(GUTTER, mut v)
+    let (left, right) = s.columns()
     let spans: Vec<(i64, i64)> = []
     let which: Vec<u64> = []
     for i in 0..events.len() {
         if !events[i].all_day { continue }
-        let first = std.num.max(events[i].day, 0)
-        let last = std.num.min(events[i].day + (events[i].end + 1439) / 1440, 7)
+        let first = std.num.max(events[i].day, left)
+        let last = std.num.min(events[i].last(), right)
         if last > first { spans.push((first, last)); which.push(i) }
     }
     let places = lanes(spans)
@@ -196,17 +207,19 @@ priv fn all_day(s: State, events: Vec<Event>, mut v: ui.View<Msg>) {
             let card = if e.id == GHOST || !(e.doubt is .None) { ui.StyleId.none() } else { whole_day_style(e, c, 11.0, mut v) }
             let w = (last - first).to_f32() * day_w - 8.5
             let birthday = e.kind is .Birthday
-            let name = fitted(e.title, 13.0, ui.FACE_MEDIUM, w - if birthday || e.declined() { 44.0 } else { 22.0 }, mut v)
-            v.row_ix(which[k], ui.Box { pad: ui.Insets { left: GUTTER + first.to_f32() * day_w + 3.5, top: 3.0 + places[k].0.to_f32() * 26.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+            let goes_on = s.goes_on(e)
+            let name = fitted(e.title, 13.0, ui.FACE_MEDIUM, w - if birthday || e.declined() { 44.0 } else { 22.0 } - if goes_on { 18.0 } else { 0.0 }, mut v)
+            v.row_ix(which[k], ui.Box { pad: ui.Insets { left: GUTTER + (first - left).to_f32() * day_w + 3.5, top: 3.0 + places[k].0.to_f32() * 26.0, right: 0.0, bottom: 0.0 } }) { mut v =>
                 v.row("event", ui.Box { w: fixed(w), h: fixed(24.0), align: .Center, gap: 7.0, style: card }) { mut v =>
                     v.on_click(.Details { id: e.id.clone(), day: 0 })
                     if e.simple && e.id != HELD { grip(e.id, 0, .All, day_w, mut v) }
                     if e.id == GHOST { ghost(e, w, 24.0, mut v); return }
                     if !(e.doubt is .None) { unclear(e, w, 24.0, mut v); return }
-                    v.describe_label(told(e, e.title))
+                    v.describe_label(told(e, if goes_on { "${e.title}, goes on into the weekend" } else { e.title.clone() }))
                     declined_bar(e, c, mut v)
                     if birthday { symbol(mut v, "i", "birthday.cake", 14.0, 12.0, c.title) }
                     name_of(e, "t", name, 13.0, ui.FACE_MEDIUM, c.title, mut v)
+                    if goes_on { v.space(); symbol(mut v, "on", "chevron.right", 10.0, 9.0, c.title) }
                 }
             }
         }
@@ -325,7 +338,8 @@ priv fn now_line(s: State, events: Vec<Event>, mut v: ui.View<Msg>) {
 }
 
 priv fn grid(s: State, events: Vec<Event>, mut v: ui.View<Msg>) {
-    let day_w = (v.width() - GUTTER - if s.panel { PANEL } else { 0.0 }) / 7.0
+    let day_w = s.day_width(GUTTER, mut v)
+    let (left, right) = s.columns()
     let line = v.style(ui.Style { bg: .Some(rgb(LINE)) })
     let weekend = v.style(ui.Style { bg: .Some(rgb(WEEKEND)) })
     let hour = v.style(font(12.0, ui.FACE_TABULAR_MONO, HOUR))
@@ -334,8 +348,8 @@ priv fn grid(s: State, events: Vec<Event>, mut v: ui.View<Msg>) {
         v.stack("day", ui.Box { h: fixed(HOUR_H * 24.0) }) { mut v =>
             v.row("columns", ui.Box { h: .Fill }) { mut v =>
                 v.spacer("gutter", fixed(GUTTER), fixed(1.0))
-                for d in 0..7u64 {
-                    v.row_ix(d, ui.Box { h: .Fill, style: if is_weekend(s.first() + d.to_i64()) { weekend } else { ui.StyleId.none() } }) { mut v =>
+                for d in left..right {
+                    v.row_ix(d.to_u64(), ui.Box { h: .Fill, style: if is_weekend(s.first() + d) { weekend } else { ui.StyleId.none() } }) { mut v =>
                         v.rect("edge", ui.Box { w: fixed(1.0), h: .Fill, style: line })
                     }
                 }
@@ -350,7 +364,7 @@ priv fn grid(s: State, events: Vec<Event>, mut v: ui.View<Msg>) {
             guides(s, day_w, mut v)
             v.row("events", ui.Box { h: .Fill }) { mut v =>
                 v.spacer("gutter", fixed(GUTTER), fixed(1.0))
-                for d in 0..7i64 {
+                for d in left..right {
                     v.stack_ix(d.to_u64(), ui.Box { h: .Fill }) { mut v =>
                         let today = s.week == 0 && d == s.weekday()
                         let day = s.first() + d
@@ -466,7 +480,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
                 if s.panel { panel(s, mut v) }
                 if s.view is .Month { month(s, mut v) } else {
                     v.col("week", ui.Box { h: .Fill }) { mut v =>
-                        day_names(s, mut v)
+                        day_names(s, events, mut v)
                         all_day(s, events, mut v)
                         grid(s, events, mut v)
                     }

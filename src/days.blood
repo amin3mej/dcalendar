@@ -1,10 +1,12 @@
 namespace dcalendar
 
+@derive(Copy, Eq, std.Json) pub enum Starts { Monday, Sunday, Saturday }
+
 priv fn since_monday(day: i64) -> i64 { std.i64.rem_floor(day + 3, 7) }
 
 pub fn is_weekend(day: i64) -> bool { since_monday(day) > 4 }
 
-pub fn State.place_of(_s: State, day: i64) -> i64 { since_monday(day) }
+pub fn State.place_of(s: State, day: i64) -> i64 { since_monday(day + match s.choices.starts { .Monday => 0, .Sunday => 1, .Saturday => 2 }) }
 
 pub fn State.week_of(s: State, day: i64) -> i64 { day - s.place_of(day) }
 
@@ -18,6 +20,83 @@ pub fn State.month_grid(s: State, start: std.time.Date) -> (i64, i64) {
     let day = std.time.days_from_civil(start)
     let first = s.week_of(day)
     (first, (day + std.time.days_in_month(start.year, start.month).to_i64() - first + 6) / 7)
+}
+
+pub fn State.start_weeks_on(mut s: State, starts: Starts) {
+    if starts == s.choices.starts { return }
+    let middle = s.first() + 3
+    s.choices.starts = starts
+    if s.week != 0 { s.week = (s.week_of(middle) - s.this_week()) / 7 }
+    forget_all_weeks(mut s)
+}
+
+pub fn State.columns(s: State) -> (i64, i64) {
+    if s.choices.weekends || s.whole == .Some(s.span().0) { return (0, 7) }
+    let monday = s.place_of(4)
+    (monday, monday + 5)
+}
+
+pub fn State.day_width(s: State, gutter: f32, mut v: ui.View<Msg>) -> f32 {
+    let (left, right) = s.columns()
+    (v.width() - gutter - if s.panel { PANEL } else { 0.0 }) / (right - left).to_f32()
+}
+
+pub fn State.reveal(mut s: State, day: i64) { if !s.choices.weekends && is_weekend(day) { s.whole = .Some(s.span().0) } }
+
+pub fn Event.last(e: Event) -> i64 { e.day + (e.end + 1439) / 1440 }
+
+pub fn State.goes_on(s: State, e: Event) -> bool {
+    let (left, right) = s.columns()
+    right - left == 5 && e.all_day && e.day < right && e.last() > right
+}
+
+priv struct Away { name: str, count: u64, dots: Vec<Paint> }
+
+priv fn away_on(s: State, events: Vec<Event>, first: i64, d: i64) -> Away {
+    let (left, right) = s.columns()
+    let now = (std.time.days_from_civil(s.today) - first) * 1440 + s.now_min
+    let out = Away { name: std.time.weekday_short(std.time.weekday(std.time.civil_from_days(first + d))), count: 0, dots: [] }
+    for e in events {
+        if e.id == GHOST || e.id == HELD || (e.all_day && e.day < right && e.last() > left) { continue }
+        if if e.all_day { e.day > d || e.last() <= d } else { part_of(e, d) is .None } { continue }
+        out.count += 1
+        let dot = ink_of(e, e.past(now), GRID).bar
+        if out.dots.len() < 3 && !out.dots.contains(dot) { out.dots.push(dot) }
+    }
+    out
+}
+
+pub fn away_mark(s: State, events: Vec<Event>, first: i64, room: f32, mut v: ui.View<Msg>) {
+    let (left, right) = s.columns()
+    let days: Vec<Away> = []
+    for d in 0..7i64 { if d < left || d >= right { let day = away_on(s, events, first, d); if day.count > 0 { days.push(move day) } } }
+    if days.len() == 0 { return }
+    let long: f32 = 27.0
+    let told = ""
+    let few: Vec<Paint> = []
+    for day in days {
+        long += v.measure_text(day.name, ui.Font.sized(12.0, ui.FACE_REGULAR)) + day.dots.len().to_f32() * 11.0
+        told = "${told}, ${day.count} on ${day.name}"
+        for dot in day.dots { if few.len() < 3 && !few.contains(dot) { few.push(dot) } }
+    }
+    let words = long <= room
+    let tap = v.style(ui.Style { corners: .Capsule, hover_bg: .Some(rgb(HOVER)), pressed_bg: .Some(rgb(HOVER)) })
+    v.row("away", ui.Box { w: .Hug, h: fixed(24.0), align: .Center, gap: 5.0, pad: ui.Insets.xy(6.0, 0.0), style: tap }) { mut v =>
+        v.on_click(.Whole)
+        v.describe_label("Show the weekend${told}")
+        if !words { dots(few, mut v); return }
+        for i in 0..days.len() {
+            v.row_ix(i, ui.Box { w: .Hug, h: .Hug, align: .Center, gap: 5.0 }) { mut v =>
+                v.text("t", days[i].name, v.style(font(12.0, ui.FACE_REGULAR, SOFT)))
+                dots(days[i].dots, mut v)
+            }
+        }
+        symbol(mut v, "i", "chevron.right", 10.0, 9.0, SOFT)
+    }
+}
+
+priv fn dots(all: Vec<Paint>, mut v: ui.View<Msg>) {
+    for i in 0..all.len() { v.row_at("dot", i, ui.Box { w: fixed(6.0), h: fixed(6.0), style: v.style(ui.Style { corners: .Circle, bg: .Some(rgb(all[i])) }) }) { _v => () } }
 }
 
 pub fn week_number(first: i64) -> i64 {

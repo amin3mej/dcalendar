@@ -175,6 +175,7 @@ pub fn open_hit(mut s: State, search: Option<Search>, i: u64) {
 
 pub fn go_to(mut s: State, key: str, day: i64, e: Event) {
     s.jump(day)
+    s.reveal(day)
     s.details = .Some(Details { id: key.clone(), day: (day - s.span().0).to_u64() })
     if s.view is .Week && !e.all_day {
         s.to_morning = true

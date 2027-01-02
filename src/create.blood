@@ -116,6 +116,7 @@ priv fn show_draft(mut s: State, before: Option<Details>) {
     let .Some(d) = s.edit.draft else { return }
     let (first, weeks) = s.span()
     if d.day < first || d.day >= first + weeks * 7 { s.jump(d.day) }
+    s.reveal(d.day)
     let old = before ?? Details { id: DRAFT, day: 0 }
     let fresh = old.id != DRAFT
     s.details = .Some(Details { id: DRAFT, day: (d.day - s.span().0).to_u64(), anchor: if fresh { Details { id: "", day: 0 }.anchor } else { old.anchor }, content_h: if fresh { 0.0 } else { old.content_h } })

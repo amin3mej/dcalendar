@@ -42,7 +42,7 @@ priv fn mini_month(s: State, n: i64, mut v: ui.View<Msg>) {
         }
         v.row("letters", ui.Box { h: fixed(32.0), align: .Center }) { mut v =>
             if s.choices.week_numbers { v.spacer("number", fixed(NUMBER_W), fixed(1.0)) }
-            for d in 0..7u64 { v.row_ix(d, ui.Box { justify: .Center }) { mut v => v.text("t", ["M", "T", "W", "T", "F", "S", "S"][d], letter) } }
+            for d in 0..7u64 { v.row_ix(d, ui.Box { justify: .Center }) { mut v => v.text("t", ["M", "T", "W", "T", "F", "S", "S"][std.i64.rem_floor(first + d.to_i64() + 3, 7).to_u64()], letter) } }
         }
         for w in 0..weeks {
             let monday = first + w * 7
