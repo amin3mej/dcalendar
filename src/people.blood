@@ -73,7 +73,7 @@ pub fn load_names(client: Client, login: Login) -> Names needs { http.Client, st
     let known: Map<str, Known> = Map.new()
     let failed: Vec<Source> = []
     if token.given.contains(SCOPE_CONTACTS) && (try add_people("people/me/connections?personFields=names,emailAddresses&sources=READ_SOURCE_TYPE_CONTACT", .Own, token.value, mut known)).is_err() { failed.push(.Own) }
-    if token.given.contains(SCOPE_DIRECTORY) && (try add_people("people:listDirectoryPeople?readMask=names,emailAddresses&sources=DIRECTORY_SOURCE_TYPE_DOMAIN_PROFILE&sources=DIRECTORY_SOURCE_TYPE_DOMAIN_CONTACT", .Company, token.value, mut known)).is_err() { failed.push(.Company) }
+    if client.own && token.given.contains(SCOPE_DIRECTORY) && (try add_people("people:listDirectoryPeople?readMask=names,emailAddresses&sources=DIRECTORY_SOURCE_TYPE_DOMAIN_PROFILE&sources=DIRECTORY_SOURCE_TYPE_DOMAIN_CONTACT", .Company, token.value, mut known)).is_err() { failed.push(.Company) }
     if token.given.contains(SCOPE_OTHERS) && (try add_people("otherContacts?readMask=names,emailAddresses", .Other, token.value, mut known)).is_err() { failed.push(.Other) }
     Names { known, allowed: token.given.contains(SCOPE_CONTACTS), failed }
 }

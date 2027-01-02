@@ -6,7 +6,7 @@ test "in the built app Return answers a question only after a moment, and never 
     provide { std.sys.Host } {
         let a = App.new("2027-01-06T09:20:00Z")?
         let doc = lunch_series("RRULE:FREQ=DAILY;COUNT=3").replace("2027-01-04", "2027-01-07")
-        a.world = .Some(World { calendars: r##"{"id":"me@example.com","summary":"Me","selected":true,"accessRole":"owner"}"##, rows: [row("me@example.com", "lunch", doc)], troubles: [], log: [], versions: 1, scope: scopes_asked(true) })
+        a.world = .Some(World { calendars: r##"{"id":"me@example.com","summary":"Me","selected":true,"accessRole":"owner"}"##, rows: [row("me@example.com", "lunch", doc)], troubles: [], log: [], versions: 1, scope: scopes_asked(true, true) })
         a.signed_in_as(["me"])
         a.start()
         a.sees("Lunch, 13:00–14:00")
@@ -31,7 +31,7 @@ test "in the built app Return answers a question only after a moment, and never 
 test "after a change to all dates in another week, this week is read again at once, so no reminder comes for an old time" {
     provide { std.sys.Host } {
         let a = App.new("2027-01-06T09:20:00Z")?
-        a.world = .Some(World { calendars: r##"{"id":"me@example.com","summary":"Me","selected":true,"accessRole":"owner"}"##, rows: [row("me@example.com", "lunch", lunch_series("RRULE:FREQ=WEEKLY"))], troubles: [], log: [], versions: 1, scope: scopes_asked(true) })
+        a.world = .Some(World { calendars: r##"{"id":"me@example.com","summary":"Me","selected":true,"accessRole":"owner"}"##, rows: [row("me@example.com", "lunch", lunch_series("RRULE:FREQ=WEEKLY"))], troubles: [], log: [], versions: 1, scope: scopes_asked(true, true) })
         a.signed_in_as(["me"])
         a.start()
         a.sees("Lunch, 13:00–14:00")
@@ -57,7 +57,7 @@ test "the built app notes a change of this and all following on this Mac, and af
     provide { std.sys.Host } {
         let a = App.new("2027-01-06T09:20:00Z")?
         let doc = lunch_series("RRULE:FREQ=DAILY;COUNT=3").replace("2027-01-04", "2027-01-06")
-        a.world = .Some(World { calendars: r##"{"id":"me@example.com","summary":"Me","selected":true,"accessRole":"owner"}"##, rows: [row("me@example.com", "lunch", doc), row("me@example.com", "lunch_20270106T130000Z", own_date("06", "", "14:00", "Brunch"))], troubles: [], log: [], versions: 1, scope: scopes_asked(true) })
+        a.world = .Some(World { calendars: r##"{"id":"me@example.com","summary":"Me","selected":true,"accessRole":"owner"}"##, rows: [row("me@example.com", "lunch", doc), row("me@example.com", "lunch_20270106T130000Z", own_date("06", "", "14:00", "Brunch"))], troubles: [], log: [], versions: 1, scope: scopes_asked(true, true) })
         a.signed_in_as(["me"])
         a.start()
         a.sees("Brunch, 13:00–14:00")
