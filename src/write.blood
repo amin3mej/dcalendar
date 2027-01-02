@@ -2,13 +2,16 @@ namespace dcalendar
 
 @derive(Copy, Eq) pub enum Act { Create, Delete, Restore, Update, Move, Answer }
 
-pub struct Job { act: Act, login: Login, calendar: str, id: str, etag: str = "", body: str = "", lost: bool = false, to: str = "", reply: Option<Event> = .None, all: Option<Change> = .None, known: str = "", guests: Option<GuestEdit> = .None, mail: Mail = .Unasked, look: bool = false, rule: bool = false, click: bool = false, blocks: str = "", abroad: Option<Abroad> = .None }
+pub struct Job { act: Act, login: Login, calendar: str, id: str, etag: str = "", body: str = "", lost: bool = false, to: str = "", reply: Option<Event> = .None, all: Option<Change> = .None, known: str = "", guests: Option<GuestEdit> = .None, mail: Mail = .Unasked, look: bool = false, rule: bool = false, click: bool = false, blocks: str = "", abroad: Option<Abroad> = .None, half: Option<(CutSide, bool)> = .None }
 
 pub enum Verdict {
     Saved { etag: str, began: str = "", ended: str = "", raw: str = "", left: u64 = 0 }
     Now { event: Event }
     Arrived { event: Event }
-    Ready { etag: str, body: str, undo: str, alone: u64, seen: str, rest: Vec<(str, str)> = [] }
+    Ready { etag: str, body: str, undo: str, alone: u64, seen: str, rest: Vec<(str, str)> = [], split: Option<Split> = .None }
+    Step { split: Split, left: u64 = 0, etag: str = "" }
+    Dropped { why: str }
+    Halved { half: Half }
     Rule { series: str, rule: Option<Rule> }
     Gone
     NotSent
@@ -174,6 +177,8 @@ priv fn renumbered(job: Job, token: str) -> Option<str> needs { http.Client, std
 
 priv fn send(job: Job, token: Token) -> Verdict needs { http.Client, std.sys.Clock } fails { Problem } {
     if job.rule { return .Rule { series: job.id.clone(), rule: read_rule(job, token.value)? } }
+    if job.half is .Some((_, removes)) && removes && !token.writes { return .Halved { half: .Hidden { why: SIGN_IN_MORE } } }
+    if job.half is .Some((side, removes)) { return .Halved { half: send_half(job, side, removes, token.value)? } }
     if !token.writes { return .NotAllowed }
     if job.act is .Move { return move_over(job, token.value)? }
     if job.look { return if job.all is .Some(c) { look_all(c, token.value) } else { look_for(job, token.value)? } }
@@ -209,6 +214,6 @@ pub fn write(client: Client, job: Job, mut token: Option<Token>) -> Verdict need
     } catch { p => .Err(p) }
     match move got {
         .Ok(outcome) => outcome
-        .Err(p) => if job.rule { .Rule { series: job.id.clone(), rule: .None } } else { .Refused { why: why(p) } }
+        .Err(p) => if job.half is .Some(_) { .Halved { half: .Hidden { why: why(p) } } } else if job.rule { .Rule { series: job.id.clone(), rule: .None } } else { .Refused { why: why(p) } }
     }
 }

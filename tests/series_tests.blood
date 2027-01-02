@@ -62,7 +62,7 @@ test "moving all keeps the dates that were deleted alone deleted, also after Und
             assert d.shows("Move “Lunch” to Thu, 14:00?")
             d.click("All")
             d.save()
-            sent("one request", [r#"PATCH me%40example.com/events/lunch?sendUpdates=none ["v1"] {"start":{"dateTime":"2027-01-05T14:00:00","timeZone":"Europe/Amsterdam"},"end":{"dateTime":"2027-01-05T15:00:00","timeZone":"Europe/Amsterdam"},"recurrence":["RRULE:FREQ=WEEKLY;UNTIL=20270306T235959Z;BYDAY=TU,TH,SA","EXDATE;TZID=Europe/Amsterdam:20270105T140000"]}"#])
+            sent("one request", [r#"PATCH me%40example.com/events/lunch?sendUpdates=none ["v3"] {"start":{"dateTime":"2027-01-05T14:00:00","timeZone":"Europe/Amsterdam"},"end":{"dateTime":"2027-01-05T15:00:00","timeZone":"Europe/Amsterdam"},"recurrence":["RRULE:FREQ=WEEKLY;UNTIL=20270306T235959Z;BYDAY=TU,TH,SA","EXDATE;TZID=Europe/Amsterdam:20270105T140000"]}"#])
             assert d.shows("Changed all dates of “Lunch”.")
             d.load()
             std.test.assert_eq("all moved", d.lunches(), ["3 14:00–15:00 Lunch", "5 14:00–15:00 Lunch"])
