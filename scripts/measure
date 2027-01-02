@@ -1,0 +1,71 @@
+#!/usr/bin/env python3
+import os, re, subprocess, sys, tempfile, time
+
+env = dict(os.environ, BLOOD_JOBSERVER="0", BLOOD_JOBS="8", BLOOD_NO_VERDICT_CACHE="1")
+files = ["tests/e2e_shortcut_tests.blood", "tests/e2e_search_tests.blood", "tests/look_tests.blood", "tests/random_tests.blood", "tests/create_tests.blood"]
+start = time.time()
+bad = 0
+
+
+def run(name, command):
+    begin = time.time()
+    before = os.times()
+    done = subprocess.run(command, env=env, capture_output=True, text=True, errors="replace")
+    after = os.times()
+    cpu = after.children_user + after.children_system - before.children_user - before.children_system
+    print(f"MEASURE {name}: {time.time() - begin:.0f} s, processor {cpu:.0f} s, code {done.returncode}", flush=True)
+    return done
+
+
+def tests(name):
+    global bad
+    done = run(f"{name}, tests with their build", ["blood", "test", "--timeout", "120", "--self-profile", "--slowest", "200", *files])
+    bad = bad or done.returncode
+    text = done.stdout + done.stderr
+    stage = {m[1]: float(m[2]) / 1000 for m in re.finditer(r"^(check|emit|test_run) +([\d.]+) ", text, re.M)}
+    times = [(int(m[1]) / 1000, m[2]) for m in re.finditer(r"^ +(\d+) ms  dcalendar\.(.*)$", text, re.M)]
+    print(f"MEASURE   building {stage.get('check', 0) + stage.get('emit', 0):.0f} s, testing {stage.get('test_run', 0):.0f} s, added up {sum(t for t, _ in times):.0f} s in {len(times)} tests")
+    for m in re.finditer(r".*(picked=.*|FAILED.*|timed out.*)", text):
+        print(f"MEASURE   {m[0][:150]}")
+    for t, test in sorted(times, reverse=True)[:12]:
+        print(f"MEASURE   {t:.1f} s {test[:100]}", flush=True)
+
+
+def back(path, new, old):
+    text = open(path).read()
+    assert text.count(new) == 1, path
+    open(path, "w").write(text.replace(new, old))
+
+
+def pictures(apps):
+    going = []
+    for _ in range(apps):
+        folder = tempfile.mkdtemp(prefix="trace.", dir=".build")
+        for name, text in (("now", "2027-01-06T09:20:00Z"), ("localtime", "Europe/Amsterdam"), ("background.json", '{"asked":true}'), ("google-client.json", '{"installed":{"client_id":"this-app","client_secret":"hush"}}')):
+            open(f"{folder}/fake-{name}", "w").write(text)
+        out = open(f"{folder}/out", "w+")
+        going.append((out, subprocess.Popen([".build/dcalendar", "--headless-daemon", "--sample", "fake-google", os.path.abspath(folder), "9"], env=dict(env, BLOOD_UI_METAL_TRACE="1"), stdout=out, stderr=out)))
+    time.sleep(20)
+    for out, app in going:
+        app.kill()
+        app.wait()
+        out.seek(0)
+        lines = re.findall(r" n=(\d+) .*?present_us=(\S+) .*?encode_commit_us=(\S+) .*?offscreen_us=(\S+)", out.read())
+        print(f"MEASURE   {apps} apps at once, in microseconds (half, and the slowest): " + "; ".join(f"{n} pictures {p}, waiting for the chip {w}" for n, p, _, w in lines[:2]), flush=True)
+
+
+pictures(1)
+pictures(3)
+pictures(8)
+tests("both changes")
+source = open("src/fake.blood").read()
+begin = source.index("    let start = std.sys.Clock.now()\n    std.time.sleep(std.time.millis(10))\n")
+end = source.index("    r.wake_now()\n", begin)
+open("src/fake.blood", "w").write(source[:begin] + "    std.time.sleep(std.time.millis(10))\n" + source[end:])
+run("app built again after a small change", ["blood", "build", "-o", ".build/dcalendar"])
+tests("one forced picture, busy fake app")
+back("tests/month_tests.blood", "    d.r.invalidate(ui.app.MAIN)\n    for _ in 0..6 {\n", "    for _ in 0..6 {\n        d.r.invalidate(ui.app.MAIN)\n")
+tests("as on main")
+size = subprocess.run("du -sk \"$HOME/.cache/blood/v1\" | cut -f1", shell=True, capture_output=True, text=True).stdout.strip()
+print(f"MEASURE kept parts: {int(size or 0) // 1024} MB; all of this: {time.time() - start:.0f} s")
+sys.exit(bad)
