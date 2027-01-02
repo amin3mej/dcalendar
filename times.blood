@@ -1,0 +1,54 @@
+namespace dcalendar
+
+@derive(Copy, Eq, std.Json) pub enum Hours { System, Twelve, Full }
+
+pub service MacHours { fn twelve() -> bool }
+
+pub fn State.half(s: State) -> bool { if s.choices.hours is .System { s.mac_half } else { s.choices.hours is .Twelve } }
+
+priv fn late(minute: i64) -> bool { minute / 60 % 24 >= 12 }
+
+priv fn bare(minute: i64, half: bool) -> str {
+    let (h, m) = (minute / 60 % 24, minute % 60)
+    let hour = if half { "${(h + 11) % 12 + 1}" } else if h < 10 { "0${h}" } else { "${h}" }
+    if m < 10 { "${hour}:0${m}" } else { "${hour}:${m}" }
+}
+
+pub fn clock(minute: i64, half: bool) -> str { if half { "${bare(minute, true)} ${if late(minute) { "PM" } else { "AM" }}" } else { bare(minute, false) } }
+
+pub fn clock_range(from: i64, to: i64, half: bool) -> str { "${if half && late(from) == late(to) { bare(from, true) } else { clock(from, half) }}–${clock(to, half)}" }
+
+pub fn hour_name(hour: i64, half: bool) -> str { if half { "${(hour + 11) % 12 + 1} ${if late(hour * 60) { "PM" } else { "AM" }}" } else { clock(hour * 60, false) } }
+
+pub fn Event.range(e: Event) -> str { clock_range(e.start, e.end, e.half) }
+
+pub fn says_half(text: str) -> bool {
+    let t = std.text.lower(text.trim())
+    t.ends_with("m") || t.ends_with("a") || t.ends_with("p")
+}
+
+pub fn minute_from(text: str) -> Option<i64> {
+    let t = std.text.lower(text.trim())
+    let word = ["am", "pm", "a", "p"].find_index({ w => t.ends_with(w) })
+    if word is .Some(i) { t = t[0..t.len() - if i < 2 { 2 } else { 1 }].trim() }
+    let parts = t.split(":")
+    let (h, m) = if parts.len() == 2 { (parts[0].clone(), parts[1].clone()) }
+        else if parts.len() == 1 && t.len() > 2 && t.len() < 5 && t.is_char_boundary(t.len() - 2) { (t[0..t.len() - 2].clone(), t[t.len() - 2..t.len()].clone()) }
+        else if parts.len() == 1 && t.len() < 3 { (t.clone(), "0") }
+        else { return .None }
+    let hour = std.text.parse_u64(h) ?? return .None
+    let minute = std.text.parse_u64(m) ?? return .None
+    if minute > 59 { return .None }
+    if word is .Some(i) {
+        if hour < 1 || hour > 12 { return .None }
+        return .Some((hour % 12 * 60 + minute).to_i64() + if i % 2 == 1 { 720 } else { 0 })
+    }
+    if hour > 23 { .None } else { .Some((hour * 60 + minute).to_i64()) }
+}
+
+pub fn minute_near(text: str, half: bool, after: i64) -> Option<i64> {
+    let at = minute_from(text)?
+    if !half || says_half(text) || at < 60 || at >= 780 { return .Some(at) }
+    let early = at % 720
+    .Some(if early > after || early + 720 <= after { early } else { early + 720 })
+}

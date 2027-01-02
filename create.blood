@@ -7,6 +7,7 @@ priv const FORM_PAD: f32 = 18.0
 @derive(Copy, Eq) pub enum Drop { None, Calendars, Days, LastDay }
 
 pub struct Draft {
+    half: bool = false
     id: str, day: i64, start: i64, end: i64
     email: str, calendar: str
     title: str = "", place: str = "", notes: str = "", whole: bool = false
@@ -53,8 +54,8 @@ pub fn Draft.edits(d: Draft) -> Option<Change> {
 
 pub fn Draft.onto(d: Draft, now: Event) -> Draft {
     let old = d.old.clone() ?? return d.clone()
-    let was = draft_of(old)
-    let next = draft_of(Change { event: now.clone(), ..old.clone() })
+    let was = draft_of(old, d.half)
+    let next = draft_of(Change { event: now.clone(), ..old.clone() }, d.half)
     next.more = d.more || next.more
     if d.title != was.title { next.title = d.title.clone() }
     if d.place != was.place { next.place = d.place.clone() }
@@ -67,12 +68,12 @@ pub fn Draft.renewed(d: Draft, e: Event) -> Draft { Draft { why: d.why.clone(), 
 
 priv fn nights(start: i64, end: i64) -> i64 { if end - start < 1440 { 0 } else { (end - 1) / 1440 } }
 
-pub fn draft_of(c: Change) -> Draft {
+pub fn draft_of(c: Change, half: bool) -> Draft {
     let e = c.event
     let (start, end): (i64, i64) = if e.whole { (540, 570) } else { (e.start, e.end) }
     Draft {
         id: e.id.clone(), day: e.day, start, end, email: c.email.clone(), calendar: c.calendar.clone(), title: if e.untitled { "" } else { e.title.clone() }
-        place: e.place.clone(), notes: e.notes.clone(), whole: e.whole, days: if e.whole { std.num.max(e.end / 1440, 1) } else { 1 }, nights: nights(start, end), from: clock(start), to: clock(end)
+        place: e.place.clone(), notes: e.notes.clone(), whole: e.whole, days: if e.whole { std.num.max(e.end / 1440, 1) } else { 1 }, nights: nights(start, end), from: clock(start, half), to: clock(end, half), half
         more: e.whole || e.place != "" || e.notes != "", real: (start, end), old: .Some(c.clone())
     }
 }
@@ -90,18 +91,6 @@ pub fn length(minutes: i64) -> str {
     if minutes < 60 { "${minutes} min" } else if minutes % 60 == 0 { "${minutes / 60} h" } else { "${minutes / 60} h ${minutes % 60} min" }
 }
 
-pub fn minute_from(text: str) -> Option<i64> {
-    let t = text.trim()
-    let parts = t.split(":")
-    let (h, m) = if parts.len() == 2 { (parts[0].clone(), parts[1].clone()) }
-        else if parts.len() == 1 && t.len() > 2 && t.len() < 5 && t.is_char_boundary(t.len() - 2) { (t[0..t.len() - 2].clone(), t[t.len() - 2..t.len()].clone()) }
-        else if parts.len() == 1 && t.len() < 3 { (t.clone(), "0") }
-        else { return .None }
-    let hour = std.text.parse_u64(h) ?? return .None
-    let minute = std.text.parse_u64(m) ?? return .None
-    if hour > 23 || minute > 59 { .None } else { .Some((hour * 60 + minute).to_i64()) }
-}
-
 priv fn choices(s: State) -> Vec<(str, Calendar)> {
     let out: Vec<(str, Calendar)> = []
     for a in s.accounts { for c in a.calendars { if c.shown && c.writable { out.push((a.login.email.clone(), c.clone())) } } }
@@ -116,7 +105,7 @@ priv fn usual_calendar(s: State) -> Option<(str, str)> {
 }
 
 priv fn Draft.at(move d: Draft, day: i64, start: i64, end: i64) -> Draft {
-    Draft { day, start, end, real: (start, end), from: clock(start), to: clock(end), ..d }
+    Draft { day, start, end, real: (start, end), from: clock(start, d.half), to: clock(end, d.half), ..d }
 }
 
 priv fn title_id() -> ui.Id { details_id().child("scroll").child("content").child("title") }
@@ -145,7 +134,7 @@ priv fn begin(mut s: State, day: i64, start: i64, end: i64, whole: bool) -> bool
         s.edit.say(if s.accounts.any({ a => a.calendars.len() > 0 }) { "None of the calendars you show can be changed." } else { "Your calendars are not loaded yet." })
         return false
     }
-    s.edit.draft = .Some(Draft { id: new_draft_id(mut s), day, start, end, email, calendar, whole, real: (start, end) }.at(day, start, end))
+    s.edit.draft = .Some(Draft { id: new_draft_id(mut s), day, start, end, email, calendar, whole, real: (start, end), half: s.half() }.at(day, start, end))
     true
 }
 
@@ -171,7 +160,7 @@ pub fn reopen(mut s: State) {
 priv fn save_draft(mut s: State, d: Draft) -> str {
     if s.edit.now is .Some(_) { return s.edit.blocked() }
     if d.title.trim() == "" && !(d.old is .Some(c) && c.event.untitled) { return "Give the event a title first." }
-    if !d.whole && (minute_from(d.from) is .None || minute_from(d.to) is .None) { return "Write the time like 16:00." }
+    if !d.whole && (minute_from(d.from) is .None || minute_from(d.to) is .None) { return "Write the time like ${clock(960, d.half)}." }
     if !d.whole && d.end <= d.start { return "The event has to end after it starts." }
     if !s.accounts.any({ a => a.login.email == d.email }) { return "This account is no longer here. Choose another calendar." }
     s.edit.draft = .None
@@ -192,10 +181,10 @@ priv fn save_draft(mut s: State, d: Draft) -> str {
 
 priv fn snapped(m: i64) -> i64 { std.num.clamp((m + 7) / 15 * 15, 0, 1440) }
 
-priv fn pulled(from: i64, to: i64) -> (i64, i64) {
+priv fn pulled(from: i64, to: i64, length: i64) -> (i64, i64) {
     if std.num.max(from, to) - std.num.min(from, to) < 8 {
-        let start = std.num.min(from / 30 * 30, 1410)
-        return (start, start + 30)
+        let start = std.num.min(from / 30 * 30, 1440 - length)
+        return (start, start + length)
     }
     if to > from { let start = from / 15 * 15; (start, std.num.max(snapped(to), start + 15)) }
     else { let end = std.num.min((from + 14) / 15 * 15, 1440); (std.num.min(snapped(to), end - 15), end) }
@@ -204,22 +193,22 @@ priv fn pulled(from: i64, to: i64) -> (i64, i64) {
 pub fn edit_step(mut s: State, move step: EditStep, move before: Option<Details>, mut cmds: ui.Cmds<Msg>) {
     let other = before is .Some(d) && d.id != DRAFT
     match step {
-        .Day(day) => if s.edit.draft is .Some(d) && d.old is .Some(_) { leave_draft(mut s) } else if s.edit.draft is .Some(_) { move_draft(mut s, day, before) } else if !other && begin(mut s, day, 540, 570, false) { show_draft(mut s, before) }
+        .Day(day) => if s.edit.draft is .Some(d) && d.old is .Some(_) { leave_draft(mut s) } else if s.edit.draft is .Some(_) { move_draft(mut s, day, before) } else if !other && begin(mut s, day, 540, 540 + s.choices.length, false) { show_draft(mut s, before) }
         .Pull { day, kind, from, to } => {
             if kind is .Start {
                 if s.edit.draft is .Some(d) && d.old is .Some(_) { leave_draft(mut s); return }
-                let (start, end) = pulled(from, from)
+                let (start, end) = pulled(from, from, s.choices.length)
                 let unpulled = s.edit.draft.clone()
                 if !other && begin(mut s, day, start, end, false) && s.edit.draft is .Some(d) { s.edit.draft = .Some(Draft { pulling: true, ..d.clone() }); s.edit.unpulled = unpulled }
                 return
             }
             let .Some(d) = s.edit.draft.clone() else { return }
             if !d.pulling { s.details = before; return }
-            let (start, end) = pulled(from, to)
+            let (start, end) = pulled(from, to, s.choices.length)
             s.edit.draft = .Some(Draft { pulling: kind is .Move, ..d }.at(day, start, end))
             if !(kind is .Move) { show_draft(mut s, .None) }
         }
-        .Edit => if s.edit.now is .Some(_) { s.details = before; s.edit.refuse() } else if before is .Some(d) && changeable(s, d.id, d.monday(s)) is .Some(c) { s.edit.draft = .Some(draft_of(c)); show_draft(mut s, .None) }
+        .Edit => if s.edit.now is .Some(_) { s.details = before; s.edit.refuse() } else if before is .Some(d) && changeable(s, d.id, d.monday(s)) is .Some(c) { s.edit.draft = .Some(draft_of(c, s.half())); show_draft(mut s, .None) }
         .Hold { key, day, edge } => hold(mut s, key, day, edge, before)
         .Drag { kind, days, minutes } => drag(mut s, kind, days, minutes)
         .Focus => { s.details = before; s.edit.focus = false; cmds.focus(title_id()) }
@@ -260,19 +249,19 @@ priv fn Draft.changed(move d: Draft, step: EditStep) -> Draft {
         .Whole => Draft { whole: !d.whole, ..d }
         .Drop(drop) => Draft { drop: if d.drop == drop { .None } else { drop }, ..d }
         .Pick { email, calendar } => Draft { email: email.clone(), calendar: calendar.clone(), drop: .None, ..d }
-        .From(text) => match minute_from(text) {
-            .Some(m) => Draft { from: text.clone(), start: m, end: m + d.end - d.start, nights: nights(m, m + d.end - d.start), to: clock(m + d.end - d.start), why: "", ..d }
+        .From(text) => match minute_near(text, d.half, if d.start % 1440 >= 720 { 719 } else { 0 }) {
+            .Some(m) => Draft { from: text.clone(), start: m, end: m + d.end - d.start, nights: nights(m, m + d.end - d.start), to: clock(m + d.end - d.start, d.half), why: "", ..d }
             .None => Draft { from: text.clone(), ..d }
         }
-        .To(text) => match minute_from(text) {
+        .To(text) => match minute_near(text, d.half, d.start % 1440) {
             .Some(at) => { let m = if at == 0 { 1440 } else { at }; Draft { to: text.clone(), end: if d.nights > 0 { d.nights * 1440 + m } else if m < d.start { m + 1440 } else { m }, why: "", ..d } }
             .None => Draft { to: text.clone(), ..d }
         }
         .Stretch { top, kind, by } => {
             let base = if kind is .Start { if top { d.start } else { d.end } } else { d.base }
             let m = std.i64.div_floor(base + by + 7, 15) * 15
-            if top { let start = std.num.clamp(m, 0, d.end - 15); Draft { base, start, nights: nights(start, d.end), from: clock(start), ..d } }
-            else { let end = std.num.clamp(m, d.start + 15, std.num.max(d.start + 1425, d.end)); Draft { base, end, nights: nights(d.start, end), to: clock(end), ..d } }
+            if top { let start = std.num.clamp(m, 0, d.end - 15); Draft { base, start, nights: nights(start, d.end), from: clock(start, d.half), ..d } }
+            else { let end = std.num.clamp(m, d.start + 15, std.num.max(d.start + 1425, d.end)); Draft { base, end, nights: nights(d.start, end), to: clock(end, d.half), ..d } }
         }
         _ => d
     }
@@ -354,11 +343,11 @@ pub fn form(s: State, mut v: ui.View<Msg>) {
                 symbol(mut v, "i", "chevron.down", 12.0, 9.5, TEXT_2)
             }
         } else {
-            input("from", "Start", d.from, fixed(56.0), mut v, { move t => step(.From(t)) })
+            input("from", "Start", d.from, fixed(if d.half { 74.0 } else { 56.0 }), mut v, { move t => step(.From(t)) })
             v.spacer("g2", fixed(6.0), fixed(1.0))
             v.text("dash", "–", quiet)
             v.spacer("g3", fixed(6.0), fixed(1.0))
-            input("to", "End", d.to, fixed(56.0), mut v, { move t => step(.To(t)) })
+            input("to", "End", d.to, fixed(if d.half { 74.0 } else { 56.0 }), mut v, { move t => step(.To(t)) })
         }
     }
     if d.drop is .Days | .LastDay { v.col("days", ui.Box { h: .Hug, pad: ui.Insets { left: 0.0, top: 8.0, right: 0.0, bottom: 0.0 } }) { mut v => mini_month(s, 0, mut v) } }
@@ -383,7 +372,7 @@ pub fn form(s: State, mut v: ui.View<Msg>) {
         }
     }
     let shifted = !d.whole && d.real != (d.start, d.end)
-    if shifted { v.col("shifted", ui.Box { h: .Hug, pad: ui.Insets { left: 0.0, top: 10.0, right: 0.0, bottom: 0.0 } }) { mut v => v.text("t", "The clock changes that night. The event is at ${clock(d.real.0)}–${clock(d.real.1)}.", v.style(font(13.0, ui.FACE_REGULAR, TEXT))) } }
+    if shifted { v.col("shifted", ui.Box { h: .Hug, pad: ui.Insets { left: 0.0, top: 10.0, right: 0.0, bottom: 0.0 } }) { mut v => v.text("t", "The clock changes that night. The event is at ${clock_range(d.real.0, d.real.1, d.half)}.", v.style(font(13.0, ui.FACE_REGULAR, TEXT))) } }
     if d.why != "" {
         v.col("why", ui.Box { h: .Hug, pad: ui.Insets { left: 0.0, top: 10.0, right: 0.0, bottom: 0.0 } }) { mut v =>
             v.text("t", d.why, v.style(ui.Style { font: ui.Font { line_height: 18.0, ..ui.Font.sized(13.0, ui.FACE_REGULAR) }, color: .Some(rgb(TEXT)) }))

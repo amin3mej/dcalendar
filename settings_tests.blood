@@ -105,8 +105,8 @@ priv fn Open.shows(o: Open, id: ui.Id) -> bool { o.scene.rect_of(id) is .Some(_)
 priv fn Open.comma(mut o: Open) { o.send(.Key { key: .Char { ch: ',' }, mods: ui.Mods { cmd: true } }) }
 priv fn overlay() -> ui.Id { ui.key("root").child("settings") }
 priv fn sheet() -> ui.Id { overlay().child("center").child("sheet") }
-priv fn rows() -> ui.Id { sheet().child("both").child("side").child("all") }
-priv fn page() -> ui.Id { sheet().child("both").child("page") }
+priv fn rows() -> ui.Id { sheet().child("layers").child("both").child("side").child("all") }
+priv fn page() -> ui.Id { sheet().child("layers").child("both").child("page") }
 priv fn first_button() -> ui.Id { page().child("first").child("words").child("buttons").child("main") }
 priv fn row_of(i: u64) -> ui.Id { rows().child("account${i}") }
 
