@@ -260,3 +260,27 @@ test "without a connection the line says when an account has nothing loaded" {
         a.done()
     }
 }
+
+priv fn moment(minute: i64) -> str { "2027-01-06T${clock(minute - 60)}:00Z" }
+
+test "an answer that comes while the clock jumps counts as new" {
+    provide { std.sys.Host } {
+        let minute = 483i64
+        let a = App.new(moment(minute))?
+        a.signed_in_as(["ana"])
+        a.account("ana", WORK)
+        a.start()
+        a.sees("Nothing this week.")
+        for _ in 0..12u64 {
+            a.hold = "ana /work/ timeMin=2027-01-03"
+            a.write("now", moment(minute + 16))
+            a.holds()
+            minute += 46
+            a.release()
+            a.write("now", moment(minute))
+            a.sees(clock(minute))
+            a.sees("Nothing this week.")
+        }
+        a.done()
+    }
+}

@@ -91,6 +91,7 @@ priv fn live(args: Vec<str>, fakes: bool) -> u8 needs { ui.WindowHost, ui.deskto
         look(r, mut s)
         while r.next(mut s, shell, |_, s, mut v| { draw(s, mut v) }, on) {
             look(r, mut s)
+            tell_time(mut s, mut zone)
             while outside.step is .Idle && news.try_recv() is .Ok(item) {
                 match move item {
                     .Visit { attempt, url } => if fakes { provide { FileClipboard } { visit(mut s, attempt, url, signs) } } else {
@@ -128,7 +129,6 @@ priv fn live(args: Vec<str>, fakes: bool) -> u8 needs { ui.WindowHost, ui.deskto
             take_update(mut s, ready, std.sys.Clock.now())
             offer_news(mut s, seen)
             forget_copied(mut s, std.sys.Clock.now())
-            tell_time(mut s, mut zone)
             mind_the_clock(mut s)
             close_when_saved(mut r, s)
             if next_job(mut s) is .Some(job) { s.saving += 1; let _ = saves.send(job) }
