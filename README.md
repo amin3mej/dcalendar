@@ -14,7 +14,7 @@ You need a Mac with Apple silicon and macOS 15 or newer.
 
 1. Download [Dcalendar.dmg](https://github.com/amin3mej/dcalendar/releases/latest/download/Dcalendar.dmg) and open it.
 2. Drag Dcalendar onto Applications, and open it from there. macOS asks once if you want to open an app from the internet.
-3. Click Sign in with Google. Google says that it has not verified this app. To go on, click Advanced, and then Go to Dcalendar. Then tick both boxes for calendars. The boxes for contacts are only for the names of guests.
+3. Click Sign in with Google. Google says that it has not verified this app. To go on, click Go to Dcalendar (unsafe). If you don't see it, click Advanced first. Then tick both boxes for calendars. The boxes for contacts are only for the names of guests.
 4. Add more accounts in Settings.
 
 Until Google has verified the app, only 100 accounts in total can sign in. After that, use [your own Google project](#your-own-google-project).

@@ -187,6 +187,26 @@ test "Command-Z in the notes never brings back the notes of another event" {
     }
 }
 
+test "a text that was thrown away can still come back after a question" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, lunch_series("RRULE:FREQ=WEEKLY;BYDAY=MO,WE,FR"))
+            let d = start()
+            defer d.r.close()
+            d.pull(3, 700, 700)
+            d.write_text("Swim")
+            d.type_key(ui.engine.HOST_KEY_ESCAPE)
+            d.click("Discard")
+            d.carry_nth("Lunch, 13:00–14:00", 1, 0, 60)
+            assert d.s.edit.question is .Some(_) && d.shows("Cancel")
+            d.click("Cancel")
+            d.undo_key()
+            std.test.assert_eq(d.line(), d.s.edit.unsaved.len(), 1)
+            std.test.assert_eq("the text", d.s.edit.unsaved[0].title, "Swim")
+        } }
+    }
+}
+
 test "Escape and a click outside keep what was typed, Open brings it back, and Discard throws it away" {
     provide { std.sys.Host, ui.WindowHost } {
         provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {

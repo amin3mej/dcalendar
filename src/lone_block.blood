@@ -6,43 +6,43 @@ pub fn lasting(tie: Option<Tie>) -> Option<Tie> { if tie is .Some(t) && !t.lone 
 
 pub fn is_lone(e: Event) -> bool { e.tie is .Some(t) && t.lone }
 
+pub fn each_loaded(s: State, ahead: bool, see: (u64, i64, Event) -> ()) {
+    for i in 0..s.accounts.len() {
+        let a = s.accounts[i]
+        for monday in (if ahead { a.soon } else { a.weeks }).keys() {
+            let .Some(events) = (if ahead { a.soon } else { a.weeks }).get_view(monday) else { continue }
+            for e in events { see(i, monday, e) }
+        }
+    }
+}
+
 priv fn lone_blocks(s: State) -> (Vec<(str, str, str)>, bool) {
     let out: Vec<(str, str, str)> = []
     let linked = false
-    for a in s.accounts {
-        for ahead in [false, true] {
-            for monday in (if ahead { a.soon } else { a.weeks }).keys() {
-                let .Some(events) = (if ahead { a.soon } else { a.weeks }).get_view(monday) else { continue }
-                for e in events {
-                    let .Some(t) = e.tie else { continue }
-                    if t.lone { linked = true }
-                    let c = a.calendars[e.cal]
-                    if t.blocks || !is_mine(a, c, e) || out.any({ b => b.1 == c.id && b.2 == e.id }) { continue }
-                    out.push((t.id.clone(), c.id.clone(), e.id.clone()))
-                }
+    for ahead in [false, true] {
+        each_loaded(s, ahead, { i, _, e =>
+            if e.tie is .Some(t) {
+                if t.lone { linked = true }
+                let a = s.accounts[i]
+                let c = a.calendars[e.cal]
+                if !t.blocks && is_mine(a, c, e) && !out.any({ b => b.1 == c.id && b.2 == e.id }) { out.push((t.id.clone(), c.id.clone(), e.id.clone())) }
             }
-        }
+        })
     }
     (out, linked)
 }
 
 priv fn blocked_copy(s: State, event: str, calendar: str, block: str) -> Option<Twin> {
     let all: Vec<Twin> = []
-    for i in 0..s.accounts.len() {
-        let a = s.accounts[i]
-        for ahead in [false, true] {
-            for monday in (if ahead { a.soon } else { a.weeks }).keys() {
-                let .Some(events) = (if ahead { a.soon } else { a.weeks }).get_view(monday) else { continue }
-                for e in events {
-                    if e.id != event || e.series != "" { continue }
-                    let c = a.calendars[e.cal]
-                    if c.id == calendar { continue }
-                    if e.tie is .Some(t) { if t.id == block { return .None }; continue }
-                    all.push(Twin { account: i, cal: e.cal, made: is_mine(a, c, e), mine: e.mine is .Some(_), declined: e.declined() })
-                }
+    let known = false
+    for ahead in [false, true] {
+        each_loaded(s, ahead, { i, _, e =>
+            if e.id == event && e.series == "" && s.accounts[i].calendars[e.cal].id != calendar {
+                if e.tie is .Some(t) { known = known || t.id == block } else { all.push(Twin { account: i, cal: e.cal, made: is_mine(s.accounts[i], s.accounts[i].calendars[e.cal], e), mine: e.mine is .Some(_), declined: e.declined() }) }
             }
-        }
+        })
     }
+    if known { return .None }
     let (made, own) = (all.any({ c => c.made }), all.any({ c => c.mine }))
     let fits = all.filter({ c => (made || c.mine == own) && (c.made || !c.declined) })
     let seen = fits.filter({ c => s.accounts[c.account].calendars[c.cal].shown })
@@ -77,19 +77,9 @@ pub const SAID_NO: str = "You declined its event. You can delete it."
 
 pub fn lonely(s: State, e: Event) -> str {
     let .Some(t) = e.tie else { return "" }
-    let there = false
-    for a in s.accounts {
-        for ahead in [false, true] {
-            for monday in (if ahead { a.soon } else { a.weeks }).keys() {
-                let .Some(events) = (if ahead { a.soon } else { a.weeks }).get_view(monday) else { continue }
-                for o in events {
-                    if o.id != t.id { continue }
-                    if o.declined() { return SAID_NO }
-                    there = true
-                }
-            }
-        }
-    }
+    let (there, declined) = (false, false)
+    for ahead in [false, true] { each_loaded(s, ahead, { _, _, o => if o.id == t.id { there = true; declined = declined || o.declined() } }) }
+    if declined { return SAID_NO }
     if there { "" } else { "Its event is not in your loaded calendars." }
 }
 

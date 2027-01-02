@@ -15,7 +15,7 @@ pub fn invite_of(s: State, d: Details) -> Option<Invite> {
     let note = c.event.note.clone()
     let text = unsent_note(s, d.id)
     let typing: Option<str> = if d.noting || (text is .Some(x) && x.trim() != note) { .Some(text ?? note.clone()) } else { .None }
-    .Some(Invite { who: if host.sure { host.name } else { host.address }, answer: c.event.mine?, note, typing, doubt: s.edit.now is .Some(q) && q.unsure != "" && key_of(q) == d.id, asked: if s.edit.question is .Some(q) && q.act is .Answer && key_of(q) == d.id { q.event.mine } else { .None } })
+    .Some(Invite { who: if host.sure { host.name } else { host.address }, answer: c.event.mine?, note, typing, doubt: s.edit.now is .Some(q) && q.unsure() != "" && key_of(q) == d.id, asked: if s.edit.question is .Some(q) && q.act is .Answer && key_of(q) == d.id { q.event.mine } else { .None } })
 }
 
 pub fn Event.with_answer(e: Event, answer: Answer, note: str) -> Event {
@@ -32,7 +32,7 @@ pub fn reply_step(mut s: State, move step: ReplyStep, before: Option<Details>, m
         .Note(text) => keep_note(mut s, d.id, text)
         .Say(answer) => {
             let note = (unsent_note(s, d.id) ?? c.event.note).trim()
-            if s.edit.now is .Some(_) || s.edit.question is .Some(_) { s.edit.refuse(); return }
+            if s.edit.refuses() { return }
             s.details = .Some(Details { noting: false, ..d.clone() })
             drop_note(mut s, d.id)
             send_reply(mut s, c, answer, note)
@@ -47,7 +47,7 @@ priv fn send_reply(mut s: State, c: Change, answer: Answer, note: str) {
 
 pub fn answer_from_menu(mut s: State, d: Details, answer: Answer) {
     let .Some(c) = answerable(s, d) else { return }
-    if s.edit.now is .Some(_) || s.edit.question is .Some(_) { s.edit.refuse(); return }
+    if s.edit.refuses() { return }
     send_reply(mut s, c, answer, c.event.note)
 }
 

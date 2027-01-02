@@ -1,0 +1,102 @@
+namespace dcalendar
+
+priv const KEPT: [str; 7] = ["summary", "location", "description", "colorId", "transparency", "visibility", "reminders"]
+
+priv fn raw_event(calendar: str, id: str, token: str) -> std.json.Value needs { http.Client } fails { Problem } { std.json.Value.parse(page_text("/calendars/${part(calendar)}/events/${part(id)}", token)?) ?? std.json.Value.Null }
+
+priv fn plain_field(v: std.json.Value, key: str) -> str {
+    let found = v.get_view(key) ?? std.json.Value.Null
+    if key != "reminders" { return found.encode() }
+    let all = list_in(found, "overrides")
+    all.sort()
+    "${(found.get_view("useDefault") ?? std.json.Value.Null).encode()} ${std.text.join(all, " ")}"
+}
+
+priv fn list_in(v: std.json.Value, key: str) -> Vec<str> {
+    let .Some(.List { items }) = v.get_view(key) else { return [] }
+    let out: Vec<str> = []
+    for i in 0..items.len() { out.push(items[i].encode()) }
+    out
+}
+
+priv fn lost_fields(was: std.json.Value, now: std.json.Value) -> str {
+    let out: Vec<str> = []
+    for key in KEPT { if plain_field(was, key) != plain_field(now, key) { out.push(key.clone()) } }
+    for key in ["start", "end"] {
+        let (a, b) = (was.get_view(key) ?? std.json.Value.Null, now.get_view(key) ?? std.json.Value.Null)
+        if instant(text_in(a, "dateTime")) != instant(text_in(b, "dateTime")) { out.push("the moment of the ${key}") }
+        if text_in(a, "timeZone") != text_in(b, "timeZone") { out.push("the time zone of the ${key}") }
+    }
+    std.text.join(out, ", ")
+}
+
+pub fn move_over_steps(client: Client, main: TestAccount, other: TestAccount, here: str, seed: str) -> bool needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Problem } {
+    let day = now_s() / 86400 + 3
+    let monday = day - since_monday(day)
+    let (old, new, there) = ("${seed}m9", "${seed}m1", other.login.email.clone())
+    let (mine, theirs) = (main.token.value.clone(), other.token.value.clone())
+    let call = "\"conferenceData\":{\"createRequest\":{\"requestId\":\"REQUEST\",\"conferenceSolutionKey\":{\"type\":\"hangoutsMeet\"}}}"
+    let _ = plain_call(.Post, "/calendars/${part(here)}/events?conferenceDataVersion=1&sendUpdates=none", mine, "{\"id\":\"${old}\",\"summary\":\"Goes over\",\"location\":\"12 Mill Lane\",\"description\":\"<b>Bold</b> and <a href=\\\"https://example.com/plan\\\">a link</a><br>two lines<ul><li>One</li><li>Two &amp; three</li></ul><p style=\\\"color:red\\\">Pasted</p>\",\"colorId\":\"5\",\"transparency\":\"transparent\",\"visibility\":\"private\",\"reminders\":{\"useDefault\":false,\"overrides\":[{\"method\":\"popup\",\"minutes\":15},{\"method\":\"email\",\"minutes\":60}]},\"start\":{\"dateTime\":\"${utc_text(day, 9)}\",\"timeZone\":\"America/New_York\"},\"end\":{\"dateTime\":\"${utc_text(day, 10)}\",\"timeZone\":\"America/New_York\"},${call.replace("REQUEST", old)}}")?
+    let was = raw_event(here, old, mine)?
+    let s = going_over(main, other, here, old, "${seed}m", day, monday)? ?? return tell("the app: may move the event to the calendar of the other account", false)
+    let asked = s.edit.question is .Some(q) && q.warn.contains("new Google Meet link")
+    decide(mut s, .Go)
+    both_accounts(client, mut s, main, other)
+    let now = raw_event(there, new, theirs)?
+    let lost = lost_fields(was, now)
+    let good = tell("the app: an event goes to the other account with its time, notes, color, reminders, free and private${if lost == "" { "" } else { ". Other: ${lost}. ${app_says(s)}" }}", lost == "" && asked)
+    let (first, second) = (text_in(was, "hangoutLink"), text_in(now, "hangoutLink"))
+    good = tell("the app: it has an own Google Meet link at once", first != "" && second != "" && first != second) && good
+    good = tell("the app: the old one is deleted only after that", read_item(here, old, mine)?.status == "cancelled" && read_item(there, new, theirs)?.status == "confirmed") && good
+    undo_change(mut s)
+    both_accounts(client, mut s, main, other)
+    let back = raw_event(here, old, mine)?
+    let gone = lost_fields(was, back)
+    good = tell("the app: Undo brings the old event back as it was, with its old link${if gone == "" { "" } else { ". Other: ${gone}" }}", gone == "" && text_in(back, "hangoutLink") == first && text_in(back, "status") == "confirmed") && good
+    good = tell("the app: and the new one is gone${if read_item(there, new, theirs)?.status == "cancelled" { "" } else { ". ${app_says(s)}" }}", read_item(there, new, theirs)?.status == "cancelled") && good
+    let _ = request(.Patch, Job { act: .Update, login: main.login.clone(), calendar: here.clone(), id: old.clone() }, mine, text_in(back, "etag"), r#"{"reminders":{"useDefault":false,"overrides":[{"method":"popup","minutes":120}]}}"#)?
+    good = tell("the app: a changed reminder gives the event a new version", read_item(here, old, mine)?.etag != text_in(back, "etag")) && good
+    for (way, last) in [("Undo", "7"), ("Finish", "8")] { good = cut_move_steps(client, main, other, here, "${seed}${last}", way, day, monday)? && good }
+    good
+}
+
+priv fn going_over(main: TestAccount, other: TestAccount, here: str, id: str, seed: str, day: i64, monday: i64) -> Option<State> needs { http.Client, std.sys.Clock } fails { Problem } {
+    let s = loaded_app(main, day, monday)?
+    s.accounts.push(Account { id: 2, login: other.login.clone(), calendars: [Calendar { id: other.login.email.clone(), name: "The other account", color: PLAIN, writable: true, meets: true }] })
+    s.accounts[1].weeks.insert(monday, [])
+    s.edit.seed = seed.clone()
+    let .Some(c) = changeable(s, "${main.login.email} ${here} ${id}", monday) else { return .None }
+    let homes = other_homes(s, c.email)
+    let .Some(i) = homes.find_index({ p => p.calendar.id == other.login.email }) else { return .None }
+    go_over(mut s, c, homes[i])
+    .Some(move s)
+}
+
+priv fn cut_move_steps(client: Client, main: TestAccount, other: TestAccount, here: str, seed: str, way: str, day: i64, monday: i64) -> bool needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Problem } {
+    let (old, new, there) = ("${seed}m9", "${seed}m1", other.login.email.clone())
+    let (mine, theirs) = (main.token.value.clone(), other.token.value.clone())
+    let _ = plain_call(.Post, "/calendars/${part(here)}/events?conferenceDataVersion=1&sendUpdates=none", mine, "{\"id\":\"${old}\",\"summary\":\"Is cut off\",\"start\":{\"dateTime\":\"${utc_text(day, 10)}\"},\"end\":{\"dateTime\":\"${utc_text(day, 11)}\"}}")?
+    let s = going_over(main, other, here, old, "${seed}m", day, monday)? ?? return tell("the app: may move the event that is cut off", false)
+    decide(mut s, .Go)
+    let token = Option.Some(other.token.clone())
+    if next_job(mut s) is .Some(job) { google_answered(mut s, write(client, job, mut token)) }
+    let _ = next_job(mut s)
+    s = State { cut: Cut { record: s.cut.record.clone() }, accounts: s.accounts.clone(), place: s.place.clone(), today: s.today }
+    s.edit.now_s = now_s()
+    both_accounts(client, mut s, main, other)
+    let offers = may_go_back(s) && may_finish(s)
+    let good = tell("the app: after a move was cut off it offers Finish and Undo${if offers { "" } else { ". ${app_says(s)}" }}", offers)
+    settle_cut(mut s, if way == "Undo" { .Undo } else { .Finish })
+    both_accounts(client, mut s, main, other)
+    let found = (read_item(here, old, mine)?.status, read_item(there, new, theirs)?.status)
+    let want = if way == "Undo" { ("confirmed", "cancelled") } else { ("cancelled", "confirmed") }
+    good = tell("the app: ${way} leaves the event in one calendar${if found == want { "" } else { ". ${app_says(s)}" }}", found == want) && good
+    if found.1 == "confirmed" { let _ = request(.Patch, Job { act: .Delete, login: other.login.clone(), calendar: there.clone(), id: new.clone() }, theirs, read_item(there, new, theirs)?.etag, r#"{"status":"cancelled"}"#)? }
+    good
+}
+
+priv fn both_accounts(client: Client, mut s: State, main: TestAccount, other: TestAccount) needs { http.Client, std.sys.Clock } {
+    let mine = Option.Some(main.token.clone())
+    let theirs = Option.Some(other.token.clone())
+    while next_job(mut s) is .Some(job) { google_answered(mut s, if job.login.email == other.login.email { write(client, job, mut theirs) } else { write(client, job, mut mine) }) }
+}

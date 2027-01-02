@@ -18,10 +18,7 @@ priv fn alert_words(all: Vec<i64>, whole: bool, half: bool) -> str {
     match all.len() { 0 => "No reminder", 1 => one_alert(all[0], whole, half), _ => "${all.len()} reminders" }
 }
 
-priv fn usual_alerts(s: State, d: Draft) -> Vec<i64> {
-    for a in s.accounts { if a.login.email == d.email { for c in a.calendars { if c.id == d.calendar { return c.alerts.clone() } } } }
-    []
-}
+priv fn usual_alerts(s: State, d: Draft) -> Vec<i64> { if calendar_of(s, d.email, d.calendar) is .Some(c) { c.alerts.clone() } else { [] } }
 
 priv fn alert_rows(s: State, d: Draft) -> Vec<(str, Option<Vec<i64>>)> {
     let usual = usual_alerts(s, d)

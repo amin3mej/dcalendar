@@ -23,7 +23,7 @@ test "after a conflict and then a delete in Google, the typed text is never lost
         let offered = d.shows("Use that one")
         let there = d.says("There it is now on")
         if offered { d.click("Use that one"); d.save() }
-        std.test.assert_eq("offered ${offered}, there ${there}, draft ${d.s.edit.draft is .Some(_)}, unsaved ${d.s.edit.unsaved.len()}, thrown ${d.s.edit.thrown is .Some(_)}, line ${d.line()}", d.s.edit.draft is .Some(_) || d.s.edit.unsaved.len() > 0 || d.s.edit.thrown is .Some(_), true)
+        std.test.assert_eq("offered ${offered}, there ${there}, draft ${d.s.edit.draft is .Some(_)}, unsaved ${d.s.edit.unsaved.len()}, thrown ${(d.s.edit.said is .Some(x) && x.offer is .Text { .. })}, line ${d.line()}", d.s.edit.draft is .Some(_) || d.s.edit.unsaved.len() > 0 || (d.s.edit.said is .Some(x) && x.offer is .Text { .. }), true)
     } } }
 }
 
@@ -253,7 +253,7 @@ test "Command-Z takes the event back while its details are open" {
         let _ = Fake.sent()
         d.undo_key()
         d.save()
-        std.test.assert_eq("line ${d.line()}, details open ${d.s.details is .Some(_)}, undo waits ${d.s.edit.last is .Some(_)}", Fake.sent().len(), 1)
+        std.test.assert_eq("line ${d.line()}, details open ${d.s.details is .Some(_)}, undo waits ${d.s.edit.last() is .Some(_)}", Fake.sent().len(), 1)
     } } }
 }
 
@@ -298,4 +298,42 @@ test "Command-Z while a note is typed does not change the calendar" {
         d.save()
         std.test.assert_eq("sent ${std.text.join(Fake.sent(), " ;; ")} line ${d.line()}", d.shows("Gym, 19:00–20:00"), true)
     } } }
+}
+
+priv fn Desk.answer_late(mut d: Desk, zone: bool) needs { ui.WindowHost, http.Client, std.sys.Clock, std.sys.Fs, Fake } {
+    let .Some(job) = next_job(mut d.s) else { return }
+    Fake.change("party", PARTY.replace("nora@", "zoe@"))
+    let saves = std.sync.Channel.new<Job>(0)
+    let news = std.sync.Channel.new<News>(0)
+    let _ = saves.send(job)
+    saves.close()
+    save_worker("client", saves, news)
+    if zone { provide { NewYork } { in_place(mut d.s, "/var/db/timezone/zoneinfo/America/New_York") } }
+    while news.try_recv() is .Ok(item) { if move item is .Written { got } { google_answered(mut d.s, move got) } }
+    saves.release()
+    news.release()
+    d.settle()
+}
+
+test "other guests ask again, but not when the time zone changed during the request" {
+    provide { std.sys.Host, ui.WindowHost } { for zone in [false, true] { for act in ["move", "delete"] { provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+        Fake.add(ME, PARTY)
+        let d = start()
+        defer d.r.close()
+        d.knows()
+        if act == "move" { d.carry_nth("Party, 13:00–14:00", 0, 0, 60) } else { d.delete("Party, 13:00–14:00") }
+        d.click("Send to 2 guests")
+        let _ = Fake.sent()
+        d.answer_late(zone)
+        let first = mails()
+        std.test.assert_eq("${act} zone ${zone}: only the old version was asked for: ${std.text.join(first, " ;; ")}", first.len() == 1 && first[0].contains("[\"v1\"]"), true)
+        std.test.assert_eq("${act} zone ${zone}: question, LINE ${d.line()}", d.s.edit.question is .Some(_), !zone)
+        std.test.assert_eq("${act} zone ${zone}: nothing waits", d.s.edit.now is .None, true)
+        if zone {
+            std.test.assert_eq("${act}: LINE ${d.line()}", d.line().contains("changed in Google") && !d.shows("Undo") && !d.shows("Show") && !d.shows("Try again"), true)
+            provide { NewYork } { d.undo_key(); d.save() }
+        }
+        std.test.assert_eq("${act} zone ${zone}: no email", mails(), [])
+        std.test.assert_eq("${act} zone ${zone}: still there", Fake.shows("party").contains("zoe@") && !cancelled("party"), true)
+    } } } } }
 }

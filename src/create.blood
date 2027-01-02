@@ -47,10 +47,7 @@ pub fn Draft.event(d: Draft) -> Event {
 pub fn Draft.edits(d: Draft) -> Option<Change> {
     let c = d.old.clone()?
     let (next, e) = (d.event(), c.event.clone())
-    if !same_times(next, e) || next.title != e.title || next.untitled != e.untitled || next.place != e.place || next.notes != e.notes || next.call != e.call || !same_people(next.guests, e.guests) || next.repeat != e.repeat || !same_alerts(next, e) || is_free(next) != is_free(e) {
-        return .Some(Change { act: .Update, event: next, old: .Some(e), ..c })
-    }
-    .None
+    if changed_parts(next, e).len() == 0 { .None } else { .Some(Change { act: .Update, event: next, old: .Some(e), ..c }) }
 }
 
 pub fn Draft.onto(d: Draft, now: Event) -> Draft {
@@ -180,9 +177,7 @@ pub fn move_draft(mut s: State, day: i64, before: Option<Details>) {
 
 priv fn discard(mut s: State) {
     let d = s.edit.unsaved.pop() ?? return
-    s.edit.last = .None
-    s.edit.say("Your text for “${d.name()}” is deleted.", .Undo)
-    s.edit.thrown = .Some(d)
+    s.edit.say("Your text for “${d.name()}” is deleted.", .Text { draft: d })
 }
 
 pub fn leave_draft(mut s: State) {
@@ -190,7 +185,7 @@ pub fn leave_draft(mut s: State) {
     s.edit.draft = .None
     if s.details is .Some(open) && open.id == DRAFT { s.details = .None }
     if if d.old is .Some(_) { d.edits() is .Some(_) } else { "${d.title}${d.place}${d.notes}".trim() != "" || others(d.guests).len() > 0 } {
-        if s.edit.thrown.take() is .Some(_) { s.edit.said = .None }
+        if s.edit.said is .Some(said) && said.offer is .Text { .. } { s.edit.said = .None }
         s.edit.unsaved.push(Draft { pulling: false, drop: .None, ..d })
     }
 }
@@ -203,9 +198,8 @@ pub fn reopen(mut s: State) {
 }
 
 priv fn save_draft(mut s: State, d: Draft, mail: Mail = .Unasked) -> str {
-    let click = mail is .Send
-    let to = named_by(d.change())
-    if s.edit.now is .Some(_) || s.edit.question is .Some(_) { return s.edit.blocked() }
+    let permit: Permit = if mail is .Send { .Given { to: named_by(d.change()) } } else { .None }
+    if s.edit.taken() { return s.edit.blocked() }
     if d.title.trim() == "" && !(d.old is .Some(c) && c.event.untitled) { return "Give the event a title first." }
     if d.bad_time() != "" { return d.bad_time() }
     if d.typed.trim() != "" { return "Choose the guest “${d.typed.trim()}” from the list, or empty the field." }
@@ -214,14 +208,14 @@ priv fn save_draft(mut s: State, d: Draft, mail: Mail = .Unasked) -> str {
     s.edit.draft = .None
     if d.old is .Some(_) {
         let change = d.edits() ?? return ""
-        save_change(mut s, Change { draft: .Some(Draft { why: "", ..d.clone() }), mail, click, sends_to: to, ..change })
+        save_change(mut s, Change { draft: .Some(Draft { why: "", ..d.clone() }), mail, run: Run { permit }, ..change })
         return ""
     }
     s.edit.last_email = d.email.clone()
     s.edit.last_calendar = d.calendar.clone()
-    let fresh = Change { act: .Create, note: if d.thin { "Some of its details were not copied." } else { "" }, email: d.email.clone(), calendar: d.calendar.clone(), event: d.event(), draft: .Some(Draft { why: "", ..d.clone() }), mail, click, sends_to: to.clone() }
+    let fresh = Change { act: .Create, note: if d.thin { "Some of its details were not copied." } else { "" }, email: d.email.clone(), calendar: d.calendar.clone(), event: d.event(), draft: .Some(Draft { why: "", ..d.clone() }), mail, run: Run { permit: permit.clone() } }
     save_change(mut s, match set_aside_before(mut s, fresh.event, d.email, d.calendar) {
-        .Some(c) => if c.act is .Create { Change { event: Event { id: c.event.id.clone(), ..fresh.event.clone() }, again: true, lost: true, ..fresh } } else { Change { draft: fresh.draft.clone(), mail, click, sends_to: to, look: false, unsure: "", sent: false, again: true, lost: true, ..c } }
+        .Some(c) => if c.act is .Create { Change { event: Event { id: c.event.id.clone(), ..fresh.event.clone() }, retyped: true, run: Run { lost: true, permit }, ..fresh } } else { Change { draft: fresh.draft.clone(), mail, retyped: true, run: Run { stage: .Ready, look: false, lost: true, permit, ..c.run.clone() }, ..c } }
         .None => fresh
     })
     ""

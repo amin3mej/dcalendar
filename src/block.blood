@@ -2,7 +2,7 @@ namespace dcalendar
 
 @derive(Eq) pub struct Tie { blocks: bool, calendar: str = "", id: str, lone: bool = false }
 
-@derive(Copy, Eq) pub enum Task { Alone, Follow, Make, Remove, Match }
+@derive(Copy, Eq) pub enum Task { Alone, Follow, Make, Remove, Match, Over }
 
 @derive(Eq) pub struct Blocking { email: str, calendar: str, open: bool = false }
 
@@ -54,20 +54,17 @@ pub fn partner(s: State, id: str, tie: Tie) -> Option<Change> {
 
 priv fn partner_in(s: State, id: str, tie: Tie, ahead: bool) -> Option<Change> {
     let found = Option<Change>.None
-    for a in s.accounts {
-        for monday in (if ahead { a.soon } else { a.weeks }).keys() {
-            let .Some(events) = (if ahead { a.soon } else { a.weeks }).get_view(monday) else { continue }
-            for e in events {
-                if e.id != tie.id { continue }
-                let c = a.calendars[e.cal]
-                if tie.blocks && c.id != tie.calendar { continue }
-                let .Some(back) = e.tie.clone() else { continue }
-                if back.blocks == tie.blocks || back.id != id || (ahead && !tie.lone && !back.lone) { continue }
+    let sure = false
+    each_loaded(s, ahead, { i, monday, e =>
+        if !sure && e.id == tie.id && e.tie is .Some(back) && back.blocks != tie.blocks && back.id == id && (!ahead || tie.lone || back.lone) {
+            let a = s.accounts[i]
+            let c = a.calendars[e.cal]
+            if !tie.blocks || c.id == tie.calendar {
                 found = .Some(Change { act: .Update, email: a.login.email.clone(), calendar: c.id.clone(), event: Event { day: e.day + monday, ..e.clone() } })
-                if is_mine(a, c, e) { return found }
+                sure = is_mine(a, c, e)
             }
         }
-    }
+    })
     found
 }
 
@@ -146,12 +143,13 @@ priv fn along(c: Change) -> str {
     match c.act { .Delete => "Its blocked time is deleted too.", .Restore => "Its blocked time is back too.", _ => if c.undoes { "Its blocked time too." } else { "Its blocked time moved along." } }
 }
 
-priv fn task_words(c: Change) -> str { if c.task is .Match { "The blocked time of “${c.named}” is ${if c.undoes { "as it was" } else { "at the same time again" }}." } else if c.task is .Make { "“${c.named}” blocks time in ${c.place}." } else { "“${c.named}” no longer blocks time in ${c.place}." } }
+priv fn task_words(c: Change) -> str { if c.task is .Over { over_words(c) } else if c.task is .Match { "The blocked time of “${c.named}” is ${if c.undoes { "as it was" } else { "at the same time again" }}." } else if c.task is .Make { "“${c.named}” blocks time in ${c.place}." } else { "“${c.named}” no longer blocks time in ${c.place}." } }
 
 priv fn failed_words(c: Change, why: str) -> str {
     match c.task {
         .Make => "The time of “${c.named}” is not blocked. ${why}"
         .Match => "The blocked time of “${c.named}” is not changed. ${why}"
+        .Over => over_failed(c, why)
         .Remove => if c.block { "The blocked time of “${c.named}” is not removed. ${why}" } else { "${task_words(c)} Its details can still show the old one. ${why}" }
         .Follow | .Alone => "“${c.named}” is ${done_word(c)}, but not its blocked time. ${why}"
     }
@@ -161,38 +159,39 @@ pub fn aside_words(c: Change) -> str {
     match c.task {
         .Make => if c.block { "The time of “${c.named}” may be blocked or not. Look in Google Calendar." } else { "The time of “${c.named}” is not blocked." }
         .Match => "The blocked time of “${c.named}” may be changed or not. Look in Google Calendar."
+        .Over => over_aside(c)
         .Remove => "The blocked time of “${c.named}” may be removed or not. Look in Google Calendar."
         .Follow | .Alone => "“${c.named}” is ${done_word(c)}. Its blocked time may be ${done_word(c)} or not. Look in Google Calendar."
     }
 }
 
 pub fn go_on(mut s: State, c: Change, ok: bool, why: str) {
+    if c.task is .Over && ((ok && c.undoes && c.act is .Delete) || (!ok && c.act is .Create && why == GONE)) { forget_way(mut s, c.event.id) }
     let said = s.edit.said.clone() ?? Said { text: "", until: 0 }
     if !ok {
         for n in c.next { put_back(mut s, n) }
+        if c.task is .Over { for a in mut s.accounts { a.asked_s = 0 } }
         if c.task is .Follow && !c.after { return }
-        let again = if c.undoes { s.edit.last.clone() } else if c.after && !c.one_way { chain(c.done) } else { Option<Change>.None }
-        s.edit.say(failed_words(c, why), if said.offer is .SignIn { .SignIn } else if again is .Some(_) { .Undo } else { .Warning })
-        s.edit.last = again
+        let again = if why == NO_TWIN { Option<Change>.None } else if c.undoes { s.edit.last() } else if c.after && !c.one_way { chain(c.done) } else { Option<Change>.None }
+        s.edit.say(failed_words(c, why), if said.offer is .SignIn { .. } { .SignIn { back: again } } else if again is .Some(x) { .Undo { back: x } } else { .Warning })
         return
     }
     let told = if !(c.task is .Follow) { task_words(c) } else if c.after { c.told.clone() } else { said.text.clone() }
-    let one_way = c.one_way || s.edit.last is .None
+    let last = s.edit.last()
+    let one_way = c.one_way || last is .None
     let done: Vec<Change> = []
     if c.task is .Follow { for x in c.done { done.push(x.clone()) } }
-    if s.edit.last.clone() is .Some(u) { done.push(u) }
+    if last is .Some(u) { done.push(u.clone()) }
     if !(c.task is .Follow) { for x in c.done { done.push(x.clone()) } }
     if chain(c.next) is .Some(n) {
-        s.edit.last = .None
         s.edit.said = .None
         s.edit.now = .Some(Change { done, told, one_way, after: true, task: c.task, named: c.named.clone(), place: c.place.clone(), ..n })
         reapply(mut s)
         return
     }
-    let half = c.task is .Follow && c.act is .Delete && !c.one_way && s.edit.last is .None && done.len() > 0
+    let half = c.task is .Follow && c.act is .Delete && !c.one_way && last is .None && done.len() > 0
     let back = if c.undoes { Option<Change>.None } else if half { Option.Some(Change { task: .Alone, note: "Its blocked time did not come back.", ..done[0].clone() }) } else if one_way { Option<Change>.None } else { chain(done) }
-    s.edit.say(if c.task is .Follow { "${told} ${along(c)}" } else { told }, if back is .Some(_) { .Undo } else { .Nothing })
-    s.edit.last = back
+    s.edit.say(if c.task is .Follow { "${told} ${along(c)}" } else { told }, if back is .Some(x) { .Undo { back: x } } else { .Nothing })
 }
 
 priv fn places(s: State, d: Details) -> Vec<(str, Calendar)> { writable(s).filter({ p => !d.id.starts_with("${p.0} ${p.1.id} ") }) }
@@ -214,8 +213,7 @@ pub fn block_step(mut s: State, step: BlockStep, before: Option<Details>) {
         .Drop => if d.block is .Some(b) { s.details = .Some(Details { block: .Some(Blocking { open: !b.open, ..b.clone() }), ..d.clone() }) }
         .Pick { email, calendar } => s.details = .Some(Details { block: .Some(Blocking { email: email.clone(), calendar: calendar.clone() }), ..d.clone() })
         .Go | .Remove | .Match => {
-            if s.edit.now is .Some(_) { s.edit.refuse(); return }
-            if holds_up(mut s) { return }
+            if s.edit.refuses() { return }
             let c = blocking_event(s, d) ?? return
             if !(step is .Go) && !is_lone(c.event) && !own_event(s, d.id, d.monday(s)) { return }
             let changes = match step { .Go => blocked(mut s, c, d.block ?? return), .Match => matched(s, c) ?? return, _ => unblocked(s, c) ?? return }

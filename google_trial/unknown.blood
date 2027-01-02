@@ -45,19 +45,6 @@ priv fn tentative_date_step(client: Client, a: TestAccount, calendar: str, id: s
     tell("the app: asks again before a tentative date gets the status of the others${if asks { "" } else { ". ${app_says(s)}" }}", asks)
 }
 
-priv fn raw_event(calendar: str, id: str, token: str) -> std.json.Value needs { http.Client } fails { Problem } {
-    read<std.json.Value>(plain_call(.Get, "/calendars/${part(calendar)}/events/${part(id)}", token, "")?.bytes())?
-}
-
 priv fn fields_apart(was: std.json.Value, now: std.json.Value) -> Vec<str> {
-    let out: Vec<str> = []
-    for (a, b) in [(was.clone(), now.clone()), (now.clone(), was.clone())] {
-        let .Object { keys, values } = a else { return ["no event"] }
-        for i in 0..keys.len() {
-            if keys[i] is "etag" | "updated" | "sequence" || out.contains(keys[i]) { continue }
-            let same = if b.get_view(keys[i]) is .Some(v) { (keys[i] is "start" | "end" && instant(text_in(v.to_owned(), "dateTime")) == instant(text_in(values[i], "dateTime"))) || plain_text(keys[i], v.to_owned()) == plain_text(keys[i], values[i].clone()) } else { false }
-            if !same { out.push(keys[i].clone()) }
-        }
-    }
-    out
+    changed_keys(was, now).filter({ k => !(k is "etag" | "updated" | "sequence") && !(k is "start" | "end" && instant(text_in(was.get_view(k) ?? std.json.Value.Null, "dateTime")) == instant(text_in(now.get_view(k) ?? std.json.Value.Null, "dateTime"))) })
 }
