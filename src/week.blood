@@ -495,7 +495,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
                 }
             }
         }
-        if s.whats_new is .Some(from) { whats_new(s, from, mut v) } else if s.settings { settings(s, mut v) } else {
+        if !(s.install is .Done) { install_card(s, mut v) } else if s.whats_new is .Some(from) { whats_new(s, from, mut v) } else if s.settings { settings(s, mut v) } else {
             if connecting(s) { first_start(s, mut v) }
             if !on_card(s) { notice_bar(s, mut v) }
             details(s, mut v)
