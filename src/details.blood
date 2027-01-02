@@ -214,7 +214,7 @@ priv fn corner(d: Details, own: bool, blocks: bool, mut v: ui.View<Msg>) {
     v.row("menu", ui.Box { justify: .End, pad: ui.Insets { left: 0.0, top: PAD + 28.0, right: PAD, bottom: 0.0 } }) { mut v =>
         v.col("list", ui.Box { w: fixed(if blocks { 150.0 } else { 130.0 }), h: .Hug, style: back }) { mut v =>
             if blocks { option_row(1, BLOCK_IN, .None, false, .Edit(.Block(.Ask)), mut v) }
-            if own { option_row(0, "Delete", .None, false, .Edit(.Delete), mut v) }
+            if own { option_row(0, "Delete", .None, false, .Edit(.Delete), mut v, "⌫") }
         }
     }
 }
