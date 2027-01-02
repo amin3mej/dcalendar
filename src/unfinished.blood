@@ -29,7 +29,7 @@ pub fn keep_unfinished(file: str, c: Cut, mut noted: str) -> bool needs { std.sy
 pub fn note_split(mut s: State, c: Change) {
     let .Some(x) = c.split else { return }
     if c.body == "" && !c.undoes { return }
-    let old = CutSide { email: c.email.clone(), calendar: c.calendar.clone(), id: c.event.series.clone(), etag: c.series_etag.clone(), from: x.at }
+    let old = CutSide { email: c.email.clone(), calendar: c.calendar.clone(), id: c.event.series.clone(), etag: if c.undoes { "" } else { c.series_etag.clone() }, from: x.at }
     let new = CutSide { email: c.email.clone(), calendar: c.calendar.clone(), id: x.id.clone(), etag: x.etag.clone() }
     let ready = if c.undoes { x.step > 1 } else { x.step > 2 }
     s.cut = Cut { record: .Some(if c.undoes { Unfinished { kind: SPLITS, was: new, now: old, ready } } else { Unfinished { kind: SPLITS, was: old, now: new, ready } }), fate: .Busy, draft: c.draft.clone() }
