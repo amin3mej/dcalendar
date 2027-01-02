@@ -4,10 +4,8 @@
 The Mac week view works, light or dark as the Mac is or as the owner chooses, with real Google calendars, from more than one account. The month view and the mini month work too. Settings adds and removes accounts and remembers which calendars you show. Reminders, the next event in the menu bar and opening at login work while the window is closed. Search finds events in every account. Keys work in the week and in the month, and holding Command shows them. You can create, move, edit and delete simple and repeated events, with Undo, and choose how an event repeats. You can answer invitations, invite guests, add a Google Meet call to an event, and block its time in another calendar. Day is drawn but does nothing yet.
 
 ## Next
-1. "This and all following" for a change. Today it only deletes.
-2. "Move to" a calendar of another account.
-3. "Repeats" and the reminder in the details.
-4. iPhone.
+1. "Repeats" and the reminder in the details.
+2. iPhone.
 
 ### Google allows it, the app not yet
 The rule is: whatever Google allows an account to do with an event, the app lets its owner do. Small (S), medium (M) and large (L) say how much work is left.
@@ -129,6 +127,17 @@ The rule is: whatever Google allows an account to do with an event, the app lets
 - The logins of the two test accounts are in files that any program of the same Mac user can read. Google ends them after six months without a run. Then they need a new sign-in.
 - The sign-in for a test account refuses every account with events in the last or next year. It cannot know an unused account of the owner, so its page shows the address.
 - When the answer to making a test calendar gets lost, an empty calendar "Dcalendar test" stays in the test account, and the next run makes another one.
+
+## Faster checks on GitHub
+The whole check takes 12.5 minutes with 557 tests on two Macs (2027-01-02, one run; 19 minutes before #65 and #66). Go on when it takes more than 15 minutes again. The next ideas, together a guess of 1 to 3 minutes less:
+- **Let more tests share a window.** Opening one is slow on GitHub's Macs. One window for all sample screens (`Desk.swap` in `look_tests.blood`) took the tests with their build from 914 to 703 seconds there, and saved almost nothing on a faster Mac. First count which tests can do it safely.
+- **No fixed pauses with the fake Google.** `google_trial/block.blood` and `google_trial/repeat.blood` sleep about 15 seconds in one run. Only the real Google needs that. The test "one sign-in is enough for many runs" plays the program twice, so about 30 of its seconds are pauses.
+
+Measured, and not worth it:
+- More tests at once on one Mac of GitHub: Blood runs at most as many as the Mac has cores, which are three. Three test runs side by side were not faster, and two tests ran out of their 120 seconds.
+- Keeping built parts between runs: about 13% of the building time, measured on another Mac, for up to 1 GB to load each time.
+- Tests on Linux: only about 2% of the test time needs neither the app nor a window.
+- A third Mac: each Mac first builds the programs for 3 to 4 minutes, so it would help less than the second one.
 
 ## Google
 - The Google client file is never in the repository, because Google forbids it for public code. The release puts the client of a second Google project into the app, which is only for the public app. It comes from the secret `GOOGLE_CLIENT` of the environment `production`, as `shared-google-client.json`. Everybody can read it there. Google expects that from a desktop app, and nobody can open a calendar with it alone.
