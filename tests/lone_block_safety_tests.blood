@@ -1,0 +1,171 @@
+namespace dcalendar
+
+priv fn Desk.load_far(mut d: Desk) needs { ui.WindowHost, http.Client, std.sys.Clock, std.sys.Fs } {
+    let loads = std.sync.Channel.new<Load>(0)
+    let news = std.sync.Channel.new<News>(0)
+    let (first, weeks) = d.s.span()
+    d.s.loading = true
+    let _ = loads.send(Load { id: d.s.accounts[0].id, login: d.s.accounts[0].login.clone(), first, weeks, ahead: 4 })
+    loads.close()
+    load_worker("client", loads, news)
+    let got = news.recv() ?? News.Saved { ok: false }
+    loads.release()
+    news.release()
+    d.take(move got)
+}
+
+priv fn all_text(mut d: Desk) -> str { std.text.join(d.spots().map({ x => x.name.clone() }), " / ") }
+
+priv const NEXT_WEEK: str = r#"{"start":{"dateTime":"2027-01-13T12:00:00+01:00"},"end":{"dateTime":"2027-01-13T13:00:00+01:00"}}"#
+
+test "a block in next week is found in the weeks ahead, and its event shows the other time" {
+    provide { std.sys.Host, ui.WindowHost } { provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+        let d = kept_desk()
+        defer d.r.close()
+        Fake.change("5eed1", NEXT_WEEK)
+        d.load_far()
+        let _ = Fake.sent()
+        d.click(PLANNING)
+        let before = all_text(mut d)
+        if d.shows("Remove the blocked time") { d.step("Remove the blocked time") }
+        std.test.assert_eq("details: ${before} ### line: ${d.line()} ### sent: ${std.text.join(Fake.sent(), " ;; ")} ### block gone: ${cancelled("5eed1")}", before.contains("Still Wed, Jan 13, 12:00–13:00 there."), true)
+    } } }
+}
+
+test "an invitation that moved to next week is never called gone" {
+    provide { std.sys.Host, ui.WindowHost } { provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+        let d = kept_desk()
+        defer d.r.close()
+        Fake.change("plan", NEXT_WEEK)
+        d.load_far()
+        let known = (d.s.accounts[0].soon.lookup(d.s.first() + 7) ?? []).map({ e => "${e.title} lone=${is_lone(e)}" })
+        d.click("Busy, 12:00–13:00")
+        std.test.assert_eq("known ahead: ${std.text.join(known, ",")} ### ${all_text(mut d)}", d.says("You can delete it"), false)
+    } } }
+}
+
+test "the line after a delete of the block of a declined event does not call the event unloaded" {
+    provide { std.sys.Host, ui.WindowHost } { provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+        let d = kept_desk()
+        defer d.r.close()
+        d.menu_of(PLANNING)
+        d.click("Answer")
+        d.step("Answer No")
+        d.delete("Busy, 12:00–13:00")
+        d.save()
+        std.test.assert_eq("the line: ${d.line()}", d.line().contains("not loaded"), false)
+    } } }
+}
+
+test "when the account of the event is removed from the app, nothing says that the block may be deleted" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for two_sided in [false, true] { provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = kept_desk()
+            defer d.r.close()
+            let monday = d.s.first()
+            let all = d.s.accounts[0].weeks.lookup(monday) ?? []
+            let home = d.s.accounts[0].calendars.find_index({ c => c.id == "home-123" }) ?? 0
+            let other = Account { id: 2, login: Login { email: "ana@example.org", refresh: "r2" }, calendars: [d.s.accounts[0].calendars[home].clone()] }
+            other.weeks.insert(monday, all.filter({ e => e.id == "5eed1" }).map({ e => Event { cal: 0, creator: "ana@example.org", ..e.clone() } }))
+            d.s.accounts[0].weeks.insert(monday, all.filter({ e => e.id != "5eed1" }).map({ e => if two_sided { Event { mine: .None, host: .None, simple: true, creator: ME, tie: .Some(Tie { blocks: true, calendar: "home-123", id: "5eed1" }), ..e.clone() } } else { e.clone() } }))
+            d.s.accounts[0].calendars.retain({ c => c.id != "home-123" })
+            d.s.accounts[0].soon.clear()
+            d.s.accounts.push(move other)
+            link_blocks(mut d.s)
+            std.test.assert_eq("start", d.shown(), ["Planning 2 12:00–13:00, two bars"])
+            
+            on(mut d.s, .Remove(0), mut ui.Cmds<Msg>.new())
+            d.settle()
+            d.click("Busy, 12:00–13:00")
+            std.test.assert_eq("two-sided ${two_sided}: ${all_text(mut d)}", d.says("You can delete it"), false)
+        } } }
+    }
+}
+
+test "an own event whose link is gone never takes a block along" {
+    provide { std.sys.Host, ui.WindowHost } { provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+        let d = quiet_desk()
+        defer d.r.close()
+        Fake.change("teeth", r#"{"extendedProperties":null}"#)
+        d.load()
+        let _ = Fake.sent()
+        let start = std.text.join(d.shown(), " | ")
+        d.delete("Dentist, 16:00–17:00")
+        d.save()
+        let asks = Fake.sent()
+        std.test.assert_eq("${start} ### ${d.line()} ### ${std.text.join(asks, " ;; ")}", asks.len(), 1)
+    } } }
+}
+
+test "a block that somebody else made for the same event does not stop yours" {
+    provide { std.sys.Host, ui.WindowHost } { provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+        Fake.add("home-123", r#"{"id":"norasblock","status":"confirmed","summary":"Busy","eventType":"default","organizer":{"self":true},"creator":{"email":"nora@example.com"},"start":{"dateTime":"2027-01-06T12:00:00+01:00"},"end":{"dateTime":"2027-01-06T13:00:00+01:00"},"extendedProperties":{"private":{"dcalendarBlockFor":"plan"}}}"#)
+        let d = guest_desk()
+        defer d.r.close()
+        let start = std.text.join(d.shown(), " | ")
+        d.menu_of(PLANNING)
+        d.click("Block time in…")
+        d.step("Block in Home")
+        std.test.assert_eq("${start} ### ${d.line()}", d.line(), "“Planning” blocks time in Home.")
+    } } }
+}
+
+test "the words for a block of whole days always name its days" {
+    for (end, words) in [(1440i64, "Wed, Jan 6"), (2880, "Wed, Jan 6 – Thu, Jan 7")] {
+        let first = std.time.days_from_civil(owner().today)
+        std.test.assert_eq("words", time_there(Event { day: first, start: 0, end, whole: true, all_day: true, title: "Busy", cal: 0 }, first, false), words)
+    }
+}
+
+priv layer TwoPages: http.Client needs { http.Client, http.ClientStubCtrl } {
+    fn open(req: http.ClientRequest) -> http.OpenedResponse fails { http.ClientError } {
+        let body = if req.url.ends_with("pageToken=two") { "{\"items\":[{\"id\":\"older\",\"status\":\"confirmed\",\"creator\":{\"email\":\"${ME}\"},\"start\":{\"date\":\"2027-01-06\"},\"end\":{\"date\":\"2027-01-07\"}}]}" } else { "{\"items\":[],\"nextPageToken\":\"two\"}" }
+        http.ClientStubCtrl.set_default_reply(.Some(http.StubReply.Ok { status: 200, body: std.bytes.of_str(body) }))
+        http.Client.open(req)?
+    }
+    ..
+}
+
+test "the search for an older block reads every page" {
+    provide { std.sys.MemFs, Amsterdam, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { TwoPages } {
+        let job = Job { act: .Create, login: Login { email: ME, refresh: "r" }, calendar: "home-123", id: "5eed1", blocks: "plan" }
+        let got = try blocked_before(job, "t")
+        std.test.assert_eq("finds it on the second page", got is .Ok(.Some(.Refused { why })) && why == "There already is a block for it, on Wed, Jan 6.", true)
+    } }
+}
+
+test "a decline and its Undo join the two again, and no request but the answer goes out" {
+    provide { std.sys.Host, ui.WindowHost } { provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+        let d = kept_desk()
+        defer d.r.close()
+        let _ = Fake.sent()
+        d.menu_of(PLANNING)
+        d.click("Answer")
+        d.step("Answer No")
+        d.step("Undo")
+        let asks = Fake.sent()
+        std.test.assert_eq("shown", d.shown(), ["Planning 2 12:00–13:00, two bars"])
+        std.test.assert_eq(std.text.join(asks, " ;; "), asks.len() == 2 && asks.all({ a => a.contains("/plan?") && !a.contains("extendedProperties") }), true)
+    } } }
+}
+
+test "an event that you can change never gets the link from memory, also when your other account is its guest" {
+    provide { std.sys.Host, ui.WindowHost } { provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+        let d = kept_desk()
+        defer d.r.close()
+        let monday = d.s.first()
+        let all = d.s.accounts[0].weeks.lookup(monday) ?? []
+        let plan = (all.filter({ e => e.id == "plan" }))[0].clone()
+        let host = Account { id: 2, login: Login { email: "nora@example.com", refresh: "r2" }, calendars: [Calendar { id: "nora@example.com", name: "Nora", color: PLAIN, writable: true, shown: true }] }
+        host.weeks.insert(monday, [Event { cal: 0, simple: true, creator: "nora@example.com", mine: .Some(.Yes), host: .None, tie: .None, ..plan.clone() }])
+        d.s.accounts.insert(0, move host) catch { std.NotFound {} => () }
+        link_blocks(mut d.s)
+        d.settle()
+        let tied: Vec<str> = []
+        for a in d.s.accounts { for e in a.weeks.lookup(monday) ?? [] { if is_lone(e) { tied.push(a.login.email.clone()) } } }
+        let key = "nora@example.com nora@example.com plan"
+        let .Some(c) = changeable(d.s, key, monday) else { assert false; return }
+        let gone = with_block(d.s, c)
+        std.test.assert_eq("linked copy: ${std.text.join(tied, ",")} ### deleting it also does: ${std.text.join(gone.next.map({ n => "${n.act is .Delete} ${n.calendar}/${n.event.id}" }), ",")}", tied, ["me@example.com"])
+    } } }
+}

@@ -34,8 +34,11 @@ priv fn blocked_copy(s: State, event: str, calendar: str, block: str) -> Option<
             for monday in (if ahead { a.soon } else { a.weeks }).keys() {
                 let .Some(events) = (if ahead { a.soon } else { a.weeks }).get_view(monday) else { continue }
                 for e in events {
-                    if e.id != event || a.calendars[e.cal].id == calendar || e.series != "" { continue }
+                    if e.id != event || e.series != "" { continue }
+                    let c = a.calendars[e.cal]
+                    if c.id == calendar { continue }
                     if e.tie is .Some(t) { if t.id == block { return .None }; continue }
+                    if may_change(a, c, e) { continue }
                     all.push(Copy { account: i, cal: e.cal, mine: e.mine is .Some(_), declined: e.declined() })
                 }
             }
@@ -68,25 +71,39 @@ pub fn blocking_event(s: State, d: Details) -> Option<Change> {
     if c.event.tie is .Some(t) && !t.lone { .None } else { .Some(c) }
 }
 
+pub const SAID_NO: str = "You declined its event. You can delete it."
+
 pub fn lonely(s: State, e: Event) -> str {
     let .Some(t) = e.tie else { return "" }
-    let monday = e.day - std.i64.rem_floor(e.day + 3, 7)
-    let (there, declined) = (false, false)
+    let there = false
     for a in s.accounts {
-        let .Some(events) = a.weeks.get_view(monday) else { continue }
-        for o in events { if o.id == t.id { there = true; declined = declined || o.declined() } }
+        for ahead in [false, true] {
+            for monday in (if ahead { a.soon } else { a.weeks }).keys() {
+                let .Some(events) = (if ahead { a.soon } else { a.weeks }).get_view(monday) else { continue }
+                for o in events {
+                    if o.id != t.id { continue }
+                    if o.declined() { return SAID_NO }
+                    there = true
+                }
+            }
+        }
     }
-    if declined { return "You declined its event. You can delete it." }
-    if there { return "" }
-    if s.accounts.any({ a => !a.weeks.contains(monday) || a.partial.contains(monday) }) { return "Its event is not loaded." }
-    "Its event is not at this time any more. You can delete it."
+    if there { "" } else { "Its event is not in your loaded calendars." }
 }
 
 pub fn blocked_before(job: Job, token: str) -> Option<Verdict> needs { http.Client, std.sys.Clock } fails { Problem } {
     if job.blocks == "" || job.lost { return .None }
-    let url = "${API}/calendars/${part(job.calendar)}/events?maxResults=10&privateExtendedProperty=${part("${TIE_KEYS[1]}=${job.blocks}")}"
-    let got = read<EventPage>(answer(try http.Client.execute(get(url, token)?))?.bytes())?
-    let i = got.items.find_index({ e => e.status != "cancelled" && e.id != job.id })?
-    let on = if absolute(got.items[i], true) is .Some(e) { ", on ${short_day(std.time.civil_from_days(e.day))}" } else { "" }
-    .Some(.Refused { why: "There already is a block for it${on}." })
+    let page = ""
+    while true {
+        let url = "${API}/calendars/${part(job.calendar)}/events?maxResults=250&privateExtendedProperty=${part("${TIE_KEYS[1]}=${job.blocks}")}&pageToken=${part(page)}"
+        let got = read<EventPage>(answer(try http.Client.execute(get(url, token)?))?.bytes())?
+        for e in got.items {
+            if e.status == "cancelled" || e.id == job.id || std.text.lower(e.creator.email) != std.text.lower(job.login.email) { continue }
+            let on = if absolute(e, true) is .Some(x) { ", on ${short_day(std.time.civil_from_days(x.day))}" } else { "" }
+            return .Some(.Refused { why: "There already is a block for it${on}." })
+        }
+        if got.next_page_token == "" { return .None }
+        page = got.next_page_token.clone()
+    }
+    .None
 }

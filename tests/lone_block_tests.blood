@@ -80,7 +80,7 @@ test "when the organizer moves it, the block stays, both show, and Match moves o
 
 test "after a decline, or when the invitation is gone, the block stays, says why, and can be deleted like any event" {
     provide { std.sys.Host, ui.WindowHost } {
-        for (declines, words) in [(true, "Blocked time. You declined its event. You can delete it."), (false, "Blocked time. Its event is not at this time any more. You can delete it.")] {
+        for (declines, words) in [(true, "Blocked time. You declined its event. You can delete it."), (false, "Blocked time. Its event is not in your loaded calendars.")] {
             provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
                 let d = kept_desk()
                 defer d.r.close()

@@ -196,6 +196,7 @@ test "the block can be in another account, and the main calendar of that account
             let other = Account { id: 2, login: Login { email: "ana@example.org", refresh: "r2" }, calendars: [d.s.accounts[0].calendars[home].clone()] }
             other.weeks.insert(monday, at_home)
             d.s.accounts[0].weeks.insert(monday, [])
+            d.s.accounts[0].soon.clear()
             d.s.accounts[0].calendars.retain({ c => c.id != "home-123" })
             d.s.accounts.push(move other)
             d.settle()

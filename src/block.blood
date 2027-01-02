@@ -48,15 +48,21 @@ pub fn write_tie(mut w: std.json.Writer, tie: Option<Tie>) {
 }
 
 pub fn partner(s: State, id: str, tie: Tie) -> Option<Change> {
+    let found = partner_in(s, id, tie, false)
+    if found is .Some(_) { found } else { partner_in(s, id, tie, true) }
+}
+
+priv fn partner_in(s: State, id: str, tie: Tie, ahead: bool) -> Option<Change> {
     let found = Option<Change>.None
     for a in s.accounts {
-        for monday in a.weeks.keys() {
-            let .Some(events) = a.weeks.get_view(monday) else { continue }
+        for monday in (if ahead { a.soon } else { a.weeks }).keys() {
+            let .Some(events) = (if ahead { a.soon } else { a.weeks }).get_view(monday) else { continue }
             for e in events {
+                if e.id != tie.id { continue }
                 let c = a.calendars[e.cal]
-                if e.id != tie.id || (tie.blocks && c.id != tie.calendar) { continue }
+                if tie.blocks && c.id != tie.calendar { continue }
                 let .Some(back) = e.tie.clone() else { continue }
-                if back.blocks == tie.blocks || back.id != id { continue }
+                if back.blocks == tie.blocks || back.id != id || (ahead && !tie.lone && !back.lone) { continue }
                 found = .Some(Change { act: .Update, email: a.login.email.clone(), calendar: c.id.clone(), event: Event { day: e.day + monday, ..e.clone() } })
                 if may_change(a, c, e) { return found }
             }
@@ -102,7 +108,7 @@ pub fn with_block(s: State, c: Change) -> Change {
     let old = c.old ?? c.event
     let .Some(t) = old.tie.clone() else { return c.clone() }
     if c.undoes || !(c.task is .Alone) || !(c.act is .Update | .Delete) || (c.act is .Update && same_times(old, c.event)) { return c.clone() }
-    if !t.blocks { return Change { note: "It blocks the time of an event that is not loaded, so that event did not change.", ..c.clone() } }
+    if !t.blocks { return if lonely(s, old) == SAID_NO { c.clone() } else { Change { note: "It blocks the time of an event that is not loaded, so that event did not change.", ..c.clone() } } }
     let .Some(p) = partner(s, old.id, t) else { return Change { note: "Its blocked time ${missing_block(s, old, t)}, so it did not change.", ..c.clone() } }
     if !same_times(p.event, old) { return Change { note: "Its blocked time has another time, so it did not change.", ..c.clone() } }
     let moved = Event { day: c.event.day, start: c.event.start, end: c.event.end, whole: c.event.whole, all_day: c.event.all_day, began: "", ended: "", ..p.event.clone() }
@@ -235,7 +241,7 @@ priv fn unblocked(s: State, c: Change) -> Option<Vec<Change>> {
         let block = Change { act: .Delete, block: true, task: .Remove, named, place, ..p }
         return .Some(if t.lone { [block] } else { [block, own] })
     }
-    if missing_block(s, e, t) == "was not found" { .Some([Change { task: .Alone, note: "Its blocked time was not found. If it is still in ${place}, delete it there.", ..own }]) } else { .None }
+    if !t.lone && missing_block(s, e, t) == "was not found" { .Some([Change { task: .Alone, note: "Its blocked time was not found. If it is still in ${place}, delete it there.", ..own }]) } else { .None }
 }
 
 priv fn calendar_name(s: State, id: str) -> str {
@@ -296,8 +302,8 @@ pub fn block_panel(s: State, d: Details, e: Event, b: Blocking, mut v: ui.View<M
 }
 
 priv fn time_there(e: Event, day: i64, half: bool) -> str {
-    let on = if e.day == day { "" } else { "${short_day(std.time.civil_from_days(e.day))}${if e.whole { "" } else { ", " }}" }
-    if e.whole { if on == "" { "all day" } else { on } } else { "${on}${clock_range(e.start, e.end, half)}" }
+    let on = if e.day == day { "" } else { "${short_day(std.time.civil_from_days(e.day))}, " }
+    if e.whole { let (from, to) = (std.time.civil_from_days(e.day), std.time.civil_from_days(e.day + (std.num.max(e.end, 1) - 1) / 1440)); if from == to { short_day(from) } else { "${short_day(from)} – ${short_day(to)}" } } else { "${on}${clock_range(e.start, e.end, half)}" }
 }
 
 pub fn block_rows(s: State, e: Event, day: i64, mine: bool, mut v: ui.View<Msg>) {

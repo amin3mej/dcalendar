@@ -60,7 +60,7 @@ pub fn lone_steps(client: Client, main: TestAccount, host: TestAccount, there: s
     let other = loaded_app(main, day, monday)?
     other.edit.seed = "${seed}u"
     good = tell("the app: knows the two after a fresh start", blocking_event(other, d) is .Some(c) && is_lone(c.event)) && good
-    for w in [monday] { other.accounts[0].weeks.insert(w, (other.accounts[0].weeks.lookup(w) ?? []).filter({ e => e.id != block })) }
+    other.accounts[0].weeks.insert(monday, (other.accounts[0].weeks.lookup(monday) ?? []).filter({ e => e.id != block }))
     link_blocks(mut other)
     block_step(mut other, .Go, .Some(d.clone()))
     let _ = finish_app(client, mut other, mut token)
