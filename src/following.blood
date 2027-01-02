@@ -27,10 +27,26 @@ pub fn ends_before(lines: Vec<str>, at: i64, whole: bool) -> Option<Vec<str>> {
     if rules == 1 { .Some(out) } else { .None }
 }
 
-pub fn own_body(raw: std.json.Value, details: Vec<str>) -> str {
+priv fn write_own_when(mut w: std.json.Writer, key: str, raw: std.json.Value, whole_series: bool) {
+    let when = raw.get_view(key) ?? std.json.Value.Null
+    let whole = text_in(when, "date") != ""
+    w.key(key)
+    w.begin_object()
+    if whole {
+        w.field_str("date", text_in(when, "date"))
+        if !whole_series { w.field_null("dateTime"); w.field_null("timeZone") }
+    } else {
+        if whole_series { w.field_null("date") }
+        w.field_str("dateTime", text_in(when, "dateTime"))
+        if text_in(when, "timeZone") != "" { w.field_str("timeZone", text_in(when, "timeZone")) }
+    }
+    w.end_object()
+}
+
+pub fn own_body(raw: std.json.Value, details: Vec<str>, whole_series: bool) -> str {
     let w = std.json.Writer.new()
     w.begin_object()
-    for key in ["start", "end"] { w.key(key); w.raw((raw.get_view(key) ?? std.json.Value.Null).encode()) catch { std.json.Bad { .. } => w.null() } }
+    for key in ["start", "end"] { write_own_when(mut w, key, raw, whole_series) }
     for key in details {
         if key is "hangoutLink" | "attendees" { continue }
         w.key(key)
@@ -40,8 +56,11 @@ pub fn own_body(raw: std.json.Value, details: Vec<str>) -> str {
     w.finish()
 }
 
-priv fn cut(m: Master, all: Alone, from: When, seen: str) -> Option<Verdict> {
-    let split = instant_of(from) ?? return .Some(.Stale)
+priv fn cut(m: Master, all: Alone, chosen: Option<When>, seen: str) -> Option<Verdict> {
+    if all.guests || all.mixed { return .Some(.Refused { why: "It has guests. Google Calendar can delete this and all following." }) }
+    if all.strange { return .Some(.Refused { why: "One of its dates has details that Dcalendar does not know. Google Calendar can delete this and all following." }) }
+    let .Some(original) = chosen else { return .Some(.Refused { why: "This date was moved alone, so it is not clear where to begin. Choose another date." }) }
+    let split = instant_of(original) ?? return .Some(.Stale)
     if !all.dates.any({ d => d.at < split && !d.gone }) { return .None }
     let later = all.dates.filter({ d => d.at >= split })
     let own = later.filter({ d => !d.gone && d.body != "" })
@@ -61,37 +80,103 @@ priv fn lines_body(lines: Vec<str>) -> str {
 }
 
 pub fn send_many(job: Job, c: Change, token: str) -> Verdict needs { http.Client, std.sys.Clock } fails { Problem } {
-    let got = send_all(job, c, token)?
-    if !c.undoes || !(got is .Saved { .. }) { return got }
+    if !(c.scope is .Following && c.undoes) { return send_all(job, c, token)? }
+    let series = match rule_back(job, c, token)? { .Ok(m) => m.clone(), .Err(v) => return v.clone() }
+    let left: u64 = 0
     for (id, body) in c.rest {
-        if write_own(Job { id: id.clone(), body: body.clone(), act: .Update, all: .None, ..job.clone() }, token)? is .Some(why) { return .Unsure { why } }
+        match write_own(Job { id: id.clone(), body: body.clone(), act: .Update, all: .None, ..job.clone() }, series, token) {
+            .Done => ()
+            .Left => left += 1
+            .Stopped { why } => return .Unsure { why }
+        }
     }
-    got
+    .Saved { etag: series.item.etag.clone(), left }
 }
 
-priv fn write_own(job: Job, token: str) -> Option<str> needs { http.Client, std.sys.Clock } fails { Problem } {
-    let sent = false
+priv fn same_except(was: std.json.Value, now: std.json.Value, free: str) -> bool {
+    for (a, b) in [(was.clone(), now.clone()), (now.clone(), was.clone())] {
+        let .Object { keys, values } = a else { return false }
+        for i in 0..keys.len() {
+            if free.contains(" ${keys[i]} ") { continue }
+            let same = if b.get_view(keys[i]) is .Some(v) { v.encode() == values[i].encode() } else { false }
+            if !same { return false }
+        }
+    }
+    true
+}
+
+priv fn rule_back(job: Job, c: Change, token: str) -> Result<Master, Verdict> needs { http.Client, std.sys.Clock } fails { Problem } {
+    let was = std.json.Value.parse(c.cut) ?? return .Err(.Stale)
+    let series = Job { id: c.event.series.clone(), ..job.clone() }
+    let sent = c.lost
+    for _ in 0..MOST_TRIES {
+        let now = match try request(.Get, series, token, "", "") {
+            .Ok(.Ok { item, raw, .. }) => Master { item: item.clone(), raw: raw.clone() }
+            .Ok(.Status { code }) => return .Err(stopped(sent, why(refused(code))))
+            .Ok(.Lost { p }) => return .Err(stopped(sent, why(p)))
+            .Err(p) => if p is .SignedOut && !sent { fail .SignedOut } else { return .Err(stopped(sent, why(p))) }
+        }
+        if same_except(was, now.raw, " etag updated sequence recurrence ") && holds(now, c.body) { return .Ok(now) }
+        if !same_except(was, now.raw, " etag updated ") { return .Err(.Stale) }
+        match try request(.Patch, series, token, now.item.etag, c.body) {
+            .Ok(.Ok { item, raw, .. }) => return .Ok(Master { item: item.clone(), raw: raw.clone() })
+            .Ok(.Status { code }) => if code != 412 && code != 409 { return .Err(stopped(sent, why(refused(code)))) }
+            .Ok(.Lost { .. }) => sent = true
+            .Err(p) => if p is .SignedOut && !sent { fail .SignedOut } else { return .Err(stopped(sent, why(p))) }
+        }
+    }
+    .Err(stopped(sent, if sent { "Google did not show it." } else { "This event is changing at Google. Try again in a moment." }))
+}
+
+priv fn stopped(sent: bool, why: str) -> Verdict { if sent { .Unsure { why: why.clone() } } else { .Refused { why: why.clone() } } }
+
+priv enum Own { Done, Left, Stopped { why: str } }
+
+priv fn is_own(now: Master, body: str) -> bool {
+    let want = std.json.Value.parse(body) ?? return false
+    let .Object { keys, values } = want else { return false }
+    for i in 0..keys.len() {
+        let (key, v) = (keys[i].clone(), values[i].clone())
+        let same = match key {
+            "start" | "end" => {
+                let when = if key == "start" { now.item.start } else { now.item.end }
+                text_in(v, "date") == when.date && instant_of(When { date: text_in(v, "date"), date_time: text_in(v, "dateTime") }) == instant_of(when)
+            }
+            "reminders" | "transparency" | "conferenceData" => holds(now, "{\"${key}\":${v.encode()}}")
+            _ => if now.raw.get_view(key) is .Some(x) { x.encode() == v.encode() } else { v.is_null() }
+        }
+        if !same { return false }
+    }
+    true
+}
+
+priv fn is_plain(now: Master, series: Master) -> bool {
+    let date = now.item
+    instant_of(date.start) == instant_of(date.original_start_time) && date.start.date == date.original_start_time.date && length_of(date) == length_of(series.item) && own_details(now.raw, series.raw).len() == 0
+}
+
+priv fn write_own(job: Job, series: Master, token: str) -> Own needs { http.Client, std.sys.Clock } {
     for _ in 0..MOST_TRIES {
         let now = match try request(.Get, job, token, "", "") {
             .Ok(.Ok { item, raw, .. }) => Master { item: item.clone(), raw: raw.clone() }
-            .Ok(.Status { code }) => return .Some(why(refused(code)))
-            .Ok(.Lost { p }) => return .Some(why(p))
-            .Err(p) => if p is .SignedOut { fail .SignedOut } else { return .Some(why(p)) }
+            .Ok(.Status { code }) => return .Stopped { why: why(refused(code)) }
+            .Ok(.Lost { p }) => return .Stopped { why: why(p) }
+            .Err(p) => return .Stopped { why: why(p) }
         }
-        if holds(now, job.body) { return .None }
-        if sent { return .Some("Google did not show it.") }
+        if is_own(now, job.body) { return .Done }
+        if !is_plain(now, series) { return .Left }
         match try request(.Patch, job, token, now.item.etag, job.body) {
-            .Ok(.Ok { .. }) => return .None
-            .Ok(.Status { code }) => if code != 412 && code != 409 { return .Some(why(refused(code))) }
-            .Ok(.Lost { .. }) => sent = true
-            .Err(p) => if p is .SignedOut { fail .SignedOut } else { return .Some(why(p)) }
+            .Ok(.Ok { .. }) => return .Done
+            .Ok(.Status { code }) => if code != 412 && code != 409 { return .Stopped { why: why(refused(code)) } }
+            .Ok(.Lost { .. }) => ()
+            .Err(p) => return .Stopped { why: why(p) }
         }
     }
-    .Some("This event is changing at Google.")
+    .Stopped { why: "Google did not show it." }
 }
 
 pub fn following_words(c: Change) -> str {
     let name = "“${c.event.title}”"
-    if c.act is .Restore { return "${name} is back, with all its dates." }
+    if c.act is .Restore { return if c.left == 0 { "${name} is back, with all its dates." } else { "${name} is back. ${if c.left == 1 { "One date" } else { "${c.left} dates" }} changed in Google in the meantime and stayed as it is there." } }
     "Deleted ${name} from ${short_day(std.time.civil_from_days(c.event.day))} on."
 }

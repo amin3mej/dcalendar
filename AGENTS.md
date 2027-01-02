@@ -48,7 +48,7 @@ Tests are in `tests/`: every file that ends with `_tests.blood`. The rest of the
 - `write.blood`: every request that changes a calendar. It changes only the exact version that the owner saw. One exception: after the app made or changed a call or a repeat, Google renumbers the event by itself. For five minutes the app then compares the whole event with what Google answered, and goes on only when nothing but the version and the time of the last change differs (`only_renumbered`). For an event with guests it does the same at any time, and their answers may differ too. After a lost answer it reads, and then repeats only the very same request. Google answers a move to another calendar with the old, cancelled copy, so the app reads the new place for the version
 - `change.blood`: the one change on its way to Google, its one Undo, and what the app says. `random_tests.blood` plays it in random orders
 - `answer.blood`: Yes, Maybe and No for an invitation, and the note to the organizer. It sends only the own answer, never the list of guests
-- `question.blood`: the question in the line at the bottom, "Only this one" or "All", and how the event looks until the answer
+- `question.blood`: the question in the line at the bottom, "Only this one", "This and all following" or "All", and how the event looks until the answer
 - `guests.blood`: guests in the form, the list of names, and the rule that only a click on Send writes to them. `tests/guests_safety_tests.blood` also plays it in random orders
 - `meet.blood`: Google Meet in the form and in the details: add, remove, keep, and try again when Google made no link
 - `following.blood`: "This and all following": ends the rule of a series before a date, and for Undo writes the rule and every own date back

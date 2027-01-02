@@ -123,7 +123,7 @@ priv fn changed_alone(c: Change, m: Master, token: str) -> Option<Alone> needs {
             if !is_simple(raw[i]) { out.strange = true }
             if said_by(e) != said_by(m.item) { out.answers = true }
             let plain = from == was && to - from == long && details.len() == 0
-            out.dates.push(Later { id: e.id.clone(), at, was, gone: false, body: if plain { "" } else { own_body(raw[i], details) } })
+            out.dates.push(Later { id: e.id.clone(), at, was, gone: false, body: if plain { "" } else { own_body(raw[i], details, m.item.start.date != "") } })
             if plain && !(c.act is .Answer && answered) { continue }
             out.own.push(was)
             out.changed = true
@@ -213,7 +213,7 @@ priv const HAVE_IT: str = "The other dates already have this. Save it again, and
 
 priv fn by_of(c: Change) -> i64 { let old = c.old ?? c.event; (c.event.day - old.day) * 1440 + c.event.start - old.start }
 
-priv fn prepared(c: Change, m: Master, moved_alone: bool, all: Alone, from: When) -> Verdict needs { std.sys.Clock } {
+priv fn prepared(c: Change, m: Master, moved_alone: bool, all: Alone, chosen: Option<When>) -> Verdict needs { std.sys.Clock } {
     let seen = "dates: ${all.seen}"
     let etag = m.item.etag.clone()
     let old = c.old ?? c.event
@@ -223,6 +223,7 @@ priv fn prepared(c: Change, m: Master, moved_alone: bool, all: Alone, from: When
         let me = m.item.attendees[i]
         return .Ready { etag, body: answer_json(me, e), undo: if all.lost > 0 { "" } else { answer_json(me, old.with_answer(guest_of(me).answer, me.comment.trim())) }, alone: all.lost, seen }
     }
+    if c.scope is .Following && cut(m, all, chosen, seen) is .Some(v) { return v.clone() }
     if all.guests && c.mail is .Unasked { return .Refused { why: "It has guests. Change all dates in Google Calendar." } }
     if !same_people(old.guests, m.item.attendees.filter({ a => !a.resource }).map({ a => guest_of(a) })) { return .Stale }
     if all.mixed { return .Refused { why: "Some of its dates have other guests. Change all dates in Google Calendar." } }
@@ -230,7 +231,6 @@ priv fn prepared(c: Change, m: Master, moved_alone: bool, all: Alone, from: When
     if edit is .Some(_) && all.answers { return .Refused { why: "Some guests answered only some of its dates. Change the guests of all dates in Google Calendar." } }
     if edit is .Some(_) && all.changed { return .Refused { why: "Some of its dates were changed alone. Change the guests of all dates in Google Calendar." } }
     if all.strange { return .Refused { why: "One of its dates has details that Dcalendar does not know. Change all dates in Google Calendar." } }
-    if c.scope is .Following && cut(m, all, from, seen) is .Some(v) { return v.clone() }
     let rules = m.item.recurrence.clone()
     for line in gone_lines(all.gone, m.item.start) { rules.push(line.clone()) }
     let (w, back) = (std.json.Writer.new(), std.json.Writer.new())
@@ -315,7 +315,7 @@ priv fn holds(m: Master, body: str) -> bool {
                 let (want, now) = (std.json.decode<Alerts>(v.encode()) ?? return false, m.item.reminders.clone())
                 want.use_default == now.use_default && pop_ups(want.overrides) == pop_ups(now.overrides) && by_mail(want.overrides) == by_mail(now.overrides)
             }
-            "recurrence" => m.item.recurrence.all({ line => body.contains(line) })
+            "recurrence" => m.item.recurrence.all({ line => body.contains("\"${line}\"") })
             _ => text_in(m.raw, key) == (v.as_str() ?? "")
         }
         if !same { return false }
@@ -345,7 +345,7 @@ pub fn send_all(job: Job, c: Change, token: str) -> Verdict needs { http.Client,
             if item.etag != c.event.etag && (!same_event(now, c.old ?? c.event) || ((c.old ?? c.event).call != c.event.call && !has_call((c.old ?? c.event).call, now.call)) || !same_people(now.guests, (c.old ?? c.event).guests)) { return .Now { event: now } }
             let m = zoned_master(c, token)?
             let moved_alone = item.original_start_time.date != item.start.date || item.original_start_time.date_time != item.start.date_time || length_of(item) != length_of(m.item)
-            .Ok(prepared(c, m, moved_alone, changed_alone(c, m, token)? ?? return .Refused { why: ELSEWHERE }, item.original_start_time))
+            .Ok(prepared(c, m, moved_alone, changed_alone(c, m, token)? ?? return .Refused { why: ELSEWHERE }, if item.original_start_time.date == item.start.date && instant_of(item.original_start_time) == instant_of(item.start) { .Some(item.original_start_time.clone()) } else { .None }))
         } catch { p => .Err(p) }
         return match got { .Ok(v) => v.clone(), .Err(p) => if p is .SignedOut { fail .SignedOut } else { .Refused { why: why(p) } } }
     }

@@ -5,7 +5,7 @@ namespace dcalendar
 pub struct Job { act: Act, login: Login, calendar: str, id: str, etag: str = "", body: str = "", lost: bool = false, to: str = "", reply: Option<Event> = .None, all: Option<Change> = .None, known: str = "", guests: Option<GuestEdit> = .None, mail: Mail = .Unasked, look: bool = false, rule: bool = false, click: bool = false, abroad: Option<Abroad> = .None }
 
 pub enum Verdict {
-    Saved { etag: str, began: str = "", ended: str = "", raw: str = "" }
+    Saved { etag: str, began: str = "", ended: str = "", raw: str = "", left: u64 = 0 }
     Now { event: Event }
     Arrived { event: Event }
     Ready { etag: str, body: str, undo: str, alone: u64, seen: str, rest: Vec<(str, str)> = [] }

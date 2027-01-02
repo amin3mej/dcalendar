@@ -108,12 +108,12 @@ pub fn waiting_on(s: State, mut all: Vec<Event>, first: i64) {
     let i = all.find_index({ e => e.id == key_of(c) }) ?? all.len()
     let old = c.old ?? c.event
     if c.act is .Delete {
-        if i == all.len() { return }
         if !asks && c.scope is .Following {
             let day = c.event.day - first
             all.retain({ e => e.series != c.event.series || e.day < day })
             return
         }
+        if i == all.len() { return }
         if asks { all[i] = Event { doubt: .Delete, doubt_word: "not deleted", ..all[i].clone() } } else { let _ = all.remove(i) ?? return }
         return
     }

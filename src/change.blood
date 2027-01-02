@@ -4,7 +4,7 @@ pub struct Change {
     act: Act, email: str, calendar: str, event: Event
     draft: Option<Draft> = .None, old: Option<Event> = .None
     undoes: bool = false, again: bool = false, sent: bool = false, lost: bool = false, unsure: str = "", body: str = "", hidden: bool = false, to: str = ""
-    scope: Scope = .Unasked, series_etag: str = "", undo: str = "", alone: u64 = 0, seen: str = "", did: str = "", tries: u64 = 0, mail: Mail = .Unasked, look: bool = false, click: bool = false, rest: Vec<(str, str)> = [], sends_to: Vec<str> = [], lent: bool = false, people: bool = false
+    scope: Scope = .Unasked, series_etag: str = "", undo: str = "", alone: u64 = 0, seen: str = "", did: str = "", tries: u64 = 0, mail: Mail = .Unasked, look: bool = false, click: bool = false, rest: Vec<(str, str)> = [], cut: str = "", left: u64 = 0, sends_to: Vec<str> = [], lent: bool = false, people: bool = false
     next: Vec<Change> = [], done: Vec<Change> = [], task: Task = .Alone, block: bool = false, after: bool = false, one_way: bool = false, named: str = "", place: str = "", told: str = "", note: str = ""
 }
 
@@ -156,7 +156,7 @@ pub fn set_aside(mut s: State) {
     s.edit.say(match c.act {
         .Create => "“${c.event.title}” can still appear in Google Calendar for a while. If you create it again, it could be there twice."
         .Delete => "“${c.event.title}” may be deleted or not. Look in Google Calendar."
-        .Restore => "“${c.event.title}” may be back or not. Look in Google Calendar."
+        .Restore => "“${c.event.title}” may be back or not.${if c.scope is .Following { " Dates that were changed alone may have lost their changes." } else { "" }} Look in Google Calendar."
         .Update => "“${c.event.title}” may be changed or not. Look in Google Calendar."
         .Move => "“${c.event.title}” may be moved or not. Look in Google Calendar."
         .Answer => "Your answer to “${c.event.title}” may be sent or not. Look in Google Calendar."
@@ -352,11 +352,11 @@ priv fn take_answer(mut s: State, move got: Verdict) {
     if !c.sent || c.unsure != "" { return }
     if got is .NotSent { s.edit.now = .Some(Change { lost: false, look: false, ..c }); take_answer(mut s, .Refused { why: "Google does not have it, so nothing was sent." }); return }
     if got is .Ready { etag, body, undo, alone, seen, rest } {
-        let next = Change { sent: false, body: body.clone(), series_etag: etag.clone(), undo: undo.clone(), rest: rest.clone(), alone, seen: seen.clone(), tries: c.tries + 1, click: c.click || c.lent, lent: false, ..c }
+        let next = Change { sent: false, scope: if c.scope is .Following && body.contains("\"status\"") { .All } else { c.scope }, body: body.clone(), series_etag: etag.clone(), undo: undo.clone(), rest: rest.clone(), alone, seen: seen.clone(), tries: c.tries + 1, click: c.click || c.lent, lent: false, ..c }
         if alone > 0 && seen != c.seen { s.edit.now = .None; s.edit.leaving = false; s.ask(Change { body: "", mail: if next.mail is .Send { .Unasked } else { next.mail }, click: false, ..next }) } else { s.edit.now = .Some(next) }
         return
     }
-    if got is .Refused { why } && why == SIGNED_OUT { for a in mut s.accounts { if a.login.email == c.email { a.problem = .SignedOut } } }
+    if got is .Refused { why } | .Unsure { why } && why == SIGNED_OUT { for a in mut s.accounts { if a.login.email == c.email { a.problem = .SignedOut } } }
     let question = open_question(c, got)
     if question != "" {
         if c.act is .Delete && !c.lost { put_back(mut s, c) }
@@ -372,7 +372,8 @@ priv fn take_answer(mut s: State, move got: Verdict) {
     if !(got is .Refused { .. } | .NotAllowed) { s.edit.aside.retain({ a => a.0.event.id != c.event.id }) }
     if c.new_repeat() { ask_again(mut s, c.email); forget_other_weeks(mut s, c.email) }
     let name = "“${c.event.title}”"
-    if got is .Saved { etag, began, ended, raw } {
+    if got is .Saved { etag, began, ended, raw, left } {
+        if c.scope is .Following { c.left = left; if !c.undoes { c.cut = raw.clone() } }
         remember_answer(mut s, c, raw)
         let event = Event { etag: etag.clone(), ..c.event.clone() }
         if began != "" { event = Event { began: began.clone(), ended: ended.clone(), ..event } }
@@ -384,7 +385,7 @@ priv fn take_answer(mut s: State, move got: Verdict) {
         if !c.hidden { show_result(mut s, done) }
         let here = s.accounts.any({ a => a.login.email == c.email })
         if c.act is .Move { take_along(mut s, c) }
-        let next: Option<Change> = if here && !c.hidden && !c.undoes && !c.lost && !(c.many() && c.undo == "") && !(c.mail is .Send) { .Some(back(done)) } else { .None }
+        let next: Option<Change> = if here && !c.hidden && !c.undoes && !c.lost && !(c.many() && c.undo == "") && !(c.scope is .Following && raw == "") && !(c.mail is .Send) { .Some(back(done)) } else { .None }
         let words = if has_guests(c) && !c.many() { mail_words(c) } else if c.many() { all_words(c) } else { match c.act {
             .Create => "Created ${name}."
             .Delete => "Deleted ${name}."
