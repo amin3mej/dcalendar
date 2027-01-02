@@ -1,0 +1,97 @@
+#!/usr/bin/env python3
+import os, re, subprocess, sys, tempfile, threading, time
+
+env = dict(os.environ, BLOOD_JOBSERVER="0", BLOOD_JOBS="3", BLOOD_NO_VERDICT_CACHE="1")
+
+
+def seconds(text):
+    total = 0.0
+    for part in text.replace("-", ":").split(":"):
+        total = total * 60 + float(part)
+    return total
+
+
+def sample(roots, begin, samples, tests, stop):
+    while not stop.is_set():
+        rows = {}
+        for line in subprocess.run(["ps", "-Ao", "pid=,ppid=,time=,rss=,command="], capture_output=True, text=True, errors="replace").stdout.splitlines():
+            p = line.split(None, 4)
+            if len(p) == 5:
+                rows[int(p[0])] = (int(p[1]), seconds(p[2]), int(p[3]), p[4])
+        mine = set(roots)
+        for _ in range(6):
+            mine |= {pid for pid, row in rows.items() if row[0] in mine}
+        live = [pid for pid in mine if pid in rows and re.search(r"\.cohort.*\.bin \d+$", rows[pid][3])]
+        for pid in live:
+            one = tests.setdefault(pid, [0.0, {}])
+            one[0] = max(one[0], rows[pid][1])
+            for k in mine:
+                if k in rows and rows[k][0] == pid:
+                    one[1][k] = max(one[1].get(k, 0.0), rows[k][1])
+        swap = subprocess.run(["sysctl", "-n", "vm.swapusage"], capture_output=True, text=True).stdout
+        used = re.search(r"used = ([\d.]+)", swap)
+        samples.append((time.time() - begin, len(live), sum(rows[p][2] for p in mine if p in rows) // 1024, float(used[1]) if used else 0.0))
+        stop.wait(0.5)
+
+
+def run(name, command):
+    begin = time.time()
+    before = os.times()
+    done = subprocess.run(command, env=env, capture_output=True, text=True, errors="replace")
+    after = os.times()
+    cpu = after.children_user + after.children_system - before.children_user - before.children_system
+    print(f"MEASURE {name}: {time.time() - begin:.1f} s, processor {cpu:.1f} s, code {done.returncode}", flush=True)
+    return done
+
+
+def fact(name, command):
+    out = subprocess.run(command, capture_output=True, text=True, shell=True, errors="replace").stdout
+    print(f"MEASURE {name}: {' | '.join(out.split(chr(10))).strip(' |')}", flush=True)
+
+
+fact("cores and memory", "sysctl -n hw.ncpu hw.memsize")
+fact("graphics", "system_profiler SPDisplaysDataType | grep -E 'Chipset|Metal' | sed 's/^ *//'")
+for i in range(5):
+    run(f"start, draw and close {i + 1}", [".build/dcalendar", "--sample", "--headless-render", ".build/measure.png", "--frames", "60"])
+
+listed = subprocess.run(["blood", "test", "--list"], env=env, capture_output=True, text=True, errors="replace").stdout
+names = re.findall(r"^(dcalendar\..*) \(depth ", listed, re.M)
+fact("free memory before", "memory_pressure | tail -1")
+bad = 0
+for parts in [int(a) for a in sys.argv[1:]]:
+    samples, tests, stop, texts = [], {}, threading.Event(), {}
+    begin = time.time()
+    before = os.times()
+    going = []
+    for i in range(parts):
+        store = tempfile.mkdtemp(prefix="parts.", dir=".build")
+        command = ["blood", "test", "--db", store, "--timeout", "120", "--self-profile", "--slowest", "400", *names[i::parts]]
+        going.append(subprocess.Popen(command, env=env, stdout=open(f"{store}.log", "w"), stderr=subprocess.STDOUT))
+        texts[i] = f"{store}.log"
+    watcher = threading.Thread(target=sample, args=([p.pid for p in going], begin, samples, tests, stop))
+    watcher.start()
+    codes = [p.wait() for p in going]
+    stop.set()
+    watcher.join()
+    wall = time.time() - begin
+    after = os.times()
+    cpu = after.children_user + after.children_system - before.children_user - before.children_system
+    bad = bad or max(codes)
+    print(f"MEASURE == {parts} parts, {len(names)} tests: {wall:.0f} s, processor {cpu:.0f} s, codes {codes}")
+    slow = []
+    for i in range(parts):
+        text = open(texts[i], errors="replace").read()
+        for line in text.splitlines():
+            if re.match(r"^(check|emit|test_run) |.*picked=|.*FAILED|.*timed out|^peak", line):
+                print(f"MEASURE   part {i}: {line[:150]}")
+        slow += [(int(m[1]), m[2]) for m in re.finditer(r"^ +(\d+) ms  dcalendar\.(.*)$", text, re.M)]
+    running = [s for s in samples if s[1] > 0]
+    if running:
+        print(f"MEASURE   first test after {running[0][0]:.0f} s, tests for {running[-1][0] - running[0][0]:.0f} s, {sum(s[1] for s in running) / len(running):.1f} at once on average, {max(s[1] for s in running)} at most")
+    print("MEASURE   over time, second/tests/MB/swap MB: " + " ".join(f"{s[0]:.0f}/{s[1]}/{s[2]}/{s[3]:.0f}" for s in samples[:: max(1, len(samples) // 24)]))
+    print(f"MEASURE   memory at most {max(s[2] for s in samples)} MB, swap at most {max(s[3] for s in samples):.0f} MB")
+    print(f"MEASURE   processor in tests {sum(t[0] for t in tests.values()):.0f} s, in their apps {sum(sum(t[1].values()) for t in tests.values()):.0f} s, test times added up {sum(ms for ms, _ in slow) / 1000:.0f} s in {len(slow)} tests")
+    print("MEASURE   most processor: " + ", ".join(f"{t[0]:.1f}+{sum(t[1].values()):.1f}" for t in sorted(tests.values(), key=lambda t: -(t[0] + sum(t[1].values())))[:20]))
+    for ms, name in sorted(slow, reverse=True)[:12]:
+        print(f"MEASURE   {ms} ms {name[:110]}", flush=True)
+sys.exit(bad)
