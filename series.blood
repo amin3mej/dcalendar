@@ -321,6 +321,7 @@ pub fn forget_other_weeks(mut s: State, email: str) {
     let (first, weeks) = s.span()
     for a in mut s.accounts {
         if a.login.email != email { continue }
+        a.today_s = 0
         for monday in a.weeks.keys() { if monday < first || monday >= first + weeks * 7 { let _ = a.weeks.remove(monday) } }
     }
 }

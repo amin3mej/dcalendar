@@ -19,7 +19,7 @@ priv fn with_offsets(doc: std.json.Value) -> std.json.Value {
     out
 }
 
-priv fn local(doc: std.json.Value, key: str) -> i64 {
+priv fn minutes_in(doc: std.json.Value, key: str) -> i64 {
     let when = object_of(doc, key)
     wall_minutes(When { date: field_of(when, "date"), date_time: field_of(when, "dateTime") }) ?? 0
 }
@@ -36,7 +36,7 @@ pub fn World.dates(w: World, calendar: str, id: str) -> Vec<Row> {
     let rules = list_of(m.doc, "recurrence").map({ v => v.as_str() ?? "" })
     if rules.len() == 0 { return out }
     let whole = field_of(object_of(m.doc, "start"), "date") != ""
-    let (from, to) = (local(m.doc, "start"), local(m.doc, "end"))
+    let (from, to) = (minutes_in(m.doc, "start"), minutes_in(m.doc, "end"))
     let (count, until, days, skipped, every): (i64, str, str, str, i64) = (20, "99999999", "", "", 1)
     for line in rules {
         if line.starts_with("EXDATE") { skipped.push(line); continue }

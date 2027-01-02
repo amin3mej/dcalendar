@@ -70,6 +70,43 @@ pub layer FakeCommandKey: CommandKey needs { std.sys.Fs } {
     fn enter() -> bool { said("return", "held") }
 }
 
+pub layer FakeMac: Mac needs { Native, std.sys.Fs } {
+    fn start() { }
+    fn launch() -> Launch { if said("launch", "login") { .AtLogin } else { .Normal } }
+    fn next(window: u64) -> str {
+        let what = next_news(window)
+        if what != "" { return what }
+        let told = std.sys.Fs.read_text("happened") ?? return ""
+        std.sys.Fs.remove("happened") catch { std.sys.IoError { .. } => return "" }
+        told
+    }
+    fn show_bar(icon: str, title: str, rows: str) {
+        Native.show_bar(std.bytes.of_str(icon), std.bytes.of_str(title), std.bytes.of_str(rows), 0)
+        let out: Vec<u8> = Vec.filled(16384, 0)
+        let n = Native.read_bar(mut out)
+        put_down("bar", "${icon} ${title}\n${std.text.from_utf8_slice(out.view_of()[0..n]) ?? ""}")
+    }
+    fn hide_bar() { put_down("bar", "hidden") }
+    fn look_again() { }
+    fn post(id: str, title: str, text: str, joins: bool, sound: bool) {
+        let line = "${id}|${title}|${text.replace("\n", "/")}|${if joins { "Join" } else { "" }}|${if sound { "sound" } else { "" }}"
+        put_down("posted", "${std.sys.Fs.read_text("posted") ?? ""}${line}\n")
+        let rest = (std.sys.Fs.read_text("notifications") ?? "").lines().filter({ l => l != "" && !l.starts_with("${id}|") })
+        put_down("notifications", "${std.text.join(rest, "\n")}\n${line}")
+    }
+    fn take_back(id: str) { put_down("notifications", std.text.join((std.sys.Fs.read_text("notifications") ?? "").lines().filter({ l => !l.starts_with("${id}|") }), "\n")) }
+    fn allowed() -> i32 { if said("allowed", "yes") { ALLOWED } else if said("allowed", "no") { DENIED } else { 0 } }
+    fn ask() { put_down("asked", "yes"); if !said("allowed", "no") { put_down("allowed", std.sys.Fs.read_text("answer") ?? "yes") } }
+    fn login() -> i32 { if said("login-item", "on") { 1 } else if said("login-item", "waits") { 2 } else { 0 } }
+    fn set_login(on: bool) { put_down("login-item", if !on { "off" } else { std.sys.Fs.read_text("login-answer") ?? "on" }) }
+    fn system_settings(login: bool) { put_down("system-settings", if login { "login" } else { "notifications" }) }
+    fn to_front() { put_down("front", "yes") }
+    fn leaves_full_screen() -> bool { said("full-screen", "yes") }
+    fn stay_awake(on: bool) { put_down("awake", if on { "yes" } else { "no" }) }
+}
+
+priv fn put_down(name: str, text: str) needs { std.sys.Fs } { let _ = (try std.sys.Fs.write(name, std.bytes.of_str(text))).is_ok() }
+
 pub layer FileClipboard: Clipboard needs { std.sys.Fs } {
     fn write(text: str) -> bool { (try std.sys.Fs.write("clipboard", std.bytes.of_str(text))).is_ok() }
 }
@@ -131,7 +168,7 @@ priv fn keys_of(order: str) -> Vec<i32> {
 
 priv fn press(host: u64, x: i64, y: i64) needs { ui.WindowHost } { for kind in [3u64, 4u64, 5u64] { let _ = ui.WindowHost.post_event(host, kind, 0, x, y) } }
 
-pub fn from_outside(mut r: ui.app.Runner<ui.app.Main, Msg>, mut o: Outside) needs { ui.WindowHost, std.sys.Fs, std.sys.Clock, Look } {
+pub fn from_outside(mut r: ui.app.Runner<ui.app.Main, Msg>, mut o: Outside, closed: bool) needs { ui.WindowHost, std.sys.Fs, std.sys.Clock, Look, Native } {
     Look.fake_menu()
     std.time.sleep(std.time.millis(10))
     r.wake_now()
@@ -143,6 +180,7 @@ pub fn from_outside(mut r: ui.app.Runner<ui.app.Main, Msg>, mut o: Outside) need
     r.restore_slot(ix, move win)
 
     let text = std.text.join(all.filter({ n => n.name != "" }).map({ n => "${n.name}|${n.state}|${n.x}|${n.y}|${n.w}|${n.h}" }), "\n")
+    if closed { text = "The window is closed||0|0|0|0" }
     if text != o.told && (try std.sys.Fs.write("screen", std.bytes.of_str(text))).is_ok() { o.told = text }
     let next = match o.step { .Idle => Step.Drawn, .Drawn => Step.Posted, .Posted => Step.Handled, .Handled => Step.Shown, .Shown => Step.Idle }
     if o.step is .Shown { std.sys.Fs.remove("order") catch { std.sys.IoError { .. } => r.request_quit() } }
@@ -153,8 +191,8 @@ pub fn from_outside(mut r: ui.app.Runner<ui.app.Main, Msg>, mut o: Outside) need
     o.step = .Idle
     let mods: u64 = if order.starts_with("command ") { 1 } else if order.starts_with("option command ") { 5 } else { 0 }
     let keys = if mods == 0 { keys_of(order) } else { keys_of(order.replace("option ", "").replace("command ", "type ")) }
-    if order == "quit" {
-        r.request_quit()
+    if order is "quit" | "quit the app" {
+        if order == "quit" { r.request_quit() } else { let _ = ui.WindowHost.post_event(host, ui.engine.EV_QUIT.to_u64(), ui.QUIT_APP.to_u64(), 0, 0) }
         std.sys.Fs.remove("order") catch { std.sys.IoError { .. } => return }
         return
     }
@@ -163,6 +201,8 @@ pub fn from_outside(mut r: ui.app.Runner<ui.app.Main, Msg>, mut o: Outside) need
         for kind in [3u64, 4u64, 5u64] { let _ = ui.WindowHost.post_event(host, kind, 0, (std.num.parse_i64(at[1]) ?? 0) * 16, (std.num.parse_i64(at[2]) ?? 0) * 16) }
     }
     else if order == "smallest window" { let _ = ui.WindowHost.post_event(host, 2, 0, 1180 * 16, 480 * 16) }
+    else if order == "close the window" { let _ = ui.WindowHost.post_event(host, ui.engine.EV_QUIT.to_u64(), 0, 0, 0) }
+    else if order.starts_with("menu bar ") { Native.pick_row(std.bytes.of_str(order.replace("menu bar ", ""))) }
     else if order == "click outside" { press(host, 20 * 16, 400 * 16) }
     else if order == "Settings" { Look.pick(3) }
     else if order == "Check for Updates…" { Look.pick(1) }
