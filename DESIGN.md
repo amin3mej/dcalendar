@@ -176,6 +176,12 @@ Pictures: `events-form-dark`, `events-form-light`, `events-form-small`, `events-
 - **Google Meet:** needs `conferenceDataVersion=1`. The link can come later: ask again, then show "No call yet" with Try again. Removing shows a line through it, with Keep, until Save.
 - **Repeat:** seven choices, and "Until", with no end as the first choice. Other repeats from Google are shown in words and cannot be changed here.
 
+### Icons in the event details
+Pictures of the app: `events-details-icons-dark` and `events-details-edit-dark`. Older pictures still show words next to these two icons.
+
+- Edit is only the pencil, 24 round, like the three dots and the X next to it. Copy link is only the copy icon, 26 round, the same button as Copy sign-in link. After a click it is a check mark for a moment.
+- Both keep a spoken name for VoiceOver: "Edit", "Copy link" and "Copied".
+
 ### Invitations and declined events
 Pictures: `events-answers`, `events-answers-week-dark`, `events-answers-week-light`, `events-answers-month-dark`, `events-answers-month-light`, `events-invitation-dark`, `events-invitation-light`.
 
