@@ -52,3 +52,78 @@ priv fn hour_at(text: str) -> i64 { (std.time.parse_rfc3339(text) ?? std.time.Ti
 priv fn wall_hour(e: EventItem) -> i64 { hour_at(e.start.date_time) }
 
 priv fn wall_hour_of(e: Option<Event>) -> i64 { if e is .Some(x) { hour_at(x.began) } else { 0 } }
+
+pub fn send_steps(client: Client, main: TestAccount, guest: TestAccount, seed: str) -> bool needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Problem } {
+    let day = now_s() / 86400 + 1
+    let id = "${seed}d1"
+    let (home, away) = (main.login.email.clone(), guest.login.email.clone())
+    let (value, theirs) = (main.token.value.clone(), guest.token.value.clone())
+    let token = Option.Some(main.token.clone())
+    let friend = Guest { name: away.clone(), address: away.clone(), answer: .Waiting }
+    let fresh = Event { day, start: 1080, end: 1140, title: "Dinner", cal: 0, id: id.clone(), simple: true, creator: home.clone(), guests: [Guest { name: "You", answer: .Yes }, friend] }
+    let quiet = guest_change(client, main, .Create, .None, fresh, .Silent, mut token)
+    let good = tell("the app: refuses to make an event with a guest without an email", app_says(quiet).contains("It has guests") && (try read_item(home, id, value)).is_err())
+    let _ = guest_change(client, main, .Create, .None, fresh, .Send, mut token)
+    good = tell("the app: Send makes the event, and the guest has it", soon(away, id, theirs, { e => e.attendees.len() == 2 })) && good
+    let was = listed_event(home, id, value, day)?
+    let moved = guest_change(client, main, .Update, .Some(was.clone()), Event { start: was.start + 60, end: was.end + 60, began: "", ended: "", ..was.clone() }, .Silent, mut token)
+    let hour = hour_at(read_item(home, id, value)?.start.date_time)
+    good = tell("the app: a new time without an email shows at the guest", hour == hour_at(was.began) + 1 && soon(away, id, theirs, { e => hour_at(e.start.date_time) == hour })) && good
+    undo_change(mut moved)
+    let _ = finish_app(client, mut moved, mut token)
+    good = tell("the app: Undo without an email shows at the guest too", soon(away, id, theirs, { e => hour_at(e.start.date_time) == hour_at(was.began) })) && good
+    let job = Job { act: .Answer, login: guest.login.clone(), calendar: away.clone(), id: id.clone() }
+    let held = Option.Some(guest.token.clone())
+    let before = listed_event(home, id, value, day)?
+    let _ = write(client, Job { reply: .Some(event_now(away, id, theirs)?.with_answer(.Yes, "")), ..job }, mut held)
+    let answered = soon(home, id, value, { e => has_answer(e, away, "accepted", "") })
+    let _ = guest_change(client, main, .Update, .Some(before.clone()), Event { title: "Late dinner", ..before.clone() }, .Send, mut token)
+    good = tell("the app: a new title goes out although the guest answered meanwhile, and the answer stays", answered && soon(away, id, theirs, { e => e.summary == "Late dinner" }) && has_answer(read_item(home, id, value)?, away, "accepted", "")) && good
+    let full = listed_event(home, id, value, day)?
+    let without = guest_change(client, main, .Update, .Some(full.clone()), Event { guests: [], ..full.clone() }, .Silent, mut token)
+    good = tell("the app: remove the guest without an email", soon(away, id, theirs, { e => e.status == "cancelled" }) && read_item(home, id, value)?.attendees.len() == 0) && good
+    undo_change(mut without)
+    let _ = finish_app(client, mut without, mut token)
+    good = tell("the app: Undo brings the guest back", soon(away, id, theirs, { e => e.status == "confirmed" }) && read_item(home, id, value)?.attendees.len() == 2) && good
+    good = tell("the app: Undo brings back the answer of the guest too", has_answer(read_item(home, id, value)?, away, "accepted", "")) && good
+    good = series_send_steps(client, main, guest, seed, day)? && good
+    let last = listed_event(home, id, value, day)?
+    let gone = guest_change(client, main, .Delete, .None, last, .Send, mut token)
+    good = tell("the app: Send deletes the event at the guest too, without Undo", gone.edit.last is .None && read_item(home, id, value)?.status == "cancelled" && soon(away, id, theirs, { e => e.status == "cancelled" })) && good
+    good
+}
+
+priv fn series_send_steps(client: Client, main: TestAccount, guest: TestAccount, seed: str, day: i64) -> bool needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Problem } {
+    let id = "${seed}d2"
+    let (home, away) = (main.login.email.clone(), guest.login.email.clone())
+    let (value, theirs) = (main.token.value.clone(), guest.token.value.clone())
+    let token = Option.Some(main.token.clone())
+    let _ = plain_call(.Post, "/calendars/${part(home)}/events?sendUpdates=none", value, "{\"id\":\"${id}\",\"summary\":\"Every evening\",${at_body(day, 17, 18)},\"recurrence\":[\"RRULE:FREQ=DAILY;COUNT=2\"],\"attendees\":[{\"email\":\"${home}\",\"responseStatus\":\"accepted\"},{\"email\":\"${away}\"}]}")?
+    let there = soon(away, id, theirs, { e => e.status == "confirmed" })
+    let date = trial_dates(home, id, value)?[0].id.clone()
+    let one = listed_event(home, date, value, day)?
+    let mine = Calendar { id: home.clone(), name: "Main", color: PLAIN, writable: true }
+    let s = State { today: std.time.civil_from_days(day), place: "/zoneinfo/Europe/Amsterdam", accounts: [Account { id: 1, login: main.login.clone(), calendars: [mine] }] }
+    save_change(mut s, Change { act: .Delete, email: home.clone(), calendar: home.clone(), event: one })
+    decide(mut s, .Which(.All))
+    decide(mut s, .Send)
+    let _ = finish_app(client, mut s, mut token)
+    let gone = read_item(home, id, value)?.status == "cancelled" && soon(away, id, theirs, { e => e.status == "cancelled" })
+    tell("the app: Send deletes all dates at the guest too${if gone { "" } else { ". ${app_says(s)}" }}", there && gone)
+}
+
+priv fn guest_change(client: Client, a: TestAccount, act: Act, old: Option<Event>, next: Event, mail: Mail, mut token: Option<Token>) -> State needs { http.Client, std.sys.Clock } {
+    let mine = Calendar { id: a.login.email.clone(), name: "Main", color: PLAIN, writable: true }
+    let s = State { today: std.time.civil_from_days(next.day), place: "/zoneinfo/Europe/Amsterdam", accounts: [Account { id: 1, login: a.login.clone(), calendars: [mine] }] }
+    save_change(mut s, Change { act, email: a.login.email.clone(), calendar: a.login.email.clone(), event: next.clone(), old: old.clone(), mail: if act is .Create { mail } else { .Unasked }, click: act is .Create && mail is .Send, sends_to: others(next.guests).map({ g => g.key() }) })
+    if s.edit.question is .Some(_) { decide(mut s, if mail is .Send { .Send } else { .Silent }) }
+    let _ = finish_app(client, mut s, mut token)
+    s
+}
+
+priv fn listed_event(calendar: str, id: str, token: str, day: i64) -> Event needs { http.Client, std.sys.Clock } fails { Problem } {
+    let monday = day - std.i64.rem_floor(day + 3, 7)
+    let week = load_week(token, calendar, monday)?
+    let i = week.events.find_index({ e => e.id == id && week.calendars[e.cal].id == calendar }) ?? fail .Google { why: UNREADABLE }
+    Event { day: week.events[i].day + monday, ..week.events[i].clone() }
+}

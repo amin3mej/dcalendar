@@ -280,7 +280,7 @@ priv fn save_worker(file: str, saves: std.sync.Channel<Job>, news: std.sync.Chan
         let got: Result<Client, Problem> = try read_client(file)
         let outcome = match got {
             .Ok(client) => write(client, job, mut token)
-            .Err(p) => Verdict.Refused { why: why(p) }
+            .Err(p) => if job.rule { Verdict.Rule { series: job.id.clone(), rule: .None } } else { Verdict.Refused { why: why(p) } }
         }
         tokens.insert(job.login.refresh.clone(), token)
         let _ = news.send(.Written { got: outcome })
@@ -354,7 +354,7 @@ pub fn close_when_saved(mut r: ui.app.Runner<ui.app.Main, Msg>, s: State) { if s
 
 priv fn scroll(mut r: ui.app.Runner<ui.app.Main, Msg>, mut s: State) {
     let moved = s.search is .Some(q) && q.moved
-    if !s.to_morning && !moved { return }
+    if !s.to_morning && !moved && !s.edit.reveal { return }
     let now = r.now_ns()
     let .Some(ix) = r.find_slot(ui.app.MAIN) else { return }
     let slot = r.take_slot(ix)
@@ -364,6 +364,7 @@ priv fn scroll(mut r: ui.app.Runner<ui.app.Main, Msg>, mut s: State) {
             let _ = win.session.scene.set_host_scroll(grid_id(), top, .Settled, now)
         }
         if s.search is .Some(q) && moved && win.session.scene.rect_of(search_list_id()) is .Some(list) { let _ = win.session.scene.set_host_scroll(search_list_id(), chosen_top(q, list.h), .Settled, now) }
+        if s.edit.reveal && list_in_view(s, win.session.scene) is .Some(top) { s.edit.reveal = false; let _ = win.session.scene.set_host_scroll(form_scroll_id(), top, .Settled, now) }
         r.restore_slot(ix, move win)
     }
     s.to_morning = false

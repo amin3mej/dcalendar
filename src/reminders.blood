@@ -47,7 +47,7 @@ pub fn coming(s: State, now_s: i64) -> Vec<Coming> needs { std.sys.Clock } {
             let .Some(events) = a.soon.get_view(monday) else { continue }
             for e in events {
                 let c = a.calendars[e.cal]
-                if !c.shown || e.declined() { continue }
+                if !c.shown || e.declined() || stands_for_another(s, monday, e) { continue }
                 let first = monday + e.day
                 let days = std.num.max((e.end - e.start) / 1440, 1)
                 let (at, until) = if e.whole { (seconds(first, 0) / 60, seconds(first + days, 0) / 60) } else if e.at == 0 { (seconds(first, e.start) / 60, seconds(first, e.end) / 60) } else { (e.at, std.num.max(e.until, e.at)) }

@@ -27,7 +27,10 @@ pub fn World.tell_guests(mut w: World, calendar: str, id: str, timed: bool) {
         }
         return
     }
-    if !list_of(doc, "attendees").any({ a => field_of(a, "email") == GUEST }) { return }
+    if !list_of(doc, "attendees").any({ a => field_of(a, "email") == GUEST }) {
+        for k in 0..w.rows.len() { if w.rows[k].calendar == GUEST && w.rows[k].id == id { w.rows[k].doc = merged(w.rows[k].doc, std.json.Value.parse("{\"status\":\"cancelled\"}") ?? return, false) } }
+        return
+    }
     if timed { doc = merged(doc, one_answer(doc, std.json.Value.parse("{\"attendees\":[{\"email\":\"${GUEST}\",\"responseStatus\":\"needsAction\",\"comment\":\"\"}]}") ?? return), false) }
     w.rows[i].doc = seen_from(doc, calendar, calendar)
     w.versions += 1
