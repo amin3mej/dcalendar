@@ -44,7 +44,7 @@ pub fn why_locked(s: State, d: Details) -> str {
 
 pub fn limit_words(e: Event) -> str {
     match e.origin {
-        .Mail => "Google made this event from an email, so only its reminder and busy or free can change."
+        .Mail => "Google made this event from an email, so only its reminder, color and busy or free can change."
         .Birthday | .Date => "Its day changes in Google Contacts."
         .Profile => "Its day changes in your Google Account."
         _ => "Its day changes only in Google Calendar."

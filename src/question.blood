@@ -125,7 +125,7 @@ pub fn waiting_on(s: State, mut all: Vec<Event>, first: i64) {
         return
     }
     if !(c.act is .Update) { return }
-    let color = if i < all.len() { all[i].color } else { c.event.color }
+    let color = if c.event.tint != old.tint { Option.Some(c.event.color ?? color_of(s, c.email, c.calendar)) } else if i < all.len() { all[i].color } else { c.event.color }
     let moved = old.day * 1440 + old.start != c.event.day * 1440 + c.event.start
     let mails = has_guests(c)
     if i < all.len() { if asks && moved && mails { all[i].simple = false } else if asks && moved { all[i] = Event { id: GHOST, ..all[i].clone() } } else { let _ = all.remove(i) ?? return } }

@@ -60,7 +60,7 @@ pub fn scene(name: str) -> State fails { NoScreen } {
     if news_scene(name) is .Some(news) { return news.clone() }
     let s = sample()
     match name {
-        "create" | "create-more" | "create-month" | "create-calendars" | "create-days" | "create-failed" | "create-clock" | "create-old-login" | "create-time" | "create-notes" | "create-notes-long" | "create-reminder" | "create-free" => { s.accounts[0].reads_only = name == "create-old-login"; draft_scene(mut s, name); return s }
+        "create" | "create-more" | "create-month" | "create-calendars" | "create-days" | "create-failed" | "create-clock" | "create-old-login" | "create-time" | "create-notes" | "create-notes-long" | "create-reminder" | "create-free" | "create-color" => { s.accounts[0].reads_only = name == "create-old-login"; draft_scene(mut s, name); return s }
         "edit-birthday" | "edit-mail" => {
             let (title, limit, origin, series) = if name == "edit-mail" { ("Product sync", Limit.Mail, Origin.Mail, "") } else { ("Lena’s birthday", Limit.Birthday, Origin.Birthday, "lena") }
             let events = s.accounts[0].weeks.lookup(s.first()) ?? []
@@ -138,6 +138,11 @@ pub fn scene(name: str) -> State fails { NoScreen } {
                 return s
             }
             go_over(mut s, Change { event: Event { call: "{\"conferenceSolution\":{\"key\":{\"type\":\"hangoutsMeet\"}}}", link: "https://meet.google.com/sample", ..c.event.clone() }, ..c }, places[0])
+            return s
+        }
+        "menu-color" => {
+            let m = EventMenu { key: id_of(s, "Demo"), day: 4, x: 936.0, y: 452.0, homes: true, home: 1, ring: ui.Rect { x: 827.0, y: 525.5, w: 178.0, h: 51.0 } }
+            s.event_menu = .Some(EventMenu { at: place_of(s, m, .Paint), ..m })
             return s
         }
         "menu-move" => { s.event_menu = .Some(EventMenu { key: id_of(s, "Demo"), day: 4, x: 936.0, y: 552.0, at: 4, homes: true, home: 1, ring: ui.Rect { x: 827.0, y: 525.5, w: 178.0, h: 51.0 } }); return s }
@@ -417,8 +422,8 @@ priv fn draft_scene(mut s: State, name: str) {
     let day = s.first() + 3
     s.edit.draft = .Some(Draft {
         id: "sample", day, start: 960, end: 990, sure: (960, 990), from: "16:00", to: if name == "create-time" { "25:00" } else { "16:30" }, email: "sample@example.com", calendar: "personal", title: "Coffee with Sam"
-        more: name is "create-more" | "create-notes" | "create-notes-long" | "create-reminder" | "create-free", notes: if name == "create-notes" { "Show the new flow first.\nThen decide what goes into the demo on Friday." } else if name == "create-notes-long" { "One\nTwo\nThree\nFour\nFive\nSix\nSeven\nEight" } else { "" }, place: if name == "create-more" { "Corner café" } else { "" }
-        real: if name == "create-clock" { (1020, 1050) } else { (960, 990) }, drop: match name { "create-calendars" => .Calendars, "create-days" => .Days, "create-reminder" => .Alerts, "create-free" => .Free, _ => .None }
+        more: name is "create-more" | "create-notes" | "create-notes-long" | "create-reminder" | "create-free" | "create-color", tint: if name == "create-color" { "10" } else { "" }, notes: if name == "create-notes" { "Show the new flow first.\nThen decide what goes into the demo on Friday." } else if name == "create-notes-long" { "One\nTwo\nThree\nFour\nFive\nSix\nSeven\nEight" } else { "" }, place: if name == "create-more" { "Corner café" } else { "" }
+        real: if name == "create-clock" { (1020, 1050) } else { (960, 990) }, drop: match name { "create-calendars" => .Calendars, "create-days" => .Days, "create-reminder" => .Alerts, "create-free" => .Free, "create-color" => .Tints, _ => .None }
         why: if name == "create-failed" { "Not saved. No connection to Google." } else { "" }
     })
     show_draft(mut s, .None)

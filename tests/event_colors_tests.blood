@@ -1,0 +1,126 @@
+namespace dcalendar
+
+test "the right-click menu gives an event a color and takes it away, each with one small request, no email and Undo" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for doc in [GYM.replace("\"colorId\":\"5\",", ""), PARTY] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                Fake.add(ME, doc)
+                let d = start()
+                defer d.r.close()
+                let (name, id) = if doc == PARTY { ("Party", "party") } else { ("Gym", "gym") }
+                let spot = d.spots().filter({ x => x.name.starts_with("${name}, ") })[0].name.clone()
+                let plain = visible(d.s).filter({ e => e.title == name })[0].color
+                d.menu_of(spot)
+                d.click("Color")
+                d.click("Color: Tomato")
+                d.save()
+                let asks = Fake.sent()
+                std.test.assert_eq("${name}: ${d.line()} ${std.text.join(asks, " ;; ")}", asks.len() == 1 && asks[0].starts_with("PATCH ") && asks[0].contains("sendUpdates=none") && asks[0].ends_with(r#"{"colorId":"11"}"#), true)
+                std.test.assert_eq("shown", visible(d.s).filter({ e => e.title == name })[0].color, event_color("11"))
+                d.step("Undo")
+                std.test.assert_eq("as it was: ${d.line()}", (Fake.shows(id).contains("colorId"), visible(d.s).filter({ e => e.title == name })[0].color), (false, plain))
+                let _ = Fake.sent()
+                d.menu_of(spot)
+                d.click("Color")
+                d.click("Color: Calendar color")
+                d.save()
+                sent("the color that it has already", [])
+            } }
+        }
+    }
+}
+
+test "the form sets a color for a new event and for an old one, and the calendar color again" {
+    provide { std.sys.Host, ui.WindowHost } { provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+        Fake.add(ME, GYM)
+        let d = start()
+        defer d.r.close()
+        d.edit("Gym, 18:00–19:00")
+        if d.shows("More options") { d.click("More options") }
+        d.picks("Color: Banana", "Calendar color")
+        d.click("Save")
+        d.save()
+        let asks = Fake.sent()
+        std.test.assert_eq("${d.line()} ${std.text.join(asks, " ;; ")}", asks.len() == 1 && asks[0].ends_with(r#"{"colorId":null}"#) && !Fake.shows("gym").contains("colorId"), true)
+        d.step("Undo")
+        assert Fake.shows("gym").contains(r#""colorId":"5""#)
+        let _ = Fake.sent()
+        d.pull(3, 600, 660)
+        d.replace("Title", "Swim")
+        d.click("More options")
+        d.picks("Color: Calendar color", "Grape")
+        d.click("Create")
+        d.save()
+        std.test.assert_eq("a new one: ${d.line()}", Fake.sent()[0].contains(r#""colorId":"3""#), true)
+    } } }
+}
+
+test "a repeated event takes a color for one date, for all, and for this and all following" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for (answer, left) in [("Only this one", 1u64), ("This and all following", 2), ("All", 3)] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                Fake.add(ME, lunch_series("RRULE:FREQ=DAILY;COUNT=3"))
+                let d = start()
+                defer d.r.close()
+                let dates = visible(d.s).filter({ e => e.title == "Lunch" })
+                paint_event(mut d.s, dates[1].id, d.s.first(), "9")
+                d.settle()
+                d.step(answer)
+                d.load()
+                std.test.assert_eq("${answer}: ${d.line()}", visible(d.s).filter({ e => e.title == "Lunch" && e.tint == "9" }).len(), left)
+                d.step("Undo")
+                d.load()
+                std.test.assert_eq("${answer}, Undo: ${d.line()}", (visible(d.s).filter({ e => e.title == "Lunch" }).len(), visible(d.s).filter({ e => e.tint == "9" }).len()), (3u64, 0u64))
+            } }
+        }
+    }
+}
+
+test "a new color shows at once, also while the app asks for which dates, and the next color is offered although Google made a label" {
+    provide { std.sys.Host, ui.WindowHost } { provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+        Fake.add(ME, lunch_series("RRULE:FREQ=DAILY;COUNT=3"))
+        let d = start()
+        defer d.r.close()
+        let date = visible(d.s).filter({ e => e.title == "Lunch" })[1].id.clone()
+        for tint in ["11", "9", ""] {
+            paint_event(mut d.s, date, d.s.first(), tint)
+            d.settle()
+            let want = Option.Some(event_color(tint) ?? color_of(d.s, ME, ME))
+            let asked = d.s.edit.question is .Some(_)
+            std.test.assert_eq("asks ${tint}", (asked, visible(d.s).filter({ e => e.id == date })[0].color), (true, want))
+            d.step("Only this one")
+            d.load()
+            std.test.assert_eq("done ${tint}: ${d.line()}", (visible(d.s).filter({ e => e.id == date })[0].color, Fake.shows(date.split(" ")[2]).contains("eventLabelId")), (want, tint != ""))
+        }
+    } } }
+}
+
+test "a lost answer sends a color once, another color from Google is not written over, and with guests only a real change asks" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, GYM)
+            let d = start()
+            defer d.r.close()
+            let key = visible(d.s)[0].id.clone()
+            Fake.trouble([.LostAnswer])
+            paint_event(mut d.s, key, d.s.first(), "11")
+            d.save()
+            std.test.assert_eq("lost: ${d.line()}", (Fake.sent().len(), Fake.shows("gym").contains(r#""colorId":"11""#), d.says("“Gym” is changed.")), (1, true, true))
+            d.load()
+            Fake.change("gym", r#"{"colorId":"2"}"#)
+            paint_event(mut d.s, key, d.s.first(), "3")
+            d.save()
+            std.test.assert_eq("theirs: ${d.line()}", Fake.shows("gym").contains(r#""colorId":"2""#), true)
+        } }
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, PARTY)
+            let d = start()
+            defer d.r.close()
+            d.edit(d.spots().filter({ x => x.name.starts_with("Party, ") })[0].name.clone())
+            d.picks("Color: Calendar color", "Sage")
+            assert d.shows("Save") && d.says("Guests get nothing.")
+            d.replace("Title", "Big party")
+            assert d.says("Send to ") && !d.shows("Save")
+        } }
+    }
+}

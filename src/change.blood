@@ -288,6 +288,7 @@ pub fn event_json(e: Event, before: Option<Event>, place: str) -> str needs { st
         if !same_times(e, old) || e.repeat != old.repeat { times(mut w, e, .Some(old.whole), place) }
         if e.repeat != old.repeat { write_lines(mut w, rule_lines(e.repeat, e.whole)) }
         if e.place != old.place { w.field_str("location", e.place) }
+        if e.tint != old.tint { write_tint(mut w, e.tint) }
         if e.notes != old.notes { w.field_str("description", if e.raw != "" { e.raw.clone() } else { html_text(e.notes) }) }
         if is_free(e) != is_free(old) { w.field_str("transparency", if is_free(e) { "transparent" } else { "opaque" }) }
         if !same_alerts(e, old) || e.whole != old.whole { write_alerts(mut w, e, true) }

@@ -1,0 +1,37 @@
+namespace dcalendar
+
+pub fn color_steps(client: Client, a: TestAccount, calendar: str, seed: str) -> bool needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Problem } {
+    let day = now_s() / 86400 + 1
+    let monday = day - since_monday(day)
+    let value = a.token.value.clone()
+    let token = Option.Some(a.token.clone())
+    let good = true
+    for (id, more, what) in [("${seed}h1", "", "an event"), ("${seed}h2", ",\"recurrence\":[\"RRULE:FREQ=DAILY;COUNT=2\"]", "all dates of a repeated event")] {
+        let _ = plain_call(.Post, "/calendars/${part(calendar)}/events?sendUpdates=none", value, "{\"id\":\"${id}\",\"summary\":\"Color\",${at_body(day, 9, 10)}${more}}")?
+        let first = raw_event(calendar, id, value)?
+        let key = "${a.login.email} ${calendar} ${if more == "" { id.clone() } else { trial_dates(calendar, id, value)?[0].id.clone() }}"
+        let seen: Vec<str> = []
+        for tint in ["11", "", "undo"] {
+            let s = loaded_app(a, day, monday)?
+            paint_event(mut s, key, monday, if tint == "undo" { "3" } else { tint })
+            if s.edit.question is .Some(_) { decide(mut s, .All) }
+            let _ = finish_app(client, mut s, mut token)
+            if tint == "undo" { app_undoes(client, mut s, mut token) }
+            seen.push(read_item(calendar, id, value)?.color_id.clone())
+        }
+        let apart = fields_apart(first, raw_event(calendar, id, value)?)
+        good = tell("the app: a color for ${what}, the calendar color again, and Undo, and nothing else changes${if seen == ["11", "", ""] && apart.len() == 0 { "" } else { ", but: ${std.text.join(seen, "/")} ${std.text.join(apart, " ")}" }}", seen == ["11", "", ""] && apart.len() == 0) && good
+    }
+    let id = "${seed}h2"
+    let _ = change_now(a, calendar, id, "{\"colorId\":\"11\"}")?
+    let date = trial_dates(calendar, id, value)?[0].id.clone()
+    let seen: Vec<str> = []
+    for tint in ["5", ""] {
+        let s = loaded_app(a, day, monday)?
+        paint_event(mut s, "${a.login.email} ${calendar} ${date}", monday, tint)
+        decide(mut s, .One)
+        let _ = finish_app(client, mut s, mut token)
+        seen.push(read_item(calendar, date, value)?.color_id.clone())
+    }
+    tell("the app: one date of a repeated event gets its own color, and the calendar color again${if seen == ["5", ""] { "" } else { ", but: ${std.text.join(seen, "/")}" }}", seen == ["5", ""]) && good
+}
