@@ -91,13 +91,14 @@ pub fn service_of(link: str) -> str {
 }
 
 priv fn reminder_text(s: State, c: Coming, now: i64) -> str {
+    let half = s.half()
     let today = std.time.days_from_civil(s.today)
     let later = if c.day > today { name_of_day(s, c.day, false) } else { "" }
-    let end = if c.until - c.at >= 1440 { "${name_of_day(s, c.last_day, false)} ${clock(c.end)}" } else { clock(c.end) }
+    let end = if c.until - c.at >= 1440 { "${name_of_day(s, c.last_day, false)} ${clock(c.end, half)}" } else { clock(c.end, half) }
     let time = if c.dated { if later == "" { "All day" } else { "${later}, all day" } }
-        else if now > c.at { "Started at ${clock(c.start)}, until ${end}" }
+        else if now > c.at { "Started at ${clock(c.start, half)}, until ${end}" }
         else {
-            let range = if c.until - c.at >= 1440 { "${clock(c.start)}, until ${end}" } else { "${clock(c.start)}–${end}" }
+            let range = if c.until - c.at >= 1440 { "${clock(c.start, half)}, until ${end}" } else { clock_range(c.start, c.end, half) }
             if later == "" { range } else { "${later}, ${range}" }
         }
     let place = short(c.place, 80)

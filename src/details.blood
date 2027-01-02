@@ -89,7 +89,7 @@ priv fn event_of_key(s: State, monday: i64, id: str) -> Option<(Event, Calendar)
         let .Some(events) = a.weeks.get_view(monday) else { continue }
         for e in events {
             let c = a.calendars[e.cal]
-            if c.shown && s.allows(e) && event_key(a, c, e) == id { return .Some((Event { color: .Some(e.color ?? c.color), ..e.clone() }, c.clone())) }
+            if c.shown && s.allows(e) && event_key(a, c, e) == id { return .Some((Event { color: .Some(e.color ?? c.color), half: s.half(), ..e.clone() }, c.clone())) }
         }
     }
     let (e, c) = doubted(s)?
@@ -278,7 +278,7 @@ priv fn when(first: i64, e: Event) -> (str, str) {
     let last = std.time.civil_from_days(first + e.day + std.num.max(e.end - 1, e.start) / 1440)
     let days = if from == last { long_day(from) } else { "${short_day(from)} – ${short_day(last)}" }
     let whole_days = e.all_day && e.start == 0 && e.end % 1440 == 0
-    (days, if whole_days { "All day" } else { "${clock(e.start)}–${clock(e.end)}" })
+    (days, if whole_days { "All day" } else { e.range() })
 }
 
 priv fn fitted_end(host: str, w: f32, mut v: ui.View<Msg>) -> str {

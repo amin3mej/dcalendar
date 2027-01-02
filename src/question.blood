@@ -90,11 +90,11 @@ pub fn question_words(s: State, c: Change) -> str {
     if c.act is .Delete { return "Delete ${name}?" }
     if c.act is .Answer { return "Say ${std.text.lower(answer_name(e.mine ?? Answer.Waiting))} to ${name}?" }
     if c.draft is .Some(_) || same_times(old, e) { return "Save your changes to ${name}?" }
-    if old.day == e.day && old.start == e.start && !e.all_day { return "Change ${name} to ${clock(e.start)}–${clock(e.end)}?" }
+    if old.day == e.day && old.start == e.start && !e.all_day { return "Change ${name} to ${clock_range(e.start, e.end, s.half())}?" }
     let date = std.time.civil_from_days(e.day)
     let (first, weeks) = s.span()
     let day = if e.all_day || e.day < first || e.day >= first + weeks * 7 { short_day(date) } else { std.time.weekday_short(std.time.weekday(date)) }
-    if e.all_day { "Move ${name} to ${day}?" } else { "Move ${name} to ${day}, ${clock(e.start)}?" }
+    if e.all_day { "Move ${name} to ${day}?" } else { "Move ${name} to ${day}, ${clock(e.start, s.half())}?" }
 }
 
 pub fn waiting_on(s: State, mut all: Vec<Event>, first: i64) {

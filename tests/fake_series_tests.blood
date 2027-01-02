@@ -26,7 +26,7 @@ priv fn minutes_in(doc: std.json.Value, key: str) -> i64 {
 
 priv fn when_text(at: i64, whole: bool) -> str {
     let day = day_text(std.i64.div_floor(at, 1440))
-    if whole { "{\"date\":\"${day}\"}" } else { "{\"dateTime\":\"${day}T${clock(std.i64.rem_floor(at, 1440))}:00${WINTER}\",\"timeZone\":\"Europe/Amsterdam\"}" }
+    if whole { "{\"date\":\"${day}\"}" } else { "{\"dateTime\":\"${day}T${clock(std.i64.rem_floor(at, 1440), false)}:00${WINTER}\",\"timeZone\":\"Europe/Amsterdam\"}" }
 }
 
 pub fn World.dates(w: World, calendar: str, id: str) -> Vec<Row> {

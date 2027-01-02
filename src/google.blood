@@ -27,6 +27,7 @@ pub struct Event {
     link: str = "", kind: Kind = .Plain
     all_day: bool = false
     id: str = "", place: str = "", notes: str = "", guests: Vec<Guest> = [], series: str = ""
+    half: bool = false
     etag: str = "", simple: bool = false, creator: str = ""
     doubt: Doubt = .None, doubt_word: str = "not clear", was_end: Option<i64> = .None, whole: bool = false, untitled: bool = false, formatted: bool = false, raw: str = ""
     began: str = "", ended: str = "", began_zone: str = "", ended_zone: str = ""

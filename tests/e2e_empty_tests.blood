@@ -263,7 +263,7 @@ test "without a connection the line says when an account has nothing loaded" {
     }
 }
 
-priv fn moment(minute: i64) -> str { "2027-01-06T${clock(minute - 60)}:00Z" }
+priv fn moment(minute: i64) -> str { "2027-01-06T${clock(minute - 60, false)}:00Z" }
 
 test "an answer that comes while the clock jumps counts as new" {
     provide { std.sys.Host } {
@@ -280,7 +280,7 @@ test "an answer that comes while the clock jumps counts as new" {
             minute += 46
             a.release()
             a.write("now", moment(minute))
-            a.sees(clock(minute))
+            a.sees(clock(minute, false))
             a.sees("Nothing this week.")
         }
         a.done()

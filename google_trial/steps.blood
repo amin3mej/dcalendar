@@ -143,7 +143,7 @@ priv fn trial_undo_steps(client: Client, job: Job, mut token: Option<Token>) -> 
         let calendar = Calendar { id: job.calendar.clone(), name: "Dcalendar test", color: PLAIN, writable: true }
         let s = State { today: std.time.civil_from_days(old.day), now_min: 0, place: "/zoneinfo/Europe/Amsterdam", accounts: [Account { id: 1, login, calendars: [calendar] }] }
         let held = Change { act: .Update, email: item.creator.email.clone(), calendar: job.calendar.clone(), event: old.clone() }
-        let form = draft_of(held)
+        let form = draft_of(held, false)
         let next = match name {
             "move to another day and time" => Option.Some(Change { event: Event { day: old.day + 1, start: old.start + 45, end: old.end + 45, began: "", ended: "", ..old.clone() }, old: .Some(old.clone()), ..held })
             "change the length" => Option.Some(Change { event: Event { end: old.end + 45, began: "", ended: "", ..old.clone() }, old: .Some(old.clone()), ..held })
