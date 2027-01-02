@@ -38,11 +38,25 @@ test "first start: the card leads through the sign-in, and other messages keep t
         let client = a.read("google-client.json")
         let _ = try std.sys.Fs.remove("${a.folder}/fake-google-client.json")
         a.tell("Sign in with Google")
-        a.sees("This Mac has no google-client.json. Copy it from your other Mac into Library/Application Support/Dcalendar. Nothing was saved.")
-        a.write("google-client.json", "{")
-        a.tell("Try again")
-        a.sees("The file google-client.json is damaged. Copy it again into Library/Application Support/Dcalendar. Nothing was saved.")
-        a.write("google-client.json", client)
+        a.sees("Dcalendar needs your Google file")
+        a.must(a.shows(NO_CLIENT) && a.read("visited") == "", "without a client no browser opens")
+        a.gives("drop", "yes")
+        a.tell("Choose file…")
+        a.gives("chooser", "open")
+        a.write("wrong.json", r#"{"installed":{"client_id":"","client_secret":""}}"#)
+        a.write("happened", "file /somewhere/wrong.json")
+        a.sees(BAD_CLIENT)
+        a.must(a.read("google-client.json") == "", "a wrong file is not kept")
+        a.write("browser", "broken")
+        a.write("picked.json", client)
+        a.write("happened", "file /somewhere/picked.json")
+        a.sees("Could not open your browser. Nothing was saved.")
+        a.must(a.read("google-client.json") == client && a.read("drop") == "no", "the right file is kept, and the sign-in goes on")
+        a.write("other.json", client.replace("this-app", "other"))
+        a.write("happened", "file /somewhere/other.json")
+        a.settle()
+        a.must(a.read("google-client.json") == client, "nobody can replace a good file")
+        a.write("browser", "")
         a.write("browser", "broken")
         a.tell("Try again")
         a.sees("Could not open your browser. Nothing was saved.")
@@ -310,6 +324,74 @@ test "an empty week names an event of the coming weeks before anybody looks at t
         a.must(a.asked_times("/events?") == 2, "one question for each calendar")
         a.tell("Next: Team lunch, Thursday, January 28")
         a.sees("Team lunch, 12:00–13:00")
+        a.done()
+    }
+}
+
+test "saved logins go on with the client in the app, and an own file wins" {
+    provide { std.sys.Host } {
+        let a = App.new("2027-01-06T09:20:00Z")?
+        let own = a.read("google-client.json")
+        a.signed_in_as(["ana"])
+        a.account("ana", in_main(WORK))
+        a.start()
+        a.sees("Nothing this week.")
+        a.must(a.asked_times("refresh_token=ana client_id=this-app.apps.googleusercontent.com client_secret=hush") > 0, "the login belongs to the own file")
+        let _ = try std.sys.Fs.remove("${a.folder}/fake-google-client.json")
+        a.write("shared-google-client.json", own)
+        a.asked.clear()
+        a.restart()
+        a.sees("Nothing this week.")
+        a.must(a.asked_times("refresh_token=ana client_id=this-app.apps.googleusercontent.com client_secret=hush") > 0 && a.read("visited") == "", "the same client in the app opens the same login, without a new sign-in")
+        a.must(a.read("google-client.json") == "", "the client in the app is not copied")
+        a.write("google-client.json", r#"{"installed":{"client_id":"my-own.apps.googleusercontent.com","client_secret":"mine"}}"#)
+        a.asked.clear()
+        a.restart()
+        a.sees("Nothing this week.")
+        a.must(a.asked_times("client_id=my-own.apps.googleusercontent.com client_secret=mine") > 0 && a.asked_times("client_id=this-app") == 0, "an own file wins")
+        a.done()
+    }
+}
+
+test "a calendar without a Google client asks for the file, and then loads" {
+    provide { std.sys.Host } {
+        let a = App.new("2027-01-06T09:20:00Z")?
+        let own = a.read("google-client.json")
+        a.signed_in_as(["ana"])
+        a.account("ana", in_main(WORK))
+        let _ = try std.sys.Fs.remove("${a.folder}/fake-google-client.json")
+        a.start()
+        a.sees(NO_CLIENT)
+        a.sees("Choose file…")
+        a.write("wrong.json", "{\"web\":{}}")
+        a.write("happened", "file /somewhere/wrong.json")
+        a.sees(BAD_CLIENT)
+        a.write("picked.json", own)
+        a.write("happened", "file /somewhere/picked.json")
+        a.sees("Nothing this week.")
+        a.must(a.read("visited") == "", "the saved login needs no new sign-in")
+        a.done()
+    }
+}
+
+test "a file put in by hand is never replaced, and a login of another client asks for a new sign-in" {
+    provide { std.sys.Host } {
+        let a = App.new("2027-01-06T09:20:00Z")?
+        let own = a.read("google-client.json")
+        let _ = try std.sys.Fs.remove("${a.folder}/fake-google-client.json")
+        a.start()
+        a.tell("Sign in with Google")
+        a.sees(NO_CLIENT)
+        a.write("google-client.json", own)
+        a.write("other.json", own.replace("this-app", "other"))
+        a.write("happened", "file /somewhere/other.json")
+        a.gives("visited", "client_id=this-app")
+        a.must(a.read("google-client.json") == own, "the file put in by hand stays")
+        a.kill()
+        a.signed_in_as(["ana"])
+        a.on("refresh_token=ana", 401, "{\"error\":\"unauthorized_client\"}")
+        a.restart()
+        a.sees("Google signed you out of ana@example.com.")
         a.done()
     }
 }

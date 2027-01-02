@@ -29,7 +29,7 @@ pub fn why(p: Problem) -> str {
         .None => ""
         .SignedOut => SIGNED_OUT
         .Offline => "No connection to Google."
-        .Google { why } => why.clone()
+        .NoClient { why } | .Google { why } => why.clone()
     }
 }
 

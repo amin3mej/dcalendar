@@ -42,6 +42,7 @@ priv fn Bar.problems(mut b: Bar, s: State, now_s: i64) needs { std.sys.Clock } {
         match a.problem {
             .SignedOut => { b.quiet("Google signed you out. ${from}"); b.item("Sign in to ${short(a.login.email, 40)}…", "", .SignIn) }
             .Offline => if !b.rows.any({ r => r.starts_with("quiet\tNo connection.") }) { b.quiet("No connection. ${from}") }
+            .NoClient { .. } => b.quiet("Dcalendar needs your Google file. Look in its window.")
             .Google { why } => b.quiet("${short(why, 50)}${if is_current(Account { problem: .None, ..a.clone() }, now_s) { "" } else { " ${from}" }}")
             .None => ()
         }

@@ -83,6 +83,7 @@ priv fn trouble(mut q: Search, email: str, problem: Problem) {
     let line = match problem {
         .SignedOut => ("Signed out: ${email}", "Sign in", Msg.SignIn)
         .Offline => ("No connection. Shows loaded weeks only.", "Try again", again)
+        .NoClient { why } => (why.clone(), "Choose file…", Msg.ChooseFile)
         .Google { why } => ("${why} (${email})", "Try again", again)
         .None => return
     }

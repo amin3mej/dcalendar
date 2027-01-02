@@ -90,7 +90,7 @@ test "one sign-in is enough for many runs, and a run leaves only two empty test 
         a.must(code.contains("0"), "the sign-in works: ${code} ${said}")
         a.says_all(page, ["Done. The login of the main test account is saved on this Mac.", "me@example.com"])
         a.leaks_nothing(said)
-        for scope in scopes_asked(true).split(" ") { a.must(a.read("visited").contains(part(scope)), "the sign-in asks for ${scope}") }
+        for scope in "${scopes_asked(true)} ${SCOPE_TEST_CALENDARS}".split(" ") { a.must(a.read("visited").contains(part(scope)), "the sign-in asks for ${scope}") }
         a.must(a.writes() == 0, "the sign-in changes nothing at Google")
         a.must(allows("${a.folder}/test/logins") == 384 && allows("${a.folder}/test") == 448, "only the owner of the Mac can read the login")
         a.write("visited", "")
@@ -142,7 +142,7 @@ test "a sign-in with the wrong account saves nothing, changes nothing, never rev
             Case { routes: [route("shared%40example.com/events?", 500, "hush")], want: "Its calendars could not be checked. Google had a problem (500)." }
             Case { routes: [route("me%40example.com/events?", 200, "{}")], want: unread.clone() }
             Case { routes: [route("calendarList?", 200, "{\"items\":[]}")], want: unread.clone() }
-            Case { routes: [route("authorization_code", 200, "{\"access_token\":\"t\",\"expires_in\":3600,\"refresh_token\":\"r\",\"scope\":\"${SCOPE_CONTACTS}\"}")], want: "Dcalendar needs the calendar box ticked at Google." }
+            Case { routes: [route("authorization_code", 200, "{\"access_token\":\"t\",\"expires_in\":3600,\"refresh_token\":\"r\",\"scope\":\"${SCOPE_CONTACTS}\"}")], want: "Dcalendar needs both calendar boxes ticked at Google." }
             Case { saved: r#"[{"email":"sam@example.com","refresh":"old","picks":[]}]"#, want: "Another test account is saved already." }
             Case { saved: "broken", want: "The saved test login cannot be read." }
         ]
