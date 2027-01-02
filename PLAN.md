@@ -96,7 +96,7 @@ The Mac week view works, light or dark as the Mac is or as the owner chooses, wi
 - What is new waits for a quiet moment, so without a connection it opens only when Google answers again.
 - A release on GitHub with a wrong signature is never offered, but the app downloads it again every hour, about 12 MB, until a good one replaces it.
 - After the first version from GitHub is installed, the app refuses versions signed on a Mac. When downloads fail then, an agent puts the app from the GitHub release into the update folder, under its version number.
-- Versions from GitHub are not notarized by Apple. The app's own updates don't need it. A download with a browser, for a second Mac, does.
+- Apple notarizes every version from GitHub since 0.13.1. Older ones open on another Mac only with a warning. The key for it and the certificate are secrets of the environment `production`. The certificate ends on 2028-01-31, and a new one of the same team needs no other change.
 - A later version cannot correct a line about an older one, because the lines are in the git tags.
 - On GitHub, a pull request that changes only documents skips the `app` check, and such a push to `main` starts no check.
 - `scripts/try-google` ends with 0 when every step worked, 1 when one failed, and 3 when it could not run: no connection, Google is down, or the test login ended. Only 1 is a mistake in the app.
