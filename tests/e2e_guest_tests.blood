@@ -130,6 +130,40 @@ test "an old login keeps working without names, and one sign-in brings them, als
     }
 }
 
+test "the client in the app neither asks for the company directory nor uses it, and an own file does both" {
+    provide { std.sys.Host } {
+        let a = App.new("2027-01-06T09:20:00Z")?
+        let file = a.read("google-client.json")
+        a.signed_in_as(["ana"])
+        a.account("ana", WORK)
+        a.on("refresh_token=ana", 200, "{\"access_token\":\"ana\",\"expires_in\":3600,\"scope\":\"${ALL_SCOPES}\"}")
+        a.meeting(r#"{"email":"jo@example.com"}"#)
+        a.on("ana /people/me/connections?", 200, "{}")
+        a.on("ana /otherContacts?", 200, "{}")
+        a.on("ana /people:listDirectoryPeople?", 200, "{\"people\":[${person("Jo Adams", "jo@example.com")}]}")
+        for own in [false, true] {
+            if !own { let _ = try std.sys.Fs.remove("${a.folder}/fake-google-client.json"); a.write("shared-google-client.json", file) } else { a.write("google-client.json", file) }
+            a.asked.clear()
+            a.write("visited", "")
+            if own { a.restart() } else { a.start() }
+            a.opens_planning()
+            a.sees(if own { "Jo Adams" } else { "jo@example.com" })
+            let since = std.sys.Clock.now()
+            while a.asked_times("/otherContacts?") == 0 && std.sys.Clock.now() - since < PATIENCE_NS { a.settle() }
+            a.must(a.asked_times("/otherContacts?") > 0, "the app asks for names")
+            a.must((a.asked_times("/people:listDirectoryPeople?") > 0) == own, "only an own file uses the directory, also when the login has the permission")
+            a.tell("escape")
+            a.tell("Settings")
+            a.tell("Account ana@example.com")
+            a.must(!a.shows("Sign in again to see names of guests"), "nothing asks for a new sign-in")
+            a.tell("Add calendar account")
+            a.gives("visited", "state=")
+            for scope in ALL_SCOPES.split(" ") { a.must(a.read("visited").contains(part(scope)) == (own || scope != SCOPE_DIRECTORY), "the sign-in page asks for the right permissions: ${scope}") }
+        }
+        a.done()
+    }
+}
+
 test "names never hold back a week or the restart, a failed list takes no names away, and the app asks for it again" {
     provide { std.sys.Host } {
         let a = App.new("2027-01-06T09:20:00Z")?
