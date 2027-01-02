@@ -305,3 +305,31 @@ test "after an Undo that was cut off it offers only Finish, so a date of the old
         }
     }
 }
+
+test "after a lost first answer and a restart the new series goes only when also its reminder is the one it was made with" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for doc in ["", RUNG, NO_RING] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                Fake.add(ME, lunch_series(WEEK, ",\"reminders\":{\"useDefault\":true}"))
+                let d = start()
+                defer d.r.close()
+                let before = d.meals()
+                d.carry_nth("Lunch, 13:00–14:00", 2, 0, 60)
+                d.click("This and all following")
+                let _ = d.save_one()
+                Fake.trouble([.LostAnswer, .NoConnection])
+                d.save()
+                Fake.trouble([])
+                if doc != "" { Fake.change("5eed1", doc) }
+                let d2 = d.restart()
+                defer d2.r.close()
+                std.test.assert_eq("${doc} ${d2.line()}", d2.shows("Undo"), doc == "")
+                if doc != "" { assert d2.says("Dcalendar cannot tell if it changed in Google since then.") && !cancelled("5eed1"); continue }
+                d2.click("Undo")
+                d2.save()
+                d2.load()
+                std.test.assert_eq("as before", d2.meals(), before)
+            } }
+        }
+    }
+}

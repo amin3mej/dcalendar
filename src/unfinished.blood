@@ -1,6 +1,8 @@
 namespace dcalendar
 
-@derive(Eq, std.Json) pub struct CutSide { email: str = "", calendar: str = "", id: str = "", etag: str = "", from: i64 = 0 }
+@derive(Eq, std.Json) pub struct MadeWith { whole: bool = false, usual: bool = false, alerts: Vec<i64> = [], mails: Vec<i64> = [] }
+
+@derive(Eq, std.Json) pub struct CutSide { email: str = "", calendar: str = "", id: str = "", etag: str = "", from: i64 = 0, made: Option<MadeWith> = .None }
 
 @derive(Eq, std.Json) pub struct Unfinished { kind: str = "", was: CutSide = CutSide {}, now: CutSide = CutSide {}, ready: bool = false }
 
@@ -30,7 +32,7 @@ pub fn note_split(mut s: State, c: Change) {
     let .Some(x) = c.split else { return }
     if c.body == "" && !c.undoes { return }
     let old = CutSide { email: c.email.clone(), calendar: c.calendar.clone(), id: c.event.series.clone(), etag: if c.undoes { "" } else { c.series_etag.clone() }, from: x.at }
-    let new = CutSide { email: c.email.clone(), calendar: c.calendar.clone(), id: x.id.clone(), etag: x.etag.clone() }
+    let new = CutSide { email: c.email.clone(), calendar: c.calendar.clone(), id: x.id.clone(), etag: x.etag.clone(), made: if c.undoes { Option<MadeWith>.None } else { .Some(made_with(c.body)) } }
     let ready = if c.undoes { x.step > 1 } else { x.step > 2 }
     s.cut = Cut { record: .Some(if c.undoes { Unfinished { kind: SPLITS, was: new, now: old, ready } } else { Unfinished { kind: SPLITS, was: old, now: new, ready } }), fate: .Busy, draft: c.draft.clone() }
 }
@@ -59,15 +61,26 @@ pub fn half_job(mut s: State) -> Option<Job> {
     .Some(Job { act: .Update, login: s.accounts[a].login.clone(), calendar: side.calendar.clone(), id: side.id.clone(), half: .Some((side, s.cut.removes)) })
 }
 
-pub fn is_untouched(m: Master) -> bool {
+priv fn is_untouched(m: Master) -> bool {
     let (made, last) = (std.time.parse_rfc3339(text_in(m.raw, "created")) ?? return false, std.time.parse_rfc3339(text_in(m.raw, "updated")) ?? return false)
     last.ns / 1_000_000_000 - made.ns / 1_000_000_000 <= 1
+}
+
+pub fn made_with(body: str) -> MadeWith {
+    let e = std.json.decode<EventItem>(body) ?? EventItem {}
+    MadeWith { whole: e.start.date != "", usual: e.reminders.use_default, alerts: pop_ups(e.reminders.overrides), mails: by_mail(e.reminders.overrides) }
+}
+
+pub fn as_made(w: MadeWith, m: Master) -> bool {
+    let now = m.item.reminders.clone()
+    if !is_untouched(m) { return false }
+    if w.usual { now.overrides.len() == 0 && (w.whole || now.use_default) } else { !now.use_default && pop_ups(now.overrides) == in_order(w.alerts.clone()) && by_mail(now.overrides) == in_order(w.mails.clone()) }
 }
 
 pub fn send_half(job: Job, side: CutSide, removes: bool, token: str) -> Half needs { http.Client, std.sys.Clock } fails { Problem } {
     let m = match find_it(job, side.id, token)? { .There { m } => m.clone(), .Away => return .Away, .Hidden { why } => return .Hidden { why } }
     if side.from != 0 && ended(m.item, side.from) { return .Away }
-    let same = if side.etag == "" { side.from == 0 && is_untouched(m) } else { m.item.etag == side.etag }
+    let same = if side.etag != "" { m.item.etag == side.etag } else { side.from == 0 && side.made is .Some(w) && as_made(w, m) }
     if !removes {
         let at = side.from * 60
         return .There { title: if m.item.summary == "" { "No title" } else { m.item.summary.clone() }, same, day: if m.item.start.date != "" { side.from / 1440 } else { std.i64.div_floor(at + zone_s(at), 86400) } }

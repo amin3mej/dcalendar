@@ -159,7 +159,7 @@ priv fn make_new(job: Job, c: Change, x: Split, token: str) -> Verdict needs { h
         .Status { code, reason } => if code == 409 { "Google did not show it." } else { return no(code, reason) }
         .Lost { p } => why(p)
     }
-    match try find_it(job, x.id, token) { .Ok(.There { m }) => if is_untouched(m) { made(x, m.item.etag, m.raw) } else { .Unsure { why: CHANGED_THERE } }, _ => .Unsure { why: problem } }
+    match try find_it(job, x.id, token) { .Ok(.There { m }) => if as_made(made_with(c.body), m) { made(x, m.item.etag, m.raw) } else { .Unsure { why: CHANGED_THERE } }, _ => .Unsure { why: problem } }
 }
 
 priv fn all_there(want: Vec<i64>, got: Vec<i64>, ends: bool) -> bool {
