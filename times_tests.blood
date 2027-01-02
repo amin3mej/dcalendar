@@ -1,0 +1,72 @@
+namespace dcalendar
+
+priv fn twelve(move s: State) -> State { State { choices: Choices { hours: .Twelve, ..s.choices }, ..s } }
+
+test "the form reads both ways to write a time, and a time without AM or PM is the sensible one" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = start()
+            defer d.r.close()
+            d.s = twelve(d.s.clone())
+            d.pull(3, 965, 965)
+            d.write_text("Plan")
+            assert d.s.edit.draft is .Some(x) && x.from == "4:00 PM" && x.to == "4:30 PM"
+            for (from, to, start, end) in [("9:30 am", "11", 570i64, 660i64), ("12", "1", 720, 780), ("11 PM", "12", 1380, 1440), ("3", "2:30", 900, 1590), ("16:30", "17:15", 990, 1035), ("12 AM", "1:05 a", 0, 65), ("430p", "6 pm", 990, 1080)] {
+                d.replace("Start", from)
+                d.replace("End", to)
+                let .Some(x) = d.s.edit.draft.clone() else { assert false; return }
+                std.test.assert_eq("${from} to ${to}", (x.start, x.end), (start, end))
+            }
+            for wrong in ["13 pm", "0 am", "4:75 pm", "pm"] {
+                d.replace("End", wrong)
+                d.click("Create")
+                assert d.shows("Write the time like 4:00 PM.")
+            }
+            d.replace("End", "6 PM")
+            d.click("Create")
+            d.save()
+            d.load()
+            assert d.shows("Plan, 4:30–6:00 PM")
+            d.s.choices = Choices { hours: .Full, ..d.s.choices }
+            d.settle()
+            assert d.shows("Plan, 16:30–18:00")
+        } }
+    }
+}
+
+test "a click makes an event of the chosen length, which always ends on the same day" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = start()
+            defer d.r.close()
+            d.s.choices = Choices { length: 90, ..d.s.choices }
+            d.pull(3, 965, 965)
+            assert d.s.edit.draft is .Some(x) && x.start == 960 && x.end == 1050
+            d.pull(4, 660, 720)
+            assert d.s.edit.draft is .Some(x) && x.start == 660 && x.end == 720
+            let (start, end) = pulled(1430, 1430, 90)
+            assert start == 1350 && end == 1440
+        } }
+    }
+}
+
+test "in 12-hour time, no time in the week or the month is cut, in every window size" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for small in [false, true] {
+            for name in ["busy", "month-full", "declined"] {
+                let s = twelve(scene(name))
+                s.panel = small
+                let d = desk(move s, small)
+                let spots = d.spots()
+                let times = spots.filter({ p => p.w > 0.0 && p.name.len() < 20 && (p.name.ends_with(" AM") || p.name.ends_with(" PM")) })
+                std.test.assert_eq("${name}, small ${small}: times show only where there is room", times.len() > 5, !small || name != "month-full")
+                for t in times {
+                    let size: f32 = if name == "month-full" { 11.5 } else { 11.0 }
+                    std.test.assert_eq("${name}, small ${small}: ${t.name} is ${t.w} wide", t.w > t.name.len().to_f32() * size * 0.42, true)
+                    for card in spots { if card.name.ends_with(t.name) && card.name != t.name && card.x <= t.x && card.x + card.w > t.x && card.y <= t.y && card.y + card.h > t.y && card.w > 0.0 { std.test.assert_eq("${name}, small ${small}: ${t.name} at ${t.x}+${t.w} in ${card.name} at ${card.x}+${card.w}", t.x + t.w <= card.x + card.w + 0.5, true) } }
+                }
+                d.r.close()
+            }
+        }
+    }
+}

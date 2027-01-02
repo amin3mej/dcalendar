@@ -217,3 +217,60 @@ test "a broken file of choices, and one from another version, still open the app
         }
     }
 }
+
+test "times follow the Mac until the owner chooses, and the menu works with the keys" {
+    provide { std.sys.Host } {
+        let a = App.new("2027-01-06T13:20:00Z")?
+        a.write("hours", "12")
+        a.signed_in_as(["ana"])
+        a.account("ana", WORK)
+        a.events("ana /work/ timeMin=2027-01-03", [item("Visit", "2027-01-06T11:00:00+01:00", "2027-01-06T12:30:00+01:00", ""), item("Dinner", "2027-01-06T19:00:00+01:00", "2027-01-06T21:00:00+01:00", "")])
+        a.start()
+        a.sees("Visit, 11:00 AM–12:30 PM")
+        a.must(a.shows("Dinner, 7:00–9:00 PM") && a.shows("2:20 PM") && a.shows("9 AM"), "the whole week has 12-hour times")
+        a.write("hours", "")
+        a.sees("Visit, 11:00–12:30")
+        a.write("hours", "12")
+        a.sees("Visit, 11:00 AM–12:30 PM")
+        a.tell("Settings")
+        a.tell("General")
+        a.tell("Time format: System")
+        a.sees("Time format: 24-hour")
+        a.tell("escape")
+        a.loses("Time format: 24-hour")
+        a.must(a.shows("Close settings"), "Escape closes the menu first")
+        a.tell("Time format: System")
+        a.sees("Time format: 24-hour")
+        a.tell("down")
+        a.tell("down")
+        a.tell("down")
+        a.tell("return")
+        a.gives("settings.json", "Full")
+        a.must(a.shows("Time format: 24-hour") && !a.shows("Time format: System"), "the menu is closed, and the button shows the choice")
+        a.tell("Close settings")
+        a.sees("Visit, 11:00–12:30")
+        a.restart()
+        a.sees("Dinner, 19:00–21:00")
+        a.done()
+    }
+}
+
+test "the week opens at the chosen hour, at once and after a restart, and the menu fits the smallest window" {
+    provide { std.sys.Host } {
+        let a = with_choices("")?
+        a.tell("smallest window")
+        a.tell("Settings")
+        a.tell("Week opens at: 08:00")
+        a.sees("Week opens at: 12:00")
+        let last = a.box("Week opens at: 12:00")
+        a.must(last.y > 16.0 && last.y + last.h < 406.0, "the last hour is inside the panel")
+        a.tell("Week opens at: 06:00")
+        a.gives("settings.json", "\"opens\":6")
+        a.tell("Close settings")
+        a.must(a.box("06:00").y > 130.0 && a.box("06:00").y < 200.0, "the week stands at six")
+        a.restart()
+        a.sees("Standup, 11:00–12:00")
+        a.must(a.box("06:00").y > 130.0 && a.box("06:00").y < 200.0, "it opens at six again")
+        a.done()
+    }
+}
