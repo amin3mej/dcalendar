@@ -37,14 +37,23 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - run: scripts/toolchain
-      - name: Build and check the newest commit of main
+      - name: Build and check the commit of this run
         env:
+          COMMIT: ${{ github.sha }}
           GH_TOKEN: ${{ github.token }}
           BUMP: ${{ inputs.bump }}
           PACK: ${{ runner.temp }}/pack
         run: |
           scripts/release "$BUMP"
-          [ "$(cat "$PACK/commit")" = "$GITHUB_SHA" ] || { echo "main has moved. Start the release again."; exit 1; }
+          [ "$(cat "$PACK/commit")" = "$GITHUB_SHA" ]
+      - name: Prove the login lock with the app installed
+        env:
+          PACK: ${{ runner.temp }}/pack
+        run: |
+          mkdir -p .build
+          tar -xzf "$PACK/Dcalendar.tar.gz" -C .build
+          ditto .build/Dcalendar.app /Applications/Dcalendar.app
+          scripts/check-lock
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: unsigned
