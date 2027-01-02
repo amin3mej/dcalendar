@@ -1,7 +1,7 @@
 namespace dcalendar
 
 priv fn date_facts(all: Vec<EventItem>) -> Vec<str> {
-    all.map({ e => "${e.start.date}${e.start.date_time} ${e.end.date}${e.end.date_time} ${e.summary} ${e.location} ${e.color_id} ${e.transparency.replace("opaque", "")} ${e.reminders.use_default} ${std.text.join(pop_ups(e.reminders.overrides).map({ m => "${m}" }), ",")}" })
+    all.map({ e => "${e.hangout_link} ${e.start.date}${e.start.date_time} ${e.end.date}${e.end.date_time} ${e.summary} ${e.location} ${e.color_id} ${e.transparency.replace("opaque", "")} ${e.reminders.use_default} ${std.text.join(pop_ups(e.reminders.overrides).map({ m => "${m}" }), ",")}" })
 }
 
 priv fn near_dates(calendar: str, id: str, token: str, day: i64) -> Vec<EventItem> needs { http.Client } fails { Problem } {
@@ -24,7 +24,7 @@ pub fn following_steps(client: Client, a: TestAccount, calendar: str, seed: str)
         ("f4", "an event over the change of the clocks", clocks, "${at_body(clocks, 9, 10)},\"recurrence\":[\"RRULE:FREQ=DAILY;COUNT=8\"]", false)
     ] {
         let id = "${seed}${end}"
-        let _ = plain_call(.Post, "/calendars/${part(calendar)}/events?sendUpdates=none", value, "{\"id\":\"${id}\",\"summary\":\"Series\",${body}}")?
+        let _ = plain_call(.Post, "/calendars/${part(calendar)}/events?conferenceDataVersion=1&sendUpdates=none", value, "{\"id\":\"${id}\",\"summary\":\"Series\",${body}${if end == "f1" { ",\"conferenceData\":{\"createRequest\":{\"requestId\":\"${id}\",\"conferenceSolutionKey\":{\"type\":\"hangoutsMeet\"}}}" } else { "" }}}")?
         let first = trial_dates(calendar, id, value)?
         let _ = change_now(a, calendar, first[1].id, "{\"summary\":\"Early\"}")?
         let _ = change_now(a, calendar, first[2].id, "{\"status\":\"cancelled\"}")?
@@ -33,7 +33,7 @@ pub fn following_steps(client: Client, a: TestAccount, calendar: str, seed: str)
         let _ = change_now(a, calendar, first[6].id, "{\"status\":\"cancelled\"}")?
         let _ = change_now(a, calendar, first[7].id, "{\"summary\":\"Late\",\"colorId\":\"11\",\"transparency\":\"transparent\",\"reminders\":{\"useDefault\":false,\"overrides\":[{\"method\":\"popup\",\"minutes\":45}]}}")?
         let before = near_dates(calendar, id, value, day)?
-        good = tell("${kind}: the own dates are in the list", before.any({ e => e.summary == "Early" }) && before.any({ e => e.summary == "Late" }) && before.any({ e => e.location == "Hall 2" && (e.start.date != "") == (whole || end != "f1") })) && good
+        good = tell("${kind}: the own dates are in the list${if end == "f1" { ", and every date has the call" } else { "" }}", (end != "f1" || before.all({ e => e.hangout_link != "" })) && before.any({ e => e.summary == "Early" }) && before.any({ e => e.summary == "Late" }) && before.any({ e => e.location == "Hall 2" && (e.start.date != "") == (whole || end != "f1") })) && good
         let chosen = before.find_index({ e => e.id == first[4].id }) ?? return tell("the app: this and all following of ${kind}", false)
         let s = asked_by_app(a, calendar, before[chosen], .Delete, 0, 0, .Following) ?? return tell("the app: asks before it deletes ${kind}", false)
         let done = finish_app(client, mut s, mut token)

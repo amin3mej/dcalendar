@@ -356,7 +356,7 @@ priv fn take_answer(mut s: State, move got: Verdict) {
         if alone > 0 && seen != c.seen { s.edit.now = .None; s.edit.leaving = false; s.ask(Change { body: "", mail: if next.mail is .Send { .Unasked } else { next.mail }, click: false, ..next }) } else { s.edit.now = .Some(next) }
         return
     }
-    if got is .Refused { why } | .Unsure { why } && why == SIGNED_OUT { for a in mut s.accounts { if a.login.email == c.email { a.problem = .SignedOut } } }
+    if (got is .Refused { why } && why == SIGNED_OUT) || (c.scope is .Following && got is .Unsure { why } && why == SIGNED_OUT) { for a in mut s.accounts { if a.login.email == c.email { a.problem = .SignedOut } } }
     let question = open_question(c, got)
     if question != "" {
         if c.act is .Delete && !c.lost { put_back(mut s, c) }

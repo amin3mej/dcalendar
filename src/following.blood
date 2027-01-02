@@ -43,12 +43,23 @@ priv fn write_own_when(mut w: std.json.Writer, key: str, raw: std.json.Value, wh
     w.end_object()
 }
 
+priv fn write_own_reminders(mut w: std.json.Writer, v: std.json.Value) {
+    w.key("reminders")
+    w.begin_object()
+    w.field_bool("useDefault", (v.get_view("useDefault") ?? std.json.Value.Null).as_bool() ?? false)
+    w.key("overrides")
+    if v.get_view("overrides") is .Some(all) { w.raw(all.encode()) catch { std.json.Bad { .. } => { w.begin_array(); w.end_array() } } } else { w.begin_array(); w.end_array() }
+    w.end_object()
+}
+
 pub fn own_body(raw: std.json.Value, details: Vec<str>, whole_series: bool) -> str {
     let w = std.json.Writer.new()
     w.begin_object()
     for key in ["start", "end"] { write_own_when(mut w, key, raw, whole_series) }
+    let other_kind = (text_in(raw.get_view("start") ?? std.json.Value.Null, "date") != "") != whole_series
+    if other_kind || details.contains("reminders") { write_own_reminders(mut w, raw.get_view("reminders") ?? std.json.Value.Null) }
     for key in details {
-        if key is "hangoutLink" | "attendees" { continue }
+        if key is "hangoutLink" | "attendees" | "reminders" { continue }
         w.key(key)
         if raw.get_view(key) is .Some(v) { w.raw(v.encode()) catch { std.json.Bad { .. } => w.null() } } else { w.null() }
     }
@@ -80,7 +91,14 @@ priv fn lines_body(lines: Vec<str>) -> str {
 }
 
 pub fn send_many(job: Job, c: Change, token: str) -> Verdict needs { http.Client, std.sys.Clock } fails { Problem } {
-    if !(c.scope is .Following && c.undoes) { return send_all(job, c, token)? }
+    if !(c.scope is .Following && c.undoes) {
+        let got = send_all(job, c, token)?
+        if c.scope is .Following && got is .Saved { etag, raw } && raw != "" {
+            let read = try request(.Get, Job { id: c.event.series.clone(), ..job.clone() }, token, "", "")
+            if read is .Ok(.Ok { item, raw: seen, .. }) && item.etag == etag { return .Saved { etag: etag.clone(), raw: seen.encode() } }
+        }
+        return got
+    }
     let series = match rule_back(job, c, token)? { .Ok(m) => m.clone(), .Err(v) => return v.clone() }
     let left: u64 = 0
     for (id, body) in c.rest {
@@ -117,7 +135,7 @@ priv fn rule_back(job: Job, c: Change, token: str) -> Result<Master, Verdict> ne
             .Err(p) => if p is .SignedOut && !sent { fail .SignedOut } else { return .Err(stopped(sent, why(p))) }
         }
         if same_except(was, now.raw, " etag updated sequence recurrence ") && holds(now, c.body) { return .Ok(now) }
-        if !same_except(was, now.raw, " etag updated ") { return .Err(.Stale) }
+        if !same_except(was, now.raw, " etag updated ") { return .Err(if sent { stopped(true, "It changed in Google.") } else { .Stale }) }
         match try request(.Patch, series, token, now.item.etag, c.body) {
             .Ok(.Ok { item, raw, .. }) => return .Ok(Master { item: item.clone(), raw: raw.clone() })
             .Ok(.Status { code }) => if code != 412 && code != 409 { return .Err(stopped(sent, why(refused(code)))) }
@@ -165,6 +183,7 @@ priv fn write_own(job: Job, series: Master, token: str) -> Own needs { http.Clie
             .Ok(.Lost { p }) => return .Stopped { why: why(p) }
             .Err(p) => return .Stopped { why: why(p) }
         }
+        if now.item.status == "cancelled" { return .Left }
         if is_own(now, want) { return .Done }
         if !may_become(now, series, want) { return .Left }
         match try request(.Patch, job, token, now.item.etag, job.body) {
@@ -179,6 +198,6 @@ priv fn write_own(job: Job, series: Master, token: str) -> Own needs { http.Clie
 
 pub fn following_words(c: Change) -> str {
     let name = "“${c.event.title}”"
-    if c.act is .Restore { return if c.left == 0 { "${name} is back, with all its dates." } else { "${name} is back. ${if c.left == 1 { "One date" } else { "${c.left} dates" }} changed in Google in the meantime and stayed as it is there." } }
+    if c.act is .Restore { return if c.left == 0 { "${name} is back, with all its dates." } else { "${name} is back. ${if c.left == 1 { "One date changed in Google in the meantime and stayed as it is there." } else { "${c.left} dates changed in Google in the meantime and stayed as they are there." }}" } }
     "Deleted ${name} from ${short_day(std.time.civil_from_days(c.event.day))} on."
 }

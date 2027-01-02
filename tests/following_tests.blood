@@ -374,3 +374,50 @@ test "a date with an own reminder and an own title gets both back, because Googl
         } }
     }
 }
+
+test "after a rule that may be back, a change in Google is not clear, and never still deleted" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, lunch_series(WEEK))
+            Fake.add(ME, own_date("08", ",\"location\":\"Hall 2\"", "15:00"))
+            let d = start()
+            defer d.r.close()
+            d.follows(2)
+            d.save()
+            d.undo_key()
+            Fake.trouble([NO_TROUBLE, .LostAnswer, .NoConnection])
+            d.save()
+            Fake.trouble([])
+            assert d.says("It is not clear if “Lunch” is back.")
+            Fake.change("lunch", r#"{"summary":"Team lunch"}"#)
+            d.click("Try again")
+            d.save()
+            assert d.says("It is not clear if “Lunch” is back. It changed in Google.") && !d.says("still deleted")
+            d.click("Set aside")
+            assert d.says("Dates that were changed alone may have lost their changes.")
+        } }
+    }
+}
+
+test "a date that somebody deleted during Undo stays deleted" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, lunch_series(WEEK))
+            Fake.add(ME, own_date("08", ",\"location\":\"Hall 2\"", "15:00"))
+            let d = start()
+            defer d.r.close()
+            d.follows(2)
+            d.save()
+            d.undo_key()
+            Fake.trouble([NO_TROUBLE, NO_TROUBLE, .NoConnection])
+            d.save()
+            Fake.trouble([])
+            Fake.add(ME, own_date("08", "").replace("\"status\":\"confirmed\"", "\"status\":\"cancelled\""))
+            d.click("Try again")
+            d.save()
+            d.load()
+            assert d.says("One date changed in Google in the meantime and stayed as it is there.")
+            std.test.assert_eq("it stays deleted", d.lunches().filter({ x => x.starts_with("4 ") }).len(), 0)
+        } }
+    }
+}
