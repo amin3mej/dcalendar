@@ -25,6 +25,24 @@ pub fn unknown_steps(client: Client, a: TestAccount, calendar: str, seed: str) -
     app_undoes(client, mut s, mut token)
     let left = fields_apart(first, raw_event(calendar, id, value)?)
     tell("the app: after a delete and Undo it is tentative again, with every detail${if left.len() == 0 { "" } else { ", but not: ${std.text.join(left, " ")}. ${app_says(s)}" }}", gone && left.len() == 0) && good
+    tentative_date_step(client, a, calendar, "${seed}m2", day, monday)? && good
+}
+
+priv fn tentative_date_step(client: Client, a: TestAccount, calendar: str, id: str, day: i64, monday: i64) -> bool needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Problem } {
+    let value = a.token.value.clone()
+    let token = Option.Some(a.token.clone())
+    let _ = plain_call(.Post, "/calendars/${part(calendar)}/events?sendUpdates=none", value, "{\"id\":\"${id}\",\"summary\":\"Maybe\",${at_body(day, 9, 10)},\"recurrence\":[\"RRULE:FREQ=DAILY;COUNT=3\"]}")?
+    let dates = trial_dates(calendar, id, value)?
+    let _ = change_now(a, calendar, dates[1].id, "{\"status\":\"tentative\"}")?
+    let s = loaded_app(a, day, monday)?
+    let c = changeable(s, "${a.login.email} ${calendar} ${dates[0].id}", monday) ?? return tell("the app: finds a date of the repeated event", false)
+    let e = c.event.clone()
+    save_change(mut s, Change { act: .Update, event: Event { start: e.start + 60, end: e.end + 60, began: "", ended: "", ..e.clone() }, old: .Some(e), ..c })
+    decide(mut s, .All)
+    let _ = finish_app(client, mut s, mut token)
+    let asks = s.edit.question is .Some(q) && question_words(s, q).starts_with("Change all dates") && read_item(calendar, dates[1].id, value)?.status == "tentative"
+    decide(mut s, .Cancel)
+    tell("the app: asks again before a tentative date gets the status of the others${if asks { "" } else { ". ${app_says(s)}" }}", asks)
 }
 
 priv fn raw_event(calendar: str, id: str, token: str) -> std.json.Value needs { http.Client } fails { Problem } {
