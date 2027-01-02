@@ -1,6 +1,6 @@
 # What Google does
 
-Read this before you change a request in `write.blood`, `series.blood`, `following.blood`, `guests.blood`, `answer.blood`, `meet.blood`, `repeat.blood` or `block.blood`. What the owner sees is in [DESIGN.md](DESIGN.md). Permissions and the setup at Google are in [PLAN.md](PLAN.md#google).
+Read this before you change a request in `write.blood`, `series.blood`, `following.blood`, `split.blood`, `unfinished.blood`, `guests.blood`, `answer.blood`, `meet.blood`, `repeat.blood` or `block.blood`. What the owner sees is in [DESIGN.md](DESIGN.md). Permissions and the setup at Google are in [PLAN.md](PLAN.md#google).
 
 "Tried" means that the real Google did it with the test accounts, on 2027-01-01 and 2027-01-02.
 
@@ -38,6 +38,18 @@ Tried:
 - A deleted series comes back with "confirmed", with the dates that were moved or renamed alone. Dates that were deleted alone come back too, so Undo sends `EXDATE` here as well.
 - When a date lands on the same day and hour where one was deleted alone, Google keeps it hidden. The app refuses that move.
 - All six repeats make the dates that the form promises, an event of one day can start to repeat and Undo makes it one event again, and another repeat for all dates comes back with Undo.
+
+## This and all following
+Google has no single request for it. Tried on 2027-01-02, without guests:
+- Ending the rule with `UNTIL` removes the later dates and forgets what was changed alone. With the old rule back they come back plain: an own title, place, time, color and busy or free are lost, an own reminder stays. Dates that were deleted alone come back too, except with `EXDATE`. A PATCH to the number of an old date brings its own changes back.
+- A new series with another time, `EXDATE` and the rest of `COUNT` has the right dates, also over the change of the clocks. With the `conferenceData` of the old series it has the same call and link. Both can exist at once, and deleting the new one leaves the call of the old one alone.
+- A number that is used or was deleted answers 409 to a new event. A number that never was answers 404.
+- Writing one date gives the whole series a new `etag` and a new `updated`. Nothing else in the series shows it.
+- A changed reminder always gives a new `etag`, and a request with the old one answers 412. `updated` stays the same for a single event, and changes for a series.
+- `created` has whole seconds only. In a new event that nobody touched, `updated` was less than one second later.
+- Google writes the parts of a rule in its own order, so compare them part by part.
+- `instances` lists 250 dates at a time if you do not ask for more, and the changed ones come last.
+- `eventLabelId` is taken together with `colorId`. Alone it is ignored without a word.
 
 ## Google Meet
 - It needs `conferenceDataVersion=1`. The link can come later: ask again.
