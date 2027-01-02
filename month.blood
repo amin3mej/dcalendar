@@ -86,15 +86,15 @@ priv fn bar(e: Event, day: u64, past: bool, w: f32, h: f32, mut v: ui.View<Msg>)
         v.describe_label(told(e, e.title))
         declined_bar(e, c, mut v)
         if birthday { symbol(mut v, "i", "birthday.cake", 14.0, 12.0, c.title) }
-        name_of(e, "t", fitted(e.title, 12.5, ui.FACE_MEDIUM, w - if birthday || e.declined { 39.0 } else { 19.0 }, mut v), 12.5, ui.FACE_MEDIUM, c.title, mut v)
+        name_of(e, "t", fitted(e.title, 12.5, ui.FACE_MEDIUM, w - if birthday || e.declined() { 39.0 } else { 19.0 }, mut v), 12.5, ui.FACE_MEDIUM, c.title, mut v)
     }
 }
 
 priv fn month_line(e: Event, day: u64, from: i64, to: i64, goes_on: bool, past: bool, next: bool, labeled: bool, w: f32, h: f32, mut v: ui.View<Msg>) {
     let c = ink_of(e, past, GRID)
     let dot = v.style(ui.Style { corners: .Circle, bg: .Some(rgb(c.bar)) })
-    let time = v.style(font(11.5, ui.FACE_TABULAR_MONO, if e.declined { HOUR } else { SOFT }))
-    let call = e.link != "" && !e.declined && w > 150.0
+    let time = v.style(font(11.5, ui.FACE_TABULAR_MONO, if e.declined() { HOUR } else { SOFT }))
+    let call = e.link != "" && !e.declined() && w > 150.0
     v.row("event", ui.Box { w: fixed(w - 7.0), h: fixed(h), align: .Center, pad: if e.id == GHOST || !(e.doubt is .None) { ui.Insets {} } else { ui.Insets { left: 7.5, top: 0.0, right: if call { 7.0 } else { 4.0 }, bottom: 0.0 } } }) { mut v =>
         if e.id == GHOST { ghost(e, w - 7.0, h, mut v); return }
         v.on_click(.Details { id: e.id.clone(), day })
@@ -103,7 +103,7 @@ priv fn month_line(e: Event, day: u64, from: i64, to: i64, goes_on: bool, past: 
         v.rect("dot", ui.Box { w: fixed(7.0), h: fixed(7.0), style: dot })
         v.spacer("g1", fixed(5.5), fixed(1.0))
         v.row("time", ui.Box { w: fixed(if goes_on { 44.0 } else { 37.0 }) }) { mut v => v.text("t", if goes_on { "–${clock(to)}" } else { clock(from) }, time) }
-        name_of(e, "t", fitted(e.title, 12.0, ui.FACE_MEDIUM, w - 68.0 - if goes_on { 7.0 } else { 0.0 } - if labeled { 34.0 } else if call { 23.0 } else { 0.0 }, mut v), 12.0, ui.FACE_MEDIUM, if past || e.declined { HOUR } else { TEXT }, mut v)
+        name_of(e, "t", fitted(e.title, 12.0, ui.FACE_MEDIUM, w - 68.0 - if goes_on { 7.0 } else { 0.0 } - if labeled { 34.0 } else if call { 23.0 } else { 0.0 }, mut v), 12.0, ui.FACE_MEDIUM, if past || e.declined() { HOUR } else { TEXT }, mut v)
         if next { v.spacer(e.id, fixed(0.0), fixed(0.0)) }
         if labeled { v.space(); key_label(JOIN_KEY, mut v) }
         else if call { v.space(); symbol(mut v, "call", "video.fill", 16.0, 12.0, c.check) }
