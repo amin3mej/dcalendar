@@ -314,6 +314,8 @@ test "at the smallest window, Settings and the toolbar fit and the last calendar
     let .Some(panel) = o.scene.rect_of(sheet()) else { assert false; return }
     let .Some(bar) = o.scene.rect_of(overlay().child("notice").child("bar")) else { assert false; return }
     assert panel.y >= 0.0 && panel.y + panel.h <= bar.y
+    let .Some(side) = o.scene.rect_of(sheet().child("layers").child("both").child("side")) else { assert false; return }
+    o.send(.Wheel { x: side.x + 20.0, y: side.y + 200.0, dy: 5000.0 })
     o.click(row_of(5))
     let .Some(list) = o.scene.rect_of(page().child("calendars")) else { assert false; return }
     let .Some(last) = o.scene.rect_of(page().child("calendars").child("all").index(15)) else { assert false; return }
