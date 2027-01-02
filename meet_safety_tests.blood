@@ -133,3 +133,49 @@ test "the form promises no link for a calendar without Google Meet" {
         } }
     }
 }
+
+test "an older text never goes over a newer change, also when the app made a call in between" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.calendars(MEETS)
+            Fake.touch_after_calls()
+            Fake.add(ME, GYM)
+            let d = start()
+            defer d.r.close()
+            d.click("Gym, 18:00–19:00")
+            d.click("Edit")
+            d.replace("Title", "Mine")
+            d.click("Next week")
+            d.click("Today")
+            Fake.change("gym", r#"{"summary":"Theirs"}"#)
+            d.load()
+            d.add_call("Theirs, 18:00–19:00")
+            d.save()
+            d.s.edit.now_s += 20
+            d.settle()
+            d.click("Open")
+            d.click("Save")
+            d.save()
+            std.test.assert_eq("the newer title stays: ${d.told()}", Fake.shows("gym").contains("Theirs"), true)
+        } }
+    }
+}
+
+test "while Google still makes the link, only that link is Google's own change" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for (name, now, goes) in [("the link arrives", r#"{"hangoutLink":"https://meet.google.com/5eed2","conferenceData":{"conferenceId":"5eed2","createRequest":{"requestId":"5eed2","status":{"statusCode":"success"}}}}"#, true), ("somebody puts another call there", ZOOM.replace("\"conferenceData\":{", "\"conferenceData\":{\"createRequest\":null,"), false)] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                Fake.calendars(MEETS)
+                Fake.slow_links()
+                let d = start()
+                defer d.r.close()
+                d.coffee_with_call()
+                d.save()
+                Fake.change("5eed1", now)
+                d.delete("Coffee with Sam, 16:00–16:30")
+                d.save()
+                std.test.assert_eq("${name}: ${d.told()}", cancelled("5eed1"), goes)
+            } }
+        }
+    }
+}

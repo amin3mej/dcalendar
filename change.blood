@@ -423,10 +423,13 @@ priv const RENUMBERS_S: i64 = 300
 
 priv fn made_key(c: Change) -> str { "${c.email} ${c.calendar} ${if c.scope is .All { c.event.series.clone() } else { c.event.id.clone() }}" }
 
+priv fn version_in(raw: str) -> str { text_in(std.json.Value.parse(raw) ?? std.json.Value.Null, "etag") }
+
 priv fn known_answer(s: State, c: Change) -> str {
-    for (key, raw, until) in s.edit.made { if key == made_key(c) && s.edit.now_s < until { return raw.clone() } }
-    if !has_guests(c) { return "" }
-    if c.act is .Update { (c.old ?? c.event).text.clone() } else { c.event.text.clone() }
+    let seen = if c.scope is .All { c.series_etag.clone() } else { c.event.etag.clone() }
+    for (key, raw, until) in s.edit.made { if key == made_key(c) && s.edit.now_s < until && version_in(raw) == seen { return raw.clone() } }
+    let text = if c.act is .Update { (c.old ?? c.event).text.clone() } else { c.event.text.clone() }
+    if has_guests(c) && version_in(text) == seen { text } else { "" }
 }
 
 priv fn remember_answer(mut s: State, c: Change, raw: str) {
