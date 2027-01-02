@@ -143,30 +143,12 @@ priv fn asked_for_call(call: std.json.Value) -> str { text_in(call.get_view("cre
 
 priv fn is_pending(call: std.json.Value) -> bool { text_in((call.get_view("createRequest") ?? std.json.Value.Null).get_view("status") ?? std.json.Value.Null, "statusCode") == "pending" }
 
-pub fn plain_text(key: str, v: std.json.Value) -> str {
-    let .Object { keys, values } = v else { return v.encode() }
-    if key != "reminders" { return v.encode() }
-    let out: Vec<str> = []
-    for i in 0..keys.len() {
-        if values[i] is .List { items } { for k in 0..items.len() { out.push("${keys[i]} ${items[k].encode()}") } } else { out.push("${keys[i]} ${values[i].encode()}") }
-    }
-    out.sort()
-    std.text.join(out, "\n")
-}
-
 pub fn only_renumbered(known: str, now: std.json.Value) -> bool {
     let was = std.json.Value.parse(known) ?? return false
     let (old, new) = (was.get_view("conferenceData") ?? std.json.Value.Null, now.get_view("conferenceData") ?? std.json.Value.Null)
     let waits = is_pending(old) && asked_for_call(old) == asked_for_call(new)
-    for (a, b) in [(was.clone(), now.clone()), (now.clone(), was.clone())] {
-        let .Object { keys, values } = a else { return false }
-        for i in 0..keys.len() {
-            if keys[i] is "etag" | "updated" || (waits && keys[i] is "conferenceData" | "hangoutLink") { continue }
-            let same = if b.get_view(keys[i]) is .Some(v) { if keys[i] == "attendees" { same_invited(values[i].clone(), v.to_owned()) } else { plain_text(keys[i], v.to_owned()) == plain_text(keys[i], values[i].clone()) } } else { false }
-            if !same { return false }
-        }
-    }
-    true
+    let answers = was.get_view("attendees") is .Some(a) && now.get_view("attendees") is .Some(b) && same_invited(a.to_owned(), b.to_owned())
+    changed_keys(was, now).all({ key => key is "etag" | "updated" || (waits && key is "conferenceData" | "hangoutLink") || (answers && key == "attendees") })
 }
 
 priv fn renumbered(job: Job, token: str) -> Option<str> needs { http.Client, std.sys.Clock } {

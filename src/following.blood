@@ -117,17 +117,7 @@ pub fn send_many(job: Job, c: Change, token: str) -> Verdict needs { http.Client
     .Saved { etag: series.item.etag.clone(), left }
 }
 
-priv fn same_except(was: std.json.Value, now: std.json.Value, free: str) -> bool {
-    for (a, b) in [(was.clone(), now.clone()), (now.clone(), was.clone())] {
-        let .Object { keys, values } = a else { return false }
-        for i in 0..keys.len() {
-            if free.contains(" ${keys[i]} ") { continue }
-            let same = if b.get_view(keys[i]) is .Some(v) { plain_text(keys[i], v.to_owned()) == plain_text(keys[i], values[i].clone()) } else { false }
-            if !same { return false }
-        }
-    }
-    true
-}
+priv fn same_except(was: std.json.Value, now: std.json.Value, free: str) -> bool { changed_keys(was, now).all({ key => free.contains(" ${key} ") }) }
 
 priv fn rule_back(job: Job, c: Change, token: str) -> Result<Master, Verdict> needs { http.Client, std.sys.Clock } fails { Problem } {
     let was = std.json.Value.parse(c.run.cut) ?? return .Err(.Stale)

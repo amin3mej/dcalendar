@@ -535,11 +535,6 @@ priv fn remember_answer(mut s: State, c: Change, raw: str) {
     if raw != "" && until > now { s.edit.made.push((to, raw.clone(), until)) }
 }
 
-priv fn landed(c: Change, now: Event) -> bool {
-    let (old, want) = ((c.old ?? c.event).clone(), c.event.clone())
-    (same_times(old, want) || same_times(want, now)) && (old.title == want.title || want.title == now.title) && (old.place == want.place || want.place == now.place) && (old.notes == want.notes || want.notes.trim() == now.notes.trim()) && (same_alerts(old, want) || same_alerts(want, now)) && (is_free(old) == is_free(want) || is_free(want) == is_free(now)) && (old.call == want.call || has_call(want.call, now.call)) && (same_people(old.guests, want.guests) || same_people(want.guests, now.guests)) && (old.repeat == want.repeat || want.repeat == now.repeat) && (old.tie == want.tie || want.tie == now.tie)
-}
-
 priv fn keep(mut s: State, d: Draft, move why: str) {
     s.edit.unsaved.push(Draft { why, ..d.clone() })
     if s.edit.draft is .None && s.details is .None && !s.settings { reopen(mut s) }
@@ -569,10 +564,6 @@ priv fn other_guests(c: Change, now: Event) -> Option<Change> {
     let e = c.event
     let next = if c.act is .Delete { now.clone() } else { Event { day: e.day, start: e.start, end: e.end, whole: e.whole, all_day: e.all_day, began: "", ended: "", ..now.clone() } }
     .Some(Change { event: next, old: if c.act is .Delete { .None } else { .Some(now.clone()) }, mail: .Unasked, scope: .Unasked, people: true, next: [], task: .Alone, run: Run {}, ..c.clone() })
-}
-
-priv fn same_event(a: Event, b: Event) -> bool {
-    a.day == b.day && a.start == b.start && a.end == b.end && a.all_day == b.all_day && a.title == b.title && a.place == b.place && a.notes.trim() == b.notes.trim() && same_people(a.guests, b.guests) && same_alerts(a, b) && is_free(a) == is_free(b)
 }
 
 priv fn ask_again(mut s: State, email: str) { for a in mut s.accounts { if a.login.email == email { a.asked_s = 0 } } }

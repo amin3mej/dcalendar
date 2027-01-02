@@ -47,10 +47,7 @@ pub fn Draft.event(d: Draft) -> Event {
 pub fn Draft.edits(d: Draft) -> Option<Change> {
     let c = d.old.clone()?
     let (next, e) = (d.event(), c.event.clone())
-    if !same_times(next, e) || next.title != e.title || next.untitled != e.untitled || next.place != e.place || next.notes != e.notes || next.call != e.call || !same_people(next.guests, e.guests) || next.repeat != e.repeat || !same_alerts(next, e) || is_free(next) != is_free(e) {
-        return .Some(Change { act: .Update, event: next, old: .Some(e), ..c })
-    }
-    .None
+    if changed_parts(next, e).len() == 0 { .None } else { .Some(Change { act: .Update, event: next, old: .Some(e), ..c }) }
 }
 
 pub fn Draft.onto(d: Draft, now: Event) -> Draft {

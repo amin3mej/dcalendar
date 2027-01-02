@@ -61,17 +61,7 @@ priv const ITS_OWN: str = " kind etag id htmlLink created updated sequence iCalU
 
 priv fn length_of(item: EventItem) -> i64 { (wall_minutes(item.end) ?? 0) - (wall_minutes(item.start) ?? 0) }
 
-priv fn own_details(date: std.json.Value, series: std.json.Value) -> Vec<str> {
-    let out: Vec<str> = []
-    for (a, b) in [(date.clone(), series.clone()), (series.clone(), date.clone())] {
-        let .Object { keys, values } = a else { continue }
-        for i in 0..keys.len() {
-            let same = if b.get_view(keys[i]) is .Some(v) { plain_text(keys[i], v.to_owned()) == plain_text(keys[i], values[i].clone()) } else { false }
-            if !same && !ITS_OWN.contains(" ${keys[i]} ") && !out.contains(keys[i]) { out.push(keys[i].clone()) }
-        }
-    }
-    out
-}
+priv fn own_details(date: std.json.Value, series: std.json.Value) -> Vec<str> { changed_keys(date, series).filter({ key => !ITS_OWN.contains(" ${key} ") }) }
 
 priv fn own_answer(item: EventItem) -> str { if item.attendees.find_index({ a => a.me }) is .Some(i) { "${item.attendees[i].response_status} ${item.attendees[i].comment}" } else { "" } }
 
@@ -80,8 +70,7 @@ priv fn loses(c: Change, details: Vec<str>, timed: bool, sized: bool, answered: 
     if !(c.act is .Update) { return false }
     let old = c.old ?? c.event
     let e = c.event
-    let texts = [("summary", e.title != old.title || e.untitled != old.untitled), ("location", e.place != old.place), ("description", e.notes != old.notes), ("conferenceData", e.call != old.call), ("reminders", !same_alerts(e, old)), ("transparency", is_free(e) != is_free(old))]
-    if texts.any({ t => t.1 && details.contains(t.0) }) { return true }
+    if changed_parts(e, old).any({ p => details.contains(p.key()) }) { return true }
     if same_times(e, old) { return false }
     if e.day != old.day || e.start != old.start { timed || sized || details.len() > 0 } else { sized }
 }
