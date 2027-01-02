@@ -340,7 +340,7 @@ priv fn trial_run(root: str, client: Client) -> u8 needs { http.Client, std.sys.
         alone = meet_steps(client, main, calendars[0], seed)? && alone
         alone = repeat_steps(client, main, calendars[0], seed)? && alone
         alone = (calendars.len() < 2 || block_steps(client, main, calendars[0], calendars[1], seed)? && search_steps(main, calendars[1], seed)?) && alone
-        (accounts.len() < 2 || (answer_steps(client, main, accounts[1], seed)? && send_steps(client, main, accounts[1], seed)? && lone_steps(client, main, accounts[1], calendars[0], seed)? && move_over_steps(main, accounts[1], calendars[0], seed)?)) && alone
+        (accounts.len() < 2 || (answer_steps(client, main, accounts[1], seed)? && send_steps(client, main, accounts[1], seed)? && lone_steps(client, main, accounts[1], calendars[0], seed)? && move_over_steps(client, main, accounts[1], calendars[0], seed)?)) && alone
     } catch {
         std.sys.IoError { .. } | std.Malformed { .. } | std.os.Errno { .. } => tell("read or write the notes of the test", false)
         p => tell("the step after the last one. ${why(p)}", false)

@@ -13,9 +13,9 @@ pub fn other_homes(s: State, email: str) -> Vec<Place> {
 }
 
 priv fn lost_call(e: Event, to: Calendar) -> str {
-    let host = (std.url.parse(e.link) ?? return "").host
-    if is_meet(e.call) { return if to.meets { "It gets a new Google Meet link. The old link stops." } else { "It loses its Google Meet link, because “${to.name}” has no Google Meet." } }
-    if e.place.contains(e.link) || e.raw.contains(e.link) { "" } else { "It loses its call at ${host}." }
+    if e.link == "" && e.call == "" { return "" }
+    if is_meet(e.call) { return if to.meets { "It gets a new Google Meet link. The old link stops." } else { "It loses its Google Meet link." } }
+    if e.link != "" && (e.place.contains(e.link) || e.raw.contains(e.link)) { "" } else { "It loses the link to its call." }
 }
 
 pub fn go_over(mut s: State, c: Change, p: Place) {

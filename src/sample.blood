@@ -109,6 +109,16 @@ pub fn scene(name: str) -> State {
         "menu-answer" => { invited(mut s, "invitation"); s.details = .None; s.event_menu = .Some(EventMenu { key: id_of(s, "Roadmap workshop"), day: 3, x: 750.0, y: 450.0, at: 2, homes: true, home: 0, ring: ui.Rect { x: 640.0, y: 421.5, w: 178.0, h: 103.0 } }); return s }
         "menu-block" => { blocking(mut s, "blocked"); s.details = .None; s.event_menu = .Some(EventMenu { key: id_of(s, "Dentist"), day: 3, x: 750.0, y: 600.0, at: 5, ring: ui.Rect { x: 640.0, y: 577.5, w: 178.0, h: 51.0 } }); return s }
         "menu" => { s.event_menu = .Some(EventMenu { key: id_of(s, "Demo"), day: 4, x: 936.0, y: 552.0, at: 0, ring: ui.Rect { x: 827.0, y: 525.5, w: 178.0, h: 51.0 } }); return s }
+        "menu-move-over" | "question-over" => {
+            let b = Account { id: 2, login: Login { email: "anna@studio.example", refresh: "" }, calendars: [Calendar { id: "studio", name: "Studio", color: 0x039BE5, writable: true, meets: true }] }
+            b.weeks.insert(s.first(), [])
+            s.accounts.push(move b)
+            if name == "menu-move-over" { s.event_menu = .Some(EventMenu { key: id_of(s, "Demo"), day: 4, x: 936.0, y: 552.0, at: 4, homes: true, home: 3, ring: ui.Rect { x: 827.0, y: 525.5, w: 178.0, h: 51.0 } }); return s }
+            let c = changeable(s, id_of(s, "Demo"), s.first()) ?? return s
+            let places = other_homes(s, c.email)
+            go_over(mut s, Change { event: Event { call: "{\"conferenceSolution\":{\"key\":{\"type\":\"hangoutsMeet\"}}}", link: "https://meet.google.com/sample", ..c.event.clone() }, ..c }, places[0])
+            return s
+        }
         "menu-move" => { s.event_menu = .Some(EventMenu { key: id_of(s, "Demo"), day: 4, x: 936.0, y: 552.0, at: 4, homes: true, home: 1, ring: ui.Rect { x: 827.0, y: 525.5, w: 178.0, h: 51.0 } }); return s }
         "menu-empty" => {
             s.copied = home_of(s, id_of(s, "Demo"), s.first())
