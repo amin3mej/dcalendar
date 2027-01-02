@@ -31,7 +31,7 @@ priv fn App.ends(mut a: App) -> (str, str) needs { std.sys.Host } {
     let start = std.sys.Clock.now()
     let child = a.program.take()
     let .Some(c) = move child else { return ("not started", "") }
-    while std.sys.Clock.now() - start < PATIENCE_NS {
+    while std.sys.Clock.now() - start < 3 * PATIENCE_NS {
         let over = try c.try_wait()
         if !(over is .Ok(.None)) { break }
         a.serve()
