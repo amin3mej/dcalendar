@@ -65,9 +65,14 @@ priv struct CalendarItem {
 @derive(std.Json) @std.Json(rename_all: "camelCase")
 priv struct Alerts { use_default: bool = false, overrides: Vec<Alert> = [] }
 
-priv fn pop_ups(all: Vec<Alert>) -> Vec<i64> { all.filter({ a => a.method == "popup" }).map({ a => a.minutes }) }
+priv fn in_order(move minutes: Vec<i64>) -> Vec<i64> {
+    minutes.sort()
+    minutes
+}
 
-priv fn by_mail(all: Vec<Alert>) -> Vec<i64> { all.filter({ a => a.method != "popup" }).map({ a => a.minutes }) }
+priv fn pop_ups(all: Vec<Alert>) -> Vec<i64> { in_order(all.filter({ a => a.method == "popup" }).map({ a => a.minutes })) }
+
+priv fn by_mail(all: Vec<Alert>) -> Vec<i64> { in_order(all.filter({ a => a.method != "popup" }).map({ a => a.minutes })) }
 
 @derive(std.Json) @std.Json(rename_all: "camelCase")
 priv struct Solutions { allowed_conference_solution_types: Vec<str> = [] }
