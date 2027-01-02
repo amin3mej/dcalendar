@@ -213,7 +213,7 @@ test "a move into the calendar of the block says something" {
 }
 
 test "an event in a calendar that two accounts see, with the first copy hidden, still joins" {
-    let s = scene("blocked-notion") catch { _ => return }
+    let s = scene("blocked-notion")?
     s.details = .None
     let a = s.accounts[0].clone()
     let first = s.first()
