@@ -106,13 +106,10 @@ pub fn World.share_call(mut w: World, calendar: str, id: str) {
 
 pub fn World.change_dates(mut w: World, calendar: str, id: str, was_gone: bool, doc: std.json.Value) {
     w.rows.retain({ r => !r.is_date_of(calendar, id) || !(was_gone && field_of(doc, "status") == "confirmed" && field_of(r.doc, "status") == "cancelled") })
-    for key in ["summary", "location", "description"] {
-        if doc.get_view(key) is .None { continue }
-        for i in 0..w.rows.len() { if w.rows[i].is_date_of(calendar, id) { w.rows[i].doc = merged(w.rows[i].doc, std.json.Value.parse("{\"${key}\":${object_of(doc, key).encode()}}") ?? return, false) } }
-    }
     let all = w.rows.find_index({ r => r.calendar == calendar && r.id == id }) ?? return
-    for key in ["reminders", "transparency"] {
-        if doc.get_view(key) is .None || object_of(doc, key).encode() == object_of(w.rows[all].doc, key).encode() { continue }
+    for key in ["summary", "location", "description", "reminders", "transparency"] {
+        let (next, was) = (object_of(doc, key).encode(), object_of(w.rows[all].doc, key).encode())
+        if doc.get_view(key) is .None || next == was || (next == "\"\"" && was == "null") { continue }
         for i in 0..w.rows.len() { if w.rows[i].is_date_of(calendar, id) { w.rows[i].doc = merged(w.rows[i].doc, std.json.Value.parse("{\"${key}\":${object_of(doc, key).encode()}}") ?? return, false) } }
     }
     if doc.get_view("attendees") is .Some(_) { for i in 0..w.rows.len() { if w.rows[i].is_date_of(calendar, id) { w.rows[i].doc = merged(w.rows[i].doc, one_answer(w.rows[i].doc, doc), false) } } }
