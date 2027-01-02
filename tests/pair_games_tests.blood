@@ -1,0 +1,135 @@
+namespace dcalendar
+
+priv const PAIR_EVENTS: [(str, str, str); 3] = [("one", "One.", "09:00"), ("two", "Two.", "11:00"), ("three", "Three.", "13:00")]
+
+priv fn pair_doc(id: str, title: str, at: str) -> str {
+    let hour = std.num.parse_i64(at[0..2]) ?? 0
+    TEETH.replace("\"teeth\"", "\"${id}\"").replace("Dentist", title).replace("T16:00", "T${at}").replace("T17:00", "T${clock((hour + 1) * 60, false)}")
+}
+
+
+priv fn Player.lunches_left(p: Player) -> u64 { visible(p.d.s).filter({ e => e.title == "Lunch" && e.id != GHOST && e.id != DRAFT }).len() }
+
+priv fn Player.agrees(mut p: Player) needs { std.test.Asserts } {
+    let e = p.d.s.edit
+    if e.said is .Some(said) {
+        let fits = match said.offer { .Undo => e.last is .Some(_) || e.thrown is .Some(_), .Again | .Show => e.again is .Some(_), _ => true }
+        std.test.assert_eq("${p.story}: the button of “${said.text}” has something to do", fits, true)
+    }
+    if e.now is .Some(c) { std.test.assert_eq("${p.story}: a change that is not clear was sent", c.unsure == "" || c.sent, true) }
+}
+
+priv fn Player.choose(mut p: Player) needs { ui.WindowHost, std.test.Asserts } {
+    if p.d.s.edit.question is .None { return }
+    let all = ["Only this one", "This and all following", "All", "Change all", "Cancel"].to_vec().filter({ n => p.d.shows(n) })
+    if all.len() == 0 { return }
+    let one = all[p.roll(all.len())].clone()
+    p.told("answer-${one.replace(" ", "-")}")
+    p.click(one)
+}
+
+priv fn Player.touch(mut p: Player) needs { ui.WindowHost, std.test.Asserts } {
+    if p.d.s.details is .Some(_) { p.d.type_key(ui.engine.HOST_KEY_ESCAPE) }
+    let all = visible(p.d.s).filter({ e => e.simple && e.title != "Busy" && e.id != GHOST && e.id != HELD && e.start >= 510 && e.end <= 1200 })
+    if all.len() == 0 || p.d.s.edit.now is .Some(_) || p.d.s.edit.question is .Some(_) { return }
+    let i = p.roll(all.len())
+    let e = all[i]
+    let name = event_name(e)
+    let nth = all[0..i].to_vec().filter({ o => event_name(o) == name }).len()
+    match p.roll(6) {
+        0 => {
+            p.told("delete-${e.title}")
+            p.gone.push(e.title.clone())
+            let at = p.d.all(name)[nth].clone()
+            p.d.right_click(at.x + 9.0, at.y + 5.0)
+            p.d.click("Delete")
+        }
+        1 | 2 if e.series == "" => {
+            p.d.menu_of(name)
+            if p.d.shows(BLOCK_IN) { p.told("block-${e.title}"); p.d.click(BLOCK_IN); p.d.click("Block in My work") }
+            else if p.d.shows("Remove the block in My work") { p.told("unblock-${e.title}"); p.d.click("Remove the block in My work") }
+            else { p.d.type_key(ui.engine.HOST_KEY_ESCAPE) }
+            if p.d.s.details is .Some(_) { p.d.type_key(ui.engine.HOST_KEY_ESCAPE) }
+        }
+        _ => {
+            p.told("drag-${e.title}")
+            p.d.carry_nth(name, nth, 0, [-60i64, -30, 30, 60][p.roll(4)])
+        }
+    }
+}
+
+priv fn Player.follow_up(mut p: Player) needs { ui.WindowHost } {
+    let .Some(said) = p.d.s.edit.said.clone() else { return }
+    if p.d.s.edit.now is .Some(_) || p.d.s.edit.question is .Some(_) { return }
+    let step: Option<EditStep> = match said.offer { .Again => .Some(.Again), .Show => .Some(.Show), .Undo => if p.roll(2) == 0 { .Some(.Undo) } else { .None }, _ => .None }
+    let .Some(next) = step else { return }
+    p.told("press-${match said.offer { .Again => "Try-again", .Show => "Show", _ => "Undo" }}")
+    let _ = p.d.r.send(mut p.d.s, ui.app.MAIN, .Edit(next.clone()), on)
+    p.d.settle()
+    if p.d.s.details is .Some(_) { p.d.type_key(ui.engine.HOST_KEY_ESCAPE) }
+}
+
+priv fn Player.pairs_are_right(mut p: Player) needs { Fake, std.test.Asserts } {
+    for line in Fake.sent() { std.test.assert_eq("${p.story}: ${line}", line.contains("sendUpdates=none") && (line.starts_with("POST ") || !line.contains("[no version]")), true) }
+    let rows = Fake.all()
+    for (id, title, _) in PAIR_EVENTS {
+        let live = rows.any({ r => r.contains(" ${id} confirmed ") })
+        std.test.assert_eq("${p.story}: ${title} is not lost. The app says ${p.d.line()}", live || p.gone.contains(title) || p.theirs.contains(title), true)
+        let blocks = rows.filter({ r => r.ends_with(" confirmed Busy") && Fake.shows(r.split(" ")[1]).contains("\"dcalendarBlockFor\":\"${id}\"") }).len()
+        std.test.assert_eq("${p.story}: ${title} has at most one block, not ${blocks}", blocks < 2 || p.free.len() > 0, true)
+    }
+    p.agrees()
+}
+
+priv fn Player.somebody(mut p: Player) needs { Fake } {
+    let (id, title, _) = PAIR_EVENTS[p.roll(3)].clone()
+    let what = if p.roll(3) == 0 { "lunch" } else { id }
+    p.told("theirs-${title}")
+    Fake.change(what, "{\"location\":\"Room ${p.dice}\"}")
+}
+
+priv fn pair_round(game: u64) needs { ui.WindowHost, std.sys.Fs, std.sys.Clock, std.test.Asserts } {
+    provide { FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+        Fake.calendars(WORK_AND_HOME)
+        for (id, title, at) in PAIR_EVENTS { Fake.add("home-123", pair_doc(id, title, at)) }
+        Fake.add("home-123", lunch_series("RRULE:FREQ=DAILY;COUNT=5").replace("T13:00", "T17:00").replace("T14:00", "T18:00"))
+        let p = Player { d: start(), dice: game * 6151 }
+        defer p.d.r.close()
+        p.d.s.edit.seed = "p${game}x"
+        let dates = p.lunches_left()
+        for _ in 0..8 {
+            p.touch()
+            p.choose()
+            match p.roll(8) { 0 => p.somebody(), 1 => { p.told("load"); p.d.load() }, 2 => { p.told("late"); Fake.arrive() }, 3 => p.undo(), _ => () }
+            p.answer()
+            p.pairs_are_right()
+            p.choose()
+            p.question()
+            p.follow_up()
+            p.choose()
+            p.answer()
+            p.pairs_are_right()
+        }
+        Fake.trouble([])
+        Fake.arrive()
+        for _ in 0..4 {
+            if p.d.s.edit.question is .Some(_) { p.click("Cancel") }
+            let _ = p.d.r.send(mut p.d.s, ui.app.MAIN, .Edit(.Retry), on)
+            p.d.save()
+        }
+        p.d.load()
+        p.pairs_are_right()
+        std.test.assert_eq("${p.story}: nothing is left open: ${p.d.line()}", p.d.s.edit.now is .None, true)
+        if !p.gone.contains("Lunch") { std.test.assert_eq("${p.story}: no date of the series is lost", p.lunches_left(), dates) }
+    } }
+}
+
+priv fn pair_play(first: u64, last: u64) needs { ui.WindowHost, std.test.Asserts } { provide { std.sys.MemFs, Amsterdam } { for game in first..=last { pair_round(game) } } }
+
+test "repeated events and blocks in any order of answers, losses and Undo: none is lost, doubled or without a word, part 1" { provide { std.sys.Host, ui.WindowHost } { pair_play(1, 3) } }
+
+test "repeated events and blocks in any order of answers, losses and Undo: none is lost, doubled or without a word, part 2" { provide { std.sys.Host, ui.WindowHost } { pair_play(4, 6) } }
+
+test "repeated events and blocks in any order of answers, losses and Undo: none is lost, doubled or without a word, part 3" { provide { std.sys.Host, ui.WindowHost } { pair_play(7, 9) } }
+
+test "repeated events and blocks in any order of answers, losses and Undo: none is lost, doubled or without a word, part 4" { provide { std.sys.Host, ui.WindowHost } { pair_play(10, 12) } }
