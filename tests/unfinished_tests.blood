@@ -238,7 +238,7 @@ test "a client file that cannot be read says why, and the offer comes back" {
             let _ = try std.sys.write_text("client", "broken")
             d2.click("Undo")
             d2.save()
-            std.test.assert_eq(d2.line(), d2.says("is still there twice. The Google client file is missing or damaged."), true)
+            std.test.assert_eq(d2.line(), d2.says("is still there twice. The file google-client.json is damaged."), true)
             let _ = try std.sys.write_text("client", r#"{"installed":{"client_id":"c","client_secret":"s"}}"#)
             d2.s.edit.now_s += 120
             d2.save()
