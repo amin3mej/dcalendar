@@ -40,14 +40,17 @@ pub fn move_over_steps(client: Client, main: TestAccount, other: TestAccount, he
     let was = raw_event(here, old, mine)?
     let s = going_over(main, other, here, old, "${seed}m", day, monday)? ?? return tell("the app: may move the event to the calendar of the other account", false)
     let asked = s.edit.question is .Some(q) && q.warn.contains("new Google Meet link")
+    let listed = if s.edit.question is .Some(q) && q.next.len() > 0 { q.next[0].event.text.clone() } else { "" }
+    let known = tell("the app: the list of Google and a single event say the same", only_renumbered(listed, raw_event(here, old, mine)?))
     decide(mut s, .Go)
     both_accounts(client, mut s, main, other)
     let now = raw_event(there, new, theirs)?
     let lost = lost_fields(was, now)
-    let good = tell("the app: an event goes to the other account with its time, notes, color, reminders, free and private${if lost == "" { "" } else { ". Other: ${lost}. ${app_says(s)}" }}", lost == "" && asked)
+    let good = tell("the app: an event goes to the other account with its time, notes, color, reminders, free and private${if lost == "" { "" } else { ". Other: ${lost}. ${app_says(s)}" }}", lost == "" && asked) && known
     let (first, second) = (text_in(was, "hangoutLink"), text_in(now, "hangoutLink"))
     good = tell("the app: it has an own Google Meet link at once", first != "" && second != "" && first != second) && good
-    good = tell("the app: the old one is deleted only after that", read_item(here, old, mine)?.status == "cancelled" && read_item(there, new, theirs)?.status == "confirmed") && good
+    let left = (read_item(here, old, mine)?.status, read_item(there, new, theirs)?.status)
+    good = tell("the app: the old one is deleted only after that${if left == ("cancelled", "confirmed") { "" } else { ". Old: ${left.0}, new: ${left.1}. ${app_says(s)}" }}", left == ("cancelled", "confirmed")) && good
     undo_change(mut s)
     both_accounts(client, mut s, main, other)
     let back = raw_event(here, old, mine)?
