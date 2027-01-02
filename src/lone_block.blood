@@ -25,7 +25,7 @@ priv fn lone_blocks(s: State) -> (Vec<(str, str, str)>, bool) {
                 if t.lone { linked = true }
                 let a = s.accounts[i]
                 let c = a.calendars[e.cal]
-                if !t.blocks && may_change(a, c, e) && !out.any({ b => b.1 == c.id && b.2 == e.id }) { out.push((t.id.clone(), c.id.clone(), e.id.clone())) }
+                if !t.blocks && is_mine(a, c, e) && !out.any({ b => b.1 == c.id && b.2 == e.id }) { out.push((t.id.clone(), c.id.clone(), e.id.clone())) }
             }
         })
     }
@@ -38,7 +38,7 @@ priv fn blocked_copy(s: State, event: str, calendar: str, block: str) -> Option<
     for ahead in [false, true] {
         each_loaded(s, ahead, { i, _, e =>
             if e.id == event && e.series == "" && s.accounts[i].calendars[e.cal].id != calendar {
-                if e.tie is .Some(t) { known = known || t.id == block } else { all.push(Twin { account: i, cal: e.cal, made: may_change(s.accounts[i], s.accounts[i].calendars[e.cal], e), mine: e.mine is .Some(_), declined: e.declined() }) }
+                if e.tie is .Some(t) { known = known || t.id == block } else { all.push(Twin { account: i, cal: e.cal, made: is_mine(s.accounts[i], s.accounts[i].calendars[e.cal], e), mine: e.mine is .Some(_), declined: e.declined() }) }
             }
         })
     }

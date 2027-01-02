@@ -219,7 +219,7 @@ priv fn open_menu(s: State, tall: f32, low: bool, mut v: ui.View<Msg>) {
 }
 
 priv fn shortcuts_page(mut v: ui.View<Msg>) {
-    let all: [(str, str); 9] = [("Back and forward", "← →"), ("Today", "T"), ("Week, Month", "W M"), ("Search", "/"), ("Left panel", "G"), ("Join the next call", JOIN_KEY), ("Undo", "⌘Z"), ("Show or hide a calendar", "⌥⌘1–9"), ("Settings", "⌘,")]
+    let all: [(str, str); 10] = [("Back and forward", "← →"), ("Today", "T"), ("Week, Month", "W M"), ("Search", "/"), ("Left panel", "G"), ("Join the next call", JOIN_KEY), ("Delete the open event", "⌫"), ("Undo", "⌘Z"), ("Show or hide a calendar", "⌥⌘1–9"), ("Settings", "⌘,")]
     v.scroll("keys", ui.Box { h: .Fill }) { mut v =>
         v.col("all", ui.Box { h: .Hug, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 14.0 } }) { mut v =>
             for i in 0..all.len() {

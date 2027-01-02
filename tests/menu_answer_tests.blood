@@ -12,7 +12,7 @@ test "an invitation can be answered from the right-click menu, with the keys too
                 let d = invited_desk()
                 defer d.r.close()
                 d.menu_of("Planning, 12:00–13:00, not answered")
-                assert d.shows("Answer") && !d.shows("Edit") && !d.shows("Duplicate") && !d.shows("Move to") && !d.shows("Delete")
+                assert d.shows("Answer") && !d.shows("Edit") && d.shows("Duplicate") && !d.shows("Move to") && !d.shows("Delete")
                 if keys {
                     d.type_key(ui.engine.HOST_KEY_DOWN)
                     d.type_key(ui.engine.HOST_KEY_DOWN)
@@ -97,6 +97,56 @@ test "a block at another time says which, and Match moves only the block, with U
                 d.step("Undo")
                 std.test.assert_eq("as it was", d.line(), "The blocked time of “Dentist” is as it was.")
                 std.test.assert_eq("apart again", d.shown().len(), 2)
+            } }
+        }
+    }
+}
+
+test "while a note to the organizer is being written, no key copies the event and the note stays" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = invited_desk()
+            defer d.r.close()
+            d.click("Planning, 12:00–13:00, not answered")
+            d.command_key(99)
+            assert d.s.copied is .Some(_)
+            d.click("Add a note")
+            d.write_text("Half a note")
+            for open_again in [false, true] {
+                if open_again {
+                    d.type_key(ui.engine.HOST_KEY_ESCAPE)
+                    if d.s.details is .None { d.click("Planning, 12:00–13:00, not answered") }
+                }
+                d.command_key(118)
+                d.command_key(100)
+                d.save()
+                std.test.assert_eq("open again ${open_again}", Fake.sent().len() == 0 && d.s.details is .Some(_), true)
+            }
+            d.type_key(ui.engine.HOST_KEY_ESCAPE)
+            d.type_key(47)
+            d.command_key(118)
+            d.save()
+            assert d.s.search is .Some(_) && Fake.sent().len() == 0
+        } }
+    }
+}
+
+test "a copy names a lost label, but no guests when only you and a room are there, and no call when its link is in the notes" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for (more, line) in [
+            (r#""attendees":[{"email":"me@example.com","self":true,"responseStatus":"accepted"},{"email":"room@example.com","resource":true}],"#, "Created “Planning”. Without the room.")
+            (r#""eventLabelId":"label-1","#, "Created “Planning”. Without the label.")
+            (r#""hangoutLink":"https://meet.google.com/sample","description":"Join: https://meet.google.com/sample","#, "Created “Planning”.")
+            (r#""hangoutLink":"https://meet.google.com/sample","description":"Join us","#, "Created “Planning”. Without the call.")
+        ] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                Fake.add(ME, "{\"id\":\"plan\",\"status\":\"confirmed\",\"summary\":\"Planning\",${more}\"start\":{\"dateTime\":\"2027-01-06T11:00:00Z\"},\"end\":{\"dateTime\":\"2027-01-06T12:00:00Z\"},\"eventType\":\"default\",\"organizer\":{\"self\":true},\"creator\":{\"email\":\"me@example.com\"}}")
+                let d = start()
+                defer d.r.close()
+                d.menu_of("Planning, 12:00–13:00")
+                d.click("Duplicate")
+                d.save()
+                std.test.assert_eq(line, d.line(), line)
             } }
         }
     }

@@ -5,6 +5,11 @@ What Dcalendar does not do, or does in an unexpected way, and why that is fine f
 ## Blocked time
 - Blocked time follows only changes made in Dcalendar. After a move in Google Calendar or on a phone, the event and its block show as two events with two times.
 - An event that repeats cannot block time in another calendar yet.
+- A block of Notion Calendar that lost its text in the notes, or that an older or newer version of Notion Calendar writes in another way, stays a second event.
+- When two of your events have the same time and each has a block of Notion Calendar, all four show, because the app cannot tell which block belongs to which event.
+- When you change only busy to free, the block of Notion Calendar shows again, and the line does not name it.
+- When the same meeting is in your calendar and in one of somebody else where you may write, the copy of the other person can get the two bars of the Notion Calendar block.
+- When the answer of Google to a move gets lost, the line does not say that the block of Notion Calendar stays.
 - When somebody invites you and also shares their calendar with you, and you block time from the copy in their calendar, the block belongs to your invitation. It does not follow when you change that copy.
 - When the block of an event is not loaded, for example because its account is signed out, a change to the event does not say that the block stays. After the next load both show, with Match.
 - An event whose block is not loaded can move to another account. It is a new event there, so the block does not belong to it any more.
@@ -37,7 +42,9 @@ What Dcalendar does not do, or does in an unexpected way, and why that is fine f
 
 ## Changes and Undo
 - Undo is for the last change only, for 10 seconds.
-- Only simple events can be changed for now: confirmed, in a calendar where you may change events, not an invitation, and with no detail that the app does not know. Everything else is read-only.
+- An event can change when it is in a calendar where you may change events and is not an invitation, a birthday or an event from Gmail. Everything else is read-only for now.
+- Focus time and out of office are only tried on the fake Google, because the test accounts cannot have them. When Google does not allow a change there, the line says so. One that lets Google decline meetings stays closed, because nobody knows if a change makes Google decline again.
+- An event with details that the app does not know cannot move to another calendar yet, and "this and all following" is not possible for it, because a new copy would lose these details.
 - The line that says why an event cannot change does not name your second account when that one can change it. For an old event without a known organizer it speaks of a calendar that is not there.
 - When you set a question aside, the event can still arrive at Google later. For one hour the app knows it, and the same event typed again is not doubled. After a restart it has forgotten the question: then the same event typed again can be there twice.
 - The app saves one change at a time. While it is not clear if a change arrived, it writes nothing else until you try again or set it aside.
@@ -55,7 +62,8 @@ What Dcalendar does not do, or does in an unexpected way, and why that is fine f
 - A copy of whole days, and whole days that go to another account, get the usual reminder of their calendar, because Google does not say if the original had one.
 - When a move to another account was cut off and the new calendar is no longer shared with you at the next start, the app takes the new event for deleted and does not ask. Nothing is deleted.
 - Some seconds after Google makes a Meet link, it gives the event a new version by itself. When a move is cut off in that time, the app cannot tell this from a real change. Then it offers only the button that is still safe, or deletes nothing and says that it cannot tell.
-- A copied event keeps its title, time, place, notes, its reminder, and if it is private or free. Bold text in its notes becomes plain.
+- Command-V does nothing in the month. There, paste from the right-click menu of a day.
+- Dragging with Option does not make a copy. Use Command-D.
 - When the account of a copied event is removed, a paste goes to your usual calendar, which can be in another account.
 - Dragging works in the week, not in the month. For another week, use Edit.
 - While you drag in the grid, it does not scroll by itself.

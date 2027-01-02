@@ -49,6 +49,7 @@ test "after a change to all dates in another week, this week is read again at on
         a.loses("Lunch, 13:00–14:00")
         for _ in 0..40u64 { a.settle() }
         a.must(a.asked_times("timeMin=2027-01-03") > before, "the week with the next reminders is read again")
+        a.must(!a.shows("Lunch, 13:00–14:00"), "the deleted date stays away")
         a.done()
     }
 }

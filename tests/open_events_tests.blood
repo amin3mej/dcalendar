@@ -1,0 +1,186 @@
+namespace dcalendar
+
+priv const ODD: str = r#""attachments":[{"title":"plan","fileUrl":"https://example.com/plan"}],"source":{"title":"Mail","url":"https://example.com/"},"somethingNew":{"deep":[1,2]},"extendedProperties":{"shared":{"other":"1"},"private":{"another":"2"}},"description":"<b>Bring</b> a pen""#
+
+priv fn odd_gym() -> str { GYM.replace("\"eventType\":\"default\"", "\"eventType\":\"default\",${ODD}") }
+
+priv fn keeps_all(name: str) needs { Fake, std.test.Asserts } {
+    let now = Fake.shows("gym")
+    for part in [r#""fileUrl":"https://example.com/plan""#, r#""url":"https://example.com/""#, r#""deep":[1,2]"#, r#""other":"1""#, r#""another":"2""#, "<b>Bring</b> a pen"] { std.test.assert_eq("${name} keeps ${part}: ${now}", now.contains(part), true) }
+}
+
+test "an event with details that the app does not know changes with only the changed field, and keeps all of them" {
+    provide { std.sys.Host, ui.WindowHost } { provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+        Fake.add(ME, odd_gym())
+        let d = start()
+        defer d.r.close()
+        d.edit("Gym, 18:00–19:00")
+        d.replace("Title", "Swim")
+        d.click("Save")
+        d.save()
+        sent("only the title", ["PATCH ${HERE}/gym?sendUpdates=none [\"v1\"] {\"summary\":\"Swim\"}"])
+        keeps_all("a title")
+        d.step("Undo")
+        let at = d.carry("Gym, 18:00–19:00", 1, 60)
+        d.drop(at)
+        d.save()
+        keeps_all("a move")
+        d.step("Undo")
+        d.delete("Gym, 18:00–19:00")
+        d.save()
+        assert cancelled("gym")
+        d.step("Undo")
+        keeps_all("a delete and Undo")
+        std.test.assert_eq("it is back: ${d.line()}", d.shows("Gym, 18:00–19:00") && !cancelled("gym"), true)
+    } } }
+}
+
+test "an event with unknown details blocks time and does not move to another calendar yet" {
+    provide { std.sys.Host, ui.WindowHost } { provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+        Fake.calendars(WORK_AND_HOME)
+        Fake.add("home-123", odd_gym())
+        let d = start()
+        defer d.r.close()
+        d.menu_of("Gym, 18:00–19:00")
+        assert d.shows("Edit") && !d.shows("Move to")
+        d.click("Block time in…")
+        d.step("Block in My work")
+        keeps_all("blocked time")
+        std.test.assert_eq("one event", d.shown(), ["Gym 1 18:00–19:00, two bars"])
+        d.click("Close")
+        d.delete("Gym, 18:00–19:00")
+        d.save()
+        assert cancelled("gym") && cancelled("5eed1")
+    } } }
+}
+
+test "focus time moves, and when Google does not allow a change the line says so and nothing changes" {
+    provide { std.sys.Host, ui.WindowHost } { provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+        Fake.add(ME, GYM.replace("\"eventType\":\"default\"", "\"eventType\":\"focusTime\",\"focusTimeProperties\":{\"chatStatus\":\"doNotDisturb\",\"autoDeclineMode\":\"declineNone\"}"))
+        let d = start()
+        defer d.r.close()
+        let at = d.carry("Gym, 18:00–19:00", 1, 0)
+        d.drop(at)
+        d.save()
+        d.load()
+        std.test.assert_eq("moved: ${d.line()}", d.shown(), ["Gym 2 18:00–19:00"])
+        assert Fake.shows("gym").contains("doNotDisturb")
+        d.edit("Gym, 18:00–19:00")
+        d.replace("Title", "Swim")
+        d.click("Save")
+        Fake.trouble([.Status { code: 400 }])
+        d.save()
+        std.test.assert_eq("refused: ${d.line()}", Fake.shows("gym").contains(r#""summary":"Gym""#) && d.says("Not saved."), true)
+    } } }
+}
+
+test "one date with an attachment does not stop a new title for all dates, and keeps the attachment" {
+    provide { std.sys.Host, ui.WindowHost } { provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+        Fake.add(ME, lunch_series(DAILY))
+        Fake.add(ME, own_date("06", ",\"attachments\":[{\"title\":\"plan\"}]"))
+        let d = start()
+        defer d.r.close()
+        let key = visible(d.s).filter({ e => e.title == "Lunch" })[0].id.clone()
+        let c = changeable(d.s, key, d.s.first()) ?? return
+        save_change(mut d.s, Change { act: .Update, event: Event { title: "Late lunch", ..c.event.clone() }, old: .Some(c.event.clone()), ..c })
+        d.settle()
+        d.step("All")
+        std.test.assert_eq("all have it: ${d.line()}", visible(d.s).filter({ e => e.series == "lunch" }).all({ e => e.title == "Late lunch" }), true)
+        assert Fake.shows("lunch_20270106T130000Z").contains("attachments")
+    } } }
+}
+
+test "this and all following stays closed for a repeated event with unknown details, because the new series would lose them" {
+    provide { std.sys.Host, ui.WindowHost } { provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+        Fake.add(ME, lunch_series(WEEK, ",\"attachments\":[{\"title\":\"plan\"}]"))
+        let d = start()
+        defer d.r.close()
+        d.an_hour_on()
+        d.save()
+        std.test.assert_eq("the line: ${d.line()}", d.says("details that Dcalendar does not know"), true)
+        sent("nothing", [])
+    } } }
+}
+
+test "all dates ask before a tentative date gets the status of the others, and then there is no Undo" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for deletes in [false, true] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                Fake.add(ME, lunch_series(DAILY))
+                Fake.add(ME, own_date("06", "").replace("confirmed", "tentative"))
+                let d = start()
+                defer d.r.close()
+                if deletes {
+                    let key = visible(d.s).filter({ e => e.title == "Lunch" })[0].id.clone()
+                    delete_event(mut d.s, key, d.s.first())
+                    d.settle()
+                } else { d.carry_nth("Lunch, 13:00–14:00", 0, 0, 60) }
+                let _ = Fake.sent()
+                d.step("All")
+                sent("nothing before the second question", [])
+                std.test.assert_eq("asks: ${std.text.join(d.spots().map({ x => x.name.clone() }).filter({ n => n.contains("alone") }), " / ")}", d.says("One date was changed alone and will lose that. Undo is not possible."), true)
+                d.step(if deletes { "Delete all" } else { "Change all" })
+                std.test.assert_eq("done: ${d.line()}", Fake.sent().len() > 0 && !d.shows("Undo"), true)
+            } }
+        }
+    }
+}
+
+test "a copy of an event with unknown details names what stayed behind" {
+    provide { std.sys.Host, ui.WindowHost } { provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+        Fake.add(ME, odd_gym())
+        let d = start()
+        defer d.r.close()
+        d.menu_of("Gym, 18:00–19:00")
+        d.click("Duplicate")
+        d.save()
+        std.test.assert_eq("the line", d.line(), "Created “Gym”. Without the attachments.")
+        keeps_all("the original")
+    } } }
+}
+
+test "a block with an attachment stays with its event" {
+    provide { std.sys.Host, ui.WindowHost } { provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+        let d = quiet_desk()
+        defer d.r.close()
+        Fake.change("5eed1", r#"{"attachments":[{"title":"plan"}]}"#)
+        d.load()
+        let at = d.carry("Dentist, 16:00–17:00", 0, 60)
+        d.drop(at)
+        d.save()
+        d.load()
+        std.test.assert_eq("together", d.shown(), ["Dentist 3 17:00–18:00, two bars"])
+    } } }
+}
+
+test "every copy of an event with unknown details names what stayed behind, also a paste, after a lost connection, and after a delete in Google" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for way in ["paste", "no connection", "deleted there"] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                Fake.add(ME, if way == "paste" { INVITED.replace("\"eventType\"", "\"attachments\":[{\"title\":\"plan\"}],\"eventType\"") } else { odd_gym() })
+                let d = start()
+                defer d.r.close()
+                if way == "paste" {
+                    d.menu_of("Planning, 12:00–13:00, not answered")
+                    d.click("Copy")
+                    d.command_key(118)
+                } else if way == "no connection" {
+                    d.menu_of("Gym, 18:00–19:00")
+                    Fake.trouble([.NoConnection])
+                    d.click("Duplicate")
+                    d.save()
+                    d.click("Create")
+                } else {
+                    d.edit("Gym, 18:00–19:00")
+                    d.replace("Title", "Swim")
+                    Fake.change("gym", r#"{"status":"cancelled"}"#)
+                    d.click("Save")
+                    d.save()
+                    d.click("Create")
+                }
+                d.save()
+                std.test.assert_eq("${way}: ${d.line()}", d.line().ends_with("the attachments."), true)
+            } }
+        }
+    }
+}

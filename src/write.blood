@@ -46,6 +46,7 @@ priv const NO_CLICK: str = "no click on Send"
 
 priv fn no(code: u16, reason: str) -> Verdict {
     if reason == NO_CLICK { return .Refused { why: "Nothing was sent, because nobody clicked Send for it." } }
+    if reason == "eventTypeRestriction" { return .Refused { why: "Google does not allow this change for this kind of event." } }
     .Refused { why: if is_limit(reason) { why(refused(429)) } else if reason == "" { why(refused(code)) } else { "Google had a problem (${code}, ${reason})." } }
 }
 
@@ -173,14 +174,13 @@ priv fn send(job: Job, token: Token) -> Verdict needs { http.Client, std.sys.Clo
     let heard = match job.act {
         .Create => request(.Post, job, token.value, "", job.body)?
         .Delete => if job.mail is .Send { request(.Delete, job, token.value, job.etag, "")? } else { request(.Patch, job, token.value, job.etag, r#"{"status":"cancelled"}"#)? }
-        .Restore => request(.Patch, job, token.value, job.etag, r#"{"status":"confirmed"}"#)?
+        .Restore => request(.Patch, job, token.value, job.etag, if job.body == "" { r#"{"status":"confirmed"}"# } else { job.body.clone() })?
         .Update | .Move => request(.Patch, job, token.value, job.etag, job.body)?
         .Answer => return send_answer(job, token.value)?
     }
     if heard is .Status { code, .. } && code == 412 && renumbered(job, token.value) is .Some(etag) { return send(Job { etag, known: "", ..job.clone() }, token)? }
-    let want = if job.act is .Delete { "cancelled" } else { "confirmed" }
     match heard {
-        .Ok { item, raw, .. } => if job.act is .Delete && raw.is_null() { .Saved { etag: "" } } else if item.etag != "" && item.status == want { saved(item, raw) } else { read_after(job, token.value, .Some(.Google { why: UNREADABLE })) }
+        .Ok { item, raw, .. } => if job.act is .Delete && raw.is_null() { .Saved { etag: "" } } else if item.etag != "" && (item.status == "cancelled") == (job.act is .Delete) { saved(item, raw) } else { read_after(job, token.value, .Some(.Google { why: UNREADABLE })) }
         .Status { code, reason } => if code == 412 || code == 409 || (code == 410 && !(job.act is .Create)) { read_after(job, token.value, .None) } else { no(code, reason) }
         .Lost { p } => read_after(job, token.value, .Some(p.clone()))
     }

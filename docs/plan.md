@@ -9,7 +9,7 @@ The Mac week view works, light or dark as the Mac is or as the owner chooses, wi
 
 ### Google allows it, the app not yet
 The rule is: whatever Google allows an account to do with an event, the app lets its owner do. Small (S), medium (M) and large (L) say how much work is left.
-- Events with details that the app does not know, birthdays, events from Gmail, focus time, tentative events: M
+- Birthdays and events from Gmail, where Google allows only some changes: M
 - Invitations: your own reminder, busy or free, delete with Undo, inviting others, and a change that only your calendar gets: M
 - The color of an event, in the form and in the right-click menu: S
 - "Move to" for events that somebody else made: S, not tried at the real Google yet
