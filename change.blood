@@ -48,7 +48,7 @@ priv fn settle(mut s: State, c: Change, shown: Option<Event>) {
     let .Some(i) = s.accounts.find_index({ a => a.login.email == c.email }) else { return }
     let .Some(cal) = s.accounts[i].calendars.find_index({ k => k.id == c.calendar }) else { return }
     settle_in(mut s.accounts[i].weeks, c, cal, shown)
-    if !(c.act is .Delete && c.lost && s.edit.now is .Some(_)) { settle_in(mut s.accounts[i].soon, c, cal, shown) }
+    if !(c.act is .Delete | .Update && c.lost && s.edit.now is .Some(_)) { settle_in(mut s.accounts[i].soon, c, cal, shown) }
     s.back.checked_ns = 0
 }
 
@@ -120,10 +120,10 @@ pub fn try_again(mut s: State) { if s.edit.now.clone() is .Some(c) && c.unsure !
 pub fn set_aside(mut s: State) {
     let .Some(c) = s.edit.now.clone() else { return }
     if c.unsure == "" { return }
-    s.edit.now = .None
     if c.act is .Update && c.draft is .Some(d) { s.edit.unsaved.push(Draft { why: "It is not clear if Google has this change. Save tries it again.", ..d.clone() }) }
     if c.act is .Create | .Restore { s.edit.aside.push((c.clone(), s.edit.now_s + 3600)) }
     put_back(mut s, c)
+    s.edit.now = .None
     ask_again(mut s, c.email)
     s.edit.say(match c.act {
         .Create => "“${c.event.title}” can still appear in Google Calendar for a while. If you create it again, it could be there twice."

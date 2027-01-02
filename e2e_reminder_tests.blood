@@ -546,3 +546,48 @@ test "an event whose delete is not clear still reminds, until Google no longer h
         }
     }
 }
+
+priv fn App.loads_at(mut a: App, time: str) needs { std.sys.Host } {
+    let before = a.asked_times("GET /work/events?")
+    a.at(time)
+    let start = std.sys.Clock.now()
+    while a.asked_times("GET /work/events?") == before && std.sys.Clock.now() - start < PATIENCE_NS { a.serve(); std.time.sleep(std.time.millis(5)) }
+    a.must(a.asked_times("GET /work/events?") > before, "Google is asked again at ${time}")
+    a.settle()
+}
+
+test "an event whose move is not clear reminds at the time that Google still has" {
+    provide { std.sys.Host } {
+        let a = own_coffee("10:00")?
+        a.on("PATCH if-match:one", 500, "{}")
+        a.tell("Edit")
+        a.tell("Day: Wed, Jan 6")
+        a.tell("January 7, 2027")
+        a.tell("Save")
+        a.sees("It is not clear if “Coffee” is")
+        a.loads_at("10:16")
+        a.at("10:20")
+        a.posts(["Coffee"], "Google still has the old time")
+        a.done()
+    }
+}
+
+test "setting aside a delete that is not clear does not remind for an event that Google no longer has" {
+    provide { std.sys.Host } {
+        let a = own_coffee("10:00")?
+        a.on("PATCH cancelled if-match:one", 500, "{}")
+        a.tell("More")
+        a.tell("Delete")
+        a.sees("Coffee, 10:30–11:00, not clear")
+        a.events("ana /work/", [])
+        a.loads_at("10:16")
+        a.at("10:22")
+        a.hold = "ana GET /work/events?"
+        a.tell("Set aside")
+        a.holds()
+        a.posts([], "while Google is asked once more")
+        a.release()
+        a.posts([], "after the answer")
+        a.done()
+    }
+}
