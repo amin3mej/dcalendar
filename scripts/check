@@ -17,7 +17,9 @@ part() {
     rm -rf .build/part
     mkdir .build/part
     blood test --list --skip-tag google > .build/list
-    sed -n 's/ (depth [0-9]*, [A-Za-z]*)$//p' .build/list | LC_ALL=C sort > .build/part/all
+    sed -n 's/ (depth [0-9]*, [A-Za-z]*)$//p' .build/list | LC_ALL=C sort -u > .build/part/all
+    count=$(wc -l < .build/part/all | tr -d ' ')
+    grep -qx "ok listed=$count picked=$count executed=0 passed=0 failed=0 skipped=0 refused=0" .build/list || { cat .build/list; exit 1; }
     awk -v part="$1" 'NR % 2 == part - 1' .build/part/all | tr '\n' '\0' > .build/mine
     xargs -0 blood test --timeout 120 --skip-tag google --slowest 1000 < .build/mine > .build/tests.log 2>&1 || { cat .build/tests.log; exit 1; }
     cat .build/tests.log
