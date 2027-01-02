@@ -58,11 +58,12 @@ priv fn is_test_id(id: str) -> bool { id.len() > 32 && id.len() < 64 && (std.enc
 
 priv fn made_here(id: str, events: Vec<str>) -> bool { is_test_id(id) && events.any({ e => e.ends_with(" ${id}") }) }
 
-priv fn forbidden(req: http.ClientRequest, calendars: Vec<str>, people: Vec<str>, events: Vec<str>) -> str {
+priv fn forbidden(req: http.ClientRequest, calendars: Vec<str>, people: Vec<str>, events: Vec<str>, other: Vec<str>) -> str {
     if !req.url.starts_with("${API}/") { return "it goes to another address" }
     let body = match req.body { .Json { data } => data.clone(), .Empty => "{}", _ => "" }
     let doc = std.json.Value.parse(body) ?? return "its content is unreadable"
     if req.method is .Post && req.url == "${API}/calendars" { return if TEST_NAMES.to_vec().any({ n => body == new_calendar(n) }) { "" } else { "it makes a calendar that is not for tests" } }
+    if req.method is .Post && calendars.any({ c => c.ends_with("@group.calendar.google.com") && req.url == "${API}/calendars/${part(c)}/acl?sendNotifications=false" }) { return if ROLES.to_vec().any({ r => other.any({ p => body == share_body(r, p) }) }) { "" } else { "it shares a calendar with somebody who is not the other test account" } }
     let halves = req.url.replace("${API}/", "").split("?")
     let parts = halves[0].split("/")
     let moves = req.method is .Post && parts.len() == 5 && parts[4] == "move"
@@ -79,6 +80,10 @@ priv fn forbidden(req: http.ClientRequest, calendars: Vec<str>, people: Vec<str>
     ""
 }
 
+priv const ROLES: [str; 3] = ["none", "writerWithoutPrivateAccess", "writer"]
+
+pub fn share_body(role: str, person: str) -> str { "{\"role\":\"${role}\",\"scope\":{\"type\":\"user\",\"value\":\"${person}\"}}" }
+
 priv fn new_calendar(name: str) -> str { "{\"summary\":\"${name}\"}" }
 
 priv fn judged(root: str, req: http.ClientRequest) -> str needs { std.sys.Fs } {
@@ -87,17 +92,18 @@ priv fn judged(root: str, req: http.ClientRequest) -> str needs { std.sys.Fs } {
         let calendars: Vec<str> = []
         let people: Vec<str> = []
         let events: Vec<str> = []
+        let other: Vec<str> = []
         let home = ""
         let calendar = (req.url.replace("${API}/calendars/", "").split("/"))[0].clone()
         for name in ACCOUNTS {
             let .Some(login) = saved_login("${root}/${name}")? else { continue }
             people.push(std.text.lower(login.email))
             let own = own_calendars("${root}/${name}", login)?
-            if own.any({ c => part(c) == calendar }) { home = "${root}/${name}" }
+            if own.any({ c => part(c) == calendar }) { home = "${root}/${name}" } else { other.push(std.text.lower(login.email)) }
             for c in own { calendars.push(c.clone()) }
             for e in notes("${root}/${name}", "events")? { events.push(e.clone()) }
         }
-        let why = forbidden(req, calendars, people, events)
+        let why = forbidden(req, calendars, people, events, other)
         let moves = req.url.contains("/move?destination=")
         if why == "" && req.method is .Post && (moves || req.url.contains("/events?")) {
             let id = match req.body { .Json { data } => text_in(std.json.Value.parse(data) ?? std.json.Value.Null, "id"), _ => "" }

@@ -92,7 +92,7 @@ pub fn visible_in(s: State, first: i64, ahead: bool = false) -> Vec<Event> {
         let .Some(events) = (if ahead { a.soon } else { a.weeks }).get_view(first) else { continue }
         for e in events {
             let c = a.calendars[e.cal]
-            if c.shown && s.allows(e) { out.push(Event { color: .Some(e.color ?? c.color), id: event_key(a, c, e), simple: may_change(a, c, e) && !belongs(s, e), ..e.clone() }) }
+            if c.shown && s.allows(e) { out.push(Event { color: .Some(e.color ?? c.color), id: event_key(a, c, e), simple: may_write_to(c, e) && !belongs(s, e), ..e.clone() }) }
         }
     }
     merge_blocks(mut out)

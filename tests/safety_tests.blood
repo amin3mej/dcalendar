@@ -84,7 +84,7 @@ test "Undo of a delete uses the version from the same answer, and never brings b
     }
 }
 
-test "only events that you made yourself can be deleted on a shared calendar" {
+test "on a shared calendar you can delete events of others too, but not one without a known maker or organizer" {
     provide { std.sys.Host, ui.WindowHost } {
         provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
             let at = r#""start":{"dateTime":"2027-01-05T17:00:00Z"},"end":{"dateTime":"2027-01-05T18:00:00Z"}"#
@@ -95,13 +95,16 @@ test "only events that you made yourself can be deleted on a shared calendar" {
             Fake.add("family", "{\"id\":\"d\",\"summary\":\"Made by me\",\"status\":\"confirmed\",\"eventType\":\"default\",\"organizer\":{\"self\":true},\"creator\":{\"email\":\"me@example.com\"},${at}}")
             let d = start()
             defer d.r.close()
-            for name in ["Made by Sam", "Made by nobody", "No organizer"] {
+            for name in ["Made by nobody", "No organizer"] {
                 d.click("${name}, 18:00–19:00")
                 std.test.assert_eq(name, d.shows("Close") && !d.shows("More"), true)
                 d.type_key(ui.engine.HOST_KEY_ESCAPE)
             }
-            d.click("Made by me, 18:00–19:00")
-            assert d.shows("More")
+            for name in ["Made by Sam", "Made by me"] {
+                d.click("${name}, 18:00–19:00")
+                std.test.assert_eq(name, d.shows("More"), true)
+                d.type_key(ui.engine.HOST_KEY_ESCAPE)
+            }
         } }
     }
 }

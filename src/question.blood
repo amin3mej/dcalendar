@@ -8,7 +8,7 @@ priv const SETTLE_MS: i64 = 1000
 
 pub fn must_ask(mut s: State, c: Change) -> bool {
     if s.edit.question is .Some(_) { s.edit.refuse(); return true }
-    let scope_open = c.event.series != "" && c.scope is .Unasked
+    let scope_open = (c.event.series != "" || (maker_words(s, c) != "" && c.mail is .Unasked)) && c.scope is .Unasked
     let mail_open = has_guests(c) && c.mail is .Unasked
     if !scope_open && !mail_open && c.warn == "" { return false }
     s.edit.clear_line()
@@ -46,6 +46,7 @@ pub fn decide(mut s: State, d: Decision) {
     if d is .Return | .One && s.edit.question is .Some(q) && q.repeats() { return }
     if d is .Return && (!s.edit.armed || s.edit.question is .Some(q) && (q.run.alone > 0 || (has_guests(q) && q.mail is .Unasked))) { return }
     if d is .Following && !(s.edit.question is .Some(q) && can_follow(q)) { return }
+    if d is .Return && s.edit.question is .Some(q) && maker_words(s, q) != "" { return }
     if d is .Which(scope) { s.edit.which = scope; return }
     if d is .One | .All && s.edit.question is .Some(q) && has_guests(q) && q.mail is .Unasked { return }
     if d is .Cancel {
@@ -93,7 +94,7 @@ pub fn question_words(s: State, c: Change) -> str {
     if c.task is .Over { return "Move ${name} to ${c.place}?" }
     if c.run.alone > 0 { return "Change all dates of ${name}?" }
     let e = c.event
-    if c.act is .Delete { return "Delete ${name}?" }
+    if c.act is .Delete { return "Delete ${name}? ${maker_words(s, c)}".trim() }
     if c.act is .Answer { return "Say ${std.text.lower(answer_name(e.mine ?? Answer.Waiting))} to ${name}?" }
     if c.repeats() && c.event.series != "" { return "Change the repeat of ${name}?" }
     if c.draft is .Some(_) || same_times(old, e) { return "Save your changes to ${name}?" }
@@ -172,14 +173,14 @@ pub fn question_bar(s: State, c: Change, mut v: ui.View<Msg>) {
             if c.warn != "" { go_button(mut v) }
             if c.run.alone == 0 && !mails && !whole && c.warn == "" { v.row("one", ui.Box { w: .Hug, h: fixed(28.0), align: .Center, gap: 8.0, pad: ui.Insets.xy(14.0, 0.0), style: tap }) { mut v =>
                 v.on_click(.Decide(.One))
-                v.text("t", "Only this one", words)
-                symbol(mut v, "i", "return", 14.0, 11.5, TEXT)
+                v.text("t", if c.event.series == "" { "Delete" } else { "Only this one" }, words)
+                if maker_words(s, c) == "" { symbol(mut v, "i", "return", 14.0, 11.5, TEXT) }
             } }
             if follows { v.row("following", ui.Box { w: .Hug, h: fixed(28.0), align: .Center, pad: ui.Insets.xy(14.0, 0.0), style: tap }) { mut v =>
                 v.on_click(.Decide(.Following))
                 v.text("t", "This and all following", words)
             } }
-            if !mails && c.warn == "" { v.row("all", ui.Box { w: .Hug, h: fixed(28.0), align: .Center, pad: ui.Insets.xy(14.0, 0.0), style: tap }) { mut v =>
+            if !mails && c.warn == "" && c.event.series != "" { v.row("all", ui.Box { w: .Hug, h: fixed(28.0), align: .Center, pad: ui.Insets.xy(14.0, 0.0), style: tap }) { mut v =>
                 v.on_click(.Decide(.All))
                 v.text("t", if c.run.alone > 0 || whole { "Change all" } else { "All" }, words)
             } }

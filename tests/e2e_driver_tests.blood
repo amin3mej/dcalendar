@@ -166,7 +166,8 @@ pub fn App.serve(mut a: App) needs { std.sys.Host } {
     let asked = "${header(text, "authorization")} ${text.lines()[0]} if-match:${header(text, "if-match")} ${body}"
     a.asked.push(asked.clone())
     let ask = text.lines()[0]
-    a.must(!ask.contains("/acl") && (ask.starts_with("GET ") || ask.contains("/oauth2.googleapis.com/token ") || (ask.contains("/calendar/v3/calendars/") && ask.contains("/events")) || (a.world is .Some(_) && ask.starts_with("POST /www.googleapis.com/calendar/v3/calendars HTTP"))), "the app changes only events, never a calendar: ${ask}")
+    let shares = a.world is .Some(_) && ask.starts_with("POST /www.googleapis.com/calendar/v3/calendars/made") && ask.contains("/acl?sendNotifications=false ")
+    a.must(shares || !ask.contains("/acl") && (ask.starts_with("GET ") || ask.contains("/oauth2.googleapis.com/token ") || (ask.contains("/calendar/v3/calendars/") && ask.contains("/events")) || (a.world is .Some(_) && ask.starts_with("POST /www.googleapis.com/calendar/v3/calendars HTTP"))), "the app changes only events, never a calendar: ${ask}")
     if a.hold == "" || !matches(asked, a.hold) { a.reply(move fd, asked); return }
     a.hold = ""
     if std.mem.replace(mut a.held, .Some((move fd, asked))) is .Some((old, _)) { std.sys.Net.close_quiet(move old) }

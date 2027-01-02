@@ -4,7 +4,7 @@ namespace dcalendar
 
 priv struct Row { calendar: str, id: str, version: u64, doc: std.json.Value, left: bool = false }
 
-priv struct World { calendars: str, rows: Vec<Row>, troubles: Vec<Trouble>, log: Vec<str>, versions: u64, scope: str, links: str = "success", touches: bool = false, mute: bool = false, made: u64 = 0, late: Vec<http.ClientRequest> = [], reminded: Vec<(str, std.json.Value)> = [] }
+priv struct World { calendars: str, rows: Vec<Row>, troubles: Vec<Trouble>, log: Vec<str>, versions: u64, scope: str, links: str = "success", touches: bool = false, mute: bool = false, made: u64 = 0, shared: str = "", late: Vec<http.ClientRequest> = [], reminded: Vec<(str, std.json.Value)> = [] }
 
 priv shareable service Fake {
     fn add(calendar: str, doc: str)
@@ -106,10 +106,11 @@ pub fn World.answer(mut w: World, req: http.ClientRequest) -> (u16, str) {
         return (200, whole)
     }
     if parts.len() == 5 { return if req.method is .Get && w.calendars.contains("\"id\":\"${calendar}\"") { (200, "{\"id\":\"${calendar}\"}") } else { (404, "{}") } }
+    if req.method is .Post && path.ends_with("/acl") { w.shared = field_of(doc, "role"); return (200, body) }
     if req.method is .Get && id == "" {
         let key = (std.url.query_param(address.query ?? "", "privateExtendedProperty") ?? "").replace("dcalendarBlockFor=", "")
         let items = w.listed(calendar).filter({ r => field_of(r.doc, "status") != "cancelled" }).filter({ r => key == "" || field_of(object_of(object_of(r.doc, "extendedProperties"), "private"), "dcalendarBlockFor") == key }).map({ r => r.text() })
-        return (200, "{\"items\":[${std.text.join(items, ",")}]}")
+        return (200, "{\"accessRole\":\"${w.shared}\",\"items\":[${std.text.join(items, ",")}]}")
     }
     if req.method is .Post && req.url.contains("/move?") {
         let to = std.url.query_param(address.query ?? "", "destination") ?? ""
@@ -149,6 +150,9 @@ pub fn World.answer(mut w: World, req: http.ClientRequest) -> (u16, str) {
         }
     }
     let .Some(i) = w.rows.find_index({ r => r.calendar == calendar && r.id == id }) else { return (404, "{}") }
+    if w.shared == "writerWithoutPrivateAccess" && field_of(w.rows[i].doc, "visibility") == "private" {
+        return if req.method is .Get { (200, Row { doc: without(w.rows[i].doc, ["summary", "creator", "organizer", "eventType", "reminders"]), ..w.rows[i].clone() }.text()) } else { (403, "{}") }
+    }
     if req.method is .Get { return (200, if req.url.contains("timeZone=Asia") { in_tokyo(w.rows[i]).text() } else { w.rows[i].text() }) }
     let gone = field_of(w.rows[i].doc, "status") == "cancelled"
     if req.method is .Delete && gone { return (410, "{}") }
