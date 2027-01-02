@@ -174,10 +174,9 @@ priv fn press(host: u64, x: i64, y: i64) needs { ui.WindowHost } { for kind in [
 
 pub fn from_outside(mut r: ui.app.Runner<ui.app.Main, Msg>, mut o: Outside, closed: bool) needs { ui.WindowHost, std.sys.Fs, std.sys.Clock, Look, Native } {
     Look.fake_menu()
-    for _ in 0..5 {
-        std.time.sleep(std.time.millis(10))
-        if !(o.step is .Idle) || (std.sys.Fs.read_text("order") ?? "") != "" { break }
-    }
+    let start = std.sys.Clock.now()
+    std.time.sleep(std.time.millis(10))
+    while o.step is .Idle && (std.sys.Fs.read_text("order") ?? "") == "" && std.sys.Clock.now() - start < 40_000_000 { std.time.sleep(std.time.millis(10)) }
     r.wake_now()
     let host = r.window_handle(ui.app.MAIN)
     let .Some(ix) = r.find_slot(ui.app.MAIN) else { return }
