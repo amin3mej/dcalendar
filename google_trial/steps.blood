@@ -19,7 +19,14 @@ pub fn tell(name: str, ok: bool) -> bool needs { std.sys.Stdio } {
 priv fn plain_call(method: http.Method, path: str, token: str, body: str) -> http.ClientResponse needs { http.Client } fails { Problem } {
     let request = http.ClientRequest.new(method, "${API}${path}").with_timeout(WRITE_TIMEOUT).with_bearer(token) catch { _ => fail .SignedOut }
     if body != "" { request = request.with_json_body(body) }
-    answer(try http.Client.execute(request))?
+    let got = try http.Client.execute(request)
+    if got is .Err(.Request { kind: .InvalidUrl { detail }, .. }) { fail .Google { why: detail.clone() } }
+    if got is .Ok(r) && r.status is 400 | 403 | 429 {
+        let said = std.json.decode_bytes<Trouble403>(r.bytes()) ?? Trouble403 {}
+        let reason = if said.error.errors.len() > 0 { said.error.errors[0].reason.clone() } else { "" }
+        if reason != "" && reason.len() < 50 && std.bytes.of_str(reason).all({ b => (b >= 65 && b <= 90) || (b >= 97 && b <= 122) }) { fail .Google { why: "Google had a problem (${r.status}, ${reason})." } }
+    }
+    answer(move got)?
 }
 
 priv fn page_text(path: str, token: str) -> str needs { http.Client } fails { Problem } {
@@ -317,7 +324,19 @@ priv fn clean_all(accounts: Vec<TestAccount>) -> bool needs { http.Client, std.s
     good
 }
 
-priv fn trial_run(root: str, client: Client) -> u8 needs { http.Client, std.sys.Random, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+priv const LEFT_OUT: [str; 4] = [
+    "the guest answers an invitation"
+    "the guest answers one date or all dates of a repeated event"
+    "the app sends, changes and deletes events with a guest, with Undo"
+    "the app blocks time for an invitation"
+]
+
+priv fn say_left_out() needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("Left out, because they make Google send an email:")
+    for name in LEFT_OUT { std.sys.Stdio.eprintln("- ${name}") }
+}
+
+priv fn trial_run(root: str, client: Client, emails: bool) -> u8 needs { http.Client, std.sys.Random, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
     let accounts: Vec<TestAccount> = []
     for name in ACCOUNTS {
         let guest = name == ACCOUNTS[1]
@@ -339,18 +358,23 @@ priv fn trial_run(root: str, client: Client) -> u8 needs { http.Client, std.sys.
         alone = series_steps(client, main, calendars[0], seed)? && alone
         alone = series_reminder_steps(client, main, calendars[0], seed)? && alone
         alone = following_steps(client, main, calendars[0], seed)? && alone
-        alone = own_date_steps(client, main, if accounts.len() > 1 { .Some(accounts[1].clone()) } else { .None }, calendars[0], seed)? && alone
+        alone = own_date_steps(client, main, if emails { accounts.get_cloned(1) } else { .None }, calendars[0], seed)? && alone
         alone = unknown_steps(client, main, calendars[0], seed)? && alone
         alone = meet_steps(client, main, calendars[0], seed)? && alone
         alone = repeat_steps(client, main, calendars[0], seed)? && alone
         alone = (calendars.len() < 2 || block_steps(client, main, calendars[0], calendars[1], seed)? && same_again_steps(main, calendars[0], calendars[1], seed)? && search_steps(main, calendars[1], seed)?) && alone
-        (accounts.len() < 2 || (answer_steps(client, main, accounts[1], seed)? && send_steps(client, main, accounts[1], seed)? && lone_steps(client, main, accounts[1], calendars[0], seed)? && shared_steps(client, main, accounts[1], calendars[0], seed)? && move_over_steps(client, main, accounts[1], calendars[0], seed)?)) && alone
+        alone = (accounts.len() < 2 || !emails || (answer_steps(client, main, accounts[1], seed)? && send_steps(client, main, accounts[1], seed)? && lone_steps(client, main, accounts[1], calendars[0], seed)?)) && alone
+        (accounts.len() < 2 || (shared_steps(client, main, accounts[1], calendars[0], seed)? && move_over_steps(client, main, accounts[1], calendars[0], seed)?)) && alone
     } catch {
         std.sys.IoError { .. } | std.Malformed { .. } | std.os.Errno { .. } => tell("read or write the notes of the test", false)
         p => tell("the step after the last one. ${why(p)}", false)
     }
     let tidy = tell("remove what this run made", clean_all(accounts) catch { std.sys.IoError { .. } | std.Malformed { .. } => false })
-    if good && tidy { std.sys.Stdio.eprintln("Passed."); return 0 }
+    if good && tidy {
+        std.sys.Stdio.eprintln(if emails { "Passed." } else { "Passed, without the steps with emails." })
+        if !emails { say_left_out() }
+        return 0
+    }
     let reached = try plain_call(.Get, "/users/me/calendarList/primary", main.token.value, "")
     if reached is .Err(p) { std.sys.Stdio.eprintln("Could not run to the end: ${why(p)}"); return 3 }
     std.sys.Stdio.eprintln("Failed.")
@@ -359,10 +383,13 @@ priv fn trial_run(root: str, client: Client) -> u8 needs { http.Client, std.sys.
 
 pub fn trial_account(args: Vec<str>) -> str { if args.contains("guest") { ACCOUNTS[1].clone() } else { ACCOUNTS[0].clone() } }
 
+pub fn with_emails(args: Vec<str>) -> bool { args == ["with-emails"] }
+
 pub fn trial(root: str, client_file: str, args: Vec<str>) -> u8 needs { ui.desktop.Host, http.Client, std.sys.Net, std.sys.Random, std.sys.Clock, std.sys.Fs, std.sys.Stdio, Safe } {
     let signs = args == ["sign-in", "--the-owner-said-yes"] || args == ["sign-in", "guest", "--the-owner-said-yes"]
-    if !signs && args.len() > 0 {
-        std.sys.Stdio.eprintln("scripts/try-google runs every step with the saved test login. For a new login of a test account, which opens the browser, ask the owner, then run: scripts/try-google sign-in --the-owner-said-yes, or for the guest: scripts/try-google sign-in guest --the-owner-said-yes")
+    if args == ["left-out"] { say_left_out(); return 0 }
+    if !signs && !with_emails(args) && args.len() > 0 {
+        std.sys.Stdio.eprintln("scripts/try-google runs the steps that send no email, with the saved test login. Before a release, scripts/try-google with-emails runs every step. For a new login of a test account, which opens the browser, ask the owner, then run: scripts/try-google sign-in --the-owner-said-yes, or for the guest: scripts/try-google sign-in guest --the-owner-said-yes")
         return 2
     }
     let own: Result<Option<Client>, Problem> = try client_in(client_file)
@@ -373,6 +400,6 @@ pub fn trial(root: str, client_file: str, args: Vec<str>) -> u8 needs { ui.deskt
         if signs { return trial_sign_in(folder, client) }
         let free = try std.sys.Fs.with_lock("${root}/lock", .ExclusiveNonBlocking) { () }
         if free.is_err() { std.sys.Stdio.eprintln("Another run is busy. Waiting for it.") }
-        std.sys.Fs.with_lock("${root}/lock", .Exclusive) { trial_run(root, client) }?
+        std.sys.Fs.with_lock("${root}/lock", .Exclusive) { trial_run(root, client, with_emails(args)) }?
     } catch { std.sys.IoError { .. } => { std.sys.Stdio.eprintln("Could not run: the folder of the test cannot be used."); 3 } }
 }

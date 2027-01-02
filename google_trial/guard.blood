@@ -86,7 +86,9 @@ pub fn share_body(role: str, person: str) -> str { "{\"role\":\"${role}\",\"scop
 
 priv fn new_calendar(name: str) -> str { "{\"summary\":\"${name}\"}" }
 
-priv fn judged(root: str, req: http.ClientRequest) -> str needs { std.sys.Fs } {
+priv fn can_mail(req: http.ClientRequest) -> bool { req.url.contains("sendUpdates=") && !req.url.ends_with(SILENT) || req.body is .Json { data } && data.contains("\"attendees\"") }
+
+priv fn judged(root: str, emails: bool, req: http.ClientRequest) -> str needs { std.sys.Fs } {
     if req.method is .Post && req.url == TOKEN_URL || req.method is .Get && (req.url.starts_with("${API}/") || req.url.starts_with("${PEOPLE}/")) { return "" }
     try {
         let calendars: Vec<str> = []
@@ -103,7 +105,8 @@ priv fn judged(root: str, req: http.ClientRequest) -> str needs { std.sys.Fs } {
             for c in own { calendars.push(c.clone()) }
             for e in notes("${root}/${name}", "events")? { events.push(e.clone()) }
         }
-        let why = forbidden(req, calendars, people, events, other)
+        let found = forbidden(req, calendars, people, events, other)
+        let why = if found == "" && !emails && can_mail(req) { "it can make Google send an email" } else { found }
         let moves = req.url.contains("/move?destination=")
         if why == "" && req.method is .Post && (moves || req.url.contains("/events?")) {
             let id = match req.body { .Json { data } => text_in(std.json.Value.parse(data) ?? std.json.Value.Null, "id"), _ => "" }
@@ -118,18 +121,27 @@ priv fn judged(root: str, req: http.ClientRequest) -> str needs { std.sys.Fs } {
     } catch { std.sys.IoError { .. } | std.Malformed { .. } => "the notes of the test cannot be read or written" }
 }
 
-pub layer Guarded(root: str): http.Client needs { http.Client, std.sys.Fs, std.sys.Stdio } {
+pub const LIMIT: str = "Google's limit is reached (quotaExceeded). Do not run it again right away."
+
+pub layer Guarded(root: str, emails: bool): http.Client needs { http.Client, std.sys.Fs, std.sys.Stdio } {
+    let over: std.sync.Shared<std.sync.Mutex<bool>> = std.sync.Shared.new(std.sync.Mutex.new(false))
     fn open(req: http.ClientRequest) -> http.OpenedResponse fails { http.ClientError } {
-        let why = judged(root, req)
+        if !(req.method is .Delete) && std.sync.Shared.with_mutex<bool, bool>(over, |mut o: bool| -> bool { o }) { fail .Request { method: req.method, url: "", kind: .InvalidUrl { detail: LIMIT.clone() } } }
+        let why = judged(root, emails, req)
         if why != "" {
             std.sys.Stdio.eprintln("The guard stopped a request: ${why}.")
             fail .Request { method: req.method, url: "", kind: .InvalidUrl { detail: why } }
         }
         http.Client.open(req)?
     }
+    fn read_body(mut handle: http.BodyHandle, max_bytes: u64) -> http.ClientBodyChunk fails { http.ClientError } {
+        let chunk = http.Client.read_body(mut handle, max_bytes)?
+        if std.text.from_utf8_lossy(chunk.data).contains("\"quotaExceeded\"") && !std.sync.Shared.with_mutex<bool, bool>(over, |mut o: bool| -> bool { std.mem.replace(mut o, true) }) { std.sys.Stdio.eprintln("The run stops. ${LIMIT}") }
+        chunk
+    }
     fn execute_all(reqs: [http.ClientRequest], max_in_flight: u64) -> Vec<Result<http.ClientResponse, http.ClientError>> {
         for req in reqs {
-            let why = if req.method is .Get { judged(root, req) } else { "only reading can happen together" }
+            let why = if req.method is .Get { judged(root, emails, req) } else { "only reading can happen together" }
             if why == "" { continue }
             std.sys.Stdio.eprintln("The guard stopped a request: ${why}.")
             let none: Vec<Result<http.ClientResponse, http.ClientError>> = []

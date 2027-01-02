@@ -9,7 +9,7 @@ The Mac week view works, light or dark as the Mac is or as the owner chooses, wi
 
 ### Google allows it, the app not yet
 The rule is: whatever Google allows an account to do with an event, the app lets its owner do. Small (S), medium (M) and large (L) say how much work is left.
-- Birthdays and events from Gmail, where Google allows only some changes: M
+- Another day for a birthday that was made by hand, for all its dates: part of "a yearly event to another day" below
 - Invitations: your own reminder, busy or free, delete with Undo, inviting others, and a change that only your calendar gets: M
 - The color of an event, in the form and in the right-click menu: S
 - "Move to" for events that somebody else made: S, not tried at the real Google yet
@@ -63,7 +63,8 @@ The rule is: whatever Google allows an account to do with an event, the app lets
 
 ### Changes and Undo
 - Undo is for the last change only, for 10 seconds.
-- An event can change when it is in a calendar where you may change events and is not an invitation, a birthday or an event from Gmail. Everything else is read-only for now.
+- An event can change when it is in a calendar where you may change events and is not an invitation. Everything else is read-only for now.
+- Birthdays from Google Contacts and events from Gmail are only tried on the fake Google, because nobody can make them for a test. What they allow is from the documentation of Google.
 - Focus time and out of office are only tried on the fake Google, because the test accounts cannot have them. When Google does not allow a change there, the line says so. One that lets Google decline meetings stays closed, because nobody knows if a change makes Google decline again.
 - An event with details that the app does not know cannot move to another calendar yet, and "this and all following" is not possible for it, because a new copy would lose these details.
 - The line that says why an event cannot change does not name your second account when that one can change it. For an old event without a known organizer it speaks of a calendar that is not there.
@@ -170,7 +171,7 @@ The rule is: whatever Google allows an account to do with an event, the app lets
 
 ### Checks and tests
 - On GitHub, a pull request that changes only documents skips the `app` check, and such a push to `main` starts no check.
-- `scripts/try-google` ends with 0 when every step worked, 1 when one failed, and 3 when it could not run: no connection, Google is down, or the test login ended. Only 1 is a mistake in the app.
+- `scripts/try-google` ends with 0 when every step worked, 1 when one failed, and 3 when it could not run: no connection, Google is down, the test login ended, or Google's limit is reached ("quotaExceeded"). At that limit it stops at once. Google does not say how many invitations a test account may send, or when it may send again: its help says a few hours in one place and possibly a month in another. Only 1 is a mistake in the app.
 - The logins of the two test accounts are in files that any program of the same Mac user can read. Google ends them after six months without a run. Then they need a new sign-in.
 - The sign-in for a test account refuses every account with events in the last or next year. It cannot know an unused account of the owner, so its page shows the address.
 - When the answer to making a test calendar gets lost, an empty calendar "Dcalendar test" stays in the test account, and the next run makes another one.

@@ -303,6 +303,7 @@ pub fn edit_step(mut s: State, move step: EditStep, move before: Option<Details>
 }
 
 pub fn Draft.changed(move d: Draft, step: EditStep) -> Draft {
+    if !(limit(d) is .Free) && !(step is .Remind(_) | .Drop(_) | .Title(_) | .Free(_)) { return d }
     match step {
         .Title(title) => Draft { title: title.clone(), why: "", ..d }
         .Remind(alerts) => Draft { alerts: alerts.clone(), drop: .None, ..d }
@@ -361,7 +362,7 @@ priv fn input(key: str, label: str, value: str, w: ui.Sizing, mut v: ui.View<Msg
 }
 
 priv fn Draft.bad_time(d: Draft) -> str {
-    if d.whole { "" } else if minute_from(d.from) is .None || minute_from(d.to) is .None { "Write the time like ${clock(990, d.half)}." } else if d.end < d.start || (d.end == d.start && !(d.copy is .Some(e) && e.start == e.end)) { "The event has to end after it starts." } else { "" }
+    if d.whole || !(limit(d) is .Free) { "" } else if minute_from(d.from) is .None || minute_from(d.to) is .None { "Write the time like ${clock(990, d.half)}." } else if d.end < d.start || (d.end == d.start && !(d.copy is .Some(e) && e.start == e.end)) { "The event has to end after it starts." } else { "" }
 }
 
 priv fn option_row(ix: u64, name: str, color: Option<u32>, chosen: bool, move msg: Msg, mut v: ui.View<Msg>, note: str = "") {
@@ -391,6 +392,8 @@ pub fn calendar_rows(s: State, all: Vec<(str, Calendar)>, chosen: (str, str), pi
     }
 }
 
+pub fn limit(d: Draft) -> Limit { if d.old is .Some(c) { c.event.limit } else { .Free } }
+
 pub fn form_head(s: State, mut v: ui.View<Msg>) {
     let .Some(d) = s.edit.draft else { return }
     let words = v.style(font(13.5, ui.FACE_MEDIUM, TEXT))
@@ -410,6 +413,7 @@ pub fn form_head(s: State, mut v: ui.View<Msg>) {
     if d.drop is .Calendars { calendar_rows(s, all, (d.email.clone(), d.calendar.clone()), { email, calendar => step(.Pick { email: email.clone(), calendar: calendar.clone() }) }, mut v) }
     v.spacer("g1", fixed(1.0), fixed(9.0))
     let big = v.style(ui.Style { radius: 9.0, bg: .Some(rgb(GRID)), border_w: 2.0, border: .Some(rgb(LINK)), color: .Some(rgb(TEXT)), pad: ui.Insets.xy(8.0, 0.0) })
+    if limit(d) is .Mail { v.text("title", fitted(d.title, 19.0, ui.FACE_SEMIBOLD, FORM_W - 2.0 * 18.0, mut v), v.style(font(19.0, ui.FACE_SEMIBOLD, TEXT))); return }
     v.field("title", "Title", d.title, ui.FieldSpec { h: fixed(39.0), font: .Some(ui.Font.sized(19.0, ui.FACE_SEMIBOLD)), style: big }, { move t => step(.Title(t)) })
 }
 
@@ -419,6 +423,12 @@ pub fn form(s: State, mut v: ui.View<Msg>) {
     let quiet = v.style(font(13.0, ui.FACE_REGULAR, TEXT_2))
     v.key(.Enter, ui.Mods {}, step(.Save))
     v.key(.Enter, ui.Mods { cmd: true }, step(.Save))
+    if d.old is .Some(c) && !(limit(d) is .Free) {
+        small_words(limit_words(c.event), mut v)
+        v.spacer("g", fixed(1.0), fixed(8.0))
+        reminder_row(s, d, mut v)
+        return
+    }
     let date = std.time.civil_from_days(d.day)
     v.row("when", ui.Box { h: fixed(26.0), align: .Center }) { mut v =>
         if !d.half {
@@ -523,10 +533,10 @@ pub fn form_end(s: State, mut v: ui.View<Msg>) {
             return
         }
         if d.theirs is .Some(_) { pill_button("Use that one", step(.Theirs), mut v) } else {
-            v.row("options", ui.Box { w: .Hug, h: .Fill, align: .Center }) { mut v =>
+            if limit(d) is .Free { v.row("options", ui.Box { w: .Hug, h: .Fill, align: .Center }) { mut v =>
                 v.on_click(step(.More))
                 v.text("t", if d.more { "Fewer options" } else { "More options" }, blue)
-            }
+            } }
         }
         v.space()
         let back = v.style(ui.Style { corners: .Capsule, bg: .Some(rgb(ACTION)), opacity: if bad == "" { 1.0 } else { 0.5 } })
