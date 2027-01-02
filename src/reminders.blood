@@ -145,7 +145,7 @@ pub fn pause_s(a: Account) -> i64 {
     match a.problem {
         .None => 900
         .Google { .. } => std.num.min(60 << std.num.clamp(a.failures - 1, 0, 4), 900)
-        .SignedOut | .Offline => 60
+        .SignedOut | .Offline | .NoClient { .. } => 60
     }
 }
 

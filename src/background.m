@@ -1,6 +1,7 @@
 #import <AppKit/AppKit.h>
 #import <ServiceManagement/ServiceManagement.h>
 #import <UserNotifications/UserNotifications.h>
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
 extern uint64_t blood_ui_post_event(uint64_t host, uint64_t kind, uint64_t mods, int64_t a, int64_t b);
 
@@ -254,4 +255,45 @@ void dcalendar_mac_stay_awake(int32_t on) {
     DcalendarMac *me = mac();
     if (on && !me.activity) me.activity = [NSProcessInfo.processInfo beginActivityWithOptions:NSActivityUserInitiatedAllowingIdleSystemSleep reason:@"Reminders and the next event"];
     if (!on && me.activity) { [NSProcessInfo.processInfo endActivity:me.activity]; me.activity = nil; }
+}
+
+static BOOL is_json(NSURL *file) { return file.isFileURL && [file.pathExtension.lowercaseString isEqualToString:@"json"]; }
+
+static void tell_file(NSURL *file) { [mac() tell:[@"file " stringByAppendingString:file.path]]; }
+
+@interface DcalendarDrop : NSView
+@end
+
+@implementation DcalendarDrop
+- (NSView *)hitTest:(NSPoint)point { return nil; }
+- (NSURL *)fileIn:(id<NSDraggingInfo>)drag {
+    NSArray<NSURL *> *files = [drag.draggingPasteboard readObjectsForClasses:@[NSURL.class] options:@{NSPasteboardURLReadingFileURLsOnlyKey: @YES}];
+    return files.count == 1 && is_json(files[0]) ? files[0] : nil;
+}
+- (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)drag { return [self fileIn:drag] ? NSDragOperationCopy : NSDragOperationNone; }
+- (BOOL)performDragOperation:(id<NSDraggingInfo>)drag {
+    NSURL *file = [self fileIn:drag];
+    if (file) tell_file(file);
+    return file != nil;
+}
+@end
+
+void dcalendar_mac_take_files(int32_t on) {
+    static DcalendarDrop *drop;
+    if (!on) { [drop removeFromSuperview]; drop = nil; return; }
+    NSView *all = main_window().contentView;
+    if (!all || drop.superview == all) return;
+    drop = [[DcalendarDrop alloc] initWithFrame:all.bounds];
+    drop.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    [drop registerForDraggedTypes:@[NSPasteboardTypeFileURL]];
+    [all addSubview:drop];
+}
+
+void dcalendar_mac_choose_file(void) {
+    NSWindow *window = main_window();
+    if (!window || window.attachedSheet) return;
+    NSOpenPanel *panel = [NSOpenPanel openPanel];
+    panel.allowedContentTypes = @[UTTypeJSON];
+    panel.message = @"Choose the google-client.json from your own Google project.";
+    [panel beginSheetModalForWindow:window completionHandler:^(NSModalResponse answer) { if (answer == NSModalResponseOK && panel.URL) tell_file(panel.URL); }];
 }

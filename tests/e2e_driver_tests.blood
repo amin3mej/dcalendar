@@ -5,8 +5,7 @@ pub const QUIET_NS: u64 = 400_000_000
 
 pub const WORK: str = r##"{"items":[{"id":"work","summary":"Work","backgroundColor":"#9fe1e7","selected":true},{"id":"home","summary":"Home","selected":true},{"id":"old","summary":"Old","hidden":true}]}"##
 
-pub const SCOPE_CALENDARS: str = "https://www.googleapis.com/auth/calendar.calendarlist.readonly"
-pub const ALL_SCOPES: str = "${SCOPE_CALENDAR} ${SCOPE_CONTACTS} ${SCOPE_OTHERS} ${SCOPE_DIRECTORY}"
+pub const ALL_SCOPES: str = "${SCOPE_CALENDARS} ${SCOPE_EVENTS} ${SCOPE_CONTACTS} ${SCOPE_OTHERS} ${SCOPE_DIRECTORY}"
 
 pub struct Route { ask: str, status: u16, body: str }
 
@@ -22,7 +21,7 @@ pub fn App.new(now: str) -> App needs { std.sys.Host } fails { std.sys.IoError }
     let folder = std.r#test.TempDir.with_prefix("dcalendar")?.keep()
     let a = App { folder }
     a.write("now", now)
-    a.write("google-client.json", r#"{"installed":{"client_id":"this-app","client_secret":"hush"}}"#)
+    a.write("google-client.json", r#"{"installed":{"client_id":"this-app.apps.googleusercontent.com","client_secret":"hush"}}"#)
     a.write("localtime", "Europe/Amsterdam")
     a.write("background.json", "{\"asked\":true}")
     a.google_up()

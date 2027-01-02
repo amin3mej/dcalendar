@@ -281,6 +281,7 @@ Picture: `closed-window`.
 Pictures: `start-dark`, `start-light`, `start-waiting-dark`, `start-failed-dark`, `empty-week-dark`, `empty-hidden-calendars-dark`, `empty-offline-dark`, `empty-not-loaded-dark`, `empty-signed-out-dark`.
 
 - **First start,** only when there is no account: a card 400 wide, radius 16, `POPOVER`, title 20, text 14, button 32 high in the blue of the main buttons (`ACTION`, text `ON_ACTION`). Next to the button only the copy icon, the same as next to "Add calendar account" in Settings: it copies the sign-in link and then shows a check mark. After Cancel it says "Sign-in stopped", and offers "Sign in without names" as a link 12 below the button.
+- **No Google client:** only in an app without the client of the releases, or with a damaged `google-client.json`. The card of the first start says "Dcalendar needs your Google file", with Choose file… and no copy icon. The file can also be dropped anywhere on the window. A right file continues the sign-in by itself, and a wrong one changes only the text. With accounts, the line at the bottom says the same. Picture: `.build/dcalendar --sample start-no-file`.
 - **Empty week:** one line of 13 in the all-day row, only when everything is loaded. "Next: …" uses weeks that are already loaded. The date is written as in the details: "Tuesday, February 9". Hidden calendars use the same place, with Show all.
 - **Old events:** the line says from when they are, with the time of the last good load: "from 09:12", "from yesterday, 09:12" or "from Monday, January 4, 09:12".
 
