@@ -268,8 +268,8 @@ priv fn save_test_login(folder: str, client: Client, code: str, attempt: Attempt
     "Done. The login of the ${role}${names}\n\nThe saved account: ${login.email}"
 }
 
-priv fn trial_sign_in(folder: str, client: Client, visit: (str) -> ()) -> u8 needs { http.Client, std.sys.Net, std.sys.Random, std.sys.Clock, std.sys.Fs, std.sys.Stdio, Safe } {
-    let words = try { allowed(client, scopes_asked(true), visit, { => false }, { code, attempt => save_test_login(folder, client, code, attempt) }, HOUR_NS)?.2 } catch { p => "Nothing was saved. ${why(p)}" }
+priv fn trial_sign_in(folder: str, client: Client) -> u8 needs { ui.desktop.Host, http.Client, std.sys.Net, std.sys.Random, std.sys.Clock, std.sys.Fs, std.sys.Stdio, Safe } {
+    let words = try { allowed(client, scopes_asked(true), { url => if (try ui.desktop.open_url(url)) is .Err(_) { std.sys.Stdio.eprintln("The browser did not open.") } }, { => false }, { code, attempt => save_test_login(folder, client, code, attempt) }, HOUR_NS)?.2 } catch { p => "Nothing was saved. ${why(p)}" }
     std.sys.Stdio.eprintln(words.split("\n")[0])
     if words.starts_with("Done.") { 0 } else { 1 }
 }
@@ -355,7 +355,7 @@ priv fn trial_run(root: str, client: Client) -> u8 needs { http.Client, std.sys.
 
 pub fn trial_account(args: Vec<str>) -> str { if args.contains("guest") { ACCOUNTS[1].clone() } else { ACCOUNTS[0].clone() } }
 
-pub fn trial(root: str, client_file: str, args: Vec<str>, visit: (str) -> ()) -> u8 needs { http.Client, std.sys.Net, std.sys.Random, std.sys.Clock, std.sys.Fs, std.sys.Stdio, Safe } {
+pub fn trial(root: str, client_file: str, args: Vec<str>) -> u8 needs { ui.desktop.Host, http.Client, std.sys.Net, std.sys.Random, std.sys.Clock, std.sys.Fs, std.sys.Stdio, Safe } {
     let signs = args == ["sign-in", "--the-owner-said-yes"] || args == ["sign-in", "guest", "--the-owner-said-yes"]
     if !signs && args.len() > 0 {
         std.sys.Stdio.eprintln("scripts/try-google runs every step with the saved test login. For a new login of a test account, which opens the browser, ask the owner, then run: scripts/try-google sign-in --the-owner-said-yes, or for the guest: scripts/try-google sign-in guest --the-owner-said-yes")
@@ -365,7 +365,7 @@ pub fn trial(root: str, client_file: str, args: Vec<str>, visit: (str) -> ()) ->
     let folder = "${root}/${trial_account(args)}"
     try {
         for place in [root.clone(), folder.clone()] { if !std.sys.Fs.exists(place)? { std.sys.Fs.create_dir_mode(place, 448)? } }
-        if signs { return trial_sign_in(folder, client, visit) }
+        if signs { return trial_sign_in(folder, client) }
         let free = try std.sys.Fs.with_lock("${root}/lock", .ExclusiveNonBlocking) { () }
         if free.is_err() { std.sys.Stdio.eprintln("Another run is busy. Waiting for it.") }
         std.sys.Fs.with_lock("${root}/lock", .Exclusive) { trial_run(root, client) }?

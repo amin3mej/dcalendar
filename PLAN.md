@@ -35,7 +35,6 @@ The Mac week view works, light or dark as the Mac is or as the owner chooses, wi
 - Quitting with a half-typed event loses its text.
 - Notes with formatting can only be changed in Google Calendar. The field for notes shows six lines. Longer notes scroll with the cursor, not with the wheel, because Blood cannot do that yet.
 - An event moves only to another calendar of the same account, from the right-click menu, not in the form. Events with guests, repeated events, and events with blocked time stay. Google does not document that it checks the version for a move, but it does, and `scripts/try-google` tests it.
-- The list of "Move to" does not scroll. From about 16 calendars of one account in the smallest window, the last ones are only reached with the keys.
 - The form changes the reminders that show a message on the Mac. An own reminder by email always stays, and can only be removed in Google Calendar. Choosing an own reminder ends the usual ones of the calendar, also one by email.
 - "No reminder" on whole days comes back as the usual reminder when the event gets a time again in a later edit. Google's answer does not show the difference. The form shows what will be saved.
 - A copy of whole days gets the usual reminder of its calendar, because Google does not say if the original had one.
@@ -70,7 +69,7 @@ The Mac week view works, light or dark as the Mac is or as the owner chooses, wi
 - An account that refused the contacts keeps a quiet "Sign in again to see names of guests" in Settings.
 - Search asks Google for the addresses of people whose name matches, if they are five or fewer. With more, it finds them by name only in loaded weeks.
 - Search asks every account for people from the contacts of all accounts, because the owner wants that. So the address of a private contact also goes to Google with the logins of the other accounts.
-- When an admin blocks the contacts, Google refuses the whole sign-in on its own page and tells the app nothing. After Cancel, the line offers a sign-in without names.
+- When an admin blocks the contacts, Google refuses the whole sign-in on its own page and tells the app nothing. After Cancel, the line, or the card of the first start, offers a sign-in without names.
 - Search looks two years back and one year ahead. It asks Google once for each shown calendar after a pause of 0.3 seconds in typing.
 - Google does not document how it matches parts of words. Parts of words are only sure to match in weeks that are already loaded. Try it with a real calendar before changing this.
 - Search shows at most 50 coming and 50 past events.

@@ -27,6 +27,11 @@ pub layer TrialSafe(folder: str): Safe needs { std.sys.Fs } {
     fn set(secret: [u8]) -> i32 { if (try write_private("${folder}/logins", secret)).is_err() { -2 } else { 0 } }
 }
 
+pub layer ReadOnlySafe: Safe needs { Safe } {
+    fn set(_secret: [u8]) -> i32 { -2 }
+    ..
+}
+
 pub fn saved_login(folder: str) -> Option<Login> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
     if !std.sys.Fs.exists("${folder}/logins")? { return .None }
     let text = std.sys.Fs.read_text("${folder}/logins")?
@@ -77,7 +82,7 @@ priv fn forbidden(req: http.ClientRequest, calendars: Vec<str>, people: Vec<str>
 priv fn new_calendar(name: str) -> str { "{\"summary\":\"${name}\"}" }
 
 priv fn judged(root: str, req: http.ClientRequest) -> str needs { std.sys.Fs } {
-    if req.method is .Post && req.url == TOKEN_URL || req.method is .Get && req.url.starts_with("${API}/") { return "" }
+    if req.method is .Post && req.url == TOKEN_URL || req.method is .Get && (req.url.starts_with("${API}/") || req.url.starts_with("${PEOPLE}/")) { return "" }
     try {
         let calendars: Vec<str> = []
         let people: Vec<str> = []

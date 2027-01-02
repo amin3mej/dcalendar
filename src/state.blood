@@ -21,7 +21,7 @@ priv const COPIED_NS: u64 = 2_000_000_000
 
 @derive(Copy, Eq) pub enum Keys { Ready, Reading, Refused, Unreadable, Unsaved }
 
-@derive(Eq) pub enum Update { No, Starting { token: str }, Ready { version: str }, Failed }
+@derive(Eq) pub enum Update { No, Starting { token: str }, Ready { version: str }, Failed { version: str } }
 
 pub struct Account {
     id: u64
@@ -65,7 +65,7 @@ pub struct State {
     event_menu: Option<EventMenu> = .None, copied: Option<Copied> = .None
     update: Update = .No
     chosen: str = ""
-    checking: bool = false, checked_ns: u64 = 0, unreached: bool = false
+    checking: bool = false, checked_ns: u64 = 0, unreached: bool = false, refused: str = "", held: str = ""
     version: str = ""
     news: Vec<Note> = [], updated_from: str = "", whats_new: Option<str> = .None, long_news: bool = false
     back: Background = Background {}
@@ -364,14 +364,19 @@ pub fn notice(s: State) -> Option<(str, str, Msg)> {
     }
     if loading { return .Some(("Loading this ${word}…", "", .Tick)) }
     if s.checking && s.update is .No { return .Some(("Looking for a new version…", "", .Tick)) }
-    if s.checked_ns > 0 && s.update is .No { .Some((if s.unreached { "Dcalendar could not look for a new version. Try again later." } else { "Dcalendar ${s.version} is the newest version." }, "", .Tick)) } else { reminder_line(s) }
+    if s.checked_ns > 0 && s.update is .No { .Some((checked_words(s), "", .Tick)) } else { reminder_line(s) }
+}
+
+pub fn checked_words(s: State) -> str {
+    if s.refused != "" { return "Dcalendar ${s.refused} is there, but it does not work on this Mac. You keep ${s.version}." }
+    if s.unreached { "Dcalendar could not look for a new version. Try again later." } else { "Dcalendar ${s.version} is the newest version." }
 }
 
 priv fn update_notice(s: State) -> Option<(str, str, Msg)> {
     if s.edit.now is .Some(_) || s.edit.last is .Some(_) || s.edit.draft is .Some(_) || s.edit.unsaved.len() > 0 { return .None }
     match s.update {
         .Ready { version } => if s.saving > 0 || s.asks.contains(.SaveKeys) { .None } else { .Some(("Dcalendar ${version} is ready.", "Restart", .Restart)) }
-        .Failed => .Some(("The new version did not start. You still have the old one.", "OK", .KeepOld))
+        .Failed { .. } => .Some(("The new version did not start. You still have the old one.", "OK", .KeepOld))
         .No | .Starting { .. } => .None
     }
 }
@@ -454,7 +459,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         }
         .Join { link } => s.asks.push(.Open { link })
         .Restart => if s.update is .Ready { version } { s.chosen = version.clone(); cmds.quit() }
-        .KeepOld => s.update = .No
+        .KeepOld => { s.update = if s.held == "" { .No } else { .Ready { version: s.held.clone() } }; s.held = "" }
         .Back(back) => background(mut s, move back)
         .WhatsNew => s.whats_new = if s.whats_new is .None { .Some(ALL_NEWS) } else { .None }
         .Details { id, day } => s.details = open_details(before, id, day)

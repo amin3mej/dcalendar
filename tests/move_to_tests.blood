@@ -321,3 +321,45 @@ test "an event with a new call moves, also when Google gave it another version i
         } }
     }
 }
+
+test "a long list of calendars scrolls, and the keys always show the chosen one" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let many = HOMES.split(",{\"id\":\"family\"")[0].clone()
+            for i in 1..=40 { many.push(",{\"id\":\"c${i}\",\"summary\":\"Calendar ${i}\",\"selected\":true,\"accessRole\":\"writer\"}") }
+            Fake.calendars(many)
+            Fake.add(ME, GYM)
+            let d = start()
+            defer d.r.close()
+            d.menu_of("Gym, 18:00–19:00")
+            d.click("Move to")
+            let list = d.all("Move to Calendar 1")[0].clone()
+            assert list.y >= 8.0
+            for _ in 0..40 { d.type_key(ui.engine.HOST_KEY_DOWN) }
+            let last = d.all("Move to Calendar 40")
+            std.test.assert_eq("the last one is in the window", last.len() == 1 && last[0].y >= 8.0 && last[0].y + last[0].h <= 844.0, true)
+            d.type_key(ui.engine.HOST_KEY_ENTER)
+            d.save()
+            assert home_at_google("gym") == "c40 gym confirmed Gym"
+            d.menu_of("Gym, 18:00–19:00")
+            d.click("Move to")
+            d.type_key(ui.engine.HOST_KEY_UP)
+            let end = d.all("Calendar 40, its calendar now")
+            std.test.assert_eq("Up goes to the end", end.len() == 1 && end[0].y + end[0].h <= 844.0, true)
+            for how in ["click", "arrow", "Return", "click again"] {
+                if how != "click again" {
+                    d.type_key(ui.engine.HOST_KEY_ESCAPE)
+                    d.type_key(ui.engine.HOST_KEY_ESCAPE)
+                    d.menu_of("Gym, 18:00–19:00")
+                }
+                if how is "click" | "click again" { d.click("Move to") } else {
+                    for _ in 0..5 { d.type_key(ui.engine.HOST_KEY_DOWN) }
+                    d.type_key(if how == "arrow" { ui.engine.HOST_KEY_RIGHT } else { ui.engine.HOST_KEY_ENTER })
+                }
+                let first = d.all("Move to Me")
+                std.test.assert_eq("opened by ${how}, the first one is in the window", first.len() == 1 && first[0].y >= 8.0 && d.s.event_menu is .Some(m) && m.home == 0, true)
+                d.type_key(ui.engine.HOST_KEY_UP)
+            }
+        } }
+    }
+}

@@ -65,6 +65,11 @@ pub layer FakeBrowser: ui.desktop.Host needs { ui.desktop.Host, std.sys.Fs } {
     ..
 }
 
+pub layer FolderBrowser(folder: str): ui.desktop.Host needs { ui.desktop.Host, std.sys.Fs } {
+    fn open_url(url: str) fails { ui.desktop.Error } { std.sys.Fs.write("${folder}/fake-visited", std.bytes.of_str(url)) catch { std.sys.IoError { .. } => fail .Unsupported } }
+    ..
+}
+
 pub layer FakeCommandKey: CommandKey needs { std.sys.Fs } {
     fn held() -> bool { said("command", "held") }
     fn enter() -> bool { said("return", "held") }
@@ -122,7 +127,7 @@ pub layer FakeUpdates: Updates needs { std.sys.Fs, std.sys.Clock } {
         while said("github", "slow") { std.time.sleep(std.time.millis(5)) }
         if said("github", "down") { .Unreached } else { .Nothing }
     }
-    fn acceptable(version: str) -> bool { (try std.sys.Fs.write("judged", std.bytes.of_str(version))).is_ok() }
+    fn acceptable(version: str, by_hand: bool) -> bool { (try std.sys.Fs.write("judged", std.bytes.of_str(version))).is_ok() && !said("refuses", "always") && (by_hand || !said("refuses", "by itself")) }
     fn confirm(_token: str) { }
     fn replace(version: str) { let _ = (try std.sys.Fs.write("replaced", std.bytes.of_str(version))).is_ok() }
     fn pause_ms() -> i64 { if said("updates", "rare") { 600_000 } else { 20 } }
@@ -203,6 +208,11 @@ pub fn from_outside(mut r: ui.app.Runner<ui.app.Main, Msg>, mut o: Outside, clos
     if order.starts_with("at ") {
         let at = order.split(" ")
         for kind in [3u64, 4u64, 5u64] { let _ = ui.WindowHost.post_event(host, kind, 0, (std.num.parse_i64(at[1]) ?? 0) * 16, (std.num.parse_i64(at[2]) ?? 0) * 16) }
+    }
+    else if order.starts_with("drag ") {
+        let at = order.split(" ").map({ n => (std.num.parse_i64(n) ?? 0) * 16 })
+        let (half_x, half_y) = ((at[1] + at[3]) / 2, (at[2] + at[4]) / 2)
+        for (kind, x, y) in [(3u64, at[1], at[2]), (4u64, at[1], at[2]), (3u64, half_x, half_y), (3u64, at[3], at[4]), (5u64, at[3], at[4])] { let _ = ui.WindowHost.post_event(host, kind, 0, x, y) }
     }
     else if order == "smallest window" { let _ = ui.WindowHost.post_event(host, 2, 0, 1180 * 16, 480 * 16) }
     else if order == "close the window" { let _ = ui.WindowHost.post_event(host, ui.engine.EV_QUIT.to_u64(), 0, 0, 0) }
