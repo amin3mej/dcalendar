@@ -11,6 +11,9 @@ pub layer FakeFs(folder: str): std.sys.Fs needs { std.sys.Fs } {
     fn read_link(path: str) -> str fails { std.sys.IoError } { std.sys.Fs.read_text(in_folder(folder, path)) ?? "" }
     fn write(path: str, bytes: Vec<u8>) fails { std.sys.IoError } { std.sys.Fs.write(in_folder(folder, path), bytes)? }
     fn remove(path: str) fails { std.sys.IoError } { std.sys.Fs.remove(in_folder(folder, path))? }
+    fn make_dir_all(_path: str) fails { std.sys.IoError } { }
+    fn stat(path: str) -> std.sys.Stat fails { std.sys.IoError } { std.sys.Fs.stat(in_folder(folder, path))? }
+    fn rename(from: str, to: str) fails { std.sys.IoError } { std.sys.Fs.rename(in_folder(folder, from), in_folder(folder, to))? }
     ..
 }
 
@@ -112,6 +115,8 @@ pub layer FakeMac: Mac needs { Native, std.sys.Fs } {
     fn to_front() { put_down("front", "yes") }
     fn leaves_full_screen() -> bool { said("full-screen", "yes") }
     fn stay_awake(on: bool) { put_down("awake", if on { "yes" } else { "no" }) }
+    fn choose_file() { put_down("chooser", "open") }
+    fn take_files(on: bool) { if on != said("drop", "yes") { put_down("drop", if on { "yes" } else { "no" }) } }
 }
 
 priv fn put_down(name: str, text: str) needs { std.sys.Fs } { let _ = (try std.sys.Fs.write(name, std.bytes.of_str(text))).is_ok() }

@@ -15,6 +15,7 @@ pub fn empty_scene(name: str) -> Option<State> {
         "start-copied" => { s.accounts.clear(); s.sign_in = .Waiting; s.way = .Link }
         "start-stopped" => { s.accounts.clear(); s.stopped = true }
         "start-failed" => { s.accounts.clear(); s.sign_in = .Failed { why: "Google did not give access." } }
+        "start-no-file" => { s.accounts.clear(); s.sign_in = .NoClient { why: NO_CLIENT } }
         "offline-week" => s.accounts[0].problem = .Offline
         "signed-out-panel" => {
             s.panel = true
