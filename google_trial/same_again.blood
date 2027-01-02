@@ -1,0 +1,53 @@
+namespace dcalendar
+
+priv fn date_times(calendar: str, id: str, token: str) -> Vec<str> needs { http.Client } fails { Problem } {
+    let page = read<EventPage>(answer(try http.Client.execute(get("${API}/calendars/${part(calendar)}/events?iCalUID=${id}@google.com&singleEvents=true&maxResults=2500", token)?))?.bytes())?
+    let out = page.items.filter({ e => e.status != "cancelled" }).map({ e => "${ending_of(e.id)} ${instant_of(e.start) ?? 0} ${instant_of(e.end) ?? 0}" })
+    out.sort()
+    out
+}
+
+priv fn own_change(a: TestAccount, calendar: str, id: str, body: str) -> bool needs { http.Client, std.sys.Clock } fails { Problem } {
+    request(.Patch, Job { act: .Update, login: a.login.clone(), calendar: calendar.clone(), id: id.clone() }, a.token.value, read_item(calendar, id, a.token.value)?.etag, body)? is .Ok { .. }
+}
+
+pub fn same_again_steps(a: TestAccount, here: str, there: str, seed: str) -> bool needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Problem } {
+    let value = a.token.value.clone()
+    let day = now_s() / 86400 + 2
+    let (id, block) = ("${seed}e1", "${seed}e1b")
+    let times = "\"start\":{\"dateTime\":\"${day_text(day)}T18:00:00\",\"timeZone\":\"America/New_York\"},\"end\":{\"dateTime\":\"${day_text(day)}T19:00:00\",\"timeZone\":\"America/New_York\"}"
+    let _ = plain_call(.Post, "/calendars/${part(here)}/events?sendUpdates=none", value, "{\"id\":\"${id}\",\"summary\":\"Gym\",${times},\"recurrence\":[\"RRULE:FREQ=DAILY;COUNT=8\"]}")?
+    let job = Job { act: .Update, login: a.login.clone(), calendar: there.clone(), id: block.clone() }
+    let other = OtherSide { login: a.login.clone(), calendar: here.clone(), event: Event { cal: 0, day: 0, start: 0, end: 0, title: "", id: id.clone() }, token: value.clone() }
+    let ends = date_times(here, id, value)?.map({ d => d.split(" ")[0].clone() })
+    if ends.len() != 8 { return tell("a repeated event for the block has its 8 dates", false) }
+    let good = true
+    for (what, calendar, which, body) in [
+        ("is made", "", "", "")
+        ("after one date moved", here.clone(), "${id}_${ends[1]}", "{\"start\":{\"dateTime\":\"${utc_text(day + 1, 7)}\"},\"end\":{\"dateTime\":\"${utc_text(day + 1, 9)}\"}}")
+        ("after one date was deleted", here.clone(), "${id}_${ends[2]}", r#"{"status":"cancelled"}"#)
+        ("after a date of the block was moved by hand", there.clone(), "${block}_${ends[3]}", "{\"start\":{\"dateTime\":\"${utc_text(day + 3, 7)}\"},\"end\":{\"dateTime\":\"${utc_text(day + 3, 9)}\"}}")
+        ("after a date of the block was deleted by hand", there.clone(), "${block}_${ends[4]}", r#"{"status":"cancelled"}"#)
+        ("after the date that was moved was deleted in both", "both", "${ends[1]}", r#"{"status":"cancelled"}"#)
+        ("after a date was moved in both and then deleted in the event", "twice", "${ends[5]}", "{\"start\":{\"dateTime\":\"${utc_text(day + 5, 7)}\"},\"end\":{\"dateTime\":\"${utc_text(day + 5, 9)}\"}}")
+        ("after a new end", here.clone(), id.clone(), r#"{"recurrence":["RRULE:FREQ=DAILY;COUNT=6"]}"#)
+        ("after a new time", here.clone(), id.clone(), "{${times.replace("T18:", "T20:").replace("T19:", "T21:")}}")
+        ("after it became whole days", here.clone(), id.clone(), "{\"start\":{\"date\":\"${day_text(day)}\",\"dateTime\":null,\"timeZone\":null},\"end\":{\"date\":\"${day_text(day + 1)}\",\"dateTime\":null,\"timeZone\":null}}")
+        ("after it got a time again", here.clone(), id.clone(), "{${times.replace("\"dateTime\"", "\"date\":null,\"dateTime\"")}}")
+        ("after a delete", here.clone(), id.clone(), r#"{"status":"cancelled"}"#)
+        ("after its Undo", here.clone(), id.clone(), r#"{"status":"confirmed"}"#)
+    ] {
+        let ready = if calendar == "both" || calendar == "twice" {
+            let (x, y) = (own_change(a, here, "${id}_${which}", body)?, own_change(a, there, "${block}_${which}", body)?)
+            x && y && (calendar == "both" || own_change(a, here, "${id}_${which}", r#"{"status":"cancelled"}"#)?)
+        } else { which == "" || own_change(a, calendar, which, body)? }
+        let first = make_same(job, other, value)?
+        let again = make_same(job, other, value)?
+        let (want, have) = (date_times(here, id, value)?, date_times(there, block, value)?)
+        let same = ready && want == have && first is .Done { .. } && again is .Done { writes: 0 }
+        good = tell("a repeated block ${what} is the same as its event${if same { "" } else { ". Changed ${ready}. First ${same_words(first)}, again ${same_words(again)}. Event: ${std.text.join(want, ", ")}. Block: ${std.text.join(have, ", ")}" }}", same) && good
+    }
+    good
+}
+
+priv fn same_words(s: Same) -> str { match s { .Done { writes } => "${writes} requests", .Refused { why } => "refused, ${why}", .Unsure { why } => "not sure, ${why}" } }

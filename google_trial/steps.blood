@@ -363,7 +363,7 @@ priv fn trial_run(root: str, client: Client, emails: bool) -> u8 needs { http.Cl
         alone = color_steps(client, main, calendars[0], seed)? && alone
         alone = meet_steps(client, main, calendars[0], seed)? && alone
         alone = repeat_steps(client, main, calendars[0], seed)? && alone
-        alone = (calendars.len() < 2 || block_steps(client, main, calendars[0], calendars[1], seed)? && search_steps(main, calendars[1], seed)?) && alone
+        alone = (calendars.len() < 2 || block_steps(client, main, calendars[0], calendars[1], seed)? && same_again_steps(main, calendars[0], calendars[1], seed)? && search_steps(main, calendars[1], seed)?) && alone
         alone = (accounts.len() < 2 || !emails || (answer_steps(client, main, accounts[1], seed)? && send_steps(client, main, accounts[1], seed)? && lone_steps(client, main, accounts[1], calendars[0], seed)?)) && alone
         (accounts.len() < 2 || (shared_steps(client, main, accounts[1], calendars[0], seed)? && move_over_steps(client, main, accounts[1], calendars[0], seed)?)) && alone
     } catch {

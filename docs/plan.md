@@ -22,6 +22,7 @@ The rule is: whatever Google allows an account to do with an event, the app lets
 ## Known limits
 
 ### Blocked time
+- The block of a repeated event with more than 20 dates that were moved alone is not made or changed. Old dates count too.
 - Blocked time follows only changes made in Dcalendar. After a move in Google Calendar or on a phone, the event and its block show as two events with two times.
 - An event that repeats cannot block time in another calendar yet.
 - A block of Notion Calendar that lost its text in the notes, or that an older or newer version of Notion Calendar writes in another way, stays a second event.
