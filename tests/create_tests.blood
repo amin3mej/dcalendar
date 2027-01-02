@@ -74,11 +74,14 @@ pub fn Desk.drag(mut d: Desk, x: f32, from: f32, to: f32) needs { ui.WindowHost 
     d.settle()
 }
 
-priv fn column(day: i64) -> f32 { GUTTER + (1384.0 - GUTTER) / 7.0 * (day.to_f32() + 0.5) }
+pub fn Desk.column(d: Desk, day: i64) -> f32 {
+    let (left, right) = d.s.columns()
+    GUTTER + (1384.0 - GUTTER) / (right - left).to_f32() * (day.to_f32() + 0.5)
+}
 
 pub fn Desk.pull(mut d: Desk, day: i64, from: i64, to: i64) needs { ui.WindowHost } {
     let top = d.grid_top()
-    d.drag(column(day), top + y_of(from), top + y_of(to))
+    d.drag(d.column(day), top + y_of(from), top + y_of(to))
 }
 
 pub fn Desk.write_text(mut d: Desk, text: str) needs { ui.WindowHost } {

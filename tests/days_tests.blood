@@ -1,0 +1,140 @@
+namespace dcalendar
+
+priv fn with_weekend(now: str) -> App needs { std.sys.Host } fails { std.sys.IoError } {
+    let a = App.new(now)?
+    a.signed_in_as(["ana"])
+    a.account("ana", WORK)
+    let all: Vec<str> = [standup(), item("Market", "2027-01-09T10:00:00+01:00", "2027-01-09T11:00:00+01:00", ",\"id\":\"market\""), item("Brunch", "2027-01-10T11:00:00+01:00", "2027-01-10T12:00:00+01:00", ",\"id\":\"brunch\""), r#"{"id":"trip","summary":"Trip","start":{"date":"2027-01-08"},"end":{"date":"2027-01-11"}}"#]
+    for day in ["2027-01-03", "2027-01-02", "2027-01-01", "2027-01-09", "2027-01-08", "2026-12-27", "2026-12-26"] { a.events("ana /work/ timeMin=${day}", all) }
+    a.events("ana /work/ q=market", [all[1].clone()])
+    a.start()
+    a.sees("Brunch, 11:00–12:00")
+    a
+}
+
+priv fn App.change(mut a: App, steps: Vec<str>) needs { std.sys.Host } {
+    a.tell("Settings")
+    a.sees("Close settings")
+    for step in steps { a.tell(step) }
+    a.tell("Close settings")
+    a.loses("Close settings")
+}
+
+test "hidden weekends give their room to the other days, say what they hide, and come back with one click until the next week" {
+    provide { std.sys.Host } {
+        let a = with_weekend("2027-01-06T09:20:00Z")?
+        let narrow = a.box("Tuesday").x - a.box("Monday").x
+        a.change(["Weekends"])
+        a.sees("Show the weekend, 1 on Sat, 1 on Sun")
+        a.must(!a.shows("Saturday") && !a.shows("Market") && !a.shows("Brunch") && a.shows("Trip, goes on into the weekend"), "only five days show")
+        a.must(near(a.box("Tuesday").x - a.box("Monday").x, narrow * 7.0 / 5.0), "they take the whole window")
+        a.restart()
+        a.sees("Show the weekend, 1 on Sat, 1 on Sun")
+        a.tell("Show the weekend, 1 on Sat, 1 on Sun")
+        a.sees("Market, 10:00–11:00")
+        a.must(a.shows("Saturday") && a.shows("Sunday") && !a.shows("goes on into the weekend"), "the whole week is back")
+        a.tell("Next week")
+        a.loses("Saturday")
+        a.tell("Previous week")
+        a.sees("Show the weekend, 1 on Sat, 1 on Sun")
+        a.must(!a.shows("Saturday"), "another week hides it again")
+        a.tell("Month")
+        a.sees("Show the weekend, 1 on Sat, 1 on Sun")
+        a.must(!a.shows("Saturday") && a.shows("Trip, goes on into the weekend"), "the month hides it too")
+        a.done()
+    }
+}
+
+test "the small month and search open a hidden weekend when they go to one of its days" {
+    provide { std.sys.Host } {
+        let a = with_weekend("2027-01-06T09:20:00Z")?
+        a.change(["Weekends"])
+        a.loses("Saturday")
+        a.tell("Mini month and calendars")
+        a.tell("January 7, 2027")
+        a.settle()
+        a.must(!a.shows("Saturday"), "a working day changes nothing")
+        a.tell("January 9, 2027")
+        a.sees("Market, 10:00–11:00")
+        a.tell("Next week")
+        a.loses("Saturday")
+        a.tell("type /")
+        a.sees("Close search")
+        a.tell("type market")
+        a.sees("Market, Sat, Jan 9")
+        a.tell("return")
+        a.sees("Saturday")
+        a.must(a.shows("Market, 10:00–11:00"), "the event that was looked for is there")
+        a.done()
+    }
+}
+
+test "the week starts on the chosen day everywhere, and the week of today stays open" {
+    provide { std.sys.Host } {
+        let a = with_weekend("2027-01-10T09:20:00Z")?
+        a.tell("Mini month and calendars")
+        a.sees("January 10, 2027")
+        for (from, to, before, after) in [("Monday", "Sunday", "Sunday", "Monday"), ("Sunday", "Saturday", "Saturday", "Sunday"), ("Saturday", "Monday", "Monday", "Sunday")] {
+            a.change(["Start week on: ${from}", "Start week on: ${to}"])
+            a.gives("settings.json", "\"starts\":\"${to}\"")
+            a.sees("Brunch, 11:00–12:00")
+            a.must(a.box(before).x < a.box(after).x, "${before} stands before ${after}")
+            let first = match to { "Sunday" => "January 10, 2027", "Saturday" => "January 9, 2027", _ => "January 11, 2027" }
+            a.must(a.box(first).x < a.box("January 13, 2027").x && near(a.box(first).y, a.box("January 13, 2027").y), "the small month starts with the same day")
+            a.restart()
+            a.sees("Brunch, 11:00–12:00")
+            a.must(a.box(before).x < a.box(after).x, "it stays after a restart")
+            a.tell("Mini month and calendars")
+            a.sees("January 10, 2027")
+        }
+        a.done()
+    }
+}
+
+test "with hidden weekends and every first day of the week, a drag and a new event land on the day under the mouse" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            for starts in [Starts.Monday, Starts.Sunday, Starts.Saturday] {
+                Fake.add(ME, GYM)
+                let d = start()
+                defer d.r.close()
+                d.s.start_weeks_on(starts)
+                d.s.choices.weekends = false
+                d.settle()
+                d.load()
+                d.drop(d.carry("Gym, 18:00–19:00", 2, 0))
+                assert d.says("Saving “Gym”…")
+                d.save()
+                assert d.shows("“Gym” is now on Thu, Jan 7, 18:00–19:00.")
+                d.load()
+                d.drop(d.carry("Gym, 18:00–19:00", 4, 0))
+                d.save()
+                assert d.shows("“Gym” is now on Fri, Jan 8, 18:00–19:00.")
+                d.pull(0, 600, 660)
+                let monday = std.time.days_from_civil(std.time.Date { year: 2027, month: 1, day: 4 })
+                assert d.s.edit.draft is .Some(draft) && draft.day == monday
+                Fake.forget("gym")
+            }
+        } }
+    }
+}
+
+test "the line about a hidden weekend never covers the name or the number of Friday, in every window size" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for (small, panel) in [(false, false), (false, true), (true, false), (true, true)] {
+            for name in ["no-weekends", "month-no-weekends"] {
+                let s = scene(name)
+                s.panel = panel
+                s.choices.week_numbers = panel
+                let d = desk(move s, small)
+                let marks = d.spots().filter({ p => p.name.starts_with("Show the weekend") })
+                std.test.assert_eq("${name} says that something is hidden", marks.len() > 0, true)
+                for mark in marks {
+                    std.test.assert_eq("${name}, small ${small}: inside the window", mark.x + mark.w <= d.width(), true)
+                    for p in d.spots() { if p.name is "Friday" | "8" | "22" | "29" | "Jan 1" && p.y < mark.y + mark.h && mark.y < p.y + p.h { std.test.assert_eq("${name}, small ${small}: ${p.name}", p.x + p.w <= mark.x, true) } }
+                }
+                d.r.close()
+            }
+        }
+    }
+}
