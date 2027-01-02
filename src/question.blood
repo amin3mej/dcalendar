@@ -89,7 +89,7 @@ pub fn check_question(mut s: State) {
 pub fn question_words(s: State, c: Change) -> str {
     let old = c.old ?? c.event
     let name = "“${old.title}”"
-    if c.alone > 0 { return "Change all dates of ${name}?" }
+    if c.alone > 0 { return "${if c.act is .Delete { "Delete" } else { "Change" }} all dates of ${name}?" }
     let e = c.event
     if c.act is .Delete { return "Delete ${name}? ${maker_words(s, c)}".trim() }
     if c.act is .Answer { return "Say ${std.text.lower(answer_name(e.mine ?? Answer.Waiting))} to ${name}?" }
@@ -176,7 +176,7 @@ pub fn question_bar(s: State, c: Change, mut v: ui.View<Msg>) {
             } }
             if !mails && c.event.series != "" { v.row("all", ui.Box { w: .Hug, h: fixed(28.0), align: .Center, pad: ui.Insets.xy(14.0, 0.0), style: tap }) { mut v =>
                 v.on_click(.Decide(.All))
-                v.text("t", if c.alone > 0 || whole { "Change all" } else { "All" }, words)
+                v.text("t", if c.alone > 0 && c.act is .Delete { "Delete all" } else if c.alone > 0 || whole { "Change all" } else { "All" }, words)
             } }
             v.row("cancel", ui.Box { w: .Hug, h: fixed(28.0), align: .Center, pad: ui.Insets.xy(12.0, 0.0), style: bare }) { mut v =>
                 v.on_click(.Decide(.Cancel))

@@ -17,7 +17,7 @@ priv fn lone_blocks(s: State) -> (Vec<(str, str, str)>, bool) {
                     let .Some(t) = e.tie else { continue }
                     if t.lone { linked = true }
                     let c = a.calendars[e.cal]
-                    if t.blocks || !may_change(a, c, e) || out.any({ b => b.1 == c.id && b.2 == e.id }) { continue }
+                    if t.blocks || !(may_write_to(c, e) && e.creator == a.login.email) || out.any({ b => b.1 == c.id && b.2 == e.id }) { continue }
                     out.push((t.id.clone(), c.id.clone(), e.id.clone()))
                 }
             }

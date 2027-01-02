@@ -89,9 +89,13 @@ priv struct EventItem {
     id: str = "", description: str = "", etag: str = "", recurring_event_id: str = "", recurrence: Vec<str> = [], creator: Creator = Creator {}, organizer: Organizer = Organizer {}
     status: str = "", summary: str = "", color_id: str = "", event_type: str = "", hangout_link: str = "", location: str = "", visibility: str = "", transparency: str = ""
     start: When = When {}, end: When = When {}, original_start_time: When = When {}, attendees: Vec<Attendee> = [], conference_data: std.json.Value = std.json.Value.Null
-    extended_properties: Extended = Extended {}, birthday_properties: BirthdayOf = BirthdayOf {}, guests_can_modify: bool = false, locked: bool = false, attendees_omitted: bool = false
+    extended_properties: Extended = Extended {}, birthday_properties: BirthdayOf = BirthdayOf {}, guests_can_modify: bool = false, locked: bool = false, attendees_omitted: bool = false, end_time_unspecified: bool = false
+    out_of_office_properties: Declines = Declines {}, focus_time_properties: Declines = Declines {}
     reminders: Alerts = Alerts {}, @std.Json(rename: "iCalUID") uid: str = ""
 }
+
+@derive(std.Json) @std.Json(rename_all: "camelCase")
+priv struct Declines { auto_decline_mode: str = "" }
 
 @derive(std.Json) priv struct BirthdayOf { contact: str = "", @std.Json(rename: "type") kind: str = "" }
 
@@ -252,7 +256,8 @@ pub fn is_simple(raw: std.json.Value, more: str = "") -> bool {
 }
 
 pub fn google_allows(item: EventItem) -> bool {
-    item.organizer.me && item.id != "" && item.etag != "" && item.status is "confirmed" | "tentative" && item.event_type is "default" | "focusTime" | "outOfOffice" && !item.locked && !item.attendees_omitted
+    if [item.out_of_office_properties.auto_decline_mode.clone(), item.focus_time_properties.auto_decline_mode.clone()].to_vec().any({ m => !(m is "" | "declineNone") }) { return false }
+    item.organizer.me && item.id != "" && item.etag != "" && item.status is "confirmed" | "tentative" && item.event_type is "default" | "focusTime" | "outOfOffice" && !item.locked && !item.attendees_omitted && !item.end_time_unspecified
 }
 
 priv fn judged_page(move got: Result<http.ClientResponse, http.ClientError>) -> (EventPage, Vec<bool>, Vec<str>) fails { Problem } {

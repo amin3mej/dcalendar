@@ -19,6 +19,7 @@ test "the details say why an event cannot change, and say nothing when it can" {
             (ME, plan("\"eventType\":\"birthday\",\"birthdayProperties\":{\"type\":\"birthday\"},${OWN}"), "It has details that Dcalendar does not know. Change this event in Google Calendar.")
             (ME, plan("\"eventType\":\"focusTime\",${OWN}"), "")
             (ME, plan("\"eventType\":\"default\",\"locked\":true,${OWN}"), "Google has locked this event, so nobody can change it here.")
+            (ME, plan("\"eventType\":\"outOfOffice\",\"outOfOfficeProperties\":{\"autoDeclineMode\":\"declineAllConflictingInvitations\"},${OWN}"), "Google declines meetings for this event by itself. Change this event in Google Calendar.")
             (ME, plan("\"eventType\":\"somethingNew\",${OWN}"), "It has details that Dcalendar does not know. Change this event in Google Calendar.")
             (ME, plan("\"eventType\":\"birthday\",\"birthdayProperties\":{\"type\":\"self\"},${OWN}"), "Change your birthday in your Google Account.")
             (ME, plan("\"eventType\":\"birthday\",\"birthdayProperties\":{\"contact\":\"people/c1\",\"type\":\"anniversary\"},${OWN}"), "Change this date in Google Contacts.")

@@ -57,7 +57,7 @@ priv fn gone_lines(gone: Vec<i64>, like: When) -> Vec<str> {
 
 priv struct Alone { starts: Vec<i64> = [], own: Vec<i64> = [], gone: Vec<i64> = [], lost: u64 = 0, last: i64 = 0, seen: str = "", guests: bool = false, mixed: bool = false, answers: bool = false, changed: bool = false, strange: bool = false, closed: bool = false, dates: Vec<Later> = [] }
 
-priv const ITS_OWN: str = " kind etag id htmlLink created updated sequence iCalUID recurringEventId originalStartTime recurrence start end creator organizer status attendees attendeesOmitted "
+priv const ITS_OWN: str = " kind etag id htmlLink created updated sequence iCalUID recurringEventId originalStartTime recurrence start end creator organizer attendees attendeesOmitted "
 
 priv fn length_of(item: EventItem) -> i64 { (wall_minutes(item.end) ?? 0) - (wall_minutes(item.start) ?? 0) }
 
@@ -276,7 +276,8 @@ priv fn prepared(c: Change, m: Master, moved_alone: bool, all: Alone, chosen: Op
         if all.gone.len() > 0 { write_lines(mut back, rules) }
         w.end_object()
         back.end_object()
-        return .Ready { etag, body: w.finish(), undo: back.finish(), alone: 0, seen }
+        let other = all.dates.filter({ d => d.now is .Some(x) && x.item.status != m.item.status }).len()
+        return .Ready { etag, body: w.finish(), undo: if other > 0 { "" } else { back.finish() }, alone: other, seen }
     }
     let by = by_of(c)
     if texts(c, m, mut w, mut back) is .Some(no) { return no.clone() }

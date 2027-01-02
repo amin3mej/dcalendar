@@ -56,7 +56,7 @@ test "an event with unknown details blocks time and does not move to another cal
 
 test "focus time moves, and when Google does not allow a change the line says so and nothing changes" {
     provide { std.sys.Host, ui.WindowHost } { provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
-        Fake.add(ME, GYM.replace("\"eventType\":\"default\"", "\"eventType\":\"focusTime\",\"focusTimeProperties\":{\"chatStatus\":\"doNotDisturb\"}"))
+        Fake.add(ME, GYM.replace("\"eventType\":\"default\"", "\"eventType\":\"focusTime\",\"focusTimeProperties\":{\"chatStatus\":\"doNotDisturb\",\"autoDeclineMode\":\"declineNone\"}"))
         let d = start()
         defer d.r.close()
         let at = d.carry("Gym, 18:00–19:00", 1, 0)
@@ -99,5 +99,56 @@ test "this and all following stays closed for a repeated event with unknown deta
         d.save()
         std.test.assert_eq("the line: ${d.line()}", d.says("details that Dcalendar does not know"), true)
         sent("nothing", [])
+    } } }
+}
+
+test "all dates ask before a tentative date gets the status of the others, and then there is no Undo" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for deletes in [false, true] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                Fake.add(ME, lunch_series(DAILY))
+                Fake.add(ME, own_date("06", "").replace("confirmed", "tentative"))
+                let d = start()
+                defer d.r.close()
+                if deletes {
+                    let key = visible(d.s).filter({ e => e.title == "Lunch" })[0].id.clone()
+                    delete_event(mut d.s, key, d.s.first())
+                    d.settle()
+                } else { d.carry_nth("Lunch, 13:00–14:00", 0, 0, 60) }
+                let _ = Fake.sent()
+                d.step("All")
+                sent("nothing before the second question", [])
+                std.test.assert_eq("asks: ${std.text.join(d.spots().map({ x => x.name.clone() }).filter({ n => n.contains("alone") }), " / ")}", d.says("One date was changed alone and will lose that. Undo is not possible."), true)
+                d.step(if deletes { "Delete all" } else { "Change all" })
+                std.test.assert_eq("done: ${d.line()}", Fake.sent().len() > 0 && !d.shows("Undo"), true)
+            } }
+        }
+    }
+}
+
+test "a copy of an event with unknown details says that some were not copied" {
+    provide { std.sys.Host, ui.WindowHost } { provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+        Fake.add(ME, odd_gym())
+        let d = start()
+        defer d.r.close()
+        d.menu_of("Gym, 18:00–19:00")
+        d.click("Duplicate")
+        d.save()
+        std.test.assert_eq("the line", d.line(), "Created “Gym”. Some of its details were not copied.")
+        keeps_all("the original")
+    } } }
+}
+
+test "a block with an attachment stays with its event" {
+    provide { std.sys.Host, ui.WindowHost } { provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+        let d = quiet_desk()
+        defer d.r.close()
+        Fake.change("5eed1", r#"{"attachments":[{"title":"plan"}]}"#)
+        d.load()
+        let at = d.carry("Dentist, 16:00–17:00", 0, 60)
+        d.drop(at)
+        d.save()
+        d.load()
+        std.test.assert_eq("together", d.shown(), ["Dentist 3 17:00–18:00, two bars"])
     } } }
 }

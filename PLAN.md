@@ -49,7 +49,7 @@ The rule is: whatever Google allows an account to do with an event, the app lets
 - In the month, nothing says that all calendars are hidden or that a month is empty.
 - Undo is for the last change only, for 10 seconds.
 - An event can change when it is in a calendar where you may change events and is not an invitation, a birthday or an event from Gmail. Everything else is read-only for now.
-- Focus time and out of office are only tried on the fake Google, because the test accounts cannot have them. When Google does not allow a change there, the line says so.
+- Focus time and out of office are only tried on the fake Google, because the test accounts cannot have them. When Google does not allow a change there, the line says so. One that lets Google decline meetings stays closed, because nobody knows if a change makes Google decline again.
 - An event with details that the app does not know cannot move to another calendar yet, and "this and all following" is not possible for it, because a new copy would lose these details.
 - The line that says why an event cannot change does not name your second account when that one can change it. For an old event without a known organizer it speaks of a calendar that is not there.
 - When you set a question aside, the event can still arrive at Google later. For one hour the app knows it, and the same event typed again is not doubled. After a restart it has forgotten the question: then the same event typed again can be there twice.

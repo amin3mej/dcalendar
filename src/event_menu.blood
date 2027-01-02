@@ -106,6 +106,7 @@ priv fn make_copy(mut s: State, c: Copied, day: i64, start: i64) {
     let d = copy_of(mut s, c, day, start)
     if d.email == "" { s.edit.say("None of the calendars you show can be changed."); return }
     let why = save_draft(mut s, d)
+    if c.event.open && !c.event.simple && s.edit.now.clone() is .Some(n) { s.edit.now = .Some(Change { note: "Some of its details were not copied.", ..n }) }
     s.reveal(day)
     if why != "" { s.edit.draft = .Some(Draft { why, ..d }); show_draft(mut s, .None) }
 }

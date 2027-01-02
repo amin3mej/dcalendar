@@ -37,7 +37,7 @@ priv fn fields_apart(was: std.json.Value, now: std.json.Value) -> Vec<str> {
         let .Object { keys, values } = a else { return ["no event"] }
         for i in 0..keys.len() {
             if keys[i] is "etag" | "updated" | "sequence" || out.contains(keys[i]) { continue }
-            let same = if b.get_view(keys[i]) is .Some(v) { plain_text(keys[i], v.to_owned()) == plain_text(keys[i], values[i].clone()) } else { false }
+            let same = if b.get_view(keys[i]) is .Some(v) { (keys[i] is "start" | "end" && instant(text_in(v.to_owned(), "dateTime")) == instant(text_in(values[i], "dateTime"))) || plain_text(keys[i], v.to_owned()) == plain_text(keys[i], values[i].clone()) } else { false }
             if !same { out.push(keys[i].clone()) }
         }
     }

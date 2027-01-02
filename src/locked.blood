@@ -1,9 +1,10 @@
 namespace dcalendar
 
-@derive(Copy, Eq) pub enum Origin { Plain, Mail, Birthday, Date, Profile, Shared, Locked }
+@derive(Copy, Eq) pub enum Origin { Plain, Mail, Birthday, Date, Profile, Shared, Locked, Declines }
 
 pub fn origin_of(item: EventItem) -> Origin {
     if item.locked { return .Locked }
+    if item.event_type is "outOfOffice" | "focusTime" && !google_allows(item) { return .Declines }
     if item.event_type == "fromGmail" { return .Mail }
     let day = item.birthday_properties
     if day.kind == "self" { return .Profile }
@@ -24,6 +25,7 @@ pub fn why_locked(s: State, d: Details) -> str {
             if !c.writable { return "You can only read the calendar “${c.name}”." }
             if e.creator == "" && e.visibility == "private" { return "This event is private, and “${c.name}” is shared with you without its private events." }
             if e.origin is .Locked { return "Google has locked this event, so nobody can change it here." }
+            if e.origin is .Declines { return "Google declines meetings for this event by itself. ${ELSEWHERE_ONLY}" }
             if e.origin is .Mail { return "Google made this event from an email." }
             if e.origin is .Birthday { return "Change birthdays in Google Contacts." }
             if e.origin is .Date { return "Change this date in Google Contacts." }
