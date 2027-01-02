@@ -42,6 +42,8 @@ The app keeps the hue and sets lightness and color strength (OKLCH), so every Go
 
 Gray Google colors stay gray. Text on an event has a contrast of at least 4.5:1. `scripts/check` measures this for every Google color, in dark and light.
 
+**Choosing a color** (`events-color-form-dark`, `events-color-menu-light`, pictures of the app): the last row of the form, and "Color" in the right-click menu. Both list "Calendar color" first and then the eleven colors of Google, with the names that Google uses. A new color is a change like any other, with Undo, and a repeated event asks for which dates. With guests it asks nothing and sends nothing, because it is only for the own calendar.
+
 ## Fixed colors
 
 | Use | Mac dark | Mac light | iPhone dark | iPhone light |

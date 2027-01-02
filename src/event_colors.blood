@@ -1,0 +1,37 @@
+namespace dcalendar
+
+priv const TINTS: [(str, str); 11] = [("11", "Tomato"), ("4", "Flamingo"), ("6", "Tangerine"), ("5", "Banana"), ("2", "Sage"), ("10", "Basil"), ("7", "Peacock"), ("9", "Blueberry"), ("1", "Lavender"), ("3", "Grape"), ("8", "Graphite")]
+
+pub fn tint_rows(calendar: u32, tint: str) -> Vec<(str, str, u32, bool)> {
+    let out = [("", "Calendar color", calendar, tint == "")].to_vec()
+    for (id, name) in TINTS { out.push((id.clone(), name.clone(), event_color(id) ?? calendar, tint == id)) }
+    out
+}
+
+pub fn write_tint(mut w: std.json.Writer, tint: str) { if tint == "" { w.field_null("colorId") } else { w.field_str("colorId", tint) } }
+
+pub fn can_paint(e: Event) -> bool { e.label == "" }
+
+pub fn paint_event(mut s: State, key: str, monday: i64, tint: str) {
+    let .Some(c) = changeable(s, key, monday) else { return }
+    if s.edit.refuses() || !can_paint(c.event) || c.event.tint == tint { return }
+    if s.details is .Some(d) && d.id == key { s.details = .None }
+    save_change(mut s, Change { act: .Update, event: Event { tint: tint.clone(), color: event_color(tint), ..c.event.clone() }, old: .Some(c.event.clone()), ..c.clone() })
+}
+
+pub fn color_row(s: State, d: Draft, mut v: ui.View<Msg>) {
+    if d.old is .Some(c) && !can_paint(c.event) { return }
+    let calendar = PLAIN
+    for a in s.accounts { for c in a.calendars { if a.login.email == d.email && c.id == d.calendar { calendar = c.color } } }
+    let rows = tint_rows(calendar, d.tint)
+    let now = rows.find_index({ r => r.3 }) ?? 0
+    v.row("color", ui.Box { h: fixed(26.0), align: .Center }) { mut v =>
+        symbol(mut v, "i", "paintpalette", 18.0, 14.0, TEXT_2)
+        v.spacer("g", fixed(12.0), fixed(1.0))
+        drop_chip("tint", rows[now].1, "Color: ${rows[now].1}", d.drop is .Tints, .Tints, mut v, .Some(event_color(d.tint) ?? calendar))
+    }
+    if !(d.drop is .Tints) { return }
+    v.col("tints", ui.Box { h: .Hug, pad: ui.Insets { left: 23.0, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+        for i in 0..rows.len() { option_row(i, rows[i].1, .Some(rows[i].2), rows[i].3, .Edit(.Tint(rows[i].0.clone())), mut v) }
+    }
+}

@@ -1,8 +1,8 @@
 namespace dcalendar
 
-@derive(Copy, Eq) pub enum Part { Title, Times, Place, Notes, Call, Free, Alerts, Guests, Repeat, Tie }
+@derive(Copy, Eq) pub enum Part { Title, Times, Place, Notes, Call, Free, Alerts, Guests, Repeat, Tie, Color }
 
-pub fn Part.key(p: Part) -> str { match p { .Title => "summary", .Place => "location", .Notes => "description", .Call => "conferenceData", .Alerts => "reminders", .Free => "transparency", _ => "" } }
+pub fn Part.key(p: Part) -> str { match p { .Title => "summary", .Place => "location", .Notes => "description", .Call => "conferenceData", .Alerts => "reminders", .Free => "transparency", .Color => "colorId", _ => "" } }
 
 pub fn changed_parts(a: Event, b: Event) -> Vec<Part> {
     let out: Vec<Part> = []
@@ -17,6 +17,7 @@ pub fn changed_parts(a: Event, b: Event) -> Vec<Part> {
         (.Guests, same_people(a.guests, b.guests))
         (.Repeat, a.repeat == b.repeat)
         (.Tie, lasting(a.tie) == lasting(b.tie))
+        (.Color, a.tint == b.tint)
     ] { if !same { out.push(part) } }
     out
 }

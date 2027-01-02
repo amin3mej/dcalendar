@@ -67,6 +67,7 @@ Tests are in `tests/`: every file that ends with `_tests.blood`. The rest of the
 - `repeat.blood`: how an event repeats: the choices and “Until” in the form, the rule for Google, and the words for rules that the app cannot make
 - `create.blood`: the form for a new event, also used to edit one
 - `event_menu.blood`: the right-click menu of an event and of an empty time: copy, paste, duplicate, and move to another calendar
+- `event_colors.blood`: the colors of Google for one event: the row in the form, the list in the right-click menu, and the change. `theme.blood` decides how they look
 - `form_reminder.blood`: the row with the reminder and busy or free in the form, and how they go to Google. Google drops the usual reminder when an event becomes whole days, so that change always names the reminder
 - `notes.blood`: turns the HTML of notes into text, and decides which web addresses may be opened. Every link from an event goes through it, also the one of Join
 - `notes_field.blood`: the field for notes with several lines
@@ -74,7 +75,7 @@ Tests are in `tests/`: every file that ends with `_tests.blood`. The rest of the
 - `answers.blood`: how your own answer shows at an event: yes, maybe, not answered or declined
 - `move.blood`: dragging an event to another time or length
 - `google_trial/`, with its steps in `google_trial/steps.blood`: the test program for the real Google. Only its `sign-in` opens the browser, so ask the owner first. `google_trial/guard.blood` stops every request that is not for the tests, and keeps the test logins in a file outside the repository. `google_app_tests.blood` uses the whole app, without a window, in the same program: once with the fake Google, and in `scripts/try-google` with the real one
-- The other files in `google_trial/` are steps of that program: `guests`, `meet`, `block`, `lone_block`, `repeat`, `series`, `following`, `unknown`, `shared` and `move_over`. `guests`, `lone_block`, `shared` and `move_over` use both test accounts: one invites, shares a test calendar or gives an event away, the other answers, changes or gets it. `fake_guest_tests.blood` and `fake_series_tests.blood` make the fake Google treat guests and repeated events as the real one does
+- The other files in `google_trial/` are steps of that program: `guests`, `meet`, `block`, `lone_block`, `repeat`, `series`, `following`, `unknown`, `color`, `shared` and `move_over`. `guests`, `lone_block`, `shared` and `move_over` use both test accounts: one invites, shares a test calendar or gives an event away, the other answers, changes or gets it. `fake_guest_tests.blood` and `fake_series_tests.blood` make the fake Google treat guests and repeated events as the real one does
 - `signin.blood`: Google sign-in in the browser. `keychain.blood`: the saved logins
 - `update.blood`: takes a new version, and goes back to the old one when it does not start. The file `attempt` notes a version that did not start, and its disappearance proves that a new one runs. So only the updater itself may delete it: a look by hand looks past it
 - `trial/`: the small program that `scripts/check-update` updates. It has no Keychain code

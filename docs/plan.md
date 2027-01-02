@@ -11,7 +11,6 @@ The Mac week view works, light or dark as the Mac is or as the owner chooses, wi
 The rule is: whatever Google allows an account to do with an event, the app lets its owner do. Small (S), medium (M) and large (L) say how much work is left.
 - Another day for a birthday that was made by hand, for all its dates: part of "a yearly event to another day" below
 - Invitations: your own reminder, busy or free, delete with Undo, inviting others, and a change that only your calendar gets: M
-- The color of an event, in the form and in the right-click menu: S
 - "Move to" for events that somebody else made: S, not tried at the real Google yet
 - "Move to" for repeated events, for events with guests, and for events with blocked time: M each
 - "This and all following" for events with guests: L, and for events with details that the app does not know: M
@@ -84,6 +83,7 @@ The rule is: whatever Google allows an account to do with an event, the app lets
 - When a move to another account was cut off and the new calendar is no longer shared with you at the next start, the app takes the new event for deleted and does not ask. Nothing is deleted.
 - Some seconds after Google makes a Meet link, it gives the event a new version by itself. When a move is cut off in that time, the app cannot tell this from a real change. Then it offers only the button that is still safe, or deletes nothing and says that it cannot tell.
 - Command-V does nothing in the month. There, paste from the right-click menu of a day.
+- An event with a label of Google offers no color in the app. Google ties the two together, and the app does not know the labels.
 - Dragging with Option does not make a copy. Use Command-D.
 - When the account of a copied event is removed, a paste goes to your usual calendar, which can be in another account.
 - Dragging works in the week, not in the month. For another week, use Edit.
