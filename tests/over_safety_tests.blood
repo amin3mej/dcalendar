@@ -311,7 +311,7 @@ test "plain events of many kinds go over, and none stays twice" {
 
 test "when one of the two is gone, the line names the only place where the event is" {
     provide { std.sys.Host, ui.WindowHost } {
-        for (what, want, left) in [("gone before the delete", "“Demo” is only in Work. Google no longer has it in Studio.", ME), ("gone after a lost delete", "“Demo” is only in Work. Google no longer has it in Studio.", ME), ("half, old gone", "“Demo” is only in Studio. Google no longer has it in Work.", "studio-1")] {
+        for (what, want, left) in [("gone before the delete", "“Demo” is only in Work. Google no longer has it in Studio.", ME), ("gone after a lost delete", "Google no longer has “Demo” in Studio. It may be in Work. Look in Google Calendar.", ME), ("half, old gone", "“Demo” is only in Studio. Google no longer has it in Work.", "studio-1")] {
             provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
                 let d = two_desk("")
                 defer d.r.close()
@@ -326,5 +326,47 @@ test "when one of the two is gone, the line names the only place where the event
                 std.test.assert_eq(what, (d.line(), alive("Demo")), (want.clone(), [left.clone()]))
             } }
         }
+    }
+}
+
+test "a slow Google Meet link offers Try again, and that ends the move" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for ready in [false, true] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                let d = two_desk(OLD_MEET)
+                defer d.r.close()
+                Fake.calendars(ONLY_WORK)
+                Fake.slow_links()
+                d.over()
+                d.click("Move")
+                d.save()
+                let line = "“Demo” is in Studio, but also still in Work. Its new Google Meet link is not ready yet."
+                std.test.assert_eq("first", (d.line(), alive("Demo").len(), d.shows("Try again")), (line.clone(), 2, true))
+                if ready { Fake.change(studio_id(), r#"{"hangoutLink":"https://meet.google.com/new"}"#) }
+                d.click("Try again")
+                d.save()
+                std.test.assert_eq("ready ${ready}", (d.line(), alive("Demo").len()), if ready { ("“Demo” is now in Studio.", 1) } else { (line, 2) })
+            } }
+        }
+    }
+}
+
+test "after a delete without an answer, the line never promises a place that the app did not see" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = two_desk("")
+            defer d.r.close()
+            Fake.calendars(ONLY_WORK)
+            d.over()
+            let _ = d.save_one()
+            Fake.trouble([NO_TROUBLE, NO_TROUBLE, Trouble.LostAnswer, Trouble.NoConnection])
+            d.save()
+            Fake.change(studio_id(), r#"{"status":"cancelled"}"#)
+            d.click("Try again")
+            d.save()
+            let asked = d.line()
+            d.click("Set aside")
+            std.test.assert_eq("asked: ${asked} all: ${std.text.join(Fake.all(), " / ")} line: ${d.line()}", d.line().contains("is only in Work"), false)
+        } }
     }
 }
