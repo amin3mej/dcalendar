@@ -30,12 +30,12 @@ pub fn go_over(mut s: State, c: Change, p: Place) {
     let from = s.accounts[a].calendars[s.accounts[a].calendars.find_index({ k => k.id == c.calendar }) ?? return].clone()
     let e = same_reminder(c.event, from, p.calendar)
     let warn: Vec<str> = []
-    for text in [lost_call(e, p.calendar), if e.room { "It loses its room." } else { "" }, if e.label != "" { "It loses its label." } else { "" }] { if text != "" { warn.push(text.clone()) } }
+    for text in [lost_call(e, p.calendar), if e.room { "It loses its room." } else { "" }] { if text != "" { warn.push(text.clone()) } }
     let (named, place, home, way) = (e.title.clone(), p.calendar.name.clone(), from.name.clone(), way_of(key_of(c), p.email, p.calendar.id))
     let id = if s.edit.over.find_index({ o => o.0 == way }) is .Some(i) { s.edit.over[i].1.clone() } else { new_draft_id(mut s) }
     if !s.edit.over.any({ o => o.0 == way }) { s.edit.over.push((way, id.clone())) }
     let calls = is_meet(e.call) && p.calendar.meets
-    let next = Event { cal: 0, id: id.clone(), etag: "", creator: p.email.clone(), uid: "${id}@google.com", text: "", host: .None, mine: .None, room: false, label: "", call: if calls { "new:${id}" } else { "" }, link: if e.call != "" { "" } else { e.link.clone() }, ..e.clone() }
+    let next = Event { cal: 0, id: id.clone(), etag: "", creator: p.email.clone(), uid: "${id}@google.com", text: "", host: .None, mine: .None, room: false, call: if calls { "new:${id}" } else { "" }, link: if e.call != "" { "" } else { e.link.clone() }, ..e.clone() }
     let there = OtherSide { login: Login { email: p.email.clone(), refresh: "" }, calendar: p.calendar.id.clone(), event: next.clone() }
     let here = OtherSide { login: Login { email: c.email.clone(), refresh: "" }, calendar: c.calendar.clone(), event: c.event.clone() }
     let old = Change { act: .Delete, task: .Over, named: named.clone(), place: place.clone(), home: home.clone(), twin: .Some(there), ..c.clone() }
