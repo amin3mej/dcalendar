@@ -21,14 +21,52 @@ priv fn blocked_desk() -> Desk needs { ui.WindowHost, http.Client, std.sys.Clock
     d
 }
 
+priv fn linked_desk() -> Desk needs { ui.WindowHost, http.Client, std.sys.Clock, std.sys.Fs, std.test.Asserts, Fake } {
+    Fake.calendars(WORK_AND_HOME)
+    Fake.add("home-123", TEETH.replace("\"creator\"", "\"extendedProperties\":{\"private\":{\"dcalendarBlock\":\"me@example.com 5eed1\"}},\"creator\""))
+    Fake.add(ME, TEETH.replace("\"teeth\"", "\"5eed1\"").replace("Dentist", "Busy").replace("\"location\":\"12 Mill Lane\",\"description\":\"Bring the letter\",", "\"visibility\":\"private\",").replace("\"creator\"", "\"extendedProperties\":{\"private\":{\"dcalendarBlockFor\":\"teeth\"}},\"creator\""))
+    start()
+}
+
+test "an older link to the block leaves the event with the next change, Undo does not write it again, and the two stay together" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for title in [false, true] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                let d = linked_desk()
+                defer d.r.close()
+                std.test.assert_eq("before", d.shown(), ["Dentist 3 16:00–17:00, two bars"])
+                if title {
+                    d.edit("Dentist, 16:00–17:00")
+                    d.replace("Title", "Teeth")
+                    d.click("Save")
+                } else { let at = d.carry("Dentist, 16:00–17:00", 0, 60); d.drop(at) }
+                d.save()
+                let asks = Fake.sent()
+                std.test.assert_eq("the link goes: ${std.text.join(asks, " ;; ")}", asks.len() == (if title { 1u64 } else { 2 }) && asks[0].contains(r#""extendedProperties":{"private":{"dcalendarBlock":null}}"#) && asks.all({ l => !l.contains("5eed1 ") }), true)
+                let left = Fake.shows("teeth")
+                std.test.assert_eq("only the link: ${left}", left.contains("dcalendarBlock"), false)
+                for load in [false, true] {
+                    if load { d.load() }
+                    std.test.assert_eq("together", d.shown(), [if title { "Teeth 3 16:00–17:00, two bars" } else { "Dentist 3 17:00–18:00, two bars" }])
+                }
+                d.undo_key()
+                d.save()
+                std.test.assert_eq("no link comes back", Fake.shows("teeth").contains("dcalendarBlock"), false)
+                d.load()
+                std.test.assert_eq("as before: ${d.line()}", d.shown(), ["Dentist 3 16:00–17:00, two bars"])
+            } }
+        }
+    }
+}
+
 test "blocked time is one event with two bars, tells others nothing, and one Undo takes all of it away" {
     provide { std.sys.Host, ui.WindowHost } {
         provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
             let d = blocked_desk()
             defer d.r.close()
             let asks = Fake.sent()
-            std.test.assert_eq("two requests: ${std.text.join(asks, "\n")}", asks.len() == 2 && asks[0].starts_with("PATCH home-123/events/teeth") && asks[1].starts_with("POST me%40example.com/events?sendUpdates=none"), true)
-            let busy = asks[1].clone()
+            std.test.assert_eq("one request, and nothing for the event: ${std.text.join(asks, "\n")}", asks.len() == 1 && asks[0].starts_with("POST me%40example.com/events?sendUpdates=none") && !Fake.shows("teeth").contains("extendedProperties"), true)
+            let busy = asks[0].clone()
             std.test.assert_eq(busy, busy.contains(r#""summary":"Busy""#) && busy.contains(r#""visibility":"private""#) && busy.contains(r#""reminders":{"useDefault":false,"overrides":[]}"#), true)
             for secret in ["Dentist", "Mill Lane", "letter", "home-123", "Home"] { std.test.assert_eq("nothing about ${secret}", busy.contains(secret), false) }
             std.test.assert_eq("one event", d.shown(), ["Dentist 3 16:00–17:00, two bars"])
@@ -110,7 +148,6 @@ test "when only one of the two requests works, the line says so, both times show
             d.click("More")
             d.click("Block time in…")
             d.click("Block in My work")
-            let _ = d.save_one()
             Fake.trouble([Trouble.NoConnection])
             d.save()
             std.test.assert_eq("no block", d.says("The time of “Dentist” is not blocked. No connection to Google."), true)
@@ -245,7 +282,7 @@ test "an event with guests can block time, and no guest hears of it" {
             defer d.r.close()
             d.block()
             let first = Fake.sent()
-            std.test.assert_eq("two requests: ${d.line()} ${std.text.join(first, " ;; ")}", first.len() == 2 && first.all({ l => l.contains("sendUpdates=none") }) && !first[1].contains("maya"), true)
+            std.test.assert_eq("one request: ${d.line()} ${std.text.join(first, " ;; ")}", first.len() == 1 && first[0].contains("sendUpdates=none") && !first[0].contains("maya"), true)
             std.test.assert_eq("one event", d.shown(), ["Dentist 3 16:00–17:00, two bars"])
             d.step("Undo")
             d.click("Close")

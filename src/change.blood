@@ -267,7 +267,7 @@ pub fn event_json(e: Event, before: Option<Event>, place: str) -> str needs { st
         if is_free(e) != is_free(old) { w.field_str("transparency", if is_free(e) { "transparent" } else { "opaque" }) }
         if !same_alerts(e, old) || e.whole != old.whole { write_alerts(mut w, e, true) }
         if e.call != old.call { write_call(mut w, e.call) }
-        if lasting(e.tie) != lasting(old.tie) { write_tie(mut w, lasting(e.tie)) }
+        if lasting(old.tie) is .Some(t) && t.blocks && lasting(e.tie) is .None { write_tie(mut w, .None) }
     } else {
         if e.tie is .Some(t) && !t.blocks { write_tie(mut w, e.tie) }
         if e.call != "" { write_call(mut w, e.call) }
@@ -529,7 +529,7 @@ priv fn remember_answer(mut s: State, c: Change, raw: str) {
 
 priv fn landed(c: Change, now: Event) -> bool {
     let (old, want) = ((c.old ?? c.event).clone(), c.event.clone())
-    (same_times(old, want) || same_times(want, now)) && (old.title == want.title || want.title == now.title) && (old.place == want.place || want.place == now.place) && (old.notes == want.notes || want.notes.trim() == now.notes.trim()) && (same_alerts(old, want) || same_alerts(want, now)) && (is_free(old) == is_free(want) || is_free(want) == is_free(now)) && (old.call == want.call || has_call(want.call, now.call)) && (same_people(old.guests, want.guests) || same_people(want.guests, now.guests)) && (old.repeat == want.repeat || want.repeat == now.repeat) && (old.tie == want.tie || want.tie == now.tie)
+    (same_times(old, want) || same_times(want, now)) && (old.title == want.title || want.title == now.title) && (old.place == want.place || want.place == now.place) && (old.notes == want.notes || want.notes.trim() == now.notes.trim()) && (same_alerts(old, want) || same_alerts(want, now)) && (is_free(old) == is_free(want) || is_free(want) == is_free(now)) && (old.call == want.call || has_call(want.call, now.call)) && (same_people(old.guests, want.guests) || same_people(want.guests, now.guests)) && (old.repeat == want.repeat || want.repeat == now.repeat) && (lasting(old.tie) == lasting(want.tie) || lasting(want.tie) == lasting(now.tie))
 }
 
 priv fn keep(mut s: State, d: Draft, move why: str) {

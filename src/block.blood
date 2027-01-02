@@ -104,7 +104,14 @@ pub fn blocks_in(s: State, e: Event) -> Option<Calendar> {
     .None
 }
 
-pub fn with_block(s: State, c: Change) -> Change {
+priv fn without_link(s: State, c: Change) -> Change {
+    let t = (c.old ?? c.event).tie.clone() ?? return c.clone()
+    if c.undoes || !(c.act is .Update) || !(c.task is .Alone) || !t.blocks || t.lone || partner(s, c.event.id, t) is .None { return c.clone() }
+    Change { event: Event { tie: .Some(Tie { lone: true, ..t }), ..c.event.clone() }, ..c.clone() }
+}
+
+pub fn with_block(s: State, whole: Change) -> Change {
+    let c = without_link(s, whole)
     let old = c.old ?? c.event
     let .Some(t) = old.tie.clone() else { return c.clone() }
     if c.undoes || !(c.task is .Alone) || !(c.act is .Update | .Delete) || (c.act is .Update && same_times(old, c.event)) { return c.clone() }
@@ -204,7 +211,7 @@ pub fn block_step(mut s: State, step: BlockStep, before: Option<Details>) {
             if holds_up(mut s) { return }
             let c = blocking_event(s, d) ?? return
             if !(step is .Go) && !is_lone(c.event) && !own_event(s, d.id, d.monday(s)) { return }
-            let changes = match step { .Go => blocked(mut s, c, d.block ?? return, !own_event(s, d.id, d.monday(s))), .Match => matched(s, c) ?? return, _ => unblocked(s, c) ?? return }
+            let changes = match step { .Go => blocked(mut s, c, d.block ?? return), .Match => matched(s, c) ?? return, _ => unblocked(s, c) ?? return }
             s.details = .Some(Details { block: .None, content_h: 0.0, ..d.clone() })
             if chain(changes) is .Some(first) { begin_change(mut s, first) }
         }
@@ -215,17 +222,12 @@ priv fn unseen(c: Change) -> Mail { if has_guests(c) { .Silent } else { c.mail }
 
 priv fn in_utc(text: str) -> str { if instant(text) is .Some(at) { std.time.format_rfc3339(std.time.Timestamp { ns: at * 1_000_000_000 }) } else { "" } }
 
-priv fn blocked(mut s: State, c: Change, b: Blocking, lone: bool) -> Vec<Change> {
+priv fn blocked(mut s: State, c: Change, b: Blocking) -> Vec<Change> {
     let e = c.event
     let id = new_draft_id(mut s)
     let (named, place) = (e.title.clone(), calendar_name(s, b.calendar))
     let busy = Event { day: e.day, start: e.start, end: e.end, whole: e.whole, all_day: e.all_day, began: if e.whole { e.began.clone() } else { in_utc(e.began) }, ended: if e.whole { e.ended.clone() } else { in_utc(e.ended) }, title: "Busy", visibility: "private", cal: 0, id: id.clone(), simple: true, creator: b.email.clone(), uid: "${id}@google.com", tie: .Some(Tie { blocks: false, id: e.id.clone() }) }
-    let block = Change { act: .Create, email: b.email.clone(), calendar: b.calendar.clone(), event: busy, block: true, task: .Make, named: named.clone(), place: place.clone() }
-    if lone { return [block] }
-    [
-        Change { act: .Update, event: Event { tie: .Some(Tie { blocks: true, calendar: b.calendar.clone(), id }), ..e.clone() }, old: .Some(e.clone()), mail: unseen(c), task: .Make, named, place, ..c.clone() }
-        block
-    ]
+    [Change { act: .Create, email: b.email.clone(), calendar: b.calendar.clone(), event: busy, block: true, task: .Make, named, place }]
 }
 
 priv fn matched(s: State, c: Change) -> Option<Vec<Change>> {
@@ -335,7 +337,7 @@ pub fn block_rows(s: State, e: Event, day: i64, mine: bool, mut v: ui.View<Msg>)
                     }
                 }
             }
-            v.text("see", if !t.blocks { if lone { "Open that event to change this." } else { "Move or delete it there." } } else if other != "" && lone { "Still ${other} there." } else if other != "" { "Now ${other} there, changed in Google." } else if lost == "" { "Others see “Busy”." } else if lost == "is not loaded" { "It is not loaded, so it does not follow now." } else { "It was not found at this time." }, quiet)
+            v.text("see", if !t.blocks { if lone { "Open that event to change this." } else { "Move or delete it there." } } else if other != "" && lone && !mine { "Still ${other} there." } else if other != "" { "Now ${other} there, changed in Google." } else if lost == "" { "Others see “Busy”." } else if lost == "is not loaded" { "It is not loaded, so it does not follow now." } else { "It was not found at this time." }, quiet)
         }
     }
 }
