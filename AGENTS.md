@@ -82,7 +82,7 @@ Tests are in `tests/`: every file that ends with `_tests.blood`. The rest of the
 - `scripts/rules.blood`: fails on comments, long files and colors outside `theme.blood`
 - `scripts/contrast.blood`: fails on text and icons that are hard to read on their background, in dark or light. New pairs go in its list
 - `scripts/toolchain`: installs the pinned Blood for CI. A new version needs its hashes there
-- `icon/`: the icon in Swift. `draw.swift` draws it, `dock.swift` is the plug-in that shows today's number in the Dock
+- `icon/`: the icon in Swift. `draw.swift` draws it, `dock.swift` is the plug-in that shows today's number in the Dock. `install.dmg` is the window for a new Mac without the app: the background, the places of the icons and the link to Applications. The release puts the app in
 
 ## How we work
 - The main thread is the owner's chief of staff. It does no implementation: it hands work to agents, checks their results and protects the owner's time. It sends follow-up work to the thread that already knows it.
