@@ -253,7 +253,14 @@ priv fn party(mut s: State, name: str) {
             id: "sample", day: s.first() + 3, start: 960, end: 1020, from: "16:00", to: "17:00", real: (960, 1020), sure: (960, 1020), email: "sample@example.com", calendar: "work", title: "Prototype review", more: true
             place: "Studio, 2nd floor", guests: if name == "create-guests" { all.to_vec() } else { [] }, typed: if name == "create-names" { "ma" } else { "" }
         })
-        if name == "create-names" { s.accounts[0].names.insert("marco@example.net", Known { name: "Marco Rossi", source: .Own }); s.accounts[0].names.insert("emma.martens@example.org", Known { name: "Emma Martens", source: .Other }) }
+        if name == "create-names" {
+            s.accounts[0].names.insert("marco@example.net", Known { name: "Marco Rossi", source: .Own })
+            s.accounts[0].names.insert("emma.martens@example.org", Known { name: "Emma Martens", source: .Other })
+            let b = Account { id: 2, login: Login { email: "second@example.com", refresh: "" }, calendars: [Calendar { id: "club", name: "Running club", color: 0xF6BF26, writable: true }] }
+            b.weeks.insert(s.first(), [])
+            for (who, full) in [("malik", "Malik Jansen"), ("lena.maas", "Lena Maas")] { b.names.insert("${who}@example.net", Known { name: full.clone(), source: .Own }) }
+            s.accounts.push(move b)
+        }
         show_draft(mut s, .None)
         return
     }
