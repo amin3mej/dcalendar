@@ -107,7 +107,7 @@ priv fn problems(path: str, text: str) -> Vec<str> {
     } else if path.ends_with(".yml") || path.ends_with(".gitignore") || text.starts_with("#!") {
         if hash_comment(text, path.ends_with(".yml")) is .Some(i) { out.push("${path}:${line_of(text, i)}: comment") }
     } else { out.push("${path}:1: scripts/rules.blood does not know this kind of file yet") }
-    if path.ends_with(".blood") && !path.contains("/") && !path.ends_with("theme.blood") && !path.ends_with("sample.blood") {
+    if path.ends_with(".blood") && !path.starts_with("scripts/") && !path.ends_with("theme.blood") && !path.ends_with("sample.blood") {
         for i in 0..lines.len() { if has_color(lines[i]) { out.push("${path}:${i + 1}: color outside theme.blood") } }
     }
     out
