@@ -305,3 +305,52 @@ test "the details name the same last day as the form for an end at midnight" {
         } }
     }
 }
+
+test "the round handles never stop the app when the end is at the very start of the day" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            for (from, to) in [("2027-01-05T09:00:00Z", "2027-01-06T23:00:00Z"), ("2027-01-04T23:00:00Z", "2027-01-04T23:10:00Z")] {
+                Fake.forget("gym")
+                Fake.add(ME, gym(from, to))
+                let d = start()
+                defer d.r.close()
+                d.scroll_to(0)
+                d.click(d.spots().filter({ x => x.name.starts_with("Gym") })[0].name.clone())
+                d.click("Edit")
+                if d.shows("Last day: Thu, Jan 7") { d.click("Last day: Thu, Jan 7"); d.click("January 5, 2027") }
+                for handle in ["Change the start", "Change the end"] {
+                    let spot = d.all(handle)[0].clone()
+                    d.drag(spot.x + 5.0, spot.y + 5.0, spot.y + 60.0)
+                    assert d.s.edit.draft is .Some(x) && x.start >= 0 && d.shows("Save")
+                }
+            }
+        } }
+    }
+}
+
+test "after a conflict, All day off still gives back the old end, and a day from midnight to midnight is one day" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, gym("2027-01-05T17:00:00Z", "2027-01-06T23:00:00Z"))
+            let d = start()
+            defer d.r.close()
+            d.click("Gym")
+            d.click("Edit")
+            d.click("More options")
+            d.click("All day")
+            Fake.change("gym", r#"{"location":"Hall 2"}"#)
+            d.click("Save")
+            d.save()
+            assert d.says("This event changed in Google.")
+            d.click("All day")
+            assert d.shows("Last day: Thu, Jan 7") && d.s.edit.draft is .Some(x) && x.end == 2880 && x.place == "Hall 2"
+            d.click("Close")
+            if d.shows("Discard") { d.click("Discard") }
+            Fake.forget("gym")
+            Fake.add(ME, gym("2027-01-04T23:00:00Z", "2027-01-05T23:00:00Z"))
+            d.load()
+            d.click("Gym")
+            assert d.shows("Tuesday, January 5") && d.shows("All day") && !d.says("Jan 6")
+        } }
+    }
+}
