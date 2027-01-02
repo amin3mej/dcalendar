@@ -171,7 +171,7 @@ test "Escape stops a drag, and nothing is saved" {
                 d.pull_on(mut at, 30)
                 d.drop(at)
             }
-            let (x, y) = (column(3), d.grid_top() + y_of(960))
+            let (x, y) = (d.column(3), d.grid_top() + y_of(960))
             d.post(ui.engine.EV_MOVE, 0, (x * 16.0).to_i64(), (y * 16.0).to_i64())
             d.post(ui.engine.EV_DOWN, 0, (x * 16.0).to_i64(), (y * 16.0).to_i64())
             d.settle()
@@ -429,7 +429,7 @@ test "Escape while you pull a half-typed event to another time puts back the tim
             defer d.r.close()
             d.pull(3, 965, 965)
             d.write_text("Coffee with Sam")
-            let (x, y) = (column(1), d.grid_top() + y_of(700))
+            let (x, y) = (d.column(1), d.grid_top() + y_of(700))
             d.post(ui.engine.EV_MOVE, 0, (x * 16.0).to_i64(), (y * 16.0).to_i64())
             d.post(ui.engine.EV_DOWN, 0, (x * 16.0).to_i64(), (y * 16.0).to_i64())
             d.settle()

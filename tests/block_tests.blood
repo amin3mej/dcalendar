@@ -1,0 +1,263 @@
+namespace dcalendar
+
+priv const WORK_AND_HOME: str = r##"{"id":"me@example.com","summary":"My work","backgroundColor":"#9fe1e7","selected":true,"accessRole":"owner"},{"id":"home-123","summary":"Home","backgroundColor":"#16a765","selected":true,"accessRole":"owner"}"##
+priv const TEETH: str = r#"{"id":"teeth","status":"confirmed","summary":"Dentist","location":"12 Mill Lane","description":"Bring the letter","eventType":"default","organizer":{"self":true},"creator":{"email":"me@example.com"},"start":{"dateTime":"2027-01-07T16:00:00+01:00","timeZone":"Europe/Amsterdam"},"end":{"dateTime":"2027-01-07T17:00:00+01:00","timeZone":"Europe/Amsterdam"}}"#
+
+pub fn Desk.shown(d: Desk) -> Vec<str> { visible(d.s).map({ e => "${e.title} ${e.day} ${clock(e.start, false)}–${clock(e.end, false)}${if e.second is .Some(_) { ", two bars" } else { "" }}" }) }
+
+pub fn Desk.block(mut d: Desk) needs { ui.WindowHost, http.Client, std.sys.Clock, std.sys.Fs, std.test.Asserts } {
+    d.click("Dentist, 16:00–17:00")
+    d.click("More")
+    d.click("Block time in…")
+    assert d.shows("Block this time in") && d.shows("Thu, Jan 7, 16:00–17:00")
+    d.step("Block in My work")
+}
+
+priv fn blocked_desk() -> Desk needs { ui.WindowHost, http.Client, std.sys.Clock, std.sys.Fs, std.test.Asserts, Fake } {
+    Fake.calendars(WORK_AND_HOME)
+    Fake.add("home-123", TEETH)
+    let d = start()
+    d.block()
+    d
+}
+
+test "blocked time is one event with two bars, tells others nothing, and one Undo takes all of it away" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = blocked_desk()
+            defer d.r.close()
+            let asks = Fake.sent()
+            std.test.assert_eq("two requests: ${std.text.join(asks, "\n")}", asks.len() == 2 && asks[0].starts_with("PATCH home-123/events/teeth") && asks[1].starts_with("POST me%40example.com/events?sendUpdates=none"), true)
+            let busy = asks[1].clone()
+            std.test.assert_eq(busy, busy.contains(r#""summary":"Busy""#) && busy.contains(r#""visibility":"private""#) && busy.contains(r#""reminders":{"useDefault":false,"overrides":[]}"#), true)
+            for secret in ["Dentist", "Mill Lane", "letter", "home-123", "Home"] { std.test.assert_eq("nothing about ${secret}", busy.contains(secret), false) }
+            std.test.assert_eq("one event", d.shown(), ["Dentist 3 16:00–17:00, two bars"])
+            std.test.assert_eq(std.text.join(d.spots().map({ x => x.name.clone() }), " / "), d.shows("“Dentist” blocks time in My work.") && d.shows("Blocks time in") && d.shows("Others see “Busy”."), true)
+            d.step("Undo")
+            std.test.assert_eq("as before", d.shown(), ["Dentist 3 16:00–17:00"])
+            std.test.assert_eq("${cancelled("5eed1")} ${Fake.shows("teeth")} ${std.text.join(d.spots().map({ x => x.name.clone() }).filter({ n => n.contains("“") }), " / ")}", cancelled("5eed1") && !Fake.shows("teeth").contains("5eed1") && d.shows("“Dentist” no longer blocks time in My work.") && !d.shows("Undo"), true)
+        } }
+    }
+}
+
+test "the block follows a move, a new length and a delete, with one Undo for both" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = blocked_desk()
+            defer d.r.close()
+            d.click("Close")
+            let _ = Fake.sent()
+            let at = d.carry("Dentist, 16:00–17:00", 1, -60)
+            d.drop(at)
+            std.test.assert_eq("both move at once", d.shown(), ["Dentist 4 15:00–16:00, two bars"])
+            d.save()
+            std.test.assert_eq("two requests", Fake.sent().len(), 2)
+            std.test.assert_eq("the words are about the event", d.says("“Dentist” is now on Fri, Jan 8, 15:00–16:00."), true)
+            d.load()
+            std.test.assert_eq("also at Google", d.shown(), ["Dentist 4 15:00–16:00, two bars"])
+            d.step("Undo")
+            std.test.assert_eq("both are back", d.shown(), ["Dentist 3 16:00–17:00, two bars"])
+            d.edit("Dentist, 16:00–17:00")
+            d.replace("End", "17:30")
+            d.replace("Title", "Dentist and shop")
+            d.click("Save")
+            d.save()
+            d.load()
+            std.test.assert_eq("a new length", d.shown(), ["Dentist and shop 3 16:00–17:30, two bars"])
+            assert Fake.shows("5eed1").contains(r#""summary":"Busy""#)
+            d.step("Undo")
+            d.delete("Dentist, 16:00–17:00")
+            d.save()
+            d.load()
+            std.test.assert_eq("nothing is left", d.shown(), [])
+            assert cancelled("teeth") && cancelled("5eed1")
+            d.step("Undo")
+            std.test.assert_eq("both are there again", d.shown(), ["Dentist 3 16:00–17:00, two bars"])
+            let _ = Fake.sent()
+            d.edit("Dentist, 16:00–17:00")
+            d.replace("Title", "Teeth")
+            d.click("Save")
+            d.save()
+            std.test.assert_eq("a new title is not for others", Fake.sent().len(), 1)
+        } }
+    }
+}
+
+test "when only one of the two requests works, the line says so, both times show, and Undo brings the other back" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for trouble in [Trouble.Status { code: 403 }, Trouble.NoConnection] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                let d = blocked_desk()
+                defer d.r.close()
+                d.click("Close")
+                let at = d.carry("Dentist, 16:00–17:00", 0, 60)
+                d.drop(at)
+                let _ = d.save_one()
+                Fake.trouble([trouble])
+                d.save()
+                std.test.assert_eq("the words", d.says("“Dentist” is changed, but not its blocked time."), true)
+                std.test.assert_eq("both show", d.shown(), ["Dentist 3 17:00–18:00", "Busy 3 16:00–17:00"])
+                d.step("Undo")
+                std.test.assert_eq("together again", d.shown(), ["Dentist 3 16:00–17:00, two bars"])
+            } }
+        }
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.calendars(WORK_AND_HOME)
+            Fake.add("home-123", TEETH)
+            let d = start()
+            defer d.r.close()
+            d.click("Dentist, 16:00–17:00")
+            d.click("More")
+            d.click("Block time in…")
+            d.click("Block in My work")
+            let _ = d.save_one()
+            Fake.trouble([Trouble.NoConnection])
+            d.save()
+            std.test.assert_eq("no block", d.says("The time of “Dentist” is not blocked. No connection to Google."), true)
+            std.test.assert_eq("only the event", d.shown(), ["Dentist 3 16:00–17:00"])
+            d.step("Undo")
+            d.click("Close")
+            d.block()
+            std.test.assert_eq("and once more", d.shown(), ["Dentist 3 16:00–17:00, two bars"])
+        } }
+    }
+}
+
+test "the first request fails: nothing changes, and no block is made or moved" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = blocked_desk()
+            defer d.r.close()
+            d.click("Close")
+            let _ = Fake.sent()
+            Fake.change("teeth", r#"{"summary":"Doctor"}"#)
+            let at = d.carry("Dentist, 16:00–17:00", 0, 60)
+            d.drop(at)
+            d.save()
+            d.load()
+            std.test.assert_eq("still together", d.shown(), ["Doctor 3 16:00–17:00, two bars"])
+            std.test.assert_eq("the block was not touched", Fake.sent().any({ l => l.contains("5eed1") }), false)
+        } }
+    }
+}
+
+test "a hidden private calendar leaves a Busy event that can only change with its own event" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = blocked_desk()
+            defer d.r.close()
+            d.click("Close")
+            for c in mut d.s.accounts[0].calendars { if c.id == "home-123" { c.shown = false } }
+            d.settle()
+            std.test.assert_eq("only Busy", d.shown(), ["Busy 3 16:00–17:00"])
+            d.click("Busy, 16:00–17:00")
+            assert d.shows("Blocked by an event in") && !d.shows("Edit") && !d.shows("More")
+        } }
+    }
+}
+
+test "Remove takes the block away and keeps the event, and a block that somebody moved stays apart" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = blocked_desk()
+            defer d.r.close()
+            d.step("Remove the blocked time")
+            std.test.assert_eq("the event stays", d.shown(), ["Dentist 3 16:00–17:00"])
+            assert cancelled("5eed1")
+            d.step("Undo")
+            std.test.assert_eq("and back", d.shown(), ["Dentist 3 16:00–17:00, two bars"])
+            Fake.change("5eed1", r#"{"start":{"dateTime":"2027-01-07T09:00:00+01:00"},"end":{"dateTime":"2027-01-07T10:00:00+01:00"}}"#)
+            d.load()
+            std.test.assert_eq("two events", d.shown().len(), 2)
+            d.click("Close")
+            let _ = Fake.sent()
+            let at = d.carry("Dentist, 16:00–17:00", 0, 60)
+            d.drop(at)
+            d.save()
+            std.test.assert_eq("only the own one moves", Fake.sent().len(), 1)
+            d.edit("Dentist, 17:00–18:00")
+            d.repeat("Does not repeat", "Every week")
+            d.click("Save")
+            assert d.says("This event blocks time in another calendar.")
+        } }
+    }
+}
+
+test "the block can be in another account, and the main calendar of that account comes first" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.calendars(WORK_AND_HOME)
+            Fake.add("home-123", TEETH.replace("me@example.com", "ana@example.org"))
+            let d = start()
+            defer d.r.close()
+            let monday = d.s.first()
+            let home = d.s.accounts[0].calendars.find_index({ c => c.id == "home-123" }) ?? 0
+            let at_home = (d.s.accounts[0].weeks.lookup(monday) ?? []).map({ e => Event { cal: 0, ..e.clone() } })
+            let other = Account { id: 2, login: Login { email: "ana@example.org", refresh: "r2" }, calendars: [d.s.accounts[0].calendars[home].clone()] }
+            other.weeks.insert(monday, at_home)
+            d.s.accounts[0].weeks.insert(monday, [])
+            d.s.accounts[0].calendars.retain({ c => c.id != "home-123" })
+            d.s.accounts.push(move other)
+            d.settle()
+            d.click("Dentist, 16:00–17:00")
+            d.click("More")
+            d.click("Block time in…")
+            d.click("Block in My work")
+            d.save()
+            std.test.assert_eq("one event", d.shown(), ["Dentist 3 16:00–17:00, two bars"])
+            std.test.assert_eq("each account has its own", (d.s.accounts[0].weeks.lookup(monday) ?? []).map({ e => e.title.clone() }), ["Busy"])
+            d.click("Close")
+            let _ = Fake.sent()
+            let at = d.carry("Dentist, 16:00–17:00", 1, 0)
+            d.drop(at)
+            d.save()
+            let asks = Fake.sent()
+            std.test.assert_eq("one request for each: ${std.text.join(asks, "\n")}", asks.len() == 2 && asks[0].starts_with("PATCH home-123/events/teeth") && asks[1].starts_with("PATCH me%40example.com/events/5eed1"), true)
+            d.click("Undo")
+            d.save()
+            std.test.assert_eq("both are back", d.shown(), ["Dentist 3 16:00–17:00, two bars"])
+        } }
+    }
+}
+
+test "the menu bar and the reminders know the two as one event" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = blocked_desk()
+            defer d.r.close()
+            d.load()
+            let now = d.s.edit.now_s
+            std.test.assert_eq("one", coming(d.s, now).map({ c => c.title.clone() }), ["Dentist"])
+            for c in mut d.s.accounts[0].calendars { if c.id == "home-123" { c.shown = false } }
+            std.test.assert_eq("a hidden calendar leaves Busy", coming(d.s, now).map({ c => c.title.clone() }), ["Busy"])
+        } }
+    }
+}
+
+test "an event with guests can block time, and no guest hears of it" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.calendars(WORK_AND_HOME)
+            Fake.add("home-123", TEETH.replace("\"creator\"", "\"attendees\":[{\"email\":\"maya@example.com\",\"responseStatus\":\"accepted\"}],\"creator\""))
+            let d = start()
+            defer d.r.close()
+            d.block()
+            let first = Fake.sent()
+            std.test.assert_eq("two requests: ${d.line()} ${std.text.join(first, " ;; ")}", first.len() == 2 && first.all({ l => l.contains("sendUpdates=none") }) && !first[1].contains("maya"), true)
+            std.test.assert_eq("one event", d.shown(), ["Dentist 3 16:00–17:00, two bars"])
+            d.step("Undo")
+            d.click("Close")
+            d.block()
+            let _ = Fake.sent()
+            d.click("Close")
+            let at = d.carry("Dentist, 16:00–17:00", 0, 60)
+            d.drop(at)
+            d.click("Send to 1 guest")
+            d.save()
+            let both = Fake.sent()
+            std.test.assert_eq("only the event itself writes to the guest: ${std.text.join(both, " ;; ")}", both.len() == 2 && both[0].contains("sendUpdates=all") && both[1].contains("sendUpdates=none"), true)
+            std.test.assert_eq("both moved", d.shown(), ["Dentist 3 17:00–18:00, two bars"])
+            assert !d.shows("Undo")
+        } }
+    }
+}

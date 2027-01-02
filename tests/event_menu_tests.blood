@@ -35,9 +35,9 @@ test "a right click on your own event offers everything, and Copy, Paste and Dup
             assert open.x > gym.x && open.x < gym.x + 60.0 && open.y + 166.0 < 852.0
             d.click("Copy")
             assert d.shows("Copied “Gym”.") && !d.shows("Duplicate")
-            d.right_click(column(3), d.grid_top() + y_of(965))
+            d.right_click(d.column(3), d.grid_top() + y_of(965))
             let row = d.all("New event")[0].clone()
-            assert d.shows("Paste “Gym”") && row.y > d.grid_top() + y_of(965) && row.y < d.grid_top() + y_of(965) + 12.0 && row.x > column(3)
+            assert d.shows("Paste “Gym”") && row.y > d.grid_top() + y_of(965) && row.y < d.grid_top() + y_of(965) + 12.0 && row.x > d.column(3)
             d.click("Paste “Gym”")
             d.save()
             sent("pasted at 16:00 on Thursday", [posted("Gym", "2027-01-07T15:00:00Z", "2027-01-07T16:00:00Z", "5eed1")])
@@ -302,7 +302,7 @@ test "the arrow keys step over the quiet line to Delete, in both directions" {
                 for _ in 0..times { d.type_key(key) }
                 d.type_key(ui.engine.HOST_KEY_ENTER)
                 assert d.shows("Delete “Lunch”?")
-                d.right_click(column(1), d.grid_top() + y_of(1205))
+                d.right_click(d.column(1), d.grid_top() + y_of(1205))
                 d.click("New event")
                 assert d.shows("Delete “Lunch”?") && d.s.edit.draft is .None
                 d.click("Cancel")

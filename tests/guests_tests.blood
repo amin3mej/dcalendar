@@ -1,0 +1,194 @@
+namespace dcalendar
+
+priv const PARTY: str = r#"{"id":"party","status":"confirmed","summary":"Party","eventType":"default","organizer":{"email":"me@example.com","self":true},"creator":{"email":"me@example.com"},"start":{"dateTime":"2027-01-06T13:00:00+01:00","timeZone":"Europe/Amsterdam"},"end":{"dateTime":"2027-01-06T14:00:00+01:00","timeZone":"Europe/Amsterdam"},"attendees":[{"email":"me@example.com","self":true,"responseStatus":"accepted"},{"email":"maya@example.com","responseStatus":"accepted","optional":true,"additionalGuests":2},{"email":"nora@example.com","responseStatus":"needsAction"}]}"#
+priv const PARTY_AT: str = "me%40example.com/events/party"
+
+pub fn Desk.knows(mut d: Desk) { for (who, name) in [("maya", "Maya Patel"), ("marco", "Marco Rossi"), ("nora", "Nora de Vries"), ("jo", "Jo Adams")] { d.s.accounts[0].names.insert("${who}@example.com", Known { name: name.clone(), source: .Own }) } }
+
+pub fn mails() -> Vec<str> needs { Fake } { Fake.sent().filter({ l => !l.contains("sendUpdates=none") }) }
+
+pub fn Desk.line(d: Desk) -> str { (edit_line(d.s) ?? ("nothing", "", Msg.Tick)).0 }
+
+pub fn Desk.open_party(mut d: Desk) needs { ui.WindowHost, std.test.Asserts } {
+    d.click("Party, 13:00–14:00")
+    d.click("Edit")
+}
+
+test "a new event with guests goes out only with a click on Send, and never without an email" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = start()
+            defer d.r.close()
+            d.knows()
+            d.pull(3, 965, 965)
+            d.write_text("Coffee with Sam")
+            d.click("More options")
+            d.click("Add guests")
+            d.write_text("ma")
+            assert d.shows("Add Maya Patel, maya@example.com") && d.shows("Add Marco Rossi, marco@example.com") && !d.says("Jo Adams")
+            d.type_key(ui.engine.HOST_KEY_DOWN)
+            d.type_key(ui.engine.HOST_KEY_ENTER)
+            std.test.assert_eq("one guest: ${std.text.join(d.spots().map({ x => x.name.clone() }).filter({ n => n.contains("a") }), " / ")}", d.shows("Maya Patel, maya@example.com") && !d.says("Marco Rossi") && d.shows("Send to 1 guest"), true)
+            d.write_text("sam@example.org")
+            assert d.shows("Add sam@example.org")
+            d.type_key(ui.engine.HOST_KEY_ENTER)
+            assert d.shows("Send to 2 guests") && d.says("2 guests get an invitation when you click Send.") && !d.shows("No email") && !d.shows("Create")
+            d.type_key(ui.engine.HOST_KEY_ENTER)
+            d.post(ui.engine.EV_KEY, 1, ui.engine.HOST_KEY_ENTER.to_i64(), 0)
+            d.settle()
+            d.save()
+            sent("Return sends nothing", [])
+            d.click("Send to 2 guests")
+            d.save()
+            let made = Fake.sent()
+            std.test.assert_eq(std.text.join(made, "\n"), made.len() == 1 && made[0].starts_with("POST me%40example.com/events?sendUpdates=all ") && made[0].contains(r#""attendees":[{"email":"me@example.com","responseStatus":"accepted"},{"email":"maya@example.com"},{"email":"sam@example.org"}]"#), true)
+            std.test.assert_eq("the words", d.line(), "Created “Coffee with Sam”. 2 guests get an invitation.")
+            assert !d.shows("Undo")
+        } }
+    }
+}
+
+test "a change of the guests keeps what others answered, and No email can be undone without an email" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, PARTY)
+            let d = start()
+            defer d.r.close()
+            d.knows()
+            d.open_party()
+            assert !d.says("Send to") && d.shows("Remove Nora de Vries")
+            d.click("Remove Nora de Vries")
+            assert d.shows("Nora de Vries, nora@example.com, gets a cancellation") && d.shows("Send to 2 people")
+            d.click("Keep Nora de Vries")
+            assert !d.says("Send to")
+            d.click("Remove Nora de Vries")
+            d.click("Add guests")
+            d.write_text("jo")
+            d.type_key(ui.engine.HOST_KEY_ENTER)
+            assert d.shows("Send to 3 people") && d.says("Without an email, Jo may never see the event.")
+            Fake.change("party", PARTY.replace(r#""responseStatus":"accepted","optional":true"#, r#""responseStatus":"declined","comment":"Sorry","optional":true"#))
+            d.click("No email")
+            d.save()
+            sent("the newest list, with only the two changes", [r#"PATCH me%40example.com/events/party?sendUpdates=none ["v2"] {"attendees":[{"email":"me@example.com","self":true,"responseStatus":"accepted"},{"email":"maya@example.com","responseStatus":"declined","comment":"Sorry","optional":true,"additionalGuests":2},{"email":"jo@example.com"}]}"#])
+            std.test.assert_eq("the words", d.line(), "Changed “Party”. No email is sent.")
+            d.click("Undo")
+            d.save()
+            let back = Fake.sent()
+            std.test.assert_eq(std.text.join(back, "\n"), back.len() == 1 && back[0].contains("sendUpdates=none") && back[0].contains("nora@example.com") && back[0].contains("Sorry") && !back[0].contains("jo@example.com"), true)
+        } }
+    }
+}
+
+test "moving or deleting an event with guests asks first, and only Send writes to them" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for (answer, tells) in [("Cancel", ""), ("No email", "none"), ("Send to 2 guests", "all")] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                Fake.add(ME, PARTY)
+                let d = start()
+                defer d.r.close()
+                let at = d.carry("Party, 13:00–14:00", 1, 180)
+                d.drop(at)
+                assert d.shows("Move “Party” to Thu, 16:00?") && d.says("Without an email, the new time can still show up in their calendars.")
+                std.test.assert_eq("the old time still counts", d.shows("Party, 13:00–14:00") && d.shows("Party, 16:00–17:00, not sent") && !d.shows("Party, the old place"), true)
+                d.answer_with_return()
+                d.save()
+                sent("Return is no answer", [])
+                Fake.touch("party")
+                d.load()
+                assert d.shows("Move “Party” to Thu, 16:00?")
+                d.click(answer)
+                d.save()
+                let got = Fake.sent().filter({ l => !l.contains("[\"v1\"]") })
+                std.test.assert_eq("${answer}: ${std.text.join(got, "\n")}", if tells == "" { got.len() == 0 } else { got.len() == 1 && got[0].starts_with("PATCH ${PARTY_AT}?sendUpdates=${tells} ") && !got[0].contains("attendees") }, true)
+                std.test.assert_eq("${answer}: Undo", d.shows("Undo"), answer == "No email")
+                if answer == "No email" { std.test.assert_eq("words", d.line(), "“Party” moved. No email is sent."); d.click("Undo"); d.save(); std.test.assert_eq("Undo is silent", mails(), []) }
+                if answer == "Send to 2 guests" { std.test.assert_eq("words", d.line(), "“Party” moved. 2 guests get the new time.") }
+                d.load()
+                d.delete(if tells == "all" { "Party, 16:00–17:00" } else { "Party, 13:00–14:00" })
+                assert d.shows("Delete “Party”?") && d.says("Without an email, it can just disappear from their calendars.")
+                let _ = Fake.sent()
+                d.click(answer)
+                d.save()
+                let gone = Fake.sent()
+                std.test.assert_eq("${answer}: ${std.text.join(gone, "\n")}", if tells == "" { gone.len() == 0 } else if tells == "all" { gone.len() == 1 && gone[0].starts_with("DELETE ${PARTY_AT}?sendUpdates=all ") } else { gone.len() == 1 && gone[0].starts_with("PATCH ${PARTY_AT}?sendUpdates=none ") }, true)
+                std.test.assert_eq("${answer}: Undo after delete", d.shows("Undo"), answer == "No email")
+            } }
+        }
+    }
+}
+
+test "after a lost answer Check again only looks, and nothing is sent twice" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for (name, next) in [("it arrived", Trouble.LostAnswer), ("it did not arrive", .Status { code: 503 }), ("it arrives late", .LateArrival)] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                Fake.add(ME, PARTY)
+                let d = start()
+                defer d.r.close()
+                let at = d.carry("Party, 13:00–14:00", 0, 60)
+                d.drop(at)
+                d.click("Send to 2 guests")
+                Fake.trouble([next, .NoConnection])
+                d.save()
+                Fake.trouble([])
+                std.test.assert_eq("${name}: ${d.line()}", d.says("It is not clear if the 2 guests of “Party” got the change.") && d.shows("Check again"), true)
+                let before = mails().len()
+                d.click("Check again")
+                d.save()
+                std.test.assert_eq("${name}: one email at most", before + mails().len(), 1)
+                std.test.assert_eq("${name}: ${d.line()}", if name == "it arrived" { d.says("“Party” is changed.") } else { d.says("nothing was sent") }, true)
+                Fake.arrive()
+                d.load()
+                let again = d.carry(if name == "it did not arrive" { "Party, 13:00–14:00" } else { "Party, 14:00–15:00" }, 0, 60)
+                d.drop(again)
+                d.click("Send to 2 guests")
+                d.save()
+                std.test.assert_eq("${name}: the next change goes out once", mails().len(), 1)
+            } }
+        }
+    }
+}
+
+test "a repeated event with guests asks which dates and if an email goes out" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, lunch_series("RRULE:FREQ=DAILY;COUNT=3", r#","attendees":[{"email":"me@example.com","self":true,"responseStatus":"accepted"},{"email":"nora@example.com","responseStatus":"accepted"}]"#))
+            let d = start()
+            defer d.r.close()
+            d.carry_nth("Lunch, 13:00–14:00", 0, 0, 60)
+            assert d.shows("Only this one") && d.shows("All") && d.shows("No email") && d.shows("Send to 1 guest")
+            d.click("Send to 1 guest")
+            d.save()
+            let one = Fake.sent()
+            std.test.assert_eq(std.text.join(one, "\n"), one.len() == 1 && one[0].contains("/events/lunch_") && one[0].contains("sendUpdates=all"), true)
+            d.load()
+            d.carry_nth("Lunch, 13:00–14:00", 0, 0, 60)
+            d.click("All")
+            sent("All alone sends nothing", [])
+            d.click("No email")
+            d.save()
+            sent("nothing before the second question", [])
+            assert d.says("One date was changed alone")
+            d.step("Change all")
+            let all = Fake.sent()
+            std.test.assert_eq(std.text.join(all, "\n"), all.len() == 1 && all[0].contains("/events/lunch?sendUpdates=none"), true)
+            std.test.assert_eq("all dates", d.lunches(), ["0 14:00–15:00 Lunch", "1 14:00–15:00 Lunch", "2 14:00–15:00 Lunch"])
+        } }
+    }
+}
+
+test "a change to an event with guests that nobody decided about is never written" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, PARTY)
+            let d = start()
+            defer d.r.close()
+            let .Some(c) = changeable(d.s, visible(d.s)[0].id, d.s.first()) else { std.test.fail_msg("no event"); return }
+            for act in [Act.Delete, .Update, .Create] {
+                d.s.edit.now = .Some(Change { act, old: if act is .Update { .Some(c.event.clone()) } else { .None }, mail: if act is .Create { .Silent } else { .Unasked }, ..c.clone() })
+                d.save()
+                sent("nothing", [])
+                assert d.s.edit.now is .None
+            }
+        } }
+    }
+}
