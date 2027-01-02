@@ -36,6 +36,7 @@ pub fn go_home(mut r: ui.app.Runner<ui.app.Main, Msg>, mut s: State, app: str, h
     let drawn = s.install is .Moving
     s.install = if !drawn { .Moving } else if move_home(app, home) && open_home(home) { r.request_quit(); return } else { .Drag }
     r.invalidate(ui.app.MAIN)
+    r.wake_now()
 }
 
 pub fn install_card(s: State, mut v: ui.View<Msg>) {

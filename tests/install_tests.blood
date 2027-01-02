@@ -29,7 +29,6 @@ test "after a move that fails, the card says so without another click" {
         for kind in [3u32, 4, 5] { d.post(kind, 0, ((button.x + button.w / 2.0) * 16.0).to_i64(), ((button.y + button.h / 2.0) * 16.0).to_i64()) }
         let seen: Vec<str> = []
         for _ in 0..8 {
-            d.r.wake_now()
             let _ = d.r.next(mut d.s, shell, |_, s, mut v| { draw(s, mut v) }, on)
             for words in ["Opening Dcalendar…", "Drag Dcalendar to Applications, then open it there."] { if d.shows(words) && !seen.contains(words) { seen.push(words.clone()) } }
             go_home(mut d.r, mut d.s, app, "${root}/Applications/Dcalendar.app")
