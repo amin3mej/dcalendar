@@ -56,6 +56,8 @@ pub fn own_calendars(folder: str, login: Login) -> Vec<str> needs { std.sys.Fs }
 
 priv fn is_test_id(id: str) -> bool { id.len() > 32 && id.len() < 64 && (std.enc.hex_decode_vec(id[0..32]) ?? []).len() == 16 && !id.contains("_") }
 
+priv fn made_here(id: str, events: Vec<str>) -> bool { is_test_id(id) && events.any({ e => e.ends_with(" ${id}") }) }
+
 priv fn forbidden(req: http.ClientRequest, calendars: Vec<str>, people: Vec<str>, events: Vec<str>) -> str {
     if !req.url.starts_with("${API}/") { return "it goes to another address" }
     let body = match req.body { .Json { data } => data.clone(), .Empty => "{}", _ => "" }
@@ -63,15 +65,17 @@ priv fn forbidden(req: http.ClientRequest, calendars: Vec<str>, people: Vec<str>
     if req.method is .Post && req.url == "${API}/calendars" { return if TEST_NAMES.to_vec().any({ n => body == new_calendar(n) }) { "" } else { "it makes a calendar that is not for tests" } }
     let halves = req.url.replace("${API}/", "").split("?")
     let parts = halves[0].split("/")
-    if parts.len() < 3 || parts.len() > 4 || parts[0] != "calendars" || parts[2] != "events" { return "it changes something else than an event" }
+    let moves = req.method is .Post && parts.len() == 5 && parts[4] == "move"
+    if parts.len() < 3 || (parts.len() > 4 && !moves) || parts[0] != "calendars" || parts[2] != "events" { return "it changes something else than an event" }
     if !calendars.any({ c => part(c) == parts[1] }) { return "it changes a calendar that is not for tests" }
+    if moves { return if halves.len() == 2 && body == "{}" && made_here(parts[3], events) && calendars.any({ c => c.ends_with("@group.calendar.google.com") && halves[1] == "destination=${part(c)}&${SILENT}" }) { "" } else { "it moves an event to a place that is not for tests" } }
     if halves.len() != 2 || !(halves[1].replace("conferenceDataVersion=1&", "") is "sendUpdates=none" | "sendUpdates=all" | "sendUpdates=externalOnly") { return "it does not say who gets a message" }
     if doc.get_view("attendees") is .Some(guests) {
         let .List { items } = guests else { return "its guests are unreadable" }
         for i in 0..items.len() { if !people.contains(std.text.lower(text_in(items[i], "email"))) { return "it has a guest who is not a test account" } }
     }
     if parts.len() == 3 { return if req.method is .Post && is_test_id(text_in(doc, "id")) { "" } else { "it makes an event without a number of the tests" } }
-    if !(req.method is .Patch | .Delete) || !is_test_id(parts[3].split("_")[0]) || !events.any({ e => e.ends_with(" ${parts[3].split("_")[0]}") }) { return "it changes an event that the test did not make" }
+    if !(req.method is .Patch | .Delete) || !made_here(parts[3].split("_")[0], events) { return "it changes an event that the test did not make" }
     ""
 }
 
@@ -94,9 +98,10 @@ priv fn judged(root: str, req: http.ClientRequest) -> str needs { std.sys.Fs } {
             for e in notes("${root}/${name}", "events")? { events.push(e.clone()) }
         }
         let why = forbidden(req, calendars, people, events)
-        if why == "" && req.method is .Post && req.url.contains("/events?") {
+        let moves = req.url.contains("/move?destination=")
+        if why == "" && req.method is .Post && (moves || req.url.contains("/events?")) {
             let id = match req.body { .Json { data } => text_in(std.json.Value.parse(data) ?? std.json.Value.Null, "id"), _ => "" }
-            let line = "${calendar} ${part(id)}"
+            let line = if moves { "${req.url.split("destination=")[1].split("&")[0]} ${req.url.split("/events/")[1].split("/")[0]}" } else { "${calendar} ${part(id)}" }
             if !events.contains(line) {
                 let mine = notes(home, "events")?
                 mine.push(line)

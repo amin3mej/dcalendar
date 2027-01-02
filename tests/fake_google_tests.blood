@@ -1,10 +1,10 @@
 namespace dcalendar
 
-@derive(Copy, Eq) priv enum Trouble { NoConnection, LostAnswer, LateArrival, Status { code: u16 } }
+@derive(Copy, Eq) priv enum Trouble { NoConnection, LostAnswer, LateArrival, Arrive, NewVersion, Status { code: u16 } }
 
-priv struct Row { calendar: str, id: str, version: u64, doc: std.json.Value }
+priv struct Row { calendar: str, id: str, version: u64, doc: std.json.Value, left: bool = false }
 
-priv struct World { calendars: str, rows: Vec<Row>, troubles: Vec<Trouble>, log: Vec<str>, versions: u64, scope: str, made: u64 = 0, late: Vec<http.ClientRequest> = [] }
+priv struct World { calendars: str, rows: Vec<Row>, troubles: Vec<Trouble>, log: Vec<str>, versions: u64, scope: str, links: str = "success", touches: bool = false, made: u64 = 0, late: Vec<http.ClientRequest> = [] }
 
 priv shareable service Fake {
     fn add(calendar: str, doc: str)
@@ -17,6 +17,9 @@ priv shareable service Fake {
     fn touch(id: str)
     fn change(id: str, doc: str)
     fn forget(id: str)
+    fn no_links(none: bool)
+    fn slow_links()
+    fn touch_after_calls()
     fn shows(id: str) -> str
     fn sent() -> Vec<str>
     fn answer(req: http.ClientRequest) -> Result<(u16, str), bool>
@@ -40,6 +43,24 @@ priv fn merged(base: std.json.Value, over: std.json.Value, clean: bool) -> std.j
     built.finish()
 }
 
+priv fn without(doc: std.json.Value, gone: [str]) -> std.json.Value {
+    let out = std.json.object()
+    if doc is .Object { keys, values } { for i in 0..keys.len() { if !gone.to_vec().contains(keys[i]) { out.push(keys[i], values[i]) } } }
+    out.finish()
+}
+
+priv fn with_meet(now: std.json.Value, sent: std.json.Value, url: str, links: str) -> std.json.Value {
+    let wish = sent.get_view("conferenceData") ?? return now.clone()
+    if !url.contains("conferenceDataVersion=1&") { return without(now, ["conferenceData", "hangoutLink"]) }
+    if wish.is_null() { return without(now, ["conferenceData", "hangoutLink"]) }
+    let text = wish.encode()
+    if text.contains("\"conferenceId\"") { return merged(now, std.json.Value.parse("{\"hangoutLink\":\"https://meet.google.com/${field_of(wish, "conferenceId")}\"}") ?? return now.clone(), false) }
+    let asked = (text.split("\"requestId\":\"")[1].split("\""))[0].clone()
+    let solution = "\"createRequest\":{\"requestId\":\"${asked}\",\"conferenceSolutionKey\":{\"type\":\"hangoutsMeet\"},\"status\":{\"statusCode\":\"${links}\"}}"
+    let whole = if links != "success" { "{\"conferenceData\":{${solution}}}" } else { "{\"hangoutLink\":\"https://meet.google.com/${asked}\",\"conferenceData\":{${solution},\"conferenceId\":\"${asked}\",\"entryPoints\":[{\"entryPointType\":\"video\",\"uri\":\"https://meet.google.com/${asked}\"}]}}" }
+    merged(without(now, ["conferenceData", "hangoutLink"]), std.json.Value.parse(whole) ?? return now.clone(), false)
+}
+
 priv fn list_of(v: std.json.Value, key: str) -> Vec<std.json.Value> {
     let out: Vec<std.json.Value> = []
     if v.get_view(key) is .Some(.List { items }) { for i in 0..items.len() { out.push(items[i].clone()) } }
@@ -57,9 +78,11 @@ priv fn one_answer(old: std.json.Value, sent: std.json.Value) -> std.json.Value 
 }
 
 priv fn Row.text(r: Row) -> str {
-    let extra = std.json.Value.parse("{\"id\":\"${r.id}\",\"etag\":\"\\\"v${r.version}\\\"\"}") ?? return ""
+    let extra = std.json.Value.parse("{\"id\":\"${r.id}\",\"etag\":\"\\\"v${r.version}\\\"\",\"updated\":\"time ${r.version}\"}") ?? return ""
     merged(r.doc, extra, false).encode()
 }
+
+priv fn is_timed(v: std.json.Value) -> bool { field_of(v.get_view("start") ?? std.json.Value.Null, "dateTime") != "" }
 
 pub fn World.answer(mut w: World, req: http.ClientRequest) -> (u16, str) {
     let address = std.url.parse(req.url) ?? return (400, "{}")
@@ -76,48 +99,80 @@ pub fn World.answer(mut w: World, req: http.ClientRequest) -> (u16, str) {
     let doc = std.json.Value.parse(body) ?? return (400, "{}")
     if parts.len() == 4 && req.method is .Post {
         w.made += 1
-        let whole = "{\"id\":\"made${w.made}@group.calendar.google.com\",\"summary\":\"${field_of(doc, "summary")}\",\"selected\":true,\"accessRole\":\"owner\"}"
+        let whole = "{\"id\":\"made${w.made}@group.calendar.google.com\",\"summary\":\"${field_of(doc, "summary")}\",\"selected\":true,\"accessRole\":\"owner\",\"conferenceProperties\":{\"allowedConferenceSolutionTypes\":[\"hangoutsMeet\"]}}"
         w.calendars = "${w.calendars},${whole}"
         return (200, whole)
     }
     if parts.len() == 5 { return if req.method is .Get && w.calendars.contains("\"id\":\"${calendar}\"") { (200, "{\"id\":\"${calendar}\"}") } else { (404, "{}") } }
     if req.method is .Get && id == "" {
-        let items = w.rows.filter({ r => r.calendar == calendar && field_of(r.doc, "status") != "cancelled" }).map({ r => r.text() })
+        let items = w.listed(calendar).filter({ r => field_of(r.doc, "status") != "cancelled" }).map({ r => r.text() })
         return (200, "{\"items\":[${std.text.join(items, ",")}]}")
     }
     if req.method is .Post && req.url.contains("/move?") {
         let to = std.url.query_param(address.query ?? "", "destination") ?? ""
-        let .Some(i) = w.rows.find_index({ r => r.calendar == calendar && r.id == id && field_of(r.doc, "status") != "cancelled" }) else { return (404, "{}") }
+        let .Some(i) = w.rows.find_index({ r => r.calendar == calendar && r.id == id }) else { return (404, "{}") }
+        if req.headers.get("If-Match") is .Some(v) && v != "\"v${w.rows[i].version}\"" { return (412, "{}") }
+        let left = Row { left: true, doc: merged(w.rows[i].doc, std.json.Value.parse(r#"{"status":"cancelled"}"#) ?? return (500, ""), false), ..w.rows[i].clone() }
         w.versions += 1
         w.rows[i].version = w.versions
-        w.rows[i].calendar = to
-        return (200, w.rows[i].text())
+        w.rows[i].calendar = to.clone()
+        let kept = w.rows[i].clone()
+        if field_of(w.rows[i].doc, "status") == "cancelled" { return (404, "{}") }
+        let others = w.rows.filter({ r => r.id != id || (r.calendar != to && r.calendar != calendar) })
+        w.rows = [kept]
+        for r in others { w.rows.push(r.clone()) }
+        w.versions += 1
+        w.rows.push(Row { version: w.versions, ..left.clone() })
+        return (200, left.text())
     }
     if req.method is .Post {
         let new = field_of(doc, "id")
         if w.rows.any({ r => r.calendar == calendar && r.id == new }) { return (409, "{}") }
         w.versions += 1
         let whose = std.json.Value.parse("{\"creator\":{\"email\":\"me@example.com\"},\"eventType\":\"default\",\"organizer\":{\"self\":true},\"status\":\"confirmed\"}") ?? return (500, "")
-        w.rows.push(Row { calendar: calendar.clone(), id: new.clone(), version: w.versions, doc: merged(whose, doc, false) })
+        w.rows.push(Row { calendar: calendar.clone(), id: new.clone(), version: w.versions, doc: with_meet(merged(whose, if doc.get_view("recurrence") is .Some(_) { with_offsets(doc) } else { doc.clone() }, false), doc, req.url, w.links) })
         w.tell_guests(calendar, new, false)
         let made = w.rows.find_index({ r => r.calendar == calendar && r.id == new }) ?? return (500, "")
-        return (200, w.rows[made].text())
+        let told = w.rows[made].text()
+        if w.touches && doc.get_view("conferenceData") is .Some(_) { w.versions += 1; w.rows[made].version = w.versions }
+        return (200, told)
+    }
+    if path.ends_with("/instances") { return (200, "{\"items\":[${std.text.join(w.dates(calendar, id).map({ r => r.text() }), ",")}]}") }
+    if id.contains("_") && !w.rows.any({ r => r.calendar == calendar && r.id == id }) {
+        for r in w.dates(calendar, id.split("_")[0]) {
+            if r.id != id { continue }
+            if req.method is .Get { return (200, r.text()) }
+            w.rows.push(r.clone())
+        }
     }
     let .Some(i) = w.rows.find_index({ r => r.calendar == calendar && r.id == id }) else { return (404, "{}") }
     if req.method is .Get { return (200, w.rows[i].text()) }
     let gone = field_of(w.rows[i].doc, "status") == "cancelled"
     if req.method is .Delete && gone { return (410, "{}") }
     if !(req.method is .Delete && req.headers.get("If-Match") is .None) && req.headers.get("If-Match") != .Some("\"v${w.rows[i].version}\"") { return (412, "{}") }
+    if w.rows[i].left { return (403, "{}") }
     w.versions += 1
     w.rows[i].version = w.versions
     if req.method is .Delete {
         w.rows[i].doc = merged(w.rows[i].doc, std.json.Value.parse(r#"{"status":"cancelled"}"#) ?? return (500, ""), false)
+        w.rows.retain({ r => !r.id.starts_with("${id}_") })
         w.tell_guests(calendar, id, false)
         return (204, "")
     }
+    w.change_dates(calendar, id, gone, doc)
+    let repeats = id.contains("_") || w.rows.any({ r => r.calendar == calendar && r.id == id && r.doc.get_view("recurrence") is .Some(_) })
+    let doc = if repeats { with_offsets(doc) } else { doc }
+    let i = w.rows.find_index({ r => r.calendar == calendar && r.id == id }) ?? return (500, "")
+    let before = is_timed(w.rows[i].doc)
     w.rows[i].doc = merged(w.rows[i].doc, if doc.get_view("attendeesOmitted") is .Some(_) { one_answer(w.rows[i].doc, doc) } else { doc }, req.method is .Put)
+    if before != is_timed(w.rows[i].doc) && doc.get_view("reminders") is .None { w.rows[i].doc = merged(w.rows[i].doc, std.json.Value.parse(r#"{"reminders":{"useDefault":false,"overrides":[]}}"#) ?? return (500, ""), false) }
+    w.rows[i].doc = with_meet(w.rows[i].doc, doc, req.url, w.links)
+    if doc.get_view("conferenceData") is .Some(_) { w.share_call(calendar, id) }
+    w.drop_lost_dates(calendar, id)
     w.tell_guests(calendar, id, doc.get_view("start") is .Some(_))
-    (200, w.rows[i].text())
+    let told = w.rows[i].text()
+    if w.touches && doc.get_view("conferenceData") is .Some(_) { w.versions += 1; w.rows[i].version = w.versions }
+    (200, told)
 }
 
 priv fn new_world() -> std.sync.Shared<std.sync.Mutex<World>> {
@@ -147,30 +202,33 @@ priv layer FakeWorld: Fake {
             let out: Vec<str> = []
             for req in w.late {
                 let doc = match req.body { .Json { data } => std.json.Value.parse(data) ?? std.json.Value.Null, _ => std.json.Value.Null }
-                if req.method is .Post {
+                if req.method is .Post && !req.url.contains("/move?") {
                     if !w.rows.any({ r => r.id == field_of(doc, "id") }) { out.push(field_of(doc, "summary")) }
                 } else {
-                    for r in w.rows { if req.url.contains("/${r.id}?") && req.headers.get("If-Match") == .Some("\"v${r.version}\"") { out.push(field_of(r.doc, "summary")) } }
+                    for r in w.rows { if (req.url.contains("/${r.id}?") || req.url.contains("/${r.id}/move?")) && req.headers.get("If-Match") == .Some("\"v${r.version}\"") { out.push(field_of(r.doc, "summary")) } }
                 }
             }
             out
         })
     }
     fn all() -> Vec<str> {
-        std.sync.Shared.with_mutex<World, Vec<str>>(world, |mut w: World| -> Vec<str> { w.rows.map({ r => "${r.calendar} ${r.id} ${field_of(r.doc, "status")} ${field_of(r.doc, "summary")}" }) })
+        std.sync.Shared.with_mutex<World, Vec<str>>(world, |mut w: World| -> Vec<str> { w.rows.filter({ r => !r.left }).map({ r => "${r.calendar} ${r.id} ${field_of(r.doc, "status")} ${field_of(r.doc, "summary")}" }) })
     }
     fn touch(id: str) {
         std.sync.Shared.with_mutex<World, ()>(world, |mut w: World| {
             w.versions += 1
-            for r in mut w.rows { if r.id == id { r.version = w.versions } }
+            for r in mut w.rows { if r.id == id && !r.left { r.version = w.versions } }
         })
     }
     fn forget(id: str) { std.sync.Shared.with_mutex<World, ()>(world, |mut w: World| { w.rows.retain({ r => r.id != id }) }) }
+    fn touch_after_calls() { std.sync.Shared.with_mutex<World, ()>(world, |mut w: World| { w.touches = true }) }
+    fn no_links(none: bool) { std.sync.Shared.with_mutex<World, ()>(world, |mut w: World| { w.links = if none { "failure" } else { "success" } }) }
+    fn slow_links() { std.sync.Shared.with_mutex<World, ()>(world, |mut w: World| { w.links = "pending" }) }
     fn change(id: str, doc: str) {
         std.sync.Shared.with_mutex<World, ()>(world, |mut w: World| {
             let parsed = std.json.Value.parse(doc) ?? return
             w.versions += 1
-            for r in mut w.rows { if r.id == id { r.version = w.versions; r.doc = merged(r.doc, parsed, false) } }
+            for r in mut w.rows { if r.id == id && !r.left { r.version = w.versions; r.doc = merged(r.doc, parsed, false) } }
         })
     }
     fn shows(id: str) -> str {
@@ -195,6 +253,8 @@ priv layer FakeWorld: Fake {
                     .NoConnection => return .Err(false)
                     .LostAnswer => { let _ = w.answer(req); return .Err(true) }
                     .LateArrival => { w.late.push(req.clone()); return .Err(true) }
+                    .Arrive => for old in std.mem.take(mut w.late) { let _ = w.answer(old) }
+                    .NewVersion => { w.versions += 1; for i in 0..w.rows.len() { w.rows[i].version = w.versions } }
                     .Status { code } => if code != 0 { return .Ok((code, "{}")) }
                 }
             }

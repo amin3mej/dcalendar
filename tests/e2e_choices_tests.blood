@@ -7,11 +7,11 @@ priv fn weekly(day: i64, answer: str) -> str { item("Weekly call", "2027-02-0${d
 priv fn with_choices(saved: str) -> App needs { std.sys.Host } fails { std.sys.IoError } {
     let a = App.new("2027-01-06T09:20:00Z")?
     a.signed_in_as(["ana"])
-    a.account("ana", WORK)
+    a.account("ana", in_main(WORK))
     let week: Vec<str> = [standup(), item("Same hour", "2027-01-06T11:00:00+01:00", "2027-01-06T12:00:00+01:00", "${NO},\"id\":\"same\""), item("Sales call", "2027-01-06T10:50:00+01:00", "2027-01-06T11:00:00+01:00", "${NO},\"id\":\"sales\""), r#"{"id":"fair","summary":"Trade fair","start":{"date":"2027-01-07"},"end":{"date":"2027-01-08"},"attendees":[{"self":true,"responseStatus":"declined"}]}"#]
-    a.events("ana /work/ timeMin=2027-01-03", week)
-    a.events("ana /work/ timeMin=2026-12-27", week)
-    a.events("ana /work/ q=call", [item("Old call", "2026-11-04T10:00:00+01:00", "2026-11-04T11:00:00+01:00", "${NO},\"id\":\"old\""), item("Spring call", "2027-03-03T10:00:00+01:00", "2027-03-03T11:00:00+01:00", ",\"id\":\"spring\""), weekly(1, NO), weekly(8, "")])
+    a.events("ana /ana%40example.com/ timeMin=2027-01-03", week)
+    a.events("ana /ana%40example.com/ timeMin=2026-12-27", week)
+    a.events("ana /ana%40example.com/ q=call", [item("Old call", "2026-11-04T10:00:00+01:00", "2026-11-04T11:00:00+01:00", "${NO},\"id\":\"old\""), item("Spring call", "2027-03-03T10:00:00+01:00", "2027-03-03T11:00:00+01:00", ",\"id\":\"spring\""), weekly(1, NO), weekly(8, "")])
     if saved != "" { a.write("settings.json", saved) }
     a.start()
     a.sees("Standup, 11:00–12:00")

@@ -1,0 +1,192 @@
+namespace dcalendar
+
+pub const MEETS: str = r#"{"id":"me@example.com","summary":"Me","selected":true,"accessRole":"owner","conferenceProperties":{"allowedConferenceSolutionTypes":["hangoutsMeet"]}},{"id":"family","summary":"Family","selected":true,"accessRole":"owner"}"#
+
+pub fn Desk.coffee_with_call(mut d: Desk) needs { ui.WindowHost, std.test.Asserts } {
+    d.pull(3, 965, 965)
+    d.write_text("Coffee with Sam")
+    d.click("More options")
+    d.click("Add Google Meet")
+    assert d.shows("The link comes when you save.")
+    d.type_key(ui.engine.HOST_KEY_ENTER)
+}
+
+priv fn Desk.open_coffee(mut d: Desk) needs { ui.WindowHost, http.Client, std.sys.Clock, std.sys.Fs, std.test.Asserts } {
+    d.load()
+    d.click("Coffee with Sam, 16:00–16:30")
+}
+
+test "a new event gets a Google Meet call, and removing it can be undone with the same link" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.calendars(MEETS)
+            let d = start()
+            defer d.r.close()
+            d.coffee_with_call()
+            d.save()
+            let made = Fake.sent()
+            std.test.assert_eq(std.text.join(made, "\n"), made.len() == 1 && made[0].contains("events?conferenceDataVersion=1&sendUpdates=none") && made[0].contains(r#""conferenceData":{"createRequest":{"requestId":"5eed2","conferenceSolutionKey":{"type":"hangoutsMeet"}}}"#), true)
+            d.open_coffee()
+            assert d.shows("Google Meet") && d.shows("Join Coffee with Sam")
+            d.click("Edit")
+            assert d.shows("meet.google.com/5eed2")
+            d.click("Remove Google Meet")
+            assert d.shows("The link stops when you save.")
+            d.click("Keep Google Meet")
+            d.type_key(ui.engine.HOST_KEY_ENTER)
+            d.save()
+            sent("nothing changed", [])
+            d.click("Coffee with Sam, 16:00–16:30")
+            d.click("Edit")
+            d.click("Remove Google Meet")
+            d.type_key(ui.engine.HOST_KEY_ENTER)
+            d.save()
+            sent("only the call goes", ["PATCH ${HERE}/5eed1?conferenceDataVersion=1&sendUpdates=none [\"v1\"] {\"conferenceData\":null}"])
+            d.undo_key()
+            d.save()
+            d.open_coffee()
+            assert d.shows("Join Coffee with Sam") && Fake.shows("5eed1").contains(r#""conferenceId":"5eed2""#)
+        } }
+    }
+}
+
+test "a move, a new title and a delete leave the call of an event alone" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.calendars(MEETS)
+            let d = start()
+            defer d.r.close()
+            d.coffee_with_call()
+            d.save()
+            d.load()
+            let _ = Fake.sent()
+            let at = d.carry("Coffee with Sam, 16:00–16:30", 0, 60)
+            d.drop(at)
+            d.save()
+            d.load()
+            d.delete("Coffee with Sam, 17:00–17:30")
+            d.save()
+            d.undo_key()
+            d.save()
+            for line in Fake.sent() { std.test.assert_eq(line, line.contains("conference"), false) }
+            assert Fake.shows("5eed1").contains(r#""conferenceId":"5eed2""#)
+        } }
+    }
+}
+
+test "when Google makes no link, the details say so, and Try again asks for a new one" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.calendars(MEETS)
+            Fake.no_links(true)
+            let d = start()
+            defer d.r.close()
+            d.coffee_with_call()
+            d.save()
+            d.open_coffee()
+            assert d.shows("No call yet") && d.shows("The event is saved. Google made no link.") && !d.shows("Join Coffee")
+            Fake.no_links(false)
+            d.click("Try again to make a call")
+            d.save()
+            d.load()
+            assert d.shows("Join Coffee with Sam") && !d.shows("No call yet")
+        } }
+    }
+}
+
+test "a calendar without Google Meet says so, and no wish for a call goes out" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.calendars(MEETS)
+            let d = start()
+            defer d.r.close()
+            d.pull(3, 965, 965)
+            d.write_text("Coffee with Sam")
+            d.click("More options")
+            d.click("Add Google Meet")
+            d.pick("Family")
+            d.type_key(ui.engine.HOST_KEY_ENTER)
+            d.save()
+            for line in Fake.sent() { std.test.assert_eq(line, line.contains("conference"), false) }
+            d.load()
+            d.click("Coffee with Sam, 16:00–16:30")
+            d.click("Edit")
+            d.click("More options")
+            assert d.shows("No Google Meet in “Family”") && !d.shows("Add Google Meet")
+        } }
+    }
+}
+
+test "after a lost answer an event has one call, and a repeated event gets one for all dates" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for next in [Trouble.LostAnswer, .LateArrival] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                Fake.calendars(MEETS)
+                Fake.add(ME, GYM)
+                Fake.add(ME, lunch_series("RRULE:FREQ=DAILY;COUNT=3"))
+                let d = start()
+                defer d.r.close()
+                d.click("Gym, 18:00–19:00")
+                d.click("Edit")
+                d.click("More options")
+                d.click("Add Google Meet")
+                d.type_key(ui.engine.HOST_KEY_ENTER)
+                Fake.trouble([next, .NoConnection])
+                d.save()
+                Fake.trouble([])
+                assert d.shows("It is not clear if “Gym” is changed. No connection to Google.")
+                Fake.arrive()
+                d.step("Try again")
+                let asks = Fake.sent().filter({ l => l.contains("createRequest") })
+                std.test.assert_eq("the same request", asks.all({ l => l == asks[0] }), true)
+                assert Fake.shows("gym").contains(r#""conferenceId":"5eed1""#)
+                d.click("Lunch, 13:00–14:00")
+                d.click("Edit")
+                d.click("More options")
+                d.click("Add Google Meet")
+                d.type_key(ui.engine.HOST_KEY_ENTER)
+                d.step("All")
+                std.test.assert_eq("three calls", visible(d.s).filter({ e => e.series == "lunch" && e.link != "" }).len(), 3)
+                d.step("Undo")
+                std.test.assert_eq("no calls", visible(d.s).filter({ e => e.series == "lunch" && e.link != "" }).len(), 0)
+            } }
+        }
+    }
+}
+
+test "Google touches an event once more after it makes a link, and Undo, a move and a delete still work" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.calendars(MEETS)
+            Fake.touch_after_calls()
+            Fake.add(ME, GYM)
+            Fake.add(ME, lunch_series("RRULE:FREQ=DAILY;COUNT=3"))
+            let d = start()
+            defer d.r.close()
+            for (event, all) in [("Gym, 18:00–19:00", false), ("Lunch, 13:00–14:00", true)] {
+                d.click(event)
+                d.click("Edit")
+                d.click("More options")
+                d.click("Add Google Meet")
+                d.type_key(ui.engine.HOST_KEY_ENTER)
+                if all { d.click("All") }
+                d.save()
+                d.click("Undo")
+                d.save()
+                std.test.assert_eq("${event}: ${(edit_line(d.s) ?? ("nothing", "", Msg.Tick)).0}", d.says("as it was") || d.says("as they were"), true)
+                d.load()
+            }
+            assert !Fake.shows("gym").contains("conferenceData") && !Fake.shows("lunch").contains("conferenceData")
+            d.coffee_with_call()
+            d.save()
+            let at = d.carry("Coffee with Sam, 16:00–16:30", 0, 60)
+            d.drop(at)
+            d.save()
+            assert d.shows("“Coffee with Sam” is now on Thu, Jan 7, 17:00–17:30.")
+            Fake.change("5eed3", r#"{"summary":"Tea"}"#)
+            d.delete("Coffee with Sam, 17:00–17:30")
+            d.save()
+            assert !cancelled("5eed3") && d.says("changed in Google, so it was not deleted")
+        } }
+    }
+}

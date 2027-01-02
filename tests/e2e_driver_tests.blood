@@ -86,6 +86,8 @@ pub fn App.must(mut a: App, ok: bool, why: str) needs { std.sys.Host } {
     assert false
 }
 
+pub fn in_main(calendars: str, id: str = "work") -> str { calendars.replace("\"id\":\"${id}\"", r#""id":"ana@example.com""#) }
+
 pub fn App.on(mut a: App, ask: str, status: u16, body: str) { a.routes.push(Route { ask: ask.clone(), status, body: body.clone() }) }
 
 pub fn App.account(mut a: App, name: str, calendars: str) {
