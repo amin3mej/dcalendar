@@ -47,6 +47,24 @@ priv fn skipped(o: Often, day: i64) -> str {
 
 priv fn is_workday(day: i64) -> bool { std.i64.rem_floor(day + 3, 7) < 5 }
 
+pub struct Abroad { zone: str, by: i64 }
+
+pub const OTHER_DAY: str = "This event has another time zone, and there it is on another day. Choose its repeat in Google Calendar."
+
+pub fn abroad_of(s: State, c: Change) -> Option<Abroad> {
+    let old = c.old?
+    if c.undoes || !c.new_repeat() || c.event.repeat.often is .Never || old.series != "" || c.event.whole || old.whole || old.began_zone == "" || s.place.ends_with("zoneinfo/${old.began_zone}") { return .None }
+    .Some(Abroad { zone: old.began_zone.clone(), by: (c.event.day - old.day) * 1440 + c.event.start - old.start })
+}
+
+pub fn days_differ(here: Event, there: When, by: i64) -> bool { std.i64.div_floor(here.day * 1440 + here.start + by, 1440) != std.i64.div_floor((wall_minutes(there) ?? 0) + by, 1440) }
+
+pub fn other_day(job: Job, a: Abroad, token: str) -> bool needs { http.Client, std.sys.Clock } fails { Problem } {
+    let url = "${API}/calendars/${part(job.calendar)}/events/${part(job.id)}?timeZone=${part(a.zone)}"
+    let item = read<EventItem>(answer(try http.Client.execute(get(url, token)?.with_timeout(WRITE_TIMEOUT)))?.bytes())?
+    days_differ(absolute(item, false) ?? return true, item.start, a.by)
+}
+
 pub fn Change.repeats(c: Change) -> bool { c.act is .Update && c.old is .Some(old) && old.repeat != c.event.repeat }
 
 pub fn Change.new_repeat(c: Change) -> bool { if c.old is .Some(old) { old.repeat != c.event.repeat } else { !(c.event.repeat.often is .Never) } }
@@ -154,6 +172,11 @@ pub fn read_rule(job: Job, token: str) -> Option<Rule> needs { http.Client, std.
 pub fn take_rule(mut s: State, series: str, got: Option<Rule>) {
     let rule = got ?? return
     if s.edit.draft.clone() is .Some(d) && d.old is .Some(c) && c.event.series == series { s.edit.draft = .Some(d.with_rule(rule)) }
+}
+
+pub fn Draft.without_rule(d: Draft) -> Draft {
+    let .Some(c) = d.old.clone() else { return d.clone() }
+    Draft { rule: Rule {}, repeat: Repeat {}, old: .Some(Change { event: Event { repeat: Repeat {}, ..c.event.clone() }, ..c }), ..d.clone() }
 }
 
 pub fn Draft.with_rule(d: Draft, rule: Rule) -> Draft {

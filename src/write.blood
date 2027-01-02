@@ -2,7 +2,7 @@ namespace dcalendar
 
 @derive(Copy, Eq) pub enum Act { Create, Delete, Restore, Update, Answer }
 
-pub struct Job { act: Act, login: Login, calendar: str, id: str, etag: str = "", body: str = "", lost: bool = false, reply: Option<Event> = .None, all: Option<Change> = .None, known: str = "", guests: Option<GuestEdit> = .None, mail: Mail = .Unasked, look: bool = false, rule: bool = false, click: bool = false }
+pub struct Job { act: Act, login: Login, calendar: str, id: str, etag: str = "", body: str = "", lost: bool = false, reply: Option<Event> = .None, all: Option<Change> = .None, known: str = "", guests: Option<GuestEdit> = .None, mail: Mail = .Unasked, look: bool = false, rule: bool = false, click: bool = false, abroad: Option<Abroad> = .None }
 
 pub enum Verdict {
     Saved { etag: str, began: str = "", ended: str = "", raw: str = "" }
@@ -93,7 +93,7 @@ priv fn absolute(item: EventItem, simple: bool) -> Option<Event> needs { std.sys
     if text.len() < 10 { return .None }
     let first = std.time.days_from_civil(std.time.parse_date(text[0..10]) ?? return .None) - 3
     let e = event_of(item, 0, first, simple)?
-    .Some(Event { day: e.day + first, ..e })
+    .Some(Event { day: e.day + first, repeat: if item.recurrence.len() > 0 { rule_of(item.recurrence, e.day + first).repeat } else { Repeat {} }, ..e })
 }
 
 priv fn read_after(job: Job, token: str, lost: Option<Problem>) -> Verdict needs { http.Client, std.sys.Clock } {
@@ -136,6 +136,7 @@ priv fn send(job: Job, token: Token) -> Verdict needs { http.Client, std.sys.Clo
     if !token.writes { return .NotAllowed }
     if job.look { return if job.all is .Some(c) { look_all(c, token.value) } else { look_for(job, token.value)? } }
     if job.all is .Some(c) { return send_all(job, c, token.value)? }
+    if job.abroad is .Some(a) && other_day(job, a, token.value)? { return .Refused { why: OTHER_DAY } }
     if job.guests is .Some(edit) { return send_guests(job, edit, token.value)? }
     let heard = match job.act {
         .Create => request(.Post, job, token.value, "", job.body)?

@@ -206,6 +206,8 @@ pub fn later_rules(lines: Vec<str>, by: i64, days: i64, last: i64, zone: str) ->
     .Some(out)
 }
 
+priv fn by_of(c: Change) -> i64 { let old = c.old ?? c.event; (c.event.day - old.day) * 1440 + c.event.start - old.start }
+
 priv fn prepared(c: Change, m: Master, moved_alone: bool, all: Alone) -> Verdict needs { std.sys.Clock } {
     let seen = "dates: ${all.seen}"
     let etag = m.item.etag.clone()
@@ -235,7 +237,7 @@ priv fn prepared(c: Change, m: Master, moved_alone: bool, all: Alone) -> Verdict
         back.end_object()
         return .Ready { etag, body: w.finish(), undo: back.finish(), alone: 0, seen }
     }
-    let by = (e.day - old.day) * 1440 + e.start - old.start
+    let by = by_of(c)
     if e.title != old.title || e.untitled != old.untitled { w.field_str("summary", if e.untitled { "" } else { e.title }); back.field_str("summary", m.item.summary) }
     if e.place != old.place { w.field_str("location", e.place); back.field_str("location", m.item.location) }
     if e.notes != old.notes { w.field_str("description", html_text(e.notes)); back.field_str("description", m.item.description) }
@@ -247,7 +249,9 @@ priv fn prepared(c: Change, m: Master, moved_alone: bool, all: Alone) -> Verdict
     if c.repeats() {
         if all.own.len() > 0 { return .Refused { why: "Some of its dates were changed or deleted alone. Change the repeat in Google Calendar." } }
         let now = absolute(m.item, false) ?? return .Stale
+        if all.answers { return .Refused { why: "Some guests answered only some of its dates. Change the repeat in Google Calendar." } }
         if rule_of(rules, now.day).repeat != old.repeat { return .Stale }
+        if m.item.start.date == "" && days_differ(now, m.item.start, by_of(c)) { return .Refused { why: OTHER_DAY } }
         if same_times(e, old) { write_lines(mut w, lines); write_lines(mut back, rules) }
     }
     if !same_times(e, old) {

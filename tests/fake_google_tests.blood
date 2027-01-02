@@ -135,7 +135,7 @@ pub fn World.answer(mut w: World, req: http.ClientRequest) -> (u16, str) {
         }
     }
     let .Some(i) = w.rows.find_index({ r => r.calendar == calendar && r.id == id }) else { return (404, "{}") }
-    if req.method is .Get { return (200, w.rows[i].text()) }
+    if req.method is .Get { return (200, if req.url.contains("timeZone=Asia") { in_tokyo(w.rows[i]).text() } else { w.rows[i].text() }) }
     let gone = field_of(w.rows[i].doc, "status") == "cancelled"
     if req.method is .Delete && gone { return (410, "{}") }
     if !(req.method is .Delete && req.headers.get("If-Match") is .None) && req.headers.get("If-Match") != .Some("\"v${w.rows[i].version}\"") { return (412, "{}") }

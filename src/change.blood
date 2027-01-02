@@ -59,7 +59,7 @@ priv fn settle(mut s: State, c: Change, shown: Option<Event>) {
 priv fn settle_in(mut weeks: Map<i64, Vec<Event>>, c: Change, cal: u64, shown: Option<Event>) {
     weeks.for_each_mut({ monday, mut events =>
         events.retain({ e => e.cal != cal || (e.id != c.event.id && !(c.new_repeat() && e.series == c.event.id)) })
-        if shown is .Some(e) && touches(e, monday) { events.push(Event { cal, day: e.day - monday, simple: e.simple && e.repeat.often is .Never, at: 0, until: 0, ..e.clone() }) }
+        if shown is .Some(e) && touches(e, monday) { events.push(Event { cal, day: e.day - monday, simple: e.simple && (e.series != "" || e.repeat.often is .Never), at: 0, until: 0, ..e.clone() }) }
     })
 }
 
@@ -294,7 +294,7 @@ pub fn next_job(mut s: State) -> Option<Job> needs { std.sys.Clock } {
         google_answered(mut s, .Refused { why: "It may not be changed here." })
         return .None
     }
-    .Some(Job { act: c.act, login: s.accounts[a].login.clone(), calendar: c.calendar.clone(), id: c.event.id.clone(), etag: if c.act is .Create { "" } else { c.event.etag.clone() }, body: c.body.clone(), lost: c.lost, reply: if c.act is .Answer { .Some(c.event.clone()) } else { .None }, all: if c.scope is .All { .Some(c.clone()) } else { .None }, known: known_answer(s, c), guests: guest_edit(c), mail: c.mail, look: c.look, click })
+    .Some(Job { act: c.act, login: s.accounts[a].login.clone(), calendar: c.calendar.clone(), id: c.event.id.clone(), etag: if c.act is .Create { "" } else { c.event.etag.clone() }, body: c.body.clone(), lost: c.lost, reply: if c.act is .Answer { .Some(c.event.clone()) } else { .None }, all: if c.scope is .All { .Some(c.clone()) } else { .None }, known: known_answer(s, c), guests: guest_edit(c), mail: c.mail, look: c.look, click, abroad: abroad_of(s, c) })
 }
 
 priv const SIGN_IN_MORE: str = "Sign in once more, so that Dcalendar may change events."
@@ -369,7 +369,7 @@ pub fn google_answered(mut s: State, move got: Verdict) {
             settle(mut s, c, .Some(event.clone()))
             if other_guests(c, event) is .Some(next) { s.ask(next); return }
             s.edit.say(match c.act {
-                .Create => if same_event(event, c.event) { "${name} is saved." } else { "“${event.title}” is saved. Google has other details than you typed. You see the ones from Google." }
+                .Create => if same_event(event, c.event) && event.repeat == c.event.repeat { "${name} is saved." } else { "“${event.title}” is saved. Google has other details than you typed. You see the ones from Google." }
                 .Delete => "${name} changed in Google, so it was not deleted. You see the version from Google."
                 .Restore => "“${event.title}” is in your calendar. You see the version from Google."
                 .Update => if landed(c, event) { "${name} is changed." } else { "${name} changed in Google, so your change was not saved. You see the version from Google." }
@@ -396,7 +396,7 @@ pub fn google_answered(mut s: State, move got: Verdict) {
         .Stale => {
             put_back(mut s, c)
             s.edit.say(if c.scope is .All && c.undoes && c.act is .Restore { "${name} is still deleted, because it has a new version in Google. Look in the trash of Google Calendar." } else if c.scope is .All && c.undoes { "“${(c.old ?? c.event).title}” has a new version in Google, so Undo was not possible. All dates keep your change." } else { "${name} changed in Google, so it was not ${match c.act { .Delete => "deleted", .Answer => "answered", _ => "changed" }}. The version from Google is not shown yet." })
-            if c.draft is .Some(d) { keep(mut s, d, "Not saved. This event changed in Google.") }
+            if c.draft is .Some(d) { if c.repeats() { s.edit.rule_asked = ""; keep(mut s, d.without_rule(), "Not saved. The repeat changed in Google, and you see the new one.") } else { keep(mut s, d, "Not saved. This event changed in Google.") } }
         }
         .Refused { .. } | .NotAllowed => {
             put_back(mut s, c)
@@ -448,7 +448,7 @@ priv fn remember_answer(mut s: State, c: Change, raw: str) {
 
 priv fn landed(c: Change, now: Event) -> bool {
     let (old, want) = ((c.old ?? c.event).clone(), c.event.clone())
-    (same_times(old, want) || same_times(want, now)) && (old.title == want.title || want.title == now.title) && (old.place == want.place || want.place == now.place) && (old.notes == want.notes || want.notes == now.notes) && (old.call == want.call || has_call(want.call, now.call)) && (same_people(old.guests, want.guests) || same_people(want.guests, now.guests))
+    (same_times(old, want) || same_times(want, now)) && (old.title == want.title || want.title == now.title) && (old.place == want.place || want.place == now.place) && (old.notes == want.notes || want.notes == now.notes) && (old.call == want.call || has_call(want.call, now.call)) && (same_people(old.guests, want.guests) || same_people(want.guests, now.guests)) && (old.repeat == want.repeat || want.repeat == now.repeat)
 }
 
 priv fn keep(mut s: State, d: Draft, move why: str) {

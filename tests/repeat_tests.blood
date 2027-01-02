@@ -2,20 +2,20 @@ namespace dcalendar
 
 priv const DENTIST: str = r#"{"id":"dentist","status":"confirmed","summary":"Dentist","eventType":"default","organizer":{"self":true},"creator":{"email":"me@example.com"},"start":{"dateTime":"2027-01-07T16:00:00+01:00","timeZone":"Europe/Amsterdam"},"end":{"dateTime":"2027-01-07T16:30:00+01:00","timeZone":"Europe/Amsterdam"}}"#
 
-priv fn Desk.titled(d: Desk, title: str) -> Vec<i64> { visible(d.s).filter({ e => e.title == title }).map({ e => e.day }) }
+pub fn Desk.titled(d: Desk, title: str) -> Vec<i64> { visible(d.s).filter({ e => e.title == title }).map({ e => e.day }) }
 
-priv fn Desk.new_coffee(mut d: Desk) needs { ui.WindowHost, std.test.Asserts } {
+pub fn Desk.new_coffee(mut d: Desk) needs { ui.WindowHost, std.test.Asserts } {
     d.pull(3, 965, 965)
     d.write_text("Coffee with Sam")
     d.click("More options")
 }
 
-priv fn Desk.repeat(mut d: Desk, was: str, next: str) needs { ui.WindowHost, std.test.Asserts } {
+pub fn Desk.repeat(mut d: Desk, was: str, next: str) needs { ui.WindowHost, std.test.Asserts } {
     d.click("Repeat: ${was}")
     d.click(next)
 }
 
-priv fn Desk.edit(mut d: Desk, event: str) needs { ui.WindowHost, http.Client, std.sys.Clock, std.sys.Fs, std.test.Asserts } {
+pub fn Desk.edit(mut d: Desk, event: str) needs { ui.WindowHost, http.Client, std.sys.Clock, std.sys.Fs, std.test.Asserts } {
     d.click(event)
     d.click("Edit")
     d.save()
