@@ -4,7 +4,38 @@ cd "$(dirname "$0")/.."
 PATH="$HOME/.blood/bin:$PATH"
 mkdir -p .build
 
+links() {
+    git ls-files -co --exclude-standard -z | perl -0ne '
+        chomp; push @files, $_ if -f;
+        END {
+            for $f (@files) {
+                $known{$f} = 1;
+                next unless $f =~ /\.(md|html|yml)$/;
+                open $in, "<", $f or die "$f: $!\n";
+                local $/;
+                $text{$f} = <$in>;
+                next unless $f =~ /\.md$/;
+                $text{$f} =~ s/^```.*?^```//gms;
+                for ($text{$f} =~ /^#+ +(.+)$/gm) { $h = lc; $h =~ s/[^\w\- ]//g; $h =~ tr/ /-/; $known{"$f#$h"} = 1 }
+            }
+            for $f (sort keys %text) {
+                @to = $text{$f} =~ m{github\.com/amin3mej/dcalendar/blob/main/([^\s)"<]+)}g;
+                if ($f =~ /\.md$/) {
+                    for ($text{$f} =~ /\]\(([^)\s]+)\)/g) {
+                        next if /^[a-z]+:/;
+                        $t = /^#/ ? "$f$_" : ($f =~ m{^(.*/)})[0] . $_;
+                        1 while $t =~ s{[^/]+/\.\./}{};
+                        push @to, $t;
+                    }
+                }
+                for (@to) { $known{$_} or warn "$f: no $_\n" and $bad = 1 }
+            }
+            exit($bad ? 1 : 0);
+        }'
+}
+
 code() {
+    links
     blood build scripts/rules.blood -o .build/rules
     git ls-files -co --exclude-standard -z | xargs -0 .build/rules
     blood check
