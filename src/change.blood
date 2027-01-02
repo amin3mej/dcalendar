@@ -4,7 +4,7 @@ pub struct Change {
     act: Act, email: str, calendar: str, event: Event
     draft: Option<Draft> = .None, old: Option<Event> = .None
     scope: Scope = .Unasked, mail: Mail = .Unasked, to: str = "", undoes: bool = false, retyped: bool = false, people: bool = false
-    run: Run = Run {}, warn: str = "", home: str = "", twin: Option<OtherSide> = .None, mirrors: bool = false, drops: bool = false, blocking: Option<Blocking> = .None
+    run: Run = Run {}, warn: str = "", home: str = "", twin: Option<OtherSide> = .None, mirrors: bool = false, drops: bool = false, blocking: Option<Blocking> = .None, by: i64 = 0, revive: str = ""
     next: Vec<Change> = [], done: Vec<Change> = [], task: Task = .Alone, block: bool = false, after: bool = false, one_way: bool = false, named: str = "", place: str = "", told: str = "", note: str = ""
 }
 
@@ -117,7 +117,7 @@ priv fn back(c: Change) -> Change {
     let split: Option<Split> = if c.run.split is .Some(x) { .Some(Split { step: 1, ..x.clone() }) } else { .None }
     let run = Run { body: c.run.undo.clone(), did: c.run.body.clone(), series_etag: c.run.series_etag.clone(), seen: c.run.seen.clone(), rest: c.run.rest.clone(), cut: c.run.cut.clone(), left: c.run.left, split }
     let plain = Change { run, undoes: true, draft: .None, next: [], done: [], after: false, told: "", note: "", task: match c.task { .Make => .Remove, .Remove => .Make, other => other }, ..c.clone() }
-    if c.mirrors { return Change { act: match c.act { .Delete => .Restore, .Restore => .Delete, other => other }, drops: c.drops != (c.task is .Make | .Remove), ..plain } }
+    if c.mirrors { return Change { act: match c.act { .Delete => .Restore, .Restore => .Delete, other => other }, drops: c.drops != (c.task is .Make | .Remove), by: 0 - c.by, ..plain } }
     match c.act {
         .Create | .Restore => Change { act: .Delete, ..plain }
         .Delete => Change { act: .Restore, ..plain }
@@ -427,7 +427,7 @@ priv fn take_answer(mut s: State, move got: Verdict) {
     let name = "“${c.event.title}”"
     if c.mirrors && got is .Saved { .. } {
         refresh_block(mut s, c)
-        s.edit.say("", if c.undoes { .Nothing } else { .Undo { back: back(c) } })
+        s.edit.say("", if c.undoes { .Nothing } else { .Undo { back: Change { revive: if got is .Saved { raw, .. } { raw.clone() } else { "" }, ..back(c) } } })
         return
     }
     if got is .Saved { etag, began, ended, raw, left } {

@@ -114,8 +114,9 @@ pub fn World.answer(mut w: World, req: http.ClientRequest) -> (u16, str) {
             let own = if req.url.contains("singleEvents=true") { w.dates(calendar, uid.replace("@google.com", "")) } else { w.rows.filter({ r => r.calendar == calendar && !r.left && "${r.id.split("_")[0]}@google.com" == uid }) }
             return (200, "{\"items\":[${std.text.join(own.map({ r => r.text() }), ",")}]}")
         }
-        let key = (std.url.query_param(address.query ?? "", "privateExtendedProperty") ?? "").replace("dcalendarBlockFor=", "")
-        let items = w.listed(calendar).filter({ r => field_of(r.doc, "status") != "cancelled" }).filter({ r => key == "" || field_of(object_of(object_of(r.doc, "extendedProperties"), "private"), "dcalendarBlockFor") == key }).map({ r => r.text() })
+        let asked = std.url.query_param(address.query ?? "", "privateExtendedProperty") ?? ""
+        let (name, key) = if asked.starts_with("dcalendarBlockSeries=") { ("dcalendarBlockSeries", asked.replace("dcalendarBlockSeries=", "")) } else { ("dcalendarBlockFor", asked.replace("dcalendarBlockFor=", "")) }
+        let items = w.listed(calendar).filter({ r => field_of(r.doc, "status") != "cancelled" }).filter({ r => key == "" || field_of(object_of(object_of(r.doc, "extendedProperties"), "private"), name) == key }).map({ r => r.text() })
         return (200, "{\"accessRole\":\"${w.shared}\",\"items\":[${std.text.join(items, ",")}]}")
     }
     if req.method is .Post && req.url.contains("/move?") {

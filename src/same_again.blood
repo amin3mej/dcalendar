@@ -11,7 +11,7 @@ pub struct Series { item: EventItem, dates: Vec<EventItem> }
 
 pub struct Shape { start: When, end: When, lines: Vec<str>, moved: Vec<(str, When, When)> }
 
-pub enum Same { Done { writes: u64 }, Refused { why: str }, Unsure { why: str } }
+pub enum Same { Done { writes: u64, gone: str = "" }, Refused { why: str }, Unsure { why: str } }
 
 priv enum SeriesThere { There { s: Series }, Away, Unknown, Hidden { why: str } }
 
@@ -182,7 +182,7 @@ pub fn make_same(job: Job, t: OtherSide, token: str) -> Same needs { http.Client
     .Unsure { why: "Google did not show all dates of the block yet." }
 }
 
-pub fn same_verdict(got: Same) -> Verdict { match got { .Done { .. } => .Saved { etag: "same" }, .Refused { why } | .Unsure { why } => .Refused { why: why.clone() } } }
+pub fn same_verdict(got: Same) -> Verdict { match got { .Done { gone, .. } => .Saved { etag: "same", raw: gone.clone() }, .Refused { why } | .Unsure { why } => .Refused { why: why.clone() } } }
 
 pub fn moving_series(s: State) -> str {
     if s.edit.now is .Some(c) {
@@ -206,10 +206,10 @@ pub fn same_job(mut s: State, c: Change) -> Option<Job> {
         google_answered(mut s, .Refused { why: "Its account was removed." })
         return .None
     }
-    .Some(Job { mirrors: true, drops: c.drops, act: .Update, login: s.accounts[here].login.clone(), calendar: c.calendar.clone(), id: c.event.id.clone(), twin: .Some(OtherSide { login: s.accounts[there].login.clone(), token: "", ..t }) })
+    .Some(Job { mirrors: true, drops: c.drops, act: .Update, login: s.accounts[here].login.clone(), calendar: c.calendar.clone(), id: c.event.id.clone(), by: c.by, revive: c.revive.clone(), twin: .Some(OtherSide { login: s.accounts[there].login.clone(), token: "", ..t }) })
 }
 
-pub fn same_change(s: State, c: Change, calendar: str, email: str, block: str, place: str) -> Change {
+pub fn same_change(c: Change, calendar: str, email: str, block: str, place: str) -> Change {
     let series = Event { cal: 0, day: 0, start: 0, end: 0, title: "", id: c.event.series.clone() }
     let twin = OtherSide { login: Login { email: c.email.clone(), refresh: "" }, calendar: c.calendar.clone(), event: series }
     Change { act: c.act, email: email.clone(), calendar: calendar.clone(), event: Event { cal: 0, day: c.event.day, start: 0, end: 0, title: "Busy", id: block.clone() }, mirrors: true, block: true, twin: .Some(twin), named: c.event.title.clone(), place: place.clone() }
@@ -218,12 +218,9 @@ pub fn same_change(s: State, c: Change, calendar: str, email: str, block: str, p
 pub fn with_same(s: State, c: Change) -> Change {
     let old = c.old ?? c.event
     if c.undoes || !(c.task is .Alone) || !(c.act is .Update | .Delete) || (c.act is .Update && same_times(old, c.event) && !c.repeats()) { return c.clone() }
-    let .Some(t) = old.tie.clone() else { return with_notion(s, c) }
-    let .Some(p) = if t.blocks { partner(s, old.id, t) } else { Option<Change>.None } else { return c.clone() }
-    if p.event.series == "" { return c.clone() }
-    let place = if calendar_of(s, p.email, p.calendar) is .Some(k) { k.name.clone() } else { "another calendar" }
-    let next = same_change(s, c, p.calendar, p.email, p.event.series, place)
-    Change { place: next.place.clone(), next: [next], task: .Follow, named: c.event.title.clone(), ..c.clone() }
+    let next = blocks_of(s, c).map({ b => Change { by: if c.act is .Update { by_of(c) } else { 0 }, ..same_change(c, b.calendar, b.email, b.id, b.place) } })
+    if next.len() == 0 { return with_notion(s, c) }
+    Change { place: next[0].place.clone(), next, task: .Follow, named: c.event.title.clone(), ..c.clone() }
 }
 
 pub fn block_dates(mut s: State, c: Change, all: bool) {
@@ -231,7 +228,85 @@ pub fn block_dates(mut s: State, c: Change, all: bool) {
     let first = if all {
         let own = c.event.series.len() > 4 && std.bytes.of_str(c.event.series).all({ x => (x >= 97 && x <= 118) || (x >= 48 && x <= 57) })
         let block = if own { "${c.event.series}b" } else { new_draft_id(mut s) }
-        Change { act: .Create, task: .Make, ..same_change(s, c, b.calendar, b.email, block, c.place) }
+        Change { act: .Create, task: .Make, ..same_change(c, b.calendar, b.email, block, c.place) }
     } else { blocked(mut s, c, b)[0].clone() }
     begin_change(mut s, first)
+}
+
+priv struct BlockAt { email: str, calendar: str, id: str, place: str }
+
+priv fn blocks_of(s: State, c: Change) -> Vec<BlockAt> {
+    let out: Vec<BlockAt> = []
+    for ahead in [false, true] {
+        each_loaded(s, ahead, { i, _, e =>
+            if e.tie is .Some(t) && !t.blocks && t.series == c.event.series {
+                let (email, k) = (s.accounts[i].login.email.clone(), s.accounts[i].calendars[e.cal].clone())
+                if may_write_to(k, e) && s.accounts.any({ x => x.login.email == e.creator }) {
+                    if out.find_index({ b => b.calendar == k.id }) is .Some(at) { if e.series != "" { out[at].id = e.series.clone() } } else { out.push(BlockAt { email, calendar: k.id.clone(), id: e.series.clone(), place: k.name.clone() }) }
+                }
+            }
+        })
+    }
+    out
+}
+
+priv fn singles_at(job: Job, series: str, token: str) -> Vec<EventItem> needs { http.Client, std.sys.Clock } fails { Problem } {
+    let (out, page): (Vec<EventItem>, str) = ([], "")
+    while true {
+        let url = "${API}/calendars/${part(job.calendar)}/events?maxResults=2500&privateExtendedProperty=${part("${TIE_KEYS[2]}=${series}")}&pageToken=${part(page)}"
+        let got = read<EventPage>(answer(try http.Client.execute(get(url, token)?.with_timeout(WRITE_TIMEOUT)))?.bytes())?
+        for e in got.items { if e.status != "cancelled" && e.recurrence.len() == 0 && e.recurring_event_id == "" && e.extended_properties.own.dcalendar_block_for != series { out.push(e.clone()) } }
+        if got.next_page_token == "" { return out }
+        page = got.next_page_token.clone()
+    }
+    out
+}
+
+priv fn later_ending(end: str, by: i64) -> str { if stamp_minutes(end) is .Some(at) { "${stamp(at + by, !end.contains("T"))}${if end.ends_with("Z") { "Z" } else { "" }}" } else { "" } }
+
+priv fn single_body(id: str, series: str, m: EventItem) -> str {
+    let out = std.json.Writer.new()
+    out.begin_object()
+    out.field_str("status", "confirmed")
+    write_at(mut out, "start", m.start, true)
+    write_at(mut out, "end", m.end, true)
+    write_tie(mut out, .Some(Tie { blocks: false, id: id.clone(), series: series.clone() }))
+    out.end_object()
+    out.finish()
+}
+
+priv fn same_singles(job: Job, t: OtherSide, token: str) -> Same needs { http.Client, std.sys.Clock } fails { Problem } {
+    let there = Job { calendar: t.calendar.clone(), login: t.login.clone(), ..job.clone() }
+    let series = t.event.id.clone()
+    let (writes, gone): (u64, Vec<str>) = (0, [])
+    for id in job.revive.split(" ") {
+        if id == "" { continue }
+        let .Ok { item, .. } = request(.Get, Job { id: id.clone(), ..job.clone() }, token, "", "")? else { continue }
+        if item.extended_properties.own.dcalendar_block_series != series || item.status != "cancelled" { continue }
+        writes += 1
+        if write_it(job, id, item.etag, r#"{"status":"confirmed"}"#, token)? is .Some(no) { return no.clone() }
+    }
+    for b in singles_at(job, series, token)? {
+        let old = b.extended_properties.own.dcalendar_block_for.clone()
+        let want = Option<EventItem>.None
+        if !job.drops {
+            for id in [old.clone(), "${series}_${later_ending(ending_of(old), job.by)}"] {
+                if want is .Some(_) { break }
+                match find_it(there, id, t.token)? { .There { m } => want = .Some(m.item.clone()), .Away => (), .Hidden { why } => return .Unsure { why } }
+            }
+        }
+        if want is .Some(m) && m.id == old && instant_of(m.start) == instant_of(b.start) && instant_of(m.end) == instant_of(b.end) { continue }
+        writes += 1
+        if want is .None { gone.push(b.id.clone()) }
+        if write_it(job, b.id, b.etag, if want is .Some(m) { single_body(m.id, series, m) } else { CANCELLED }, token)? is .Some(no) { return no.clone() }
+    }
+    .Done { writes, gone: std.text.join(gone, " ") }
+}
+
+pub fn same_blocks(job: Job, t: OtherSide, token: str) -> Same needs { http.Client, std.sys.Clock } fails { Problem } {
+    if job.id != "" {
+        let first = make_same(job, t, token)?
+        if !(first is .Done { .. }) { return first }
+    }
+    same_singles(Job { drops: job.drops || job.id != "", ..job.clone() }, t, token)?
 }

@@ -16,7 +16,7 @@ priv struct Ties { dcalendar_block: str = "", dcalendar_block_for: str = "", dca
 
 pub const BLOCK_IN: str = "Block time in…"
 
-priv const TIE_KEYS: [str; 3] = ["dcalendarBlock", "dcalendarBlockFor", "dcalendarBlockSeries"]
+pub const TIE_KEYS: [str; 3] = ["dcalendarBlock", "dcalendarBlockFor", "dcalendarBlockSeries"]
 
 pub fn tie_of(item: EventItem) -> Option<Tie> {
     let own = item.extended_properties.own
@@ -204,7 +204,7 @@ pub fn go_on(mut s: State, c: Change, ok: bool, why: str) {
     if !(c.task is .Follow) { for x in c.done { done.push(x.clone()) } }
     if chain(c.next) is .Some(n) {
         s.edit.said = .None
-        s.edit.now = .Some(Change { done, told, one_way, after: true, task: c.task, named: c.named.clone(), place: c.place.clone(), ..n })
+        s.edit.now = .Some(Change { done, told, one_way, after: true, task: c.task, named: c.named.clone(), place: if n.mirrors { n.place.clone() } else { c.place.clone() }, ..n })
         reapply(mut s)
         return
     }
@@ -279,7 +279,7 @@ priv fn unblocked(s: State, c: Change) -> Option<Vec<Change>> {
     let (named, place) = (e.title.clone(), calendar_name(s, t.calendar))
     let own = Change { act: .Update, event: Event { tie: .None, ..e.clone() }, old: .Some(e.clone()), mail: unseen(c), task: .Remove, named: named.clone(), place: place.clone(), ..c.clone() }
     if partner(s, e.id, t) is .Some(p) {
-        if p.event.series != "" && e.series != "" { return .Some([Change { act: .Delete, task: .Remove, drops: true, ..same_change(s, c, p.calendar, p.email, p.event.series, place) }]) }
+        if p.event.series != "" && e.series != "" { return .Some([Change { act: .Delete, task: .Remove, drops: true, ..same_change(c, p.calendar, p.email, p.event.series, place) }]) }
         let block = Change { act: .Delete, block: true, task: .Remove, named, place, ..p }
         return .Some(if t.lone { [block] } else { [block, own] })
     }

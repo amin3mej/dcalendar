@@ -2,7 +2,7 @@ namespace dcalendar
 
 @derive(Copy, Eq) pub enum Act { Create, Delete, Restore, Update, Move, Answer }
 
-pub struct Job { mirrors: bool = false, drops: bool = false, act: Act, login: Login, calendar: str, id: str, etag: str = "", body: str = "", lost: bool = false, to: str = "", reply: Option<Event> = .None, all: Option<Change> = .None, known: str = "", guests: Option<GuestEdit> = .None, mail: Mail = .Unasked, look: bool = false, rule: bool = false, click: bool = false, blocks: str = "", abroad: Option<Abroad> = .None, half: Option<(CutSide, bool)> = .None, twin: Option<OtherSide> = .None }
+pub struct Job { mirrors: bool = false, drops: bool = false, by: i64 = 0, revive: str = "", act: Act, login: Login, calendar: str, id: str, etag: str = "", body: str = "", lost: bool = false, to: str = "", reply: Option<Event> = .None, all: Option<Change> = .None, known: str = "", guests: Option<GuestEdit> = .None, mail: Mail = .Unasked, look: bool = false, rule: bool = false, click: bool = false, blocks: str = "", abroad: Option<Abroad> = .None, half: Option<(CutSide, bool)> = .None, twin: Option<OtherSide> = .None }
 
 pub enum Verdict {
     Saved { etag: str, began: str = "", ended: str = "", raw: str = "", left: u64 = 0 }
@@ -169,7 +169,7 @@ priv fn send(job: Job, token: Token) -> Verdict needs { http.Client, std.sys.Clo
     if job.all is .Some(c) { return send_many(job, c, token.value)? }
     if job.abroad is .Some(a) && other_day(job, a, token.value)? { return .Refused { why: OTHER_DAY } }
     if blocked_before(job, token.value)? is .Some(no) { return no.clone() }
-    if job.mirrors && job.twin is .Some(t) { return same_verdict(make_same(job, t, token.value)?) }
+    if job.mirrors && job.twin is .Some(t) { return same_verdict(same_blocks(job, t, token.value)?) }
     if job.twin is .Some(t) { let why = twin_trouble(job, t, token.value)?; if why != "" { return .Refused { why } } }
     if job.guests is .Some(edit) { return send_guests(job, edit, token.value)? }
     let heard = match job.act {

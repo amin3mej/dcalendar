@@ -112,3 +112,41 @@ test "only this one blocks one date, and a change of that date takes it along" {
         } }
     }
 }
+
+test "dates that were blocked alone go along when all dates change, also with their link, and Undo brings them back" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for act in ["move", "longer", "delete"] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                let d = lunch_desk()
+                defer d.r.close()
+                d.block_lunch("Only this one")
+                let first = d.shown()
+                if act == "delete" { d.delete("Lunch, 13:00–14:00") } else if act == "move" { d.carry_nth("Lunch, 13:00–14:00", 0, 0, 120) } else {
+                    let c = changeable(d.s, "${ME} home-123 ${times_of(AT_HOME, "lunch")[0].split(" ")[0]}", d.s.first()) ?? return
+                    save_change(mut d.s, Change { act: .Update, old: .Some(c.event.clone()), event: Event { end: c.event.end + 30, ended: "", ..c.event.clone() }, ..c })
+                    d.settle()
+                }
+                d.step("All")
+                let want = match act { "move" => ["Lunch 0 15:00–16:00, two bars", "Lunch 2 15:00–16:00", "Lunch 4 15:00–16:00"].to_vec(), "longer" => ["Lunch 0 13:00–14:30, two bars", "Lunch 2 13:00–14:30", "Lunch 4 13:00–14:30"].to_vec(), _ => Vec<str>.new() }
+                std.test.assert_eq("${act}: ${d.line()} ${std.text.join(Fake.all(), " / ")}", d.shown(), want)
+                d.step("Undo")
+                std.test.assert_eq("${act}, Undo: ${d.line()} ${std.text.join(Fake.all(), " / ")}", d.shown(), first)
+            } }
+        }
+    }
+}
+
+test "All after only this one leaves one block for each date" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = lunch_desk()
+            defer d.r.close()
+            d.block_lunch("Only this one")
+            let c = changeable(d.s, "${ME} home-123 ${times_of(AT_HOME, "lunch")[1].split(" ")[0]}", d.s.first()) ?? return
+            block_dates(mut d.s, Change { blocking: .Some(Blocking { email: ME, calendar: ME }), place: "My work", ..c }, true)
+            d.save()
+            d.load()
+            std.test.assert_eq("${d.line()}", (d.shown(), Fake.all().filter({ r => r.starts_with("${ME} ") && r.contains(" confirmed Busy") && !r.contains("_") }).len()), (["Lunch 0 13:00–14:00, two bars", "Lunch 2 13:00–14:00, two bars", "Lunch 4 13:00–14:00, two bars"], 1))
+        } }
+    }
+}
