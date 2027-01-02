@@ -140,7 +140,7 @@ priv fn rule_back(job: Job, c: Change, token: str) -> Result<Master, Verdict> ne
             .Ok(.Lost { p }) => return .Err(stopped(sent, why(p)))
             .Err(p) => if p is .SignedOut && !sent { fail .SignedOut } else { return .Err(stopped(sent, why(p))) }
         }
-        if same_except(was, now.raw, " etag updated sequence recurrence ") && now.item.recurrence.len() > 0 && holds(now, c.body) { return .Ok(now) }
+        if same_except(was, now.raw, " etag updated sequence recurrence ") && holds(now, c.body) { return .Ok(now) }
         if !same_except(was, now.raw, " etag updated ") { return .Err(if sent { stopped(true, "It changed in Google.") } else { .Stale }) }
         match try request(.Patch, series, token, now.item.etag, c.body) {
             .Ok(.Ok { item, .. }) => return .Ok(Master { item: item.clone(), raw: now.raw.clone() })
