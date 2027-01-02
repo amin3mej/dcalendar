@@ -84,7 +84,7 @@ priv fn said_by(item: EventItem) -> Vec<str> {
 priv fn same_addresses(a: Vec<Attendee>, b: Vec<Attendee>) -> bool { a.len() == b.len() && a.all({ x => b.any({ y => std.text.lower(x.email) == std.text.lower(y.email) }) }) }
 
 priv fn changed_alone(c: Change, m: Master, token: str) -> Option<Alone> needs { http.Client } fails { Problem } {
-    let out = Alone { guests: m.item.attendees.len() > 0, strange: !is_simple(m.raw, " recurrence "), closed: !google_allows(m.item) }
+    let out = Alone { guests: m.item.attendees.len() > 0, strange: !is_simple(m.raw, " recurrence "), closed: !(google_allows(m.item) || limit_of(m.item) is .Birthday) }
     for line in m.item.recurrence {
         if line.starts_with("EXDATE") { for d in line.split(":")[1].split(",") { if stamp_minutes(d) is .Some(at) { out.own.push(at) } } }
     }
@@ -110,7 +110,7 @@ priv fn changed_alone(c: Change, m: Master, token: str) -> Option<Alone> needs {
             if e.attendees.len() > 0 { out.guests = true }
             if !same_addresses(e.attendees, m.item.attendees) { out.mixed = true; details.push("attendees") }
             if !is_simple(raw[i]) { out.strange = true }
-            if !google_allows(e) { out.closed = true }
+            if !(google_allows(e) || limit_of(e) is .Birthday) { out.closed = true }
             if said_by(e) != said_by(m.item) { out.answers = true }
             let plain = from == was && to - from == long && details.len() == 0
             out.dates.push(Later { id: e.id.clone(), at, was, gone: false, now: .Some(Master { item: e.clone(), raw: raw[i].clone() }), timed: from != was || to - from != long, body: if plain { "" } else { own_body(raw[i], details, m.item.start.date != "") } })

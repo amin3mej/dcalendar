@@ -30,13 +30,15 @@ pub struct Event {
     all_day: bool = false
     id: str = "", place: str = "", notes: str = "", guests: Vec<Guest> = [], series: str = ""
     half: bool = false
-    etag: str = "", simple: bool = false, open: bool = false, planned: bool = false, creator: str = ""
+    etag: str = "", simple: bool = false, open: bool = false, limit: Limit = .Free, planned: bool = false, creator: str = ""
     doubt: Doubt = .None, doubt_word: str = "not clear", was_end: Option<i64> = .None, whole: bool = false, untitled: bool = false, formatted: bool = false, raw: str = "", visibility: str = "", transparency: str = ""
     repeat: Repeat = Repeat {}, tie: Option<Tie> = .None, second: Option<u32> = .None
     began: str = "", ended: str = "", began_zone: str = "", ended_zone: str = ""
     call: str = "", text: str = "", mine: Option<Answer> = .None, note: str = "", host: Option<Guest> = .None
     uid: str = "", alerts: Vec<i64> = [], mails: Vec<i64> = [], default_alerts: bool = false, at: i64 = 0, until: i64 = 0
 }
+
+@derive(Copy, Eq) pub enum Limit { Free, Birthday, Mail }
 
 @derive(Copy, Eq) pub enum Doubt { None, Change, Delete }
 
@@ -263,6 +265,11 @@ pub fn google_allows(item: EventItem) -> bool {
     item.organizer.me && item.id != "" && item.etag != "" && item.status is "confirmed" | "tentative" && item.event_type is "default" | "focusTime" | "outOfOffice" && !item.locked && !declines_meetings(item) && !item.attendees_omitted && !item.end_time_unspecified
 }
 
+pub fn limit_of(item: EventItem) -> Limit {
+    if !item.organizer.me || item.id == "" || item.etag == "" || item.status != "confirmed" || item.locked || item.attendees_omitted { return .Free }
+    match item.event_type { "birthday" => .Birthday, "fromGmail" => .Mail, _ => .Free }
+}
+
 priv fn judged_page(move got: Result<http.ClientResponse, http.ClientError>) -> (EventPage, Vec<bool>, Vec<str>) fails { Problem } {
     let reply = answer(move got)?
     let page = read<EventPage>(reply.bytes())?
@@ -272,7 +279,7 @@ priv fn judged_page(move got: Result<http.ClientResponse, http.ClientError>) -> 
     for i in 0..page.items.len() {
         let known = raw.len() == page.items.len() && is_simple(raw[i])
         simple.push(known)
-        texts.push(if (known || google_allows(page.items[i])) && page.items[i].attendees.len() > 0 { raw[i].encode() } else { "" })
+        texts.push(if (known || google_allows(page.items[i]) || !(limit_of(page.items[i]) is .Free)) && page.items[i].attendees.len() > 0 { raw[i].encode() } else { "" })
     }
     (page, simple, texts)
 }
@@ -327,7 +334,7 @@ priv fn event_of(item: EventItem, cal: u64, first: i64, simple: bool = false) ->
         id: item.id.clone(), place: item.location.trim(), notes: plain(item.description)
         guests: item.attendees.filter({ a => !a.resource }).map({ a => guest_of(a) }), series: item.recurring_event_id.clone()
         etag: item.etag.clone(), creator: item.creator.email.clone()
-        simple, open: google_allows(item) && item.recurrence.len() == 0, planned: item.status == "tentative"
+        simple, open: google_allows(item) && item.recurrence.len() == 0, limit: if item.recurrence.len() == 0 { limit_of(item) } else { Limit.Free }, planned: item.status == "tentative"
         whole, untitled: item.summary == "", formatted: item.description.contains("<"), raw: item.description.clone(), visibility: item.visibility.clone(), transparency: item.transparency.clone()
         began: if whole { item.start.date.clone() } else { item.start.date_time.clone() }, ended: if whole { item.end.date.clone() } else { item.end.date_time.clone() }
         began_zone: item.start.time_zone.clone(), ended_zone: item.end.time_zone.clone(), tie: tie_of(item)

@@ -61,6 +61,14 @@ pub fn scene(name: str) -> State fails { NoScreen } {
     let s = sample()
     match name {
         "create" | "create-more" | "create-month" | "create-calendars" | "create-days" | "create-failed" | "create-clock" | "create-old-login" | "create-time" | "create-notes" | "create-notes-long" | "create-reminder" | "create-free" => { s.accounts[0].reads_only = name == "create-old-login"; draft_scene(mut s, name); return s }
+        "edit-birthday" | "edit-mail" => {
+            let (title, limit, origin, series) = if name == "edit-mail" { ("Product sync", Limit.Mail, Origin.Mail, "") } else { ("Lena’s birthday", Limit.Birthday, Origin.Birthday, "lena") }
+            let events = s.accounts[0].weeks.lookup(s.first()) ?? []
+            for i in 0..events.len() { if events[i].title == title { events[i] = Event { limit, origin, series: series.clone(), simple: true, creator: s.accounts[0].login.email.clone(), host: .None, mine: .None, ..events[i].clone() } } }
+            s.accounts[0].weeks.insert(s.first(), events)
+            if changeable(s, id_of(s, title), s.first()) is .Some(c) { s.edit.draft = .Some(draft_of(c, s.half())); show_draft(mut s, .None) }
+            return s
+        }
         "edit-month" => if changeable(s, id_of(s, "Dinner with parents"), s.first()) is .Some(c) {
             s.look_at(.Month)
             s.edit.draft = .Some(draft_of(c, s.half()))
