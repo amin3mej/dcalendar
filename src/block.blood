@@ -360,7 +360,7 @@ pub fn block_rows(s: State, e: Event, day: i64, mine: bool, mut v: ui.View<Msg>)
     let color = PLAIN
     for a in s.accounts { for c in a.calendars { if c.id == calendar { color = c.color } } }
     let button = if !(t.blocks && (mine || lone) && lost != "is not loaded") { Option<(str, str, Msg)>.None } else if other == "" { Option<(str, str, Msg)>.Some(("Remove", "Remove the blocked time", block_msg(.Remove))) } else { Option<(str, str, Msg)>.Some(("Match", "Match the blocked time", block_msg(.Match))) }
-    let see = if !t.blocks { if lone { "Open that event to change this." } else { "Move or delete it there." } } else if other != "" && lone && !mine { "Still ${other} there." } else if other != "" { "Now ${other} there, changed in Google." } else if lost == "" { "Others see “Busy”." } else if lost == "is not loaded" { "It is not loaded, so it does not follow now." } else { "It was not found at this time." }
+    let see = if !t.blocks { if lone { "Open that event to change this." } else { "Move or delete it there." } } else if other != "" && lone && !mine { "Still ${other} there." } else if other != "" { "Now ${other} there, changed in Google." } else if lost == "" { if found is .Some(p) && p.event.series != "" { "On all dates. Others see “Busy”." } else { "Others see “Busy”." } } else if lost == "is not loaded" { "It is not loaded, so it does not follow now." } else { "It was not found at this time." }
     block_line("block", if t.blocks { "Blocks time in" } else { "Blocked by an event in" }, color, calendar_name(s, calendar), button, see, mut v)
 }
 
