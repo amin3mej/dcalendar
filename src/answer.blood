@@ -61,7 +61,9 @@ pub fn not_sent(c: Change) -> str { if c.undoes { "your answer was not taken bac
 
 pub fn answer_name(a: Answer) -> str { match a { .Yes => "Yes", .No => "No", .Maybe => "Maybe", .Waiting => "Not answered" } }
 
-pub fn all_words(c: Change) -> str {
+pub fn all_words(c: Change) -> str { "${changed_all(c)}${if has_guests(c) { sent_words(c) } else { "" }}" }
+
+priv fn changed_all(c: Change) -> str {
     let name = "“${(c.old ?? c.event).title}”"
     match c.act {
         .Delete => "Deleted all dates of ${name}."
