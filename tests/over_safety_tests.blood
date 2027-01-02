@@ -370,7 +370,7 @@ test "after a delete without an answer, the line never promises a place that the
     }
 }
 
-test "an event with a call from somewhere else also goes over, or changes, when Google gives it a new version by itself" {
+test "an event with a call from somewhere else also goes over, or is deleted, when Google gives it a new version by itself" {
     provide { std.sys.Host, ui.WindowHost } {
         for (act, change, ends) in [
             ("move", r#"{"updated":"2027-01-06T09:40:00.000Z"}"#, "“Demo” is now in Studio.")
@@ -393,6 +393,27 @@ test "an event with a call from somewhere else also goes over, or changes, when 
                 std.test.assert_eq("${act}, ${change}", d.line(), ends.clone())
                 std.test.assert_eq("the old event after ${act}, ${change}", cancelled("demo"), !ends.contains("changed in Google"))
             } }
+        }
+    }
+}
+
+test "a new title and its Undo also go on when Google gives an event with a call a new version by itself, but not over a change by somebody" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for undoes in [false, true] {
+            for (change, goes) in [(r#"{"updated":"2027-01-06T09:40:00.000Z"}"#, true), (r#"{"location":"Hall 3"}"#, false)] {
+                provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                    let d = two_desk(OLD_MEET)
+                    defer d.r.close()
+                    d.click("Demo, 15:00–16:00")
+                    d.click("Edit")
+                    d.write_text("Renamed ")
+                    if !undoes { Fake.change("demo", change) }
+                    d.type_key(ui.engine.HOST_KEY_ENTER)
+                    d.save()
+                    if undoes { Fake.change("demo", change); d.step("Undo") }
+                    std.test.assert_eq("Undo ${undoes}, ${change}: ${d.line()}", Fake.shows("demo").contains("Renamed"), goes != undoes)
+                } }
+            }
         }
     }
 }
