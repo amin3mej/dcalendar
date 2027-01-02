@@ -25,6 +25,7 @@ test "the details say why an event cannot change, and say nothing when it can" {
             (ME, plan(r#""eventType":"default","creator":{"email":"nora@example.com"},"organizer":{"email":"shared-1"}"#), "Change this event in the calendar “Team”.")
             ("shared-1", plan(r#""eventType":"default","organizer":{"self":true},"creator":{"email":"nora@example.com"}"#), "")
             ("shared-1", plan(r#""visibility":"private""#).replace("\"summary\":\"Plan\",", ""), "This event is private, and “Team” is shared with you without its private events.")
+            ("shared-1", plan(r#""eventType":"default","organizer":{"self":true},"creator":{"email":"nora@example.com"},"attachments":[{"title":"plan"}]"#), "It has details that Dcalendar does not know. Change this event in Google Calendar.")
             ("days-1", plan("\"eventType\":\"default\",${THEIRS}"), "You can only read the calendar “Holidays”.")
         ] {
             provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {

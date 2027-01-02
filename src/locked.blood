@@ -32,7 +32,7 @@ pub fn why_locked(s: State, d: Details) -> str {
                 let who = shown_guest(s, i, host)
                 return "Only ${if who.sure { who.name } else { who.address }} can change this event."
             }
-            return if e.creator == a.login.email { "It has details that Dcalendar does not know. ${ELSEWHERE_ONLY}" } else { ELSEWHERE_ONLY }
+            return if e.host is .None && e.creator != "" { "It has details that Dcalendar does not know. ${ELSEWHERE_ONLY}" } else { ELSEWHERE_ONLY }
         }
     }
     ""

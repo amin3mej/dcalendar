@@ -283,6 +283,8 @@ test "the guard stops every request that is not for an event of the tests, befor
             (.Post, "${API}/calendars/${part(MADE[0])}/acl", r#"{"role":"reader"}"#)
             (.Post, "${API}/calendars/${part(MADE[0])}/acl", share_body("writer", "guest@example.com"))
             (.Post, "${API}/calendars/${part(MADE[0])}/acl?sendNotifications=false", share_body("writer", "sam@example.com"))
+            (.Post, "${API}/calendars/${part(MADE[0])}/acl?sendNotifications=false", share_body("none", "me@example.com"))
+            (.Post, "${API}/calendars/${part(MADE[0])}/acl?sendNotifications=false", share_body("owner", "guest@example.com"))
             (.Post, "${API}/calendars/${part(MADE[0])}/acl?sendNotifications=false", r#"{"role":"reader","scope":{"type":"default"}}"#)
             (.Post, "${API}/calendars/${part("Me@example.com")}/acl?sendNotifications=false", share_body("writer", "guest@example.com"))
             (.Post, "${API}/calendars/${part("sam@example.com")}/acl?sendNotifications=false", share_body("writer", "guest@example.com"))

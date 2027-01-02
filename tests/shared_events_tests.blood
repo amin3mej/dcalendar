@@ -117,6 +117,10 @@ test "with guests or a repeat there is still one question, it names who made the
             defer d.r.close()
             d.delete("Lunch, 13:00–14:00")
             assert d.says("nora@example.com made it, in “Team”.") && d.shows("Only this one")
+            for now in [1000i64, 9000] { arm_question(mut d.s, now, false) }
+            assert d.s.edit.armed
+            decide(mut d.s, .Return)
+            assert d.s.edit.question is .Some(_)
             d.click("Only this one")
             assert d.s.edit.question is .None
         } }
@@ -142,4 +146,40 @@ test "blocking the time of somebody else's event writes nothing into it, and the
         std.test.assert_eq("both are back: ${d.line()}", d.shown(), ["Plan 2 12:00–13:00, two bars"])
         for ask in Fake.sent() { std.test.assert_eq("nothing private in ${ask}", ask.contains("dcalendarBlock\""), false) }
     } } }
+}
+
+priv const NORAS_BLOCK: str = r#"{"id":"norasblock","status":"confirmed","summary":"Busy","eventType":"default","organizer":{"self":true},"creator":{"email":"nora@example.com"},"start":{"dateTime":"2027-01-06T12:00:00+01:00"},"end":{"dateTime":"2027-01-06T13:00:00+01:00"},"extendedProperties":{"private":{"dcalendarBlockFor":"plan"}}}"#
+
+test "a block that somebody else made for their own event is never removed, and stays when the event goes" {
+    provide { std.sys.Host, ui.WindowHost } { provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+        Fake.add("home-123", NORAS_BLOCK)
+        let d = team_desk(r#","extendedProperties":{"private":{"dcalendarBlock":"home-123 norasblock"}}"#)
+        defer d.r.close()
+        d.menu_of(PLAN)
+        assert !d.says("Remove the block in")
+        d.type_key(ui.engine.HOST_KEY_ESCAPE)
+        d.click(PLAN)
+        assert d.shows("Blocks time in") && !d.shows("Remove the blocked time")
+        let open = d.s.details
+        for step in [BlockStep.Remove, .Match] { block_step(mut d.s, step, open) }
+        d.save()
+        sent("nothing", [])
+        d.click("Close")
+        d.delete(PLAN)
+        d.step("Delete")
+        std.test.assert_eq(d.line(), (cancelled("plan"), cancelled("norasblock"), d.says("Somebody else made its blocked time")), (true, false, true))
+    } } }
+}
+
+test "with the same calendar in two accounts, the block follows the event that shows" {
+    let team = Calendar { id: "team-1", name: "Team", color: PLAIN, writable: true }
+    let plan = Event { day: 2, start: 720, end: 780, title: "Plan", cal: 0, id: "plan", simple: true, creator: "nora@example.com" }
+    let busy = Event { title: "Busy", cal: 1, id: "block", creator: "b@example.com", tie: .Some(Tie { blocks: false, id: "plan" }), ..plan.clone() }
+    let a = Account { id: 1, login: Login { email: "a@example.com", refresh: "" }, calendars: [Calendar { shown: false, ..team.clone() }] }
+    let b = Account { id: 2, login: Login { email: "b@example.com", refresh: "" }, calendars: [team, Calendar { id: "b@example.com", name: "B", color: PLAIN, writable: true }] }
+    a.weeks.insert(0, [plan.clone()])
+    b.weeks.insert(0, [plan, busy])
+    let s = State { accounts: [a, b], ..owner() }
+    link_blocks(mut s)
+    for (i, linked) in [(0u64, false), (1, true)] { std.test.assert_eq("account ${i}", (s.accounts[i].weeks.lookup(0) ?? [])[0].tie is .Some(_), linked) }
 }

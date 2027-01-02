@@ -25,7 +25,7 @@ pub fn State.ask(mut s: State, c: Change) {
 }
 
 pub fn arm_question(mut s: State, now_ms: i64, return_held: bool) {
-    if s.edit.armed || !(s.edit.question is .Some(q) && q.event.series != "") { return }
+    if s.edit.question is .None || s.edit.armed { return }
     if s.edit.asked_ms == 0 { s.edit.asked_ms = now_ms; return }
     s.edit.armed = now_ms - s.edit.asked_ms >= SETTLE_MS && !return_held
 }
@@ -46,6 +46,7 @@ pub fn decide(mut s: State, d: Decision) {
     if d is .Return | .One && s.edit.question is .Some(q) && q.repeats() { return }
     if d is .Return && (!s.edit.armed || s.edit.question is .Some(q) && (q.alone > 0 || (has_guests(q) && q.mail is .Unasked))) { return }
     if d is .Following && !(s.edit.question is .Some(q) && can_follow(q)) { return }
+    if d is .Return && s.edit.question is .Some(q) && maker_words(s, q) != "" { return }
     if d is .Which(scope) { s.edit.which = scope; return }
     if d is .One | .All && s.edit.question is .Some(q) && has_guests(q) && q.mail is .Unasked { return }
     if d is .Cancel {
@@ -167,7 +168,7 @@ pub fn question_bar(s: State, c: Change, mut v: ui.View<Msg>) {
             if c.alone == 0 && !mails && !whole { v.row("one", ui.Box { w: .Hug, h: fixed(28.0), align: .Center, gap: 8.0, pad: ui.Insets.xy(14.0, 0.0), style: tap }) { mut v =>
                 v.on_click(.Decide(.One))
                 v.text("t", if c.event.series == "" { "Delete" } else { "Only this one" }, words)
-                if c.event.series != "" { symbol(mut v, "i", "return", 14.0, 11.5, TEXT) }
+                if maker_words(s, c) == "" { symbol(mut v, "i", "return", 14.0, 11.5, TEXT) }
             } }
             if follows { v.row("following", ui.Box { w: .Hug, h: fixed(28.0), align: .Center, pad: ui.Insets.xy(14.0, 0.0), style: tap }) { mut v =>
                 v.on_click(.Decide(.Following))
