@@ -73,4 +73,12 @@ Google has no single request for it. Tried on 2027-01-02, without guests:
 
 ## Blocked time
 - Only the block knows about the two: it keeps the id of the event in `extendedProperties.private`. Nothing goes into the event, because these fields are private to a calendar and not to a person. Tried on 2027-01-02: everybody who may see the details of the events in that calendar gets them too, also with read access only. A guest does not get them, and neither does somebody who sees only free and busy. A private calendar can also be shared later.
+- A repeated block, tried on 2027-01-02:
+  - Every date of it has the hidden fields of its series, also a date that was changed or deleted alone.
+  - Two series with the same first date, zone and rule have the same endings in the numbers of their dates, such as `_20270111T130000Z`. A date keeps its ending when it is moved alone.
+  - A repeated event without a time zone is refused (400).
+  - `events?iCalUID=…&showDeleted=true` gives the series and only the dates that were changed or deleted alone, in one request. `privateExtendedProperty` does the same for a block.
+  - A new end keeps the dates that were changed alone. A new time resets them and brings deleted dates back, and the numbers of all dates change.
+  - A deleted series comes back with "confirmed" and a new time and rule in one request, with plain dates. Making it again with the same number answers 409.
+  - `q` finds a block of Notion Calendar by the words in its notes.
 - Older events can still have a link to their block, with the id of the other calendar. The app takes it out with the next change to that event, when it finds the block. Undo does not write it again.

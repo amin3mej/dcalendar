@@ -37,7 +37,7 @@ priv fn blocked_copy(s: State, event: str, calendar: str, block: str) -> Option<
     let known = false
     for ahead in [false, true] {
         each_loaded(s, ahead, { i, _, e =>
-            if e.id == event && e.series == "" && s.accounts[i].calendars[e.cal].id != calendar {
+            if e.id == event && s.accounts[i].calendars[e.cal].id != calendar {
                 if e.tie is .Some(t) { known = known || t.id == block } else { all.push(Twin { account: i, cal: e.cal, made: is_mine(s.accounts[i], s.accounts[i].calendars[e.cal], e), mine: e.mine is .Some(_), declined: e.declined() }) }
             }
         })
