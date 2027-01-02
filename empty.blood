@@ -10,11 +10,15 @@ priv fn is_whole(s: State, monday: i64) -> bool {
     s.accounts.len() > 0 && s.edit.now is .None && !s.accounts.any({ a => !(a.problem is .None) || a.partial.contains(monday) || !(a.loaded_at(monday, 1) is .Some(at) && s.minute() - at <= FRESH_MIN) })
 }
 
+priv fn is_coming(s: State, monday: i64) -> bool {
+    s.accounts.len() > 0 && s.edit.now is .None && s.accounts.all({ a => is_current(a, s.edit.now_s) && a.soon.contains(monday) })
+}
+
 priv fn next_event(s: State) -> Option<Event> {
     let monday = s.first() + std.num.max(1, -s.week) * 7
-    while is_whole(s, monday) {
+    while is_whole(s, monday) || is_coming(s, monday) {
         let next: Option<Event> = .None
-        for e in visible_in(s, monday) {
+        for e in visible_in(s, monday, !is_whole(s, monday)) {
             if e.declined || (monday + e.day) * 1440 + e.start < s.minute() { continue }
             if next is .Some(n) && (n.day - monday) * 1440 + n.start <= e.day * 1440 + e.start { continue }
             next = .Some(Event { day: monday + e.day, ..e.clone() })

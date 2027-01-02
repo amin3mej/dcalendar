@@ -5,23 +5,23 @@ pub fn main() -> u8 {
     if args.get_cloned(0) == .Some("fake") && args.len() > 2 {
         let folder = args[1].clone()
         return provide {
-            std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, crypto.awslc.Sys, crypto.awslc.Live, tls.awslc.Sys, tls.awslc.Live, http.LiteralLookup, ui.WindowHost, ui.desktop.Host.Memory, dcalendar.FolderBrowser(folder), dcalendar.Look
+            std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, crypto.awslc.Sys, crypto.awslc.Live, tls.awslc.Sys, tls.awslc.Live, http.LiteralLookup, ui.WindowHost, ui.desktop.Host.Memory, dcalendar.FolderBrowser(folder), dcalendar.Look, dcalendar.Native
             http.Client.Reactor(http.ClientReactorConfig { allow_http: true, allow_private_ips: true }), dcalendar.FakeGoogle(args[2])
         } { guarded(folder, "${folder}/fake-google-client.json", args.slice(3, args.len())) }
     }
     let support = provide { std.sys.Host } { "${std.sys.Env.var("HOME") ?? ""}/Library/Application Support" }
     provide {
-        std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, dcalendar.Look
+        std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, dcalendar.Look, dcalendar.Native
         crypto.awslc.Sys, crypto.awslc.Live, tls.awslc.Sys, tls.awslc.Live, http.DnsLookup, http.Client.Live
     } { guarded("${support}/Dcalendar Test", "${support}/Dcalendar/google-client.json", args) }
 }
 
-priv fn guarded(root: str, client_file: str, args: Vec<str>) -> u8 needs { ui.WindowHost, ui.desktop.Host, dcalendar.Look, http.Client, std.tasks.Tasks, std.sys.Net, std.sys.Random, std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } {
+priv fn guarded(root: str, client_file: str, args: Vec<str>) -> u8 needs { ui.WindowHost, ui.desktop.Host, dcalendar.Look, dcalendar.Native, http.Client, std.tasks.Tasks, std.sys.Net, std.sys.Random, std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } {
     provide { dcalendar.Guarded(root), dcalendar.TrialSafe("${root}/${dcalendar.trial_account(args)}") } {
         if args.get_cloned(0) == .Some("app") && args.len() > 1 { window(args[1], args) } else { dcalendar.trial(root, client_file, args) }
     }
 }
 
-priv fn window(folder: str, args: Vec<str>) -> u8 needs { ui.WindowHost, ui.desktop.Host, dcalendar.Look, http.Client, dcalendar.Safe, std.tasks.Tasks, std.sys.Net, std.sys.Random, std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Process } {
-    provide { dcalendar.ReadOnlySafe, dcalendar.FakeFs(folder), dcalendar.FakeBrowser, dcalendar.FakeCommandKey, dcalendar.FakeUpdates } { dcalendar.live(args, true) }
+priv fn window(folder: str, args: Vec<str>) -> u8 needs { ui.WindowHost, ui.desktop.Host, dcalendar.Look, dcalendar.Native, http.Client, dcalendar.Safe, std.tasks.Tasks, std.sys.Net, std.sys.Random, std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Process } {
+    provide { dcalendar.ReadOnlySafe, dcalendar.FakeFs(folder), dcalendar.FakeBrowser, dcalendar.FakeCommandKey, dcalendar.FakeMac, dcalendar.FakeUpdates } { dcalendar.live(args, true) }
 }

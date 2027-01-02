@@ -1,0 +1,192 @@
+namespace dcalendar
+
+priv const LATE: i64 = 10
+priv const SOON: i64 = 60
+pub const FRESH_S: i64 = 1000
+priv const PATIENCE_S: i64 = 120
+pub const WEEKS_AHEAD: i64 = 5
+
+@derive(std.Json) pub struct Sent { id: str, key: str = "", due: i64, until: i64 }
+
+pub struct Coming {
+    id: str, key: str, event: str, at: i64, until: i64
+    day: i64, start: i64, last_day: i64, end: i64, dated: bool
+    title: str, place: str, link: str, color: u32
+    due: Option<i64> = .None, fresh: bool
+}
+
+pub fn State.this_monday(s: State) -> i64 { std.time.days_from_civil(s.today) - s.weekday() }
+
+pub fn short(text: str, cells: u64) -> str { ui.tokens.fit(one_line(text), cells, .Right) }
+
+pub fn is_fresh(a: Account, now_s: i64) -> bool { a.problem is .SignedOut || now_s - a.today_s < FRESH_S }
+
+pub fn State.waits_for_google(s: State, now_s: i64) -> bool { s.back.stale_s > 0 && now_s - s.back.stale_s < PATIENCE_S }
+
+pub fn is_current(a: Account, now_s: i64) -> bool { a.problem is .None && now_s - a.whole_s < FRESH_S }
+
+priv fn latest_due(at: i64, now: i64, alerts: Vec<i64>) -> Option<i64> {
+    let best: Option<i64> = .None
+    for m in alerts { if at - m <= now && (best is .None || best is .Some(b) && b < at - m) { best = .Some(at - m) } }
+    best
+}
+
+priv fn local(at: i64) -> (i64, i64) needs { std.sys.Clock } {
+    let t = std.time.Timestamp { ns: at * 60_000_000_000 }
+    let d = std.time.local(t) ?? std.time.utc(t)
+    (std.time.days_from_civil(d.date), d.time.hour.to_i64() * 60 + d.time.minute.to_i64())
+}
+
+pub fn coming(s: State, now_s: i64) -> Vec<Coming> needs { std.sys.Clock } {
+    let out: Vec<Coming> = []
+    let places: Map<str, u64> = Map.new()
+    let patient = s.waits_for_google(now_s)
+    for a in s.accounts {
+        for monday in a.soon.keys() {
+            if monday < s.this_monday() { continue }
+            let .Some(events) = a.soon.get_view(monday) else { continue }
+            for e in events {
+                let c = a.calendars[e.cal]
+                if !c.shown || e.declined { continue }
+                let first = monday + e.day
+                let days = std.num.max((e.end - e.start) / 1440, 1)
+                let (at, until) = if e.whole { (seconds(first, 0) / 60, seconds(first + days, 0) / 60) } else if e.at == 0 { (seconds(first, e.start) / 60, seconds(first, e.end) / 60) } else { (e.at, std.num.max(e.until, e.at)) }
+                let id = "${if e.uid == "" { e.id } else { e.uid }} ${if e.whole { first } else { at }}"
+                let event = event_key(a, c, e)
+                let due = latest_due(at, now_s / 60, if !e.default_alerts { e.alerts } else if e.whole { [] } else { c.alerts })
+                let midnight: i64 = 0
+                let (day, start) = if e.whole { (first, midnight) } else { local(at) }
+                let (last_day, end) = if e.whole { (first + days - 1, midnight) } else { local(until) }
+                let one = Coming {
+                    key: "${event} ${at}", event, id, at, until, day, start, last_day, end, dated: e.whole
+                    title: e.title.clone(), place: e.place.clone(), link: e.link.clone(), color: e.color ?? c.color, due, fresh: is_fresh(a, now_s) || !patient
+                }
+                if places.lookup(one.id) is .Some(k) {
+                    if due is .Some(d) && !(out[k].due is .Some(had) && had >= d) { out[k].due = due }
+                    if one.fresh { out[k].fresh = true }
+                    if out[k].link == "" && one.link != "" { out[k] = Coming { due: out[k].due, fresh: out[k].fresh, ..one } }
+                    continue
+                }
+                places.insert(one.id.clone(), out.len())
+                out.push(move one)
+            }
+        }
+    }
+    out
+}
+
+pub fn name_of_day(s: State, day: i64, dated: bool) -> str {
+    let away = day - std.time.days_from_civil(s.today)
+    let d = std.time.civil_from_days(day)
+    if away == 1 { "Tomorrow" } else if away < 7 && !dated { std.time.weekday_long(std.time.weekday(d)) } else { long_day(d) }
+}
+
+pub fn service_of(link: str) -> str {
+    let host = (std.url.parse(link) ?? return "").host
+    if host == "meet.google.com" { return "Google Meet" }
+    for (domain, name) in [("zoom.us", "Zoom"), ("teams.microsoft.com", "Microsoft Teams"), ("teams.live.com", "Microsoft Teams"), ("webex.com", "Webex")] {
+        if host == domain || host.ends_with(".${domain}") { return name.clone() }
+    }
+    host.clone()
+}
+
+priv fn reminder_text(s: State, c: Coming, now: i64) -> str {
+    let today = std.time.days_from_civil(s.today)
+    let later = if c.day > today { name_of_day(s, c.day, false) } else { "" }
+    let end = if c.until - c.at >= 1440 { "${name_of_day(s, c.last_day, false)} ${clock(c.end)}" } else { clock(c.end) }
+    let time = if c.dated { if later == "" { "All day" } else { "${later}, all day" } }
+        else if now > c.at { "Started at ${clock(c.start)}, until ${end}" }
+        else {
+            let range = if c.until - c.at >= 1440 { "${clock(c.start)}, until ${end}" } else { "${clock(c.start)}–${end}" }
+            if later == "" { range } else { "${later}, ${range}" }
+        }
+    let place = short(c.place, 80)
+    let spot = if place != "" && !place.starts_with("https://") { place } else { short(service_of(c.link), 60) }
+    if spot == "" { time } else { "${time}\n${spot}" }
+}
+
+pub fn remind(mut s: State, all: Vec<Coming>, now_s: i64) needs { Mac } {
+    if !s.choices.reminders || s.back.allowed != ALLOWED { return }
+    let now = now_s / 60
+    let due_now: Vec<Coming> = []
+    for c in all {
+        let .Some(due) = c.due else { continue }
+        let useful = if c.dated { c.at + 1440 } else if c.link != "" { std.num.max(c.until, c.at + LATE) } else { c.at + LATE }
+        let missed = due <= s.back.last && c.at - now > SOON
+        if !c.fresh || now >= useful || missed || s.back.sent.any({ o => (o.id == c.id || o.key == c.key) && o.due >= due }) { continue }
+        s.back.sent.retain({ o => o.id != c.id && o.key != c.key })
+        s.back.sent.push(Sent { id: c.id.clone(), key: c.key.clone(), due, until: std.num.max(c.until, c.at + LATE) })
+        due_now.push(c.clone())
+    }
+    due_now.sort_by { (x: Coming, y: Coming) -> std.Ordering => (x.link != "", 0 - x.at).cmp((y.link != "", 0 - y.at)) }
+    for i in 0..due_now.len() {
+        let c = due_now[i]
+        Mac.post(c.id, short(c.title, 80), reminder_text(s, c, now), c.link != "", i + 1 == due_now.len())
+    }
+    let known_logins = s.keys is .Ready | .Unsaved
+    if known_logins && s.accounts.all({ a => is_current(a, now_s) }) {
+        let oldest = now_s
+        for a in s.accounts { oldest = std.num.min(oldest, a.whole_s) }
+        s.back.last = oldest / 60
+    }
+    let sure = known_logins && s.accounts.all({ a => a.whole_s > 0 })
+    let ends: Map<str, i64> = Map.new()
+    for c in all { for name in [c.id.clone(), c.key.clone()] { ends.insert(name.clone(), std.num.max(c.until, c.at + LATE)) } }
+    for o in std.mem.take(mut s.back.sent) {
+        let end = if ends.lookup(o.id) is .Some(e) { Option<i64>.Some(e) } else { ends.lookup(o.key) }
+        if (sure && end is .None) || now >= (end ?? o.until) { Mac.take_back(o.id) } else { s.back.sent.push(Sent { until: end ?? o.until, ..o.clone() }) }
+    }
+}
+
+@derive(Copy) pub struct Wanted { account: u64, first: i64, weeks: i64, ahead: i64 }
+
+pub fn Wanted.holds(w: Wanted, day: i64) -> bool { w.first <= day && day < w.first + w.weeks * 7 }
+
+pub fn pause_s(a: Account) -> i64 {
+    match a.problem {
+        .None => 900
+        .Google { .. } => std.num.min(60 << std.num.clamp(a.failures - 1, 0, 4), 900)
+        .SignedOut | .Offline => 60
+    }
+}
+
+priv fn today_is_old(a: Account, today: i64, now_s: i64) -> bool {
+    let waited = a.problem is .None || now_s - a.answered_s >= pause_s(a)
+    !(a.problem is .SignedOut) && waited && (!a.soon.contains(today) || now_s - a.today_s >= 900)
+}
+
+pub fn next_ask(s: State, now_s: i64) -> Option<Wanted> {
+    if s.loading { return .None }
+    let (first, weeks) = s.span()
+    let today = s.this_monday()
+    let shown = Wanted { account: 0, first, weeks, ahead: 0 }
+    if shown.holds(today) { shown.ahead = std.num.max((today - first) / 7 + WEEKS_AHEAD - weeks, 0) }
+    let next = next_load(s, now_s)
+    if next is .Some(account) && (shown.holds(today) || !asked_for(s.accounts[account], first, weeks)) { return .Some(Wanted { account, ..shown }) }
+    if !shown.holds(today) && s.accounts.find_index({ a => today_is_old(a, today, now_s) }) is .Some(account) { return .Some(Wanted { account, first: today, weeks: 1, ahead: WEEKS_AHEAD - 1 }) }
+    .Some(Wanted { account: next?, ..shown })
+}
+
+pub fn set_apart(mut got: Loaded, first: i64, weeks: i64) {
+    while got.later.len().to_i64() >= weeks {
+        let monday = first + got.later.len().to_i64() * 7
+        got.ahead.push((monday, got.later.pop() catch { std.NotFound {} => return }))
+    }
+}
+
+pub fn renew_soon(mut a: Account, old: Vec<Calendar>, now: Vec<Calendar>, fresh: Vec<(i64, Vec<Event>)>, failed: Vec<u64>, today: i64) {
+    let soon: Map<i64, Vec<Event>> = Map.new()
+    for monday in a.soon.keys() {
+        if monday < today { continue }
+        let kept: Vec<Event> = []
+        for e in a.soon.get(monday) ?? [] { if now.find_index({ c => c.id == old[e.cal].id }) is .Some(cal) { kept.push(Event { cal, ..e.clone() }) } }
+        soon.insert(monday, kept)
+    }
+    for (monday, events) in fresh {
+        if monday < today { continue }
+        let all = (soon.get(monday) ?? []).filter({ e => failed.contains(e.cal) })
+        for e in events { all.push(e.clone()) }
+        soon.insert(monday, all)
+    }
+    a.soon = move soon
+}
