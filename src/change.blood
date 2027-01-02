@@ -434,7 +434,7 @@ priv fn take_answer(mut s: State, move got: Verdict) {
             settle(mut s, c, .None)
             s.edit.say(match c.act {
                 .Create => "${name} was saved, but Google says that it is deleted now."
-                .Delete => "Google says that ${name} is deleted. Dcalendar cannot undo that. Look in the trash of Google Calendar."
+                .Delete => "Google says that ${name} is deleted. ${if c.mail is .Send { "Its guests may have got a cancellation. " } else { "" }}Dcalendar cannot undo that. Look in the trash of Google Calendar."
                 .Restore => "${name} is not back, because Google has another version of it. Look in the trash of Google Calendar."
                 .Update => "Google says that ${name} is deleted, so it was not changed."
                 .Move => "Google says that ${name} is deleted, so it was not moved."

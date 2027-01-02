@@ -40,7 +40,7 @@ pub struct Event {
 
 @derive(Copy, Eq) pub enum Answer { Yes, No, Maybe, Waiting }
 
-pub struct Guest { name: str, answer: Answer, address: str = "", named: bool = false, optional: bool = false }
+pub struct Guest { name: str, answer: Answer, address: str = "", named: bool = false, optional: bool = false, home: bool = false }
 
 pub struct Calendar { id: str, name: str, color: u32, shown: bool = true, writable: bool = false, meets: bool = false, alerts: Vec<i64> = [] }
 
@@ -95,7 +95,7 @@ priv struct Organizer { @std.Json(rename: "self") me: bool = false, email: str =
 priv struct When { date: str = "", date_time: str = "", time_zone: str = "" }
 
 @derive(std.Json) @std.Json(rename_all: "camelCase")
-priv struct Attendee { @std.Json(rename: "self") me: bool = false, response_status: str = "", display_name: str = "", email: str = "", comment: str = "", resource: bool = false, optional: bool = false }
+priv struct Attendee { @std.Json(rename: "self") me: bool = false, response_status: str = "", display_name: str = "", email: str = "", comment: str = "", resource: bool = false, optional: bool = false, home: bool = false }
 
 @derive(std.Json) @std.Json(rename_all: "camelCase")
 priv struct Conference { entry_points: Vec<EntryPoint> = [] }
@@ -275,7 +275,7 @@ priv fn minute_of(text: str, first: i64) -> i64 needs { std.sys.Clock } fails { 
 }
 
 pub fn EventItem.seen_in(item: EventItem, calendar: str, email: str) -> EventItem {
-    if calendar == email { item.clone() } else { EventItem { attendees: item.attendees.map({ a => Attendee { me: false, ..a.clone() } }), ..item.clone() } }
+    if calendar == email { item.clone() } else { EventItem { attendees: item.attendees.map({ a => Attendee { me: false, home: a.me, ..a.clone() } }), ..item.clone() } }
 }
 
 priv fn event_of(item: EventItem, cal: u64, first: i64, simple: bool = false) -> Option<Event> needs { std.sys.Clock } {
@@ -321,7 +321,7 @@ priv fn guest_of(a: Attendee) -> Guest {
     let written = one_line(a.display_name)
     let named = !a.me && written != "" && std.text.lower(written) != std.text.lower(address)
     let name = if a.me { "You" } else if named { written } else if address != "" { address.clone() } else { "Unnamed guest" }
-    Guest { name, address, named, optional: a.optional, answer: match a.response_status { "accepted" => .Yes, "declined" => .No, "tentative" => .Maybe, _ => .Waiting } }
+    Guest { name, address, named, optional: a.optional, home: a.home, answer: match a.response_status { "accepted" => .Yes, "declined" => .No, "tentative" => .Maybe, _ => .Waiting } }
 }
 
 priv fn call_link(item: EventItem) -> str {
