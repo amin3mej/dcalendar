@@ -1,0 +1,100 @@
+namespace dcalendar
+
+priv fn invited_desk() -> Desk needs { ui.WindowHost, http.Client, std.sys.Clock, std.sys.Fs, Fake } {
+    Fake.add(ME, INVITED)
+    start()
+}
+
+test "an invitation can be answered from the right-click menu, with the keys too, and Undo takes it back" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for keys in [false, true] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                let d = invited_desk()
+                defer d.r.close()
+                d.menu_of("Planning, 12:00–13:00")
+                assert d.shows("Answer") && !d.shows("Edit") && !d.shows("Duplicate") && !d.shows("Move to") && !d.shows("Delete")
+                if keys {
+                    d.type_key(ui.engine.HOST_KEY_DOWN)
+                    d.type_key(ui.engine.HOST_KEY_DOWN)
+                    d.type_key(ui.engine.HOST_KEY_RIGHT)
+                    assert d.shows("Answer Yes") && d.shows("Answer Maybe") && d.shows("Answer No")
+                    d.type_key(ui.engine.HOST_KEY_DOWN)
+                    d.type_key(ui.engine.HOST_KEY_ENTER)
+                } else {
+                    d.click("Answer")
+                    d.click("Answer Maybe")
+                }
+                d.save()
+                std.test.assert_eq("keys ${keys}", d.line(), "You answered Maybe to “Planning”.")
+                let all = Fake.sent()
+                std.test.assert_eq(std.text.join(all, " ;; "), all.len() == 1 && all[0].contains("attendeesOmitted") && all[0].contains("tentative") && all[0].contains("sendUpdates=externalOnly"), true)
+                d.step("Undo")
+                assert Fake.shows("plan").contains(r#""email":"me@example.com","self":true,"responseStatus":"needsAction""#) || Fake.shows("plan").split("needsAction").len() > 2
+            } }
+        }
+    }
+}
+
+test "an answer from the menu never sends a note that is still being written" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = invited_desk()
+            defer d.r.close()
+            d.click("Planning, 12:00–13:00")
+            d.click("Add a note")
+            d.write_text("Half a tho")
+            d.type_key(ui.engine.HOST_KEY_ESCAPE)
+            d.menu_of("Planning, 12:00–13:00")
+            d.click("Answer")
+            d.click("Answer Yes")
+            d.save()
+            let all = Fake.sent()
+            std.test.assert_eq(std.text.join(all, " ;; "), all.len() == 1 && !all[0].contains("Half a tho"), true)
+            d.click("Planning, 12:00–13:00")
+            assert d.shows("Now click an answer. nora@example.com gets both.")
+        } }
+    }
+}
+
+test "the menu removes the block by its name, and Undo brings it back" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = quiet_desk()
+            defer d.r.close()
+            d.menu_of("Dentist, 16:00–17:00")
+            d.step("Remove the block in My work")
+            std.test.assert_eq("the line", d.line(), "“Dentist” no longer blocks time in My work.")
+            std.test.assert_eq("one bar", d.shown(), ["Dentist 3 16:00–17:00"])
+            assert cancelled("5eed1") && d.s.details is .None
+            d.step("Undo")
+            std.test.assert_eq("two bars", d.shown(), ["Dentist 3 16:00–17:00, two bars"])
+        } }
+    }
+}
+
+test "a block at another time says which, and Match moves only the block, with Undo" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for (when, words) in [
+            (r#"{"start":{"dateTime":"2027-01-07T17:00:00+01:00"},"end":{"dateTime":"2027-01-07T18:00:00+01:00"}}"#, "Now 17:00–18:00 there, changed in Google.")
+            (r#"{"start":{"dateTime":"2027-01-08T17:00:00+01:00"},"end":{"dateTime":"2027-01-08T18:00:00+01:00"}}"#, "Now Fri, Jan 8, 17:00–18:00 there, changed in Google.")
+        ] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                let d = quiet_desk()
+                defer d.r.close()
+                Fake.change("5eed1", when)
+                d.load()
+                d.click("Dentist, 16:00–17:00")
+                std.test.assert_eq(words, d.shows(words) && !d.shows("Remove the blocked time"), true)
+                let _ = Fake.sent()
+                d.step("Match the blocked time")
+                std.test.assert_eq("the line", d.line(), "The blocked time of “Dentist” is at the same time again.")
+                std.test.assert_eq("together", d.shown(), ["Dentist 3 16:00–17:00, two bars"])
+                let all = Fake.sent()
+                std.test.assert_eq(std.text.join(all, " ;; "), all.len() == 1 && all[0].starts_with("PATCH me%40example.com/events/5eed1?sendUpdates=none"), true)
+                d.step("Undo")
+                std.test.assert_eq("as it was", d.line(), "The blocked time of “Dentist” is as it was.")
+                std.test.assert_eq("apart again", d.shown().len(), 2)
+            } }
+        }
+    }
+}

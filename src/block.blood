@@ -2,11 +2,11 @@ namespace dcalendar
 
 @derive(Eq) pub struct Tie { blocks: bool, calendar: str = "", id: str }
 
-@derive(Copy, Eq) pub enum Task { Alone, Follow, Make, Remove }
+@derive(Copy, Eq) pub enum Task { Alone, Follow, Make, Remove, Match }
 
 @derive(Eq) pub struct Blocking { email: str, calendar: str, open: bool = false }
 
-@derive(Eq) pub enum BlockStep { Ask, Drop, Pick { email: str, calendar: str }, Go, Remove }
+@derive(Eq) pub enum BlockStep { Ask, Drop, Pick { email: str, calendar: str }, Go, Remove, Match }
 
 @derive(std.Json) @std.Json(rename_all: "camelCase")
 priv struct Extended { @std.Json(rename: "private") own: Ties = Ties {} }
@@ -91,6 +91,13 @@ priv fn missing_block(s: State, e: Event, t: Tie) -> str {
     if loaded { "was not found" } else { "is not loaded" }
 }
 
+pub fn blocks_in(s: State, e: Event) -> Option<Calendar> {
+    let t = e.tie.clone()?
+    if !t.blocks || (partner(s, e.id, t) is .None && missing_block(s, e, t) == "is not loaded") { return .None }
+    for a in s.accounts { for c in a.calendars { if c.id == t.calendar { return .Some(c.clone()) } } }
+    .None
+}
+
 pub fn with_block(s: State, c: Change) -> Change {
     let old = c.old ?? c.event
     let .Some(t) = old.tie.clone() else { return c.clone() }
@@ -118,11 +125,12 @@ priv fn along(c: Change) -> str {
     match c.act { .Delete => "Its blocked time is deleted too.", .Restore => "Its blocked time is back too.", _ => if c.undoes { "Its blocked time too." } else { "Its blocked time moved along." } }
 }
 
-priv fn task_words(c: Change) -> str { if c.task is .Make { "“${c.named}” blocks time in ${c.place}." } else { "“${c.named}” no longer blocks time in ${c.place}." } }
+priv fn task_words(c: Change) -> str { if c.task is .Match { "The blocked time of “${c.named}” is ${if c.undoes { "as it was" } else { "at the same time again" }}." } else if c.task is .Make { "“${c.named}” blocks time in ${c.place}." } else { "“${c.named}” no longer blocks time in ${c.place}." } }
 
 priv fn failed_words(c: Change, why: str) -> str {
     match c.task {
         .Make => "The time of “${c.named}” is not blocked. ${why}"
+        .Match => "The blocked time of “${c.named}” is not changed. ${why}"
         .Remove => if c.block { "The blocked time of “${c.named}” is not removed. ${why}" } else { "${task_words(c)} Its details can still show the old one. ${why}" }
         .Follow | .Alone => "“${c.named}” is ${done_word(c)}, but not its blocked time. ${why}"
     }
@@ -131,6 +139,7 @@ priv fn failed_words(c: Change, why: str) -> str {
 pub fn aside_words(c: Change) -> str {
     match c.task {
         .Make => if c.block { "The time of “${c.named}” may be blocked or not. Look in Google Calendar." } else { "The time of “${c.named}” is not blocked." }
+        .Match => "The blocked time of “${c.named}” may be changed or not. Look in Google Calendar."
         .Remove => "The blocked time of “${c.named}” may be removed or not. Look in Google Calendar."
         .Follow | .Alone => "“${c.named}” is ${done_word(c)}. Its blocked time may be ${done_word(c)} or not. Look in Google Calendar."
     }
@@ -183,11 +192,11 @@ pub fn block_step(mut s: State, step: BlockStep, before: Option<Details>) {
         }
         .Drop => if d.block is .Some(b) { s.details = .Some(Details { block: .Some(Blocking { open: !b.open, ..b.clone() }), ..d.clone() }) }
         .Pick { email, calendar } => s.details = .Some(Details { block: .Some(Blocking { email: email.clone(), calendar: calendar.clone() }), ..d.clone() })
-        .Go | .Remove => {
+        .Go | .Remove | .Match => {
             if s.edit.now is .Some(_) { s.edit.refuse(); return }
             if holds_up(mut s) { return }
             let c = changeable(s, d.id, d.monday(s)) ?? return
-            let changes = if step is .Go { blocked(mut s, c, d.block ?? return) } else { unblocked(s, c) ?? return }
+            let changes = match step { .Go => blocked(mut s, c, d.block ?? return), .Match => matched(s, c) ?? return, _ => unblocked(s, c) ?? return }
             s.details = .Some(Details { block: .None, content_h: 0.0, ..d.clone() })
             if chain(changes) is .Some(first) { begin_change(mut s, first) }
         }
@@ -207,6 +216,12 @@ priv fn blocked(mut s: State, c: Change, b: Blocking) -> Vec<Change> {
         Change { act: .Update, event: Event { tie: .Some(Tie { blocks: true, calendar: b.calendar.clone(), id }), ..e.clone() }, old: .Some(e.clone()), mail: unseen(c), task: .Make, named: named.clone(), place: place.clone(), ..c.clone() }
         Change { act: .Create, email: b.email.clone(), calendar: b.calendar.clone(), event: busy, block: true, task: .Make, named, place }
     ]
+}
+
+priv fn matched(s: State, c: Change) -> Option<Vec<Change>> {
+    let e = c.event
+    let p = partner(s, e.id, e.tie.clone()?)?
+    .Some([Change { event: Event { day: e.day, start: e.start, end: e.end, whole: e.whole, all_day: e.all_day, began: "", ended: "", ..p.event.clone() }, old: .Some(p.event.clone()), block: true, task: .Match, named: e.title.clone(), ..p }])
 }
 
 priv fn unblocked(s: State, c: Change) -> Option<Vec<Change>> {
@@ -274,6 +289,11 @@ pub fn block_panel(s: State, d: Details, e: Event, b: Blocking, mut v: ui.View<M
     }
 }
 
+priv fn time_there(e: Event, day: i64, half: bool) -> str {
+    let on = if e.day == day { "" } else { "${short_day(std.time.civil_from_days(e.day))}${if e.whole { "" } else { ", " }}" }
+    if e.whole { if on == "" { "all day" } else { on } } else { "${on}${clock_range(e.start, e.end, half)}" }
+}
+
 pub fn block_rows(s: State, e: Event, day: i64, mine: bool, mut v: ui.View<Msg>) {
     let .Some(t) = e.tie.clone() else { return }
     let found = partner(s, e.id, t)
@@ -282,6 +302,7 @@ pub fn block_rows(s: State, e: Event, day: i64, mine: bool, mut v: ui.View<Msg>)
     let quiet = v.style(font(13.0, ui.FACE_REGULAR, TEXT_2))
     let calendar = if found is .Some(p) { p.calendar.clone() } else { t.calendar.clone() }
     let lost = if found is .Some(_) { "" } else { missing_block(s, Event { day, ..e.clone() }, t) }
+    let other = if t.blocks && found is .Some(p) && !same_times(p.event, Event { day, ..e.clone() }) { time_there(p.event, day, s.half()) } else { "" }
     let color = PLAIN
     for a in s.accounts { for c in a.calendars { if c.id == calendar { color = c.color } } }
     divider("line-4", mut v)
@@ -296,13 +317,13 @@ pub fn block_rows(s: State, e: Event, day: i64, mine: bool, mut v: ui.View<Msg>)
                 v.space()
                 if t.blocks && mine && lost != "is not loaded" {
                     v.row("remove", ui.Box { w: .Hug, h: .Hug }) { mut v =>
-                        v.on_click(block_msg(.Remove))
-                        v.describe_label("Remove the blocked time")
-                        v.text("t", "Remove", v.style(font(13.5, ui.FACE_MEDIUM, LINK)))
+                        v.on_click(block_msg(if other == "" { .Remove } else { .Match }))
+                        v.describe_label(if other == "" { "Remove the blocked time" } else { "Match the blocked time" })
+                        v.text("t", if other == "" { "Remove" } else { "Match" }, v.style(font(13.5, ui.FACE_MEDIUM, LINK)))
                     }
                 }
             }
-            v.text("see", if !t.blocks { "Move or delete it there." } else if lost == "" { "Others see “Busy”." } else if lost == "is not loaded" { "It is not loaded, so it does not follow now." } else { "It was not found at this time." }, quiet)
+            v.text("see", if !t.blocks { "Move or delete it there." } else if other != "" { "Now ${other} there, changed in Google." } else if lost == "" { "Others see “Busy”." } else if lost == "is not loaded" { "It is not loaded, so it does not follow now." } else { "It was not found at this time." }, quiet)
         }
     }
 }

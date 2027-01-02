@@ -152,7 +152,7 @@ pub fn set_aside(mut s: State) {
     give_back_note(mut s, c)
     s.edit.now = .None
     ask_again(mut s, c.email)
-    if c.after || c.task is .Make | .Remove { s.edit.say(aside_words(c), .Warning); return }
+    if c.after || c.task is .Make | .Remove | .Match { s.edit.say(aside_words(c), .Warning); return }
     s.edit.say(match c.act {
         .Create => "“${c.event.title}” can still appear in Google Calendar for a while. If you create it again, it could be there twice."
         .Delete => "“${c.event.title}” may be deleted or not. Look in Google Calendar."
