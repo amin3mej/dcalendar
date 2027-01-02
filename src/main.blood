@@ -149,7 +149,7 @@ pub fn live(args: Vec<str>, fakes: bool) -> u8 needs { ui.WindowHost, ui.desktop
             mind_the_clock(mut s)
             close_when_saved(mut r, s)
             let job = next_job(mut s)
-            if !keep_unfinished(halfway, s.cut, mut noted) && job is .Some(j) && j.all is .Some(c) && c.run.split is .Some(_) { google_answered(mut s, .Refused { why: "Dcalendar could not write a file on this Mac." }) } else if job is .Some(j) { s.saving += 1; let _ = saves.send(j.clone()) }
+            if !keep_unfinished(halfway, s.cut, mut noted) && job is .Some(_) && s.cut.fate is .Busy { google_answered(mut s, .Refused { why: "Dcalendar could not write a file on this Mac." }) } else if job is .Some(j) { s.saving += 1; let _ = saves.send(j.clone()) }
             tell_the_mac(mut r, mut s, kept)
             if s.edit.hold is .None && next_ask(s, now_s()) is .Some(w) {
                 s.loading = true

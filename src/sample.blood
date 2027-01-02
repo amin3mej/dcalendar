@@ -100,8 +100,14 @@ pub fn scene(name: str) -> State fails { NoScreen } {
         "deleted" => { delete_event(mut s, id_of(s, "Dinner with parents"), s.first()); return s }
         "keys" => { s.command = true; return s }
         "question" | "question-alone" | "question-length" | "question-delete" | "question-edit" => { lunch(mut s, name); return s }
-        "question-cut" => {
+        "question-cut" | "question-cut-move" => {
             let day = s.first() + 1
+            if name == "question-cut-move" {
+                let there = Half.There { title: "Dinner with parents", same: true, day }
+                let sides = [0u64, 1].map({ i => CutSide { email: s.accounts[i].login.email.clone(), calendar: s.accounts[i].calendars[0].id.clone() } })
+                s.cut = Cut { record: .Some(Unfinished { kind: MOVES, was: sides[0].clone(), now: sides[1].clone(), ready: true }), fate: .Asking, was: there.clone(), now: there }
+                return s
+            }
             let there = Half.There { title: "Weekly planning", same: true, day }
             s.cut = Cut { record: .Some(Unfinished { ready: true }), fate: .Asking, was: there.clone(), now: there }
             return s

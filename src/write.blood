@@ -160,6 +160,7 @@ priv fn renumbered(job: Job, token: str) -> Option<str> needs { http.Client, std
 priv fn send(job: Job, token: Token) -> Verdict needs { http.Client, std.sys.Clock } fails { Problem } {
     if job.rule { return .Rule { series: job.id.clone(), rule: read_rule(job, token.value)? } }
     if job.half is .Some((_, removes)) && removes && !token.writes { return .Halved { half: .Hidden { why: SIGN_IN_MORE } } }
+    if job.half is .Some(_) && job.twin is .Some(t) { let why = twin_trouble(job, t, token.value)?; if why != "" { return .Halved { half: .Hidden { why } } } }
     if job.half is .Some((side, removes)) { return .Halved { half: send_half(job, side, removes, token.value)? } }
     if !token.writes { return .NotAllowed }
     if job.act is .Move { return move_over(job, token.value)? }
@@ -187,7 +188,10 @@ priv fn send(job: Job, token: Token) -> Verdict needs { http.Client, std.sys.Clo
 
 pub fn write(client: Client, job: Job, mut token: Option<Token>) -> Verdict needs { http.Client, std.sys.Clock } {
     if job.twin is .Some(t) && t.token == "" {
-        let other = fresh_token(client, t.login) catch { p => return .Refused { why: if p is .SignedOut { "Google signed you out of ${t.login.email}." } else { why(p) } } }
+        let other = fresh_token(client, t.login) catch { p => {
+            let why = if p is .SignedOut { "Google signed you out of ${t.login.email}." } else { why(p) }
+            return if job.half is .Some(_) { .Halved { half: .Hidden { why } } } else { .Refused { why } }
+        } }
         return write(client, Job { twin: .Some(OtherSide { token: other.value, ..t.clone() }), ..job.clone() }, mut token)
     }
     let got: Result<Verdict, Problem> = try {

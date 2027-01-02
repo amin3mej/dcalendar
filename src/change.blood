@@ -336,8 +336,8 @@ pub fn next_job(mut s: State) -> Option<Job> needs { std.sys.Clock } {
     c.run.stage = .Sent
     s.edit.now = .Some(c.clone())
     reapply(mut s)
-    if blocks_split(s, c) { google_answered(mut s, .Refused { why: "Another change was cut off. Finish or undo that one first." }); return .None }
-    note_split(mut s, c)
+    if blocks_cut(s, c) { google_answered(mut s, .Refused { why: "Another change was cut off. Finish or undo that one first." }); return .None }
+    note_cut(mut s, c)
     let .Some(a) = s.accounts.find_index({ a => a.login.email == c.email }) else {
         google_answered(mut s, .Refused { why: "Its account was removed." })
         return .None
@@ -377,7 +377,7 @@ pub fn google_answered(mut s: State, move got: Verdict) {
     let ok = got is .Saved { .. } || (got is .Gone && before is .Some(d) && d.act is .Delete) || (got is .Now { .. } && before is .Some(r) && r.act is .Restore) || (got is .Now { event } && before is .Some(c) && ((c.act is .Update && landed(c, event)) || (c.act is .Create && (c.task is .Over || same_event(event, c.event)))))
     let heard = got.clone()
     take_answer(mut s, move got)
-    end_split(mut s, before)
+    end_cut(mut s, before)
     let .Some(c) = before else { return }
     if s.edit.taken() { return }
     if !(c.task is .Alone) { go_on(mut s, c, ok, why) } else if ok && c.note != "" && s.edit.said.clone() is .Some(x) { s.edit.said = .Some(Said { text: "${x.text} ${c.note}", ..x }) }

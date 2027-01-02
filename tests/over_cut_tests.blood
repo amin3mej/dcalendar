@@ -1,0 +1,129 @@
+namespace dcalendar
+
+priv fn Desk.closed(mut d: Desk) -> Desk needs { ui.WindowHost, http.Client, std.sys.Clock, std.sys.Fs, std.test.Asserts } {
+    let noted = ""
+    assert keep_unfinished("unfinished", d.s.cut, mut noted)
+    std.test.assert_eq("no title in ${noted}", noted.contains("Demo"), false)
+    let next = start()
+    next.s.accounts = d.s.accounts.clone()
+    for a in mut next.s.accounts { a.problem = .None }
+    next.settle()
+    next.s.cut = read_unfinished("unfinished")
+    while next.save_one() {}
+    next.settle()
+    next
+}
+
+priv fn homes(d: Desk) -> str needs { Fake } { "${std.text.join(alive("Demo"), " and ")}: ${d.line()}" }
+
+priv fn cut_games(undoes: bool, button: str) needs { std.sys.Host, ui.WindowHost, std.test.Asserts } {
+    let offers = 0u64
+    for step in 0..7u64 {
+        for kind in [Trouble.LostAnswer, Trouble.NoConnection] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                let d = two_desk("")
+                defer d.r.close()
+                d.to_studio()
+                if undoes { d.save(); d.click("Undo") }
+                let quiet: Vec<Trouble> = []
+                for _ in 0..step { quiet.push(NO_TROUBLE) }
+                for _ in 0..4u64 { quiet.push(kind) }
+                Fake.trouble(quiet)
+                let _ = d.save_one()
+                if !(d.s.edit.now is .Some(c) && c.unsure() != "") && step > 0 { if kind is .NoConnection && step % 2 == 0 { let _ = next_job(mut d.s) } else { let _ = d.save_one() } }
+                Fake.trouble([])
+                let open = d.s.cut.record is .Some(_)
+                let d2 = d.closed()
+                defer d2.r.close()
+                let place = "step ${step}, undo ${undoes}, ${button}, noted ${open}: ${homes(d2)}"
+                if alive("Demo").len() == 2 && open {
+                    offers += 1
+                    std.test.assert_eq(place, d2.says(if undoes { "“Demo” is in both Studio and Work, because its move back was cut off." } else { "“Demo” is in both Work and Studio, because its move was cut off." }) && d2.shows("Finish"), true)
+                    if !d2.shows(button) { continue }
+                    d2.step(button)
+                    let ends = (button == "Finish") != undoes
+                    std.test.assert_eq("${place}, then ${homes(d2)}", homes(d2), if ends { "studio-1: “Demo” is now only in Studio." } else { "${ME}: “Demo” is now only in Work." })
+                }
+                std.test.assert_eq("${place}, then ${homes(d2)}", alive("Demo").len() == 1 || !open, true)
+                assert d2.s.cut.record is .None || alive("Demo").len() == 2
+            } }
+        }
+    }
+    std.test.assert_eq("how often it offers: ${offers}", offers >= 3, true)
+}
+
+test "a move that was cut off is finished after the next start" { provide { std.sys.Host, ui.WindowHost } { cut_games(false, "Finish") } }
+
+test "a move that was cut off goes back after the next start" { provide { std.sys.Host, ui.WindowHost } { cut_games(false, "Undo") } }
+
+test "an Undo of a move that was cut off is finished after the next start" { provide { std.sys.Host, ui.WindowHost } { cut_games(true, "Finish") } }
+
+priv fn Desk.half_moved(mut d: Desk) -> Desk needs { ui.WindowHost, http.Client, std.sys.Clock, std.sys.Fs, std.test.Asserts } {
+    d.to_studio()
+    if d.shows("Move") { d.click("Move") }
+    let _ = d.save_one()
+    let _ = next_job(mut d.s)
+    d.closed()
+}
+
+test "a side that somebody changed is never deleted after the next start" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for (old, before, button) in [(true, true, "Undo"), (false, true, "Finish"), (true, false, "Finish"), (false, false, "Undo")] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                let d = two_desk("")
+                defer d.r.close()
+                d.to_studio()
+                let _ = d.save_one()
+                let _ = next_job(mut d.s)
+                let who = if old { "demo" } else { studio_id() }
+                if before { Fake.change(who, r#"{"location":"Hall 3"}"#) }
+                let d2 = d.closed()
+                defer d2.r.close()
+                if !before { Fake.change(who, r#"{"location":"Hall 3"}"#) }
+                let place = "old ${old}, before ${before}: ${homes(d2)}"
+                std.test.assert_eq(place, (d2.shows("Finish"), d2.shows("Undo")), (!before || !old, !before || old))
+                d2.step(button)
+                std.test.assert_eq("${place}, ${button}, then ${homes(d2)}", Fake.shows(who).contains("Hall 3") && Fake.all().any({ r => r.contains(" ${who} confirmed") }), true)
+            } }
+        }
+    }
+}
+
+test "after the next start the old event stays until the new one has its Google Meet link" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = two_desk(OLD_MEET)
+            defer d.r.close()
+            Fake.slow_links()
+            let d2 = d.half_moved()
+            defer d2.r.close()
+            d2.step("Finish")
+            std.test.assert_eq(homes(d2), alive("Demo").len() == 2 && d2.says("The move of “Demo” is not finished. ${LINK_WAITS}"), true)
+            Fake.change(studio_id(), r#"{"hangoutLink":"https://meet.google.com/new"}"#)
+            d2.s.edit.now_s += 120
+            d2.save()
+            d2.step("Finish")
+            std.test.assert_eq("with the link", homes(d2), "studio-1: “Demo” is now only in Studio.")
+        } }
+    }
+}
+
+test "when the file cannot be written, or another move was cut off, nothing is sent" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = two_desk("")
+            defer d.r.close()
+            d.to_studio()
+            let job = next_job(mut d.s)
+            assert job is .Some(_) && d.s.cut.fate is .Busy && d.s.cut.record is .Some(_)
+            google_answered(mut d.s, .Refused { why: "Dcalendar could not write a file on this Mac." })
+            d.settle()
+            assert d.s.cut.record is .None && d.says("“Demo” is not moved. Dcalendar could not write a file on this Mac.")
+            d.s.cut = Cut { record: .Some(Unfinished { kind: MOVES, was: CutSide { email: d.s.accounts[0].login.email.clone(), id: "a" }, now: CutSide { email: ANA, id: "b" } }), due_s: 9_999_999_999 }
+            d.to_studio()
+            let _ = Fake.sent()
+            d.save()
+            std.test.assert_eq(d.line(), d.says("Another change was cut off. Finish or undo that one first.") && Fake.sent().len() == 0, true)
+        } }
+    }
+}

@@ -2,7 +2,7 @@ namespace dcalendar
 
 @derive(Copy, Eq) pub enum CallStep { Add, Drop, Keep, Again }
 
-priv const NEW_CALL: str = "new:"
+pub const NEW_CALL: str = "new:"
 
 pub fn is_new_call(call: str) -> bool { call.starts_with(NEW_CALL) }
 

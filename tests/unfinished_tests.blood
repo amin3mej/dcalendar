@@ -214,9 +214,9 @@ test "a login that may only read, and an account that was removed, do not block 
             d2.save()
             assert d2.shows("Finish") && d2.shows("Undo")
             let waits = Change { act: .Update, email: "me@example.com", calendar: ME, event: visible(d2.s)[0].clone(), run: Run { split: .Some(Split { id: "x" }) } }
-            assert blocks_split(d2.s, waits)
+            assert blocks_cut(d2.s, waits)
             d2.s.accounts[0].login.email = "other@example.com"
-            assert !blocks_split(d2.s, waits)
+            assert !blocks_cut(d2.s, waits)
         } }
     }
 }

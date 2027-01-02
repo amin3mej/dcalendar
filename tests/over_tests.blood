@@ -21,7 +21,7 @@ priv fn two_desk(more: str, meets: bool = true) -> Desk needs { ui.WindowHost, h
     d
 }
 
-priv fn Desk.to_studio(mut d: Desk) needs { ui.WindowHost, std.test.Asserts } {
+pub fn Desk.to_studio(mut d: Desk) needs { ui.WindowHost, std.test.Asserts } {
     d.menu_of("Demo, 15:00–16:00")
     d.click("Move to")
     assert d.shows(ME) && d.shows(ANA) && d.shows("Work, its calendar now")

@@ -189,7 +189,6 @@ test "a whole day gets the usual reminder of its new calendar, as a copy does" {
             Fake.add(ME, r#"{"id":"trip","status":"confirmed","eventType":"default","summary":"Trip","reminders":{"useDefault":false},"organizer":{"self":true},"creator":{"email":"me@example.com"},"start":{"date":"2027-01-07"},"end":{"date":"2027-01-08"}}"#)
             d.load()
             let _ = Fake.sent()
-            let e = (d.s.accounts[0].weeks.lookup(d.s.first()) ?? []).filter({ e => e.id == "trip" })[0].clone()
             let c = changeable(d.s, "${ME} ${ME} trip", d.s.first()) ?? return
             go_over(mut d.s, c, other_homes(d.s, ME)[0])
             d.save()
