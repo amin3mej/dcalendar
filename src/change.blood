@@ -146,6 +146,7 @@ pub fn set_aside(mut s: State) {
         .Update => "“${c.event.title}” may be changed or not. Look in Google Calendar."
         .Answer => "Your answer to “${c.event.title}” may be sent or not. Look in Google Calendar."
     }, .Warning)
+    if c.task is .Follow && s.edit.said.clone() is .Some(x) { s.edit.said = .Some(Said { text: "${x.text} Its blocked time did not change.", ..x }) }
 }
 
 pub fn set_aside_before(mut s: State, e: Event, email: str, calendar: str) -> Option<Change> {

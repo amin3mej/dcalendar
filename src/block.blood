@@ -92,7 +92,8 @@ priv fn missing_block(s: State, e: Event, t: Tie) -> str {
 pub fn with_block(s: State, c: Change) -> Change {
     let old = c.old ?? c.event
     let .Some(t) = old.tie.clone() else { return c.clone() }
-    if c.undoes || !(c.task is .Alone) || !t.blocks || !(c.act is .Update | .Delete) || (c.act is .Update && same_times(old, c.event)) { return c.clone() }
+    if c.undoes || !(c.task is .Alone) || !(c.act is .Update | .Delete) || (c.act is .Update && same_times(old, c.event)) { return c.clone() }
+    if !t.blocks { return Change { note: "It blocks the time of an event that is not loaded, so that event did not change.", ..c.clone() } }
     let .Some(p) = partner(s, old.id, t) else { return Change { note: "Its blocked time ${missing_block(s, old, t)}, so it did not change.", ..c.clone() } }
     if !same_times(p.event, old) { return Change { note: "Its blocked time has another time, so it did not change.", ..c.clone() } }
     let moved = Event { day: c.event.day, start: c.event.start, end: c.event.end, whole: c.event.whole, all_day: c.event.all_day, began: "", ended: "", ..p.event.clone() }
@@ -211,7 +212,7 @@ priv fn unblocked(s: State, c: Change) -> Option<Vec<Change>> {
     let (named, place) = (e.title.clone(), calendar_name(s, t.calendar))
     let own = Change { act: .Update, event: Event { tie: .None, ..e.clone() }, old: .Some(e.clone()), mail: unseen(c), task: .Remove, named: named.clone(), place: place.clone(), ..c.clone() }
     if partner(s, e.id, t) is .Some(p) { return .Some([Change { act: .Delete, block: true, task: .Remove, named, place, ..p }, own]) }
-    if missing_block(s, e, t) == "was not found" { .Some([own]) } else { .None }
+    if missing_block(s, e, t) == "was not found" { .Some([Change { task: .Alone, note: "Its blocked time was not found. If it is still in ${place}, delete it there.", ..own }]) } else { .None }
 }
 
 priv fn calendar_name(s: State, id: str) -> str {
