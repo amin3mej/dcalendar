@@ -31,6 +31,7 @@ The Mac week view works, light or dark as the Mac is or as the owner chooses, wi
 - Notes are one line in the form. Notes with more lines or with formatting can only be changed in Google Calendar.
 - An event cannot change to another calendar. Google documents no check of the version for that.
 - You can answer only invitations in the main calendar of an account. A calendar that somebody shares with you has no answer buttons, because the answer would be theirs.
+- Undo of a new time and a call together for all dates is not possible once Google gave the event a new version. The line says so, and nothing is lost.
 - When all dates of a repeated event get a new time, dates that were changed alone lose that. Google does it. The line says so first, and then there is no Undo.
 - All dates of a repeated event with guests can change only when every date has the same guests. New guests for all dates need a series without dates that were changed alone, and have no Undo.
 - A new time resets the answers of all guests, also with No email. Google does that, and Undo cannot bring them back.

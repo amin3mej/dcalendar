@@ -4,7 +4,7 @@ namespace dcalendar
 
 priv struct Row { calendar: str, id: str, version: u64, doc: std.json.Value }
 
-priv struct World { calendars: str, rows: Vec<Row>, troubles: Vec<Trouble>, log: Vec<str>, versions: u64, scope: str, no_link: bool = false, touches: bool = false, made: u64 = 0, late: Vec<http.ClientRequest> = [] }
+priv struct World { calendars: str, rows: Vec<Row>, troubles: Vec<Trouble>, log: Vec<str>, versions: u64, scope: str, links: str = "success", touches: bool = false, made: u64 = 0, late: Vec<http.ClientRequest> = [] }
 
 priv shareable service Fake {
     fn add(calendar: str, doc: str)
@@ -18,6 +18,7 @@ priv shareable service Fake {
     fn change(id: str, doc: str)
     fn forget(id: str)
     fn no_links(none: bool)
+    fn slow_links()
     fn touch_after_calls()
     fn shows(id: str) -> str
     fn sent() -> Vec<str>
@@ -48,15 +49,15 @@ priv fn without(doc: std.json.Value, gone: [str]) -> std.json.Value {
     out.finish()
 }
 
-priv fn with_meet(now: std.json.Value, sent: std.json.Value, url: str, no_link: bool) -> std.json.Value {
+priv fn with_meet(now: std.json.Value, sent: std.json.Value, url: str, links: str) -> std.json.Value {
     let wish = sent.get_view("conferenceData") ?? return now.clone()
     if !url.contains("conferenceDataVersion=1&") { return without(now, ["conferenceData", "hangoutLink"]) }
     if wish.is_null() { return without(now, ["conferenceData", "hangoutLink"]) }
     let text = wish.encode()
     if text.contains("\"conferenceId\"") { return merged(now, std.json.Value.parse("{\"hangoutLink\":\"https://meet.google.com/${field_of(wish, "conferenceId")}\"}") ?? return now.clone(), false) }
     let asked = (text.split("\"requestId\":\"")[1].split("\""))[0].clone()
-    let solution = "\"createRequest\":{\"requestId\":\"${asked}\",\"conferenceSolutionKey\":{\"type\":\"hangoutsMeet\"},\"status\":{\"statusCode\":\"${if no_link { "failure" } else { "success" }}\"}}"
-    let whole = if no_link { "{\"conferenceData\":{${solution}}}" } else { "{\"hangoutLink\":\"https://meet.google.com/${asked}\",\"conferenceData\":{${solution},\"conferenceId\":\"${asked}\",\"entryPoints\":[{\"entryPointType\":\"video\",\"uri\":\"https://meet.google.com/${asked}\"}]}}" }
+    let solution = "\"createRequest\":{\"requestId\":\"${asked}\",\"conferenceSolutionKey\":{\"type\":\"hangoutsMeet\"},\"status\":{\"statusCode\":\"${links}\"}}"
+    let whole = if links != "success" { "{\"conferenceData\":{${solution}}}" } else { "{\"hangoutLink\":\"https://meet.google.com/${asked}\",\"conferenceData\":{${solution},\"conferenceId\":\"${asked}\",\"entryPoints\":[{\"entryPointType\":\"video\",\"uri\":\"https://meet.google.com/${asked}\"}]}}" }
     merged(without(now, ["conferenceData", "hangoutLink"]), std.json.Value.parse(whole) ?? return now.clone(), false)
 }
 
@@ -118,7 +119,7 @@ pub fn World.answer(mut w: World, req: http.ClientRequest) -> (u16, str) {
         if w.rows.any({ r => r.calendar == calendar && r.id == new }) { return (409, "{}") }
         w.versions += 1
         let whose = std.json.Value.parse("{\"creator\":{\"email\":\"me@example.com\"},\"eventType\":\"default\",\"organizer\":{\"self\":true},\"status\":\"confirmed\"}") ?? return (500, "")
-        w.rows.push(Row { calendar: calendar.clone(), id: new.clone(), version: w.versions, doc: with_meet(merged(whose, if doc.get_view("recurrence") is .Some(_) { with_offsets(doc) } else { doc.clone() }, false), doc, req.url, w.no_link) })
+        w.rows.push(Row { calendar: calendar.clone(), id: new.clone(), version: w.versions, doc: with_meet(merged(whose, if doc.get_view("recurrence") is .Some(_) { with_offsets(doc) } else { doc.clone() }, false), doc, req.url, w.links) })
         w.tell_guests(calendar, new, false)
         let made = w.rows.find_index({ r => r.calendar == calendar && r.id == new }) ?? return (500, "")
         let told = w.rows[made].text()
@@ -151,7 +152,7 @@ pub fn World.answer(mut w: World, req: http.ClientRequest) -> (u16, str) {
     let doc = if repeats { with_offsets(doc) } else { doc }
     let i = w.rows.find_index({ r => r.calendar == calendar && r.id == id }) ?? return (500, "")
     w.rows[i].doc = merged(w.rows[i].doc, if doc.get_view("attendeesOmitted") is .Some(_) { one_answer(w.rows[i].doc, doc) } else { doc }, req.method is .Put)
-    w.rows[i].doc = with_meet(w.rows[i].doc, doc, req.url, w.no_link)
+    w.rows[i].doc = with_meet(w.rows[i].doc, doc, req.url, w.links)
     if doc.get_view("conferenceData") is .Some(_) { w.share_call(calendar, id) }
     w.drop_lost_dates(calendar, id)
     w.tell_guests(calendar, id, doc.get_view("start") is .Some(_))
@@ -207,7 +208,8 @@ priv layer FakeWorld: Fake {
     }
     fn forget(id: str) { std.sync.Shared.with_mutex<World, ()>(world, |mut w: World| { w.rows.retain({ r => r.id != id }) }) }
     fn touch_after_calls() { std.sync.Shared.with_mutex<World, ()>(world, |mut w: World| { w.touches = true }) }
-    fn no_links(none: bool) { std.sync.Shared.with_mutex<World, ()>(world, |mut w: World| { w.no_link = none }) }
+    fn no_links(none: bool) { std.sync.Shared.with_mutex<World, ()>(world, |mut w: World| { w.links = if none { "failure" } else { "success" } }) }
+    fn slow_links() { std.sync.Shared.with_mutex<World, ()>(world, |mut w: World| { w.links = "pending" }) }
     fn change(id: str, doc: str) {
         std.sync.Shared.with_mutex<World, ()>(world, |mut w: World| {
             let parsed = std.json.Value.parse(doc) ?? return
