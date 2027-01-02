@@ -85,6 +85,7 @@ The rule is: whatever Google allows an account to do with an event, the app lets
 - When a move to another account was cut off and the new calendar is no longer shared with you at the next start, the app takes the new event for deleted and does not ask. Nothing is deleted.
 - Some seconds after Google makes a Meet link, it gives the event a new version by itself. When a move is cut off in that time, the app cannot tell this from a real change. Then it offers only the button that is still safe, or deletes nothing and says that it cannot tell.
 - Command-V does nothing in the month. There, paste from the right-click menu of a day.
+- When you gave a color in Google a name of your own (a label), the app does not show that name. A copy or a move to another account takes only the color along, and does not say so, because the event does not tell if its label has a name. Only `calendars.get` has the list of labels, and the app may not ask for it: that needs the permission `calendar.calendars.readonly`, so a new sign-in for everybody and a new check by Google.
 - Dragging with Option does not make a copy. Use Command-D.
 - When the account of a copied event is removed, a paste goes to your usual calendar, which can be in another account.
 - Dragging works in the week, not in the month. For another week, use Edit.

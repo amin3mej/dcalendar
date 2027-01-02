@@ -94,7 +94,7 @@ priv fn menu_rows(s: State, m: EventMenu) -> Vec<Vec<(Deed, str, str)>> {
 pub fn left_out(e: Event, new: Event) -> str {
     let call = (e.link != "" || e.call != "") && new.call == "" && !(e.link != "" && "${new.place} ${new.raw} ${new.notes}".contains(e.link))
     let out: Vec<str> = []
-    for (there, name) in [(others(e.guests).len() > 0 && new.guests.len() == 0, "the guests"), (e.room, "the room"), (call, "the call"), (e.files, "the attachments"), (e.label != "", "the label"), (e.series != "" && new.repeat.often is .Never, "the repeat")] { if there { out.push(name.clone()) } }
+    for (there, name) in [(others(e.guests).len() > 0 && new.guests.len() == 0, "the guests"), (e.room, "the room"), (call, "the call"), (e.files, "the attachments"), (e.series != "" && new.repeat.often is .Never, "the repeat")] { if there { out.push(name.clone()) } }
     if out.len() == 0 { return "" }
     let last = out.pop() ?? ""
     if out.len() == 0 { "Without ${last}." } else { "Without ${std.text.join(out, ", ")} and ${last}." }
