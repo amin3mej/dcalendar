@@ -273,6 +273,7 @@ pub fn arrived(mut s: State, id: u64, first: i64, now_s: i64, move got: Result<L
             for events in move later { s.accounts[i].weeks.insert(monday, events); monday += 7 }
         }
     }
+    link_blocks(mut s)
     reapply(mut s)
     check_question(mut s)
     if unloaded && s.search is .Some(q) && q.waiting.contains(id) { search_again(mut s) }
@@ -439,6 +440,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Remove(i) => {
             let gone = s.accounts.remove(i) catch { std.NotFound {} => return }
             forget_account(mut s, gone.login.email)
+            link_blocks(mut s)
             s.removed.push((i, move gone))
             s.asks.push(.SaveKeys)
         }
@@ -447,6 +449,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             back.asked_s = 0
             back.names_due_s = 0
             s.accounts.insert(i, move back) catch { std.NotFound {} => return }
+            link_blocks(mut s)
             s.asks.push(.SaveKeys)
         }
         .Join { link } => s.asks.push(.Open { link })

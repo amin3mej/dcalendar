@@ -1,0 +1,81 @@
+namespace dcalendar
+
+priv fn blocks_for(calendar: str, id: str, token: str) -> Vec<str> needs { http.Client } fails { Problem } {
+    read<EventPage>(plain_call(.Get, "/calendars/${part(calendar)}/events?privateExtendedProperty=${part("dcalendarBlockFor=${id}")}&maxResults=10", token, "")?.bytes())?.items.filter({ e => e.status != "cancelled" }).map({ e => e.id.clone() })
+}
+
+priv fn waited_for(calendar: str, id: str, token: str, want: Vec<str>) -> i64 needs { http.Client, std.sys.Clock } fails { Problem } {
+    let start = std.sys.Clock.now()
+    while std.sys.Clock.now() - start < 20_000_000_000 {
+        if blocks_for(calendar, id, token)? == want { return ((std.sys.Clock.now() - start) / 1_000_000).to_i64() }
+        std.time.sleep(std.time.millis(200))
+    }
+    -1
+}
+
+pub fn search_steps(a: TestAccount, there: str, seed: str) -> bool needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Problem } {
+    let day = now_s() / 86400 + 2
+    let value = a.token.value.clone()
+    let (own, id) = ("${seed}u1", "${seed}u2")
+    let none = waited_for(there, own, value, [])?
+    let _ = plain_call(.Post, "/calendars/${part(there)}/events?sendUpdates=none", value, "{\"id\":\"${id}\",\"summary\":\"Busy\",\"visibility\":\"private\",${at_body(day, 8, 9)},\"extendedProperties\":{\"private\":{\"dcalendarBlockFor\":\"${own}\"}}}")?
+    let found = waited_for(there, own, value, [id.clone()])?
+    let good = tell("the search by the private key finds a new block, after ${found} ms", none >= 0 && found >= 0)
+    let _ = request(.Patch, Job { act: .Delete, login: a.login.clone(), calendar: there.clone(), id: id.clone() }, value, read_item(there, id, value)?.etag, "{\"status\":\"cancelled\"}")?
+    let gone = waited_for(there, own, value, [])?
+    tell("and no longer finds it after a delete, after ${gone} ms", gone >= 0) && good
+}
+
+priv fn loaded_app(a: TestAccount, day: i64, monday: i64) -> State needs { http.Client, std.sys.Clock } fails { Problem } {
+    let got = load_week(a.token.value, a.login.email, monday)?
+    let s = one_app(a, "", day)
+    s.accounts[0].calendars = got.calendars.map({ c => Calendar { shown: true, ..c.clone() } })
+    s.accounts[0].weeks.insert(monday, got.events.map({ e => e.clone() }))
+    s.week = (monday - s.this_monday()) / 7
+    link_blocks(mut s)
+    s
+}
+
+pub fn lone_steps(client: Client, main: TestAccount, host: TestAccount, there: str, seed: str) -> bool needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Problem } {
+    let day = now_s() / 86400 + 1
+    let monday = day - std.i64.rem_floor(day + 3, 7)
+    let (id, block) = ("${seed}v9", "${seed}v1")
+    let (home, away) = (main.login.email.clone(), host.login.email.clone())
+    let (value, theirs) = (main.token.value.clone(), host.token.value.clone())
+    let token = Option.Some(main.token.clone())
+    let _ = plain_call(.Post, "/calendars/${part(away)}/events?sendUpdates=all", theirs, "{\"id\":\"${id}\",\"summary\":\"Their plan\",${at_body(day, 15, 16)},\"attendees\":[{\"email\":\"${away}\",\"responseStatus\":\"accepted\"},{\"email\":\"${home}\"}]}")?
+    if !soon(home, id, value, { e => e.attendees.len() == 2 }) { return tell("an invitation arrives at the main account", false) }
+    let before = read_item(home, id, value)?.etag
+    let d = Details { id: "${home} ${home} ${id}", day: (day - monday).to_u64(), block: .Some(Blocking { email: home.clone(), calendar: there.clone() }) }
+    let s = loaded_app(main, day, monday)?
+    s.edit.seed = "${seed}v"
+    block_step(mut s, .Go, .Some(d.clone()))
+    let _ = finish_app(client, mut s, mut token)
+    let busy = try read_item(there, block, value)
+    let made = busy is .Ok(b) && b.summary == "Busy" && b.status == "confirmed" && b.extended_properties.own.dcalendar_block_for == id && hour_at(b.start.date_time) == hour_at(read_item(home, id, value)?.start.date_time)
+    let good = tell("the app: an invitation blocks time in another calendar${if made { "" } else { ". ${app_says(s)}" }}", made)
+    if !made { return false }
+    good = tell("the invitation itself is not written", read_item(home, id, value)?.etag == before) && good
+
+    let other = loaded_app(main, day, monday)?
+    other.edit.seed = "${seed}u"
+    good = tell("the app: knows the two after a fresh start", blocking_event(other, d) is .Some(c) && is_lone(c.event)) && good
+    for w in [monday] { other.accounts[0].weeks.insert(w, (other.accounts[0].weeks.lookup(w) ?? []).filter({ e => e.id != block })) }
+    link_blocks(mut other)
+    block_step(mut other, .Go, .Some(d.clone()))
+    let _ = finish_app(client, mut other, mut token)
+    good = tell("the app: makes no second block when the first one is not loaded", app_says(other).contains("There already is a block for it")) && good
+
+    let _ = request(.Patch, Job { act: .Update, login: host.login.clone(), calendar: away.clone(), id: id.clone() }, theirs, read_item(away, id, theirs)?.etag, "{${at_body(day, 17, 18)}}")?
+    let was = read_item(there, block, value)?.start.date_time
+    let moved = soon(home, id, value, { e => hour_at(e.start.date_time) == hour_at(was) + 2 })
+    let late = loaded_app(main, day, monday)?
+    block_step(mut late, .Match, .Some(d.clone()))
+    let _ = finish_app(client, mut late, mut token)
+    let matched = moved && hour_at(read_item(there, block, value)?.start.date_time) == hour_at(read_item(home, id, value)?.start.date_time)
+    good = tell("the app: the organizer moves it, and Match moves the block${if matched { "" } else { ". ${app_says(late)}" }}", matched) && good
+    let now = read_item(home, id, value)?.etag
+    block_step(mut late, .Remove, .Some(d.clone()))
+    let _ = finish_app(client, mut late, mut token)
+    tell("the app: Remove takes the block away, and the invitation is not written", read_item(there, block, value)?.status == "cancelled" && read_item(home, id, value)?.etag == now) && good
+}

@@ -1,6 +1,6 @@
 namespace dcalendar
 
-@derive(Eq) pub struct Tie { blocks: bool, calendar: str = "", id: str }
+@derive(Eq) pub struct Tie { blocks: bool, calendar: str = "", id: str, lone: bool = false }
 
 @derive(Copy, Eq) pub enum Task { Alone, Follow, Make, Remove, Match }
 
@@ -177,7 +177,7 @@ pub fn go_on(mut s: State, c: Change, ok: bool, why: str) {
 priv fn places(s: State, d: Details) -> Vec<(str, Calendar)> { writable(s).filter({ p => !d.id.starts_with("${p.0} ${p.1.id} ") }) }
 
 pub fn can_block(s: State, d: Details) -> bool {
-    changeable(s, d.id, d.monday(s)) is .Some(c) && c.event.series == "" && c.event.tie is .None && places(s, d).len() > 0
+    blocking_event(s, d) is .Some(c) && c.event.series == "" && c.event.tie is .None && places(s, d).len() > 0
 }
 
 pub fn block_step(mut s: State, step: BlockStep, before: Option<Details>) {
@@ -195,8 +195,8 @@ pub fn block_step(mut s: State, step: BlockStep, before: Option<Details>) {
         .Go | .Remove | .Match => {
             if s.edit.now is .Some(_) { s.edit.refuse(); return }
             if holds_up(mut s) { return }
-            let c = changeable(s, d.id, d.monday(s)) ?? return
-            let changes = match step { .Go => blocked(mut s, c, d.block ?? return), .Match => matched(s, c) ?? return, _ => unblocked(s, c) ?? return }
+            let c = blocking_event(s, d) ?? return
+            let changes = match step { .Go => blocked(mut s, c, d.block ?? return, changeable(s, d.id, d.monday(s)) is .None), .Match => matched(s, c) ?? return, _ => unblocked(s, c) ?? return }
             s.details = .Some(Details { block: .None, content_h: 0.0, ..d.clone() })
             if chain(changes) is .Some(first) { begin_change(mut s, first) }
         }
@@ -207,14 +207,16 @@ priv fn unseen(c: Change) -> Mail { if has_guests(c) { .Silent } else { c.mail }
 
 priv fn in_utc(text: str) -> str { if instant(text) is .Some(at) { std.time.format_rfc3339(std.time.Timestamp { ns: at * 1_000_000_000 }) } else { "" } }
 
-priv fn blocked(mut s: State, c: Change, b: Blocking) -> Vec<Change> {
+priv fn blocked(mut s: State, c: Change, b: Blocking, lone: bool) -> Vec<Change> {
     let e = c.event
     let id = new_draft_id(mut s)
     let (named, place) = (e.title.clone(), calendar_name(s, b.calendar))
     let busy = Event { day: e.day, start: e.start, end: e.end, whole: e.whole, all_day: e.all_day, began: if e.whole { e.began.clone() } else { in_utc(e.began) }, ended: if e.whole { e.ended.clone() } else { in_utc(e.ended) }, title: "Busy", visibility: "private", cal: 0, id: id.clone(), simple: true, creator: b.email.clone(), uid: "${id}@google.com", tie: .Some(Tie { blocks: false, id: e.id.clone() }) }
+    let block = Change { act: .Create, email: b.email.clone(), calendar: b.calendar.clone(), event: busy, block: true, task: .Make, named: named.clone(), place: place.clone() }
+    if lone { return [block] }
     [
-        Change { act: .Update, event: Event { tie: .Some(Tie { blocks: true, calendar: b.calendar.clone(), id }), ..e.clone() }, old: .Some(e.clone()), mail: unseen(c), task: .Make, named: named.clone(), place: place.clone(), ..c.clone() }
-        Change { act: .Create, email: b.email.clone(), calendar: b.calendar.clone(), event: busy, block: true, task: .Make, named, place }
+        Change { act: .Update, event: Event { tie: .Some(Tie { blocks: true, calendar: b.calendar.clone(), id }), ..e.clone() }, old: .Some(e.clone()), mail: unseen(c), task: .Make, named, place, ..c.clone() }
+        block
     ]
 }
 
@@ -229,7 +231,10 @@ priv fn unblocked(s: State, c: Change) -> Option<Vec<Change>> {
     let t = e.tie.clone()?
     let (named, place) = (e.title.clone(), calendar_name(s, t.calendar))
     let own = Change { act: .Update, event: Event { tie: .None, ..e.clone() }, old: .Some(e.clone()), mail: unseen(c), task: .Remove, named: named.clone(), place: place.clone(), ..c.clone() }
-    if partner(s, e.id, t) is .Some(p) { return .Some([Change { act: .Delete, block: true, task: .Remove, named, place, ..p }, own]) }
+    if partner(s, e.id, t) is .Some(p) {
+        let block = Change { act: .Delete, block: true, task: .Remove, named, place, ..p }
+        return .Some(if t.lone { [block] } else { [block, own] })
+    }
     if missing_block(s, e, t) == "was not found" { .Some([Change { task: .Alone, note: "Its blocked time was not found. If it is still in ${place}, delete it there.", ..own }]) } else { .None }
 }
 
@@ -278,7 +283,8 @@ pub fn block_panel(s: State, d: Details, e: Event, b: Blocking, mut v: ui.View<M
         }
     }
     v.spacer("g3", fixed(1.0), fixed(8.0))
-    v.text("private", "Title, place and notes stay private. When you move or delete “${e.title}”, the block follows.", quiet)
+    let later = if changeable(s, d.id, d.monday(s)) is .Some(_) { "When you move or delete “${e.title}”, the block follows." } else { "When “${e.title}” moves, the block stays until you match it." }
+    v.text("private", "Title, place and notes stay private. ${later}", quiet)
     divider("line-2", mut v)
     v.row("end", ui.Box { h: fixed(30.0), align: .Center }) { mut v =>
         v.space()
@@ -297,7 +303,12 @@ priv fn time_there(e: Event, day: i64, half: bool) -> str {
 pub fn block_rows(s: State, e: Event, day: i64, mine: bool, mut v: ui.View<Msg>) {
     let .Some(t) = e.tie.clone() else { return }
     let found = partner(s, e.id, t)
-    if !t.blocks && found is .None { return }
+    if !t.blocks && found is .None {
+        let why = if mine { lonely(s, Event { day, ..e.clone() }) } else { "" }
+        if why != "" { divider("line-4", mut v); line("lonely", "lock", mut v) { mut v => v.text("t", "Blocked time. ${why}", v.style(ui.Style { font: ui.Font { line_height: 18.0, ..ui.Font.sized(13.0, ui.FACE_REGULAR) }, color: .Some(rgb(TEXT_2)) })) } }
+        return
+    }
+    let lone = t.lone || (found is .Some(p) && is_lone(p.event))
     let words = v.style(font(13.5, ui.FACE_REGULAR, TEXT))
     let quiet = v.style(font(13.0, ui.FACE_REGULAR, TEXT_2))
     let calendar = if found is .Some(p) { p.calendar.clone() } else { t.calendar.clone() }
@@ -315,7 +326,7 @@ pub fn block_rows(s: State, e: Event, day: i64, mine: bool, mut v: ui.View<Msg>)
                 v.rect("color", ui.Box { w: fixed(11.5), h: fixed(11.5), style: v.style(ui.Style { radius: 3.5, bg: .Some(rgb(ink(color, false).bar)) }) })
                 v.text("name", fitted(calendar_name(s, calendar), 13.5, ui.FACE_REGULAR, 120.0, mut v), words)
                 v.space()
-                if t.blocks && mine && lost != "is not loaded" {
+                if t.blocks && (mine || lone) && lost != "is not loaded" {
                     v.row("remove", ui.Box { w: .Hug, h: .Hug }) { mut v =>
                         v.on_click(block_msg(if other == "" { .Remove } else { .Match }))
                         v.describe_label(if other == "" { "Remove the blocked time" } else { "Match the blocked time" })
@@ -323,7 +334,7 @@ pub fn block_rows(s: State, e: Event, day: i64, mine: bool, mut v: ui.View<Msg>)
                     }
                 }
             }
-            v.text("see", if !t.blocks { "Move or delete it there." } else if other != "" { "Now ${other} there, changed in Google." } else if lost == "" { "Others see “Busy”." } else if lost == "is not loaded" { "It is not loaded, so it does not follow now." } else { "It was not found at this time." }, quiet)
+            v.text("see", if !t.blocks { if lone { "Open that event to change this." } else { "Move or delete it there." } } else if other != "" && lone { "Still ${other} there." } else if other != "" { "Now ${other} there, changed in Google." } else if lost == "" { "Others see “Busy”." } else if lost == "is not loaded" { "It is not loaded, so it does not follow now." } else { "It was not found at this time." }, quiet)
         }
     }
 }
