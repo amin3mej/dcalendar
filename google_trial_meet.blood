@@ -18,7 +18,8 @@ priv fn app_changes(client: Client, mut s: State, act: Act, old: Option<Event>, 
 }
 
 priv fn app_undoes(client: Client, mut s: State, mut token: Option<Token>) needs { http.Client, std.sys.Clock } {
-    app_undoes(client, mut s, mut token)
+    undo_change(mut s)
+    let _ = finish_app(client, mut s, mut token)
 }
 
 priv fn event_now(calendar: str, id: str, token: str) -> Event needs { http.Client, std.sys.Clock } fails { Problem } {
