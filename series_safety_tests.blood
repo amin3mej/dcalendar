@@ -204,6 +204,43 @@ test "Change all does not ask again when Google only gave a date or the event a 
     }
 }
 
+test "Undo for all dates works after Google renumbers a deleted series, and says what stays when it cannot" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, lunch_series(DAILY))
+            let d = start()
+            defer d.r.close()
+            d.delete("Lunch, 13:00–14:00")
+            d.step("All")
+            Fake.touch("lunch")
+            d.step("Undo")
+            std.test.assert_eq("the series is back: ${(edit_line(d.s) ?? ("nothing", "", Msg.Tick)).0}", d.lunches().len(), 3)
+            d.carry_nth("Lunch, 13:00–14:00", 0, 0, 60)
+            d.step("All")
+            Fake.touch("lunch")
+            d.step("Undo")
+            std.test.assert_eq("all keep the new time", d.lunches(), ["0 14:00–15:00 Lunch", "1 14:00–15:00 Lunch", "2 14:00–15:00 Lunch"])
+            assert d.shows("“Lunch” has a new version in Google, so Undo was not possible. All dates keep your change.")
+            d.delete("Lunch, 14:00–15:00")
+            d.step("All")
+            Fake.change("lunch", r#"{"status":"confirmed","summary":"Brunch"}"#)
+            d.step("Undo")
+            std.test.assert_eq("somebody else brought it back", d.lunches().len(), 3)
+            d.delete("Brunch, 14:00–15:00")
+            d.step("All")
+            Fake.touch("lunch")
+            d.click("Undo")
+            let fine = Trouble.Status { code: 0 }
+            Fake.trouble([fine, fine, fine, .LostAnswer, .NoConnection])
+            d.save()
+            Fake.trouble([])
+            d.load()
+            if d.shows("Try again") { d.step("Try again") }
+            std.test.assert_eq("a lost answer after a new version does not get stuck: ${(edit_line(d.s) ?? ("nothing", "", Msg.Tick)).0}", d.lunches().len() == 3 && !d.says("not clear"), true)
+        } }
+    }
+}
+
 test "a new time zone ends the question, and the text and the note stay" {
     provide { std.sys.Host, ui.WindowHost } {
         provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {

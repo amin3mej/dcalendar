@@ -291,8 +291,8 @@ pub fn send_all(job: Job, c: Change, token: str) -> Verdict needs { http.Client,
     let m = match try zoned_master(c, token) { .Ok(m) => m.clone(), .Err(p) => return .Unsure { why: if problem == "" { why(p) } else { problem } } }
     if m.item.etag != c.series_etag && holds(m, c.body) { return .Saved { etag: m.item.etag.clone() } }
     if problem != "" { return .Unsure { why: problem } }
-    if c.lost || m.item.etag == c.series_etag { return .Stale }
-    if c.undoes { return if c.act is .Answer && holds(m, c.did) && c.tries < MOST_TRIES { send_all(job, Change { series_etag: m.item.etag.clone(), tries: c.tries + 1, ..c.clone() }, token)? } else { .Stale } }
+    if m.item.etag == c.series_etag || (c.lost && !c.undoes) { return .Stale }
+    if c.undoes { return if c.act is .Answer | .Restore && holds(m, c.did) && c.tries < MOST_TRIES { send_all(job, Change { series_etag: m.item.etag.clone(), tries: c.tries + 1, ..c.clone() }, token)? } else { .Stale } }
     if c.tries >= MOST_TRIES { return .Refused { why: "This event is changing at Google. Try again in a moment." } }
     send_all(job, Change { body: "", ..c.clone() }, token)?
 }

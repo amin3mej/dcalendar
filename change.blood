@@ -365,7 +365,7 @@ pub fn google_answered(mut s: State, move got: Verdict) {
         }
         .Stale => {
             put_back(mut s, c)
-            s.edit.say("${name} changed in Google, so it was not ${match c.act { .Delete => "deleted", .Answer => "answered", _ => "changed" }}. The version from Google is not shown yet.")
+            s.edit.say(if c.scope is .All && c.undoes && c.act is .Restore { "${name} is still deleted, because it has a new version in Google. Look in the trash of Google Calendar." } else if c.scope is .All && c.undoes { "“${(c.old ?? c.event).title}” has a new version in Google, so Undo was not possible. All dates keep your change." } else { "${name} changed in Google, so it was not ${match c.act { .Delete => "deleted", .Answer => "answered", _ => "changed" }}. The version from Google is not shown yet." })
             if c.draft is .Some(d) { keep(mut s, d, "Not saved. This event changed in Google.") }
         }
         .Refused { .. } | .NotAllowed => {
