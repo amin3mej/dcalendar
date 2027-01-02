@@ -15,8 +15,6 @@ pub struct Coming {
     due: Option<i64> = .None, fresh: bool
 }
 
-pub fn State.this_monday(s: State) -> i64 { std.time.days_from_civil(s.today) - s.weekday() }
-
 pub fn short(text: str, cells: u64) -> str { ui.tokens.fit(one_line(text), cells, .Right) }
 
 pub fn is_fresh(a: Account, now_s: i64) -> bool { a.problem is .SignedOut || now_s - a.today_s < FRESH_S }
@@ -43,11 +41,11 @@ pub fn coming(s: State, now_s: i64) -> Vec<Coming> needs { std.sys.Clock } {
     let patient = s.waits_for_google(now_s)
     for a in s.accounts {
         for monday in a.soon.keys() {
-            if monday < s.this_monday() { continue }
+            if monday < s.this_week() { continue }
             let .Some(events) = a.soon.get_view(monday) else { continue }
             for e in events {
                 let c = a.calendars[e.cal]
-                if !c.shown || e.declined() { continue }
+                if !c.shown || e.declined() || stands_for_another(s, monday, e) { continue }
                 let first = monday + e.day
                 let days = std.num.max((e.end - e.start) / 1440, 1)
                 let (at, until) = if e.whole { (seconds(first, 0) / 60, seconds(first + days, 0) / 60) } else if e.at == 0 { (seconds(first, e.start) / 60, seconds(first, e.end) / 60) } else { (e.at, std.num.max(e.until, e.at)) }
@@ -159,7 +157,7 @@ priv fn today_is_old(a: Account, today: i64, now_s: i64) -> bool {
 pub fn next_ask(s: State, now_s: i64) -> Option<Wanted> {
     if s.loading { return .None }
     let (first, weeks) = s.span()
-    let today = s.this_monday()
+    let today = s.this_week()
     let shown = Wanted { account: 0, first, weeks, ahead: 0 }
     if shown.holds(today) { shown.ahead = std.num.max((today - first) / 7 + WEEKS_AHEAD - weeks, 0) }
     let next = next_load(s, now_s)

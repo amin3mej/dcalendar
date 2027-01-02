@@ -142,7 +142,6 @@ test "after a lost answer an event has one call, and a repeated event gets one f
                 assert Fake.shows("gym").contains(r#""conferenceId":"5eed1""#)
                 d.click("Lunch, 13:00–14:00")
                 d.click("Edit")
-                d.click("More options")
                 d.click("Add Google Meet")
                 d.type_key(ui.engine.HOST_KEY_ENTER)
                 d.step("All")
@@ -166,7 +165,7 @@ test "Google touches an event once more after it makes a link, and Undo, a move 
             for (event, all) in [("Gym, 18:00–19:00", false), ("Lunch, 13:00–14:00", true)] {
                 d.click(event)
                 d.click("Edit")
-                d.click("More options")
+                if d.shows("More options") { d.click("More options") }
                 d.click("Add Google Meet")
                 d.type_key(ui.engine.HOST_KEY_ENTER)
                 if all { d.click("All") }

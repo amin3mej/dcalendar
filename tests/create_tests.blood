@@ -33,17 +33,21 @@ pub fn Desk.load(mut d: Desk) needs { ui.WindowHost, http.Client, std.sys.Clock,
     d.take(move got)
 }
 
+pub fn Desk.save_one(mut d: Desk) -> bool needs { ui.WindowHost, http.Client, std.sys.Clock, std.sys.Fs } {
+    let job = next_job(mut d.s) ?? return false
+    let saves = std.sync.Channel.new<Job>(0)
+    let news = std.sync.Channel.new<News>(0)
+    let _ = saves.send(job)
+    saves.close()
+    save_worker("client", saves, news)
+    while news.try_recv() is .Ok(item) { if move item is .Written { got } { google_answered(mut d.s, move got) } }
+    saves.release()
+    news.release()
+    true
+}
+
 pub fn Desk.save(mut d: Desk) needs { ui.WindowHost, http.Client, std.sys.Clock, std.sys.Fs } {
-    while next_job(mut d.s) is .Some(job) {
-        let saves = std.sync.Channel.new<Job>(0)
-        let news = std.sync.Channel.new<News>(0)
-        let _ = saves.send(job)
-        saves.close()
-        save_worker("client", saves, news)
-        while news.try_recv() is .Ok(item) { if move item is .Written { got } { google_answered(mut d.s, move got) } }
-        saves.release()
-        news.release()
-    }
+    while d.save_one() { }
     close_when_saved(mut d.r, d.s)
     d.settle()
 }
@@ -74,11 +78,14 @@ pub fn Desk.drag(mut d: Desk, x: f32, from: f32, to: f32) needs { ui.WindowHost 
     d.settle()
 }
 
-priv fn column(day: i64) -> f32 { GUTTER + (1384.0 - GUTTER) / 7.0 * (day.to_f32() + 0.5) }
+pub fn Desk.column(d: Desk, day: i64) -> f32 {
+    let (left, right) = d.s.columns()
+    GUTTER + (1384.0 - GUTTER) / (right - left).to_f32() * (day.to_f32() + 0.5)
+}
 
 pub fn Desk.pull(mut d: Desk, day: i64, from: i64, to: i64) needs { ui.WindowHost } {
     let top = d.grid_top()
-    d.drag(column(day), top + y_of(from), top + y_of(to))
+    d.drag(d.column(day), top + y_of(from), top + y_of(to))
 }
 
 pub fn Desk.write_text(mut d: Desk, text: str) needs { ui.WindowHost } {
@@ -305,7 +312,7 @@ test "Delete asks nothing, and Undo brings back the same event with everything t
     }
 }
 
-test "events with guests, other people's events and read-only calendars cannot be deleted yet" {
+test "other people's events and read-only calendars cannot be deleted yet" {
     provide { std.sys.Host, ui.WindowHost } {
         provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
             let at = r#""start":{"dateTime":"2027-01-05T17:00:00Z"},"end":{"dateTime":"2027-01-05T18:00:00Z"}"#
@@ -317,7 +324,7 @@ test "events with guests, other people's events and read-only calendars cannot b
             Fake.add(ME, "{\"id\":\"mine\",\"status\":\"confirmed\",\"eventType\":\"default\",\"organizer\":{\"self\":true},\"creator\":{\"email\":\"me@example.com\"},\"summary\":\"Mine\",${at}}")
             let d = start()
             defer d.r.close()
-            for name in ["Guests", "Theirs", "Mail", "Holiday"] {
+            for name in ["Theirs", "Mail", "Holiday"] {
                 d.click("${name}, 18:00–19:00")
                 std.test.assert_eq(name, d.shows("Close") && !d.shows("More"), true)
                 d.type_key(ui.engine.HOST_KEY_ESCAPE)

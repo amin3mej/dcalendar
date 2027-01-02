@@ -58,3 +58,30 @@ test "only the words of a place open the map, not the empty space beside them, a
         } }
     }
 }
+
+test "a place opens in the maps that the owner chose, and a place that is a web address opens itself" {
+    provide { std.sys.Host } {
+        let a = App.new("2027-01-06T09:20:00Z")?
+        a.signed_in_as(["ana"])
+        a.account("ana", WORK)
+        a.events("ana /work/", [item("Lunch", "2027-01-06T12:00:00+01:00", "2027-01-06T13:00:00+01:00", ",\"id\":\"lunch\",\"location\":\"Hall 1 & Café\""), item("Talk", "2027-01-07T12:00:00+01:00", "2027-01-07T13:00:00+01:00", ",\"id\":\"talk\",\"location\":\"http://example.com/hall\"")])
+        a.start()
+        a.sees("Lunch, 12:00–13:00")
+        a.tell("Settings")
+        a.tell("Events")
+        a.tell("Open locations in: Google Maps")
+        a.tell("Open locations in: Apple Maps")
+        a.gives("settings.json", "\"maps\":\"Apple\"")
+        a.restart()
+        a.sees("Lunch, 12:00–13:00")
+        a.tell("Lunch, 12:00–13:00")
+        a.tell("Hall 1 & Café, open the map")
+        a.gives("visited", "https://maps.apple.com/?q=Hall%201%20%26%20Caf%C3%A9")
+        a.tell("escape")
+        a.tell("Talk, 12:00–13:00")
+        a.sees("Open http://example.com/hall")
+        a.tell("Open http://example.com/hall")
+        a.gives("visited", "http://example.com/hall")
+        a.done()
+    }
+}
