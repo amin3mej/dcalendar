@@ -344,7 +344,7 @@ pub fn client_in(file: str) -> Option<Client> needs { std.sys.Fs } fails { Probl
 
 pub fn read_client(file: str) -> Client needs { std.sys.Fs } fails { Problem } {
     if client_in(file)? is .Some(own) { return own }
-    client_in(SHARED)? ?? fail .NoClient { why: NO_CLIENT }
+    Client { own: false, ..client_in(SHARED)? ?? fail .NoClient { why: NO_CLIENT } }
 }
 
 priv fn keep_client(path: str, file: str) -> bool needs { std.sys.Fs } {

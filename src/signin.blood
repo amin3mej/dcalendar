@@ -28,11 +28,15 @@ pub fn Attempt.receive(a: Attempt, head: str) -> Callback {
     if code == "" { .Denied } else { .Code { code } }
 }
 
-pub fn scopes_asked(names: bool) -> str { "${SCOPE_CALENDARS} ${SCOPE_EVENTS}${if names { " ${std.text.join(ASKED_FOR_NAMES.to_vec(), " ")}" } else { "" }}" }
+pub fn scopes_asked(names: bool, own: bool = true) -> str {
+    let asked = [SCOPE_CALENDARS, SCOPE_EVENTS].to_vec()
+    for s in ASKED_FOR_NAMES { if names && (own || s != SCOPE_DIRECTORY) { asked.push(s.clone()) } }
+    std.text.join(asked, " ")
+}
 
 pub fn run_sign_in(client: Client, names: bool, visit: (str) -> (), answered: () -> (), stopped: () -> bool) -> Login
     needs { http.Client, std.sys.Net, std.sys.Random, std.sys.Clock } fails { Problem } {
-    let (code, attempt, _) = allowed(client, scopes_asked(names), visit, stopped, { _code, _attempt => "Done. You can close this page and go back to Dcalendar." })?
+    let (code, attempt, _) = allowed(client, scopes_asked(names, client.own), visit, stopped, { _code, _attempt => "Done. You can close this page and go back to Dcalendar." })?
     answered()
     sign_in(client, code, attempt.verifier, attempt.redirect())?
 }

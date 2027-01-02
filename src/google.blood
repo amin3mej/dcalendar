@@ -6,7 +6,7 @@ pub const SCOPE_EVENTS: str = "https://www.googleapis.com/auth/calendar.events"
 priv const API: str = "https://www.googleapis.com/calendar/v3"
 priv const TOKEN_URL: str = "https://oauth2.googleapis.com/token"
 
-pub struct Client { id: str, secret: str }
+pub struct Client { id: str, secret: str, own: bool = true }
 
 @derive(std.Json) pub struct Login { email: str, refresh: str, picks: Vec<Pick> = [] }
 

@@ -133,6 +133,6 @@ Measured, and not worth it:
 - `scripts/try-google` also asks for `calendar.calendars`, because it makes its own test calendars. That one gives no access to events, so the test still proves that the two permissions of the app are enough.
 - Ask for a new sign-in only when a feature needs more, like colors, free times or settings.
 - Google has no field for the order of calendars. The app has to keep an own order on the Mac.
-- Names of guests come from the People API, with `contacts.readonly` (own contacts), `contacts.other.readonly` (people the owner wrote with) and `directory.readonly` (the company of a work account). No single permission gives all three, and none of them can write.
+- Names of guests come from the People API, with `contacts.readonly` (own contacts), `contacts.other.readonly` (people the owner wrote with) and `directory.readonly` (the company of a work account). No single permission gives all three, and none of them can write. The app asks for the directory, and uses it, only with an own `google-client.json`: Google wants to see every permission of the public project in a video, and no test account has a directory.
 - A company's admin decides if other apps may read the directory. When it is off, names come from the contacts only.
 - Always set `sendUpdates` when an event changes. It decides whether guests get an email.
