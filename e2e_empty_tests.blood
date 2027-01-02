@@ -262,3 +262,18 @@ test "without a connection the line says when an account has nothing loaded" {
         a.done()
     }
 }
+
+test "an empty week names an event of the coming weeks before anybody looks at them" {
+    provide { std.sys.Host } {
+        let a = App.new("2027-01-06T09:20:00Z")?
+        a.signed_in_as(["ana"])
+        a.account("ana", WORK)
+        a.events("ana /work/", [item("Team lunch", "2027-01-28T12:00:00+01:00", "2027-01-28T13:00:00+01:00", "")])
+        a.start()
+        a.sees("Next: Team lunch, Thursday, January 28")
+        a.must(a.asked_times("/events?") == 2, "one question for each calendar")
+        a.tell("Next: Team lunch, Thursday, January 28")
+        a.sees("Team lunch, 12:00–13:00")
+        a.done()
+    }
+}
