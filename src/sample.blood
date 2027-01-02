@@ -101,6 +101,12 @@ pub fn scene(name: str) -> State fails { NoScreen } {
         "deleted" => { delete_event(mut s, id_of(s, "Dinner with parents"), s.first()); return s }
         "keys" => { s.command = true; return s }
         "question" | "question-alone" | "question-length" | "question-delete" | "question-edit" => { lunch(mut s, name); return s }
+        "question-cut" => {
+            let day = s.first() + 1
+            let there = Half.There { title: "Weekly planning", same: true, day }
+            s.cut = Cut { record: .Some(Unfinished { ready: true }), fate: .Asking, was: there.clone(), now: there }
+            return s
+        }
         "create-guests" | "create-names" | "edit-guests" | "edit-guests-changed" | "question-guests" | "question-guests-delete" | "question-guests-repeated" => { party(mut s, name); return s }
         "block" | "block-calendars" | "blocked" | "blocked-alone" | "blocked-apart" => { blocking(mut s, name); return s }
         "create-repeat" | "create-until" | "create-ends" | "edit-repeat" | "edit-repeat-own" | "question-repeat" => { repeated(mut s, name); return s }

@@ -16,6 +16,7 @@ priv shareable service Fake {
     fn can_still_change() -> Vec<str>
     fn touch(id: str)
     fn change(id: str, doc: str)
+    fn change_date(series: str, id: str, doc: str)
     fn forget(id: str)
     fn no_links(none: bool)
     fn slow_links()
@@ -79,7 +80,7 @@ priv fn one_answer(old: std.json.Value, sent: std.json.Value) -> std.json.Value 
 }
 
 priv fn Row.text(r: Row) -> str {
-    let extra = std.json.Value.parse("{\"id\":\"${r.id}\",\"etag\":\"\\\"v${r.version}\\\"\",\"updated\":\"time ${r.version}\"}") ?? return ""
+    let extra = std.json.Value.parse("{\"id\":\"${r.id}\",\"etag\":\"\\\"v${r.version}\\\"\"${if field_of(r.doc, "updated") == "" { ",\"updated\":\"time ${r.version}\"" } else { "" }}}") ?? return ""
     merged(r.doc, extra, false).encode()
 }
 
@@ -131,7 +132,7 @@ pub fn World.answer(mut w: World, req: http.ClientRequest) -> (u16, str) {
         let new = field_of(doc, "id")
         if w.rows.any({ r => r.calendar == calendar && r.id == new }) { return (409, "{}") }
         w.versions += 1
-        let whose = std.json.Value.parse("{\"creator\":{\"email\":\"me@example.com\"},\"eventType\":\"default\",\"organizer\":{\"self\":true},\"status\":\"confirmed\"}") ?? return (500, "")
+        let whose = std.json.Value.parse("{\"creator\":{\"email\":\"me@example.com\"},\"eventType\":\"default\",\"organizer\":{\"self\":true},\"status\":\"confirmed\",\"created\":\"2027-01-06T09:20:00.000Z\",\"updated\":\"2027-01-06T09:20:00.310Z\"}") ?? return (500, "")
         w.rows.push(Row { calendar: calendar.clone(), id: new.clone(), version: w.versions, doc: with_meet(merged(whose, if doc.get_view("recurrence") is .Some(_) { with_offsets(doc) } else { doc.clone() }, false), doc, req.url, w.links) })
         w.tell_guests(calendar, new, false)
         let made = w.rows.find_index({ r => r.calendar == calendar && r.id == new }) ?? return (500, "")
@@ -172,6 +173,7 @@ pub fn World.answer(mut w: World, req: http.ClientRequest) -> (u16, str) {
     w.rows[i].doc = with_meet(w.rows[i].doc, doc, req.url, w.links)
     if doc.get_view("conferenceData") is .Some(_) { w.share_call(calendar, id) }
     w.drop_lost_dates(calendar, id)
+    w.renew(calendar, id)
     w.tell_guests(calendar, id, doc.get_view("start") is .Some(_))
     let told = if w.mute && !req.url.contains("conferenceDataVersion=1") { Row { doc: without(w.rows[i].doc, ["conferenceData", "hangoutLink"]), ..w.rows[i].clone() }.text() } else { w.rows[i].text() }
     if w.mute && doc.get_view("recurrence") is .Some(_) { w.versions += 1; w.rows[i].version = w.versions }
@@ -233,7 +235,16 @@ priv layer FakeWorld: Fake {
         std.sync.Shared.with_mutex<World, ()>(world, |mut w: World| {
             let parsed = std.json.Value.parse(doc) ?? return
             w.versions += 1
-            for r in mut w.rows { if r.id == id && !r.left { r.version = w.versions; r.doc = merged(r.doc, parsed, false) } }
+            for r in mut w.rows { if r.id == id && !r.left { r.version = w.versions; r.doc = merged(merged(r.doc, std.json.Value.parse(r#"{"updated":"2027-01-06T09:40:00.000Z"}"#) ?? return, false), parsed, false) } }
+        })
+    }
+    fn change_date(series: str, id: str, doc: str) {
+        std.sync.Shared.with_mutex<World, ()>(world, |mut w: World| {
+            let parsed = std.json.Value.parse(doc) ?? return
+            if !w.rows.any({ r => r.id == id }) { for r in w.dates("me@example.com", series) { if r.id == id { w.rows.push(r.clone()) } } }
+            w.versions += 1
+            for r in mut w.rows { if r.id == id { r.version = w.versions; r.doc = merged(r.doc, parsed, false) } }
+            w.renew("me@example.com", id)
         })
     }
     fn shows(id: str) -> str {

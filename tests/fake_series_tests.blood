@@ -9,8 +9,18 @@ priv fn object_of(v: std.json.Value, key: str) -> std.json.Value {
 
 pub fn Row.is_date_of(r: Row, calendar: str, id: str) -> bool { r.calendar == calendar && r.id.starts_with("${id}_") }
 
+priv fn in_order(line: str) -> str {
+    let parts = line.split(";")
+    let last = parts.filter({ p => p.starts_with("BYDAY=") })
+    let all = parts.filter({ p => !p.starts_with("BYDAY=") })
+    for p in last { all.push(p.clone()) }
+    std.text.join(all, ";")
+}
+
 priv fn with_offsets(doc: std.json.Value) -> std.json.Value {
     let out = doc.clone()
+    let rules = list_of(doc, "recurrence").map({ v => "\"${in_order(v.as_str() ?? "")}\"" })
+    if rules.len() > 0 { out = merged(out, std.json.Value.parse("{\"recurrence\":[${std.text.join(rules, ",")}]}") ?? return out, false) }
     for key in ["start", "end"] {
         let at = field_of(object_of(doc, key), "dateTime")
         if at.ends_with("Z") { at = "${when_text((wall_minutes(When { date_time: at.clone() }) ?? 0) + 60, false).split("\"")[3][0..19]}" }
@@ -116,4 +126,18 @@ pub fn World.change_dates(mut w: World, calendar: str, id: str, was_gone: bool, 
         for i in 0..w.rows.len() { if w.rows[i].is_date_of(calendar, id) { w.rows[i].doc = merged(w.rows[i].doc, std.json.Value.parse("{\"${key}\":${object_of(doc, key).encode()}}") ?? return, false) } }
     }
     if doc.get_view("attendees") is .Some(_) { for i in 0..w.rows.len() { if w.rows[i].is_date_of(calendar, id) { w.rows[i].doc = merged(w.rows[i].doc, one_answer(w.rows[i].doc, doc), false) } } }
+}
+
+pub fn World.renew(mut w: World, calendar: str, id: str) {
+    let series = id.split("_")[0]
+    for i in 0..w.rows.len() {
+        if w.rows[i].calendar != calendar || w.rows[i].id != series { continue }
+        w.rows[i].doc = merged(w.rows[i].doc, std.json.Value.parse("{\"updated\":\"2027-01-06T09:20:05.000Z\"}") ?? return, false)
+        if series != id { w.versions += 1; w.rows[i].version = w.versions }
+    }
+}
+
+pub fn World.is_there(w: World, r: Row) -> bool {
+    let series = r.id.split("_")[0]
+    field_of(r.doc, "status") == "confirmed" && (series == r.id || w.rows.any({ m => m.calendar == r.calendar && m.id == series && field_of(m.doc, "status") == "confirmed" }))
 }

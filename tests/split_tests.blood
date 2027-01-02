@@ -1,0 +1,589 @@
+namespace dcalendar
+
+priv const SHIFTED: str = "0 13:00–14:00 Lunch, 1 13:00–14:00 Brunch, 2 14:00–15:00 Lunch, 3 14:00–15:00 Lunch, 4 13:00–15:00 Lunch, 5 14:00–15:00 Brunch"
+priv const MEALS: str = "0 13:00–14:00 Lunch, 1 13:00–14:00 Brunch, 2 13:00–14:00 Lunch, 3 13:00–14:00 Lunch, 4 13:00–15:00 Lunch, 5 13:00–14:00 Brunch"
+
+priv const WHOLE_DATE: str = r#"{"id":"lunch_20270108T130000Z","recurringEventId":"lunch","status":"confirmed","summary":"Lunch","eventType":"default","organizer":{"self":true},"creator":{"email":"me@example.com"},"originalStartTime":{"dateTime":"2027-01-08T13:00:00+01:00","timeZone":"Europe/Amsterdam"},"start":{"date":"2027-01-08"},"end":{"date":"2027-01-09"}}"#
+
+priv fn Desk.all_facts(d: Desk) -> Vec<str> {
+    let out = visible(d.s).filter({ e => e.title == "Lunch" }).map({ e => "${e.day} ${e.start} ${e.end} ${e.whole} ${e.default_alerts} ${std.text.join(e.alerts.map({ m => "${m}" }), ",")} ${e.color == event_color("11")}" })
+    out.sort()
+    out
+}
+
+pub fn Desk.meals(d: Desk) -> str {
+    let all = visible(d.s).filter({ e => e.title is "Lunch" | "Brunch" | "Late lunch" }).map({ e => "${e.day} ${clock(e.start, false)}–${clock(e.end, false)} ${e.title}" })
+    all.sort()
+    std.text.join(all, ", ")
+}
+
+priv fn add_meals() needs { Fake } {
+    Fake.add(ME, lunch_series(WEEK))
+    Fake.add(ME, own_date("05", "", "14:00", "Brunch"))
+    Fake.add(ME, own_date("08", ",\"location\":\"Hall 2\"", "15:00"))
+    Fake.add(ME, own_date("09", "", "14:00", "Brunch"))
+    Fake.add(ME, own_date("10", "").replace("\"status\":\"confirmed\"", "\"status\":\"cancelled\""))
+}
+
+pub fn Desk.an_hour_on(mut d: Desk) needs { ui.WindowHost, std.test.Asserts } {
+    let at = d.carry_nth("Lunch, 13:00–14:00", 1, 0, 60)
+    let _ = at
+    assert d.shows("Only this one") && d.shows("This and all following") && d.shows("All")
+    d.click("This and all following")
+}
+
+pub fn Desk.again(mut d: Desk) needs { ui.WindowHost, http.Client, std.sys.Clock, std.sys.Fs, std.test.Asserts } {
+    for _ in 0..3u64 { if d.shows("Try again") { d.click("Try again"); d.save() } }
+}
+
+test "a new time for this and all following makes the new series first, and ends the old one last" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            add_meals()
+            let d = start()
+            defer d.r.close()
+            std.test.assert_eq("before", d.meals(), MEALS)
+            let _ = Fake.sent()
+            d.an_hour_on()
+            d.save()
+            let lines = Fake.sent()
+            std.test.assert_eq("the requests: ${std.text.join(lines, "\n")}", lines.map({ l => "${l.split(" ")[0]} ${l.split(" ")[1].split("?")[0]}" }), ["POST me%40example.com/events", "PATCH me%40example.com/events/5eed1_20270108T140000Z", "PATCH me%40example.com/events/5eed1_20270109T140000Z", "PATCH me%40example.com/events/lunch"])
+            assert lines.all({ l => l.contains("sendUpdates=none") })
+            assert lines[0].contains("COUNT=5") && lines[0].contains("EXDATE;TZID=Europe/Amsterdam:20270110T140000") && lines[0].contains("\"start\":{\"dateTime\":\"2027-01-06T14:00:00\",\"timeZone\":\"Europe/Amsterdam\"}")
+            assert lines[2].contains("Brunch") && !lines[2].contains("start") && lines[3].contains("UNTIL=20270106T115900Z")
+            d.load()
+            assert d.shows("Changed “Lunch” from Wed, Jan 6 on.")
+            std.test.assert_eq("the later ones", d.meals(), SHIFTED)
+            d.undo_key()
+            d.save()
+            d.load()
+            assert d.shows("“Lunch” is as it was.")
+            std.test.assert_eq("as before", d.meals(), MEALS)
+            assert cancelled("5eed1") && visible(d.s).any({ e => e.place == "Hall 2" })
+            assert d.s.cut.record is .None
+        } }
+    }
+}
+
+test "a new title for this and all following keeps the titles that later dates got alone" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            add_meals()
+            let d = start()
+            defer d.r.close()
+            let all = d.all("Lunch, 13:00–14:00")
+            d.click_spot(all[1])
+            d.click("Edit")
+            d.replace("Title", "Late lunch")
+            d.click("Save")
+            d.step("This and all following")
+            std.test.assert_eq("the week", d.meals(), "0 13:00–14:00 Lunch, 1 13:00–14:00 Brunch, 2 13:00–14:00 Late lunch, 3 13:00–14:00 Late lunch, 4 13:00–15:00 Late lunch, 5 13:00–14:00 Brunch")
+            d.undo_key()
+            d.save()
+            d.load()
+            std.test.assert_eq("as before", d.meals(), MEALS)
+        } }
+    }
+}
+
+priv fn trouble_games(undoes: bool, steps: u64) needs { std.sys.Host, ui.WindowHost, std.test.Asserts } {
+    for step in 0..steps {
+        let kind = if step % 2 == 0 { Trouble.LostAnswer } else { Trouble.LateArrival }
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            add_meals()
+            let d = start()
+            defer d.r.close()
+            let quiet: Vec<Trouble> = []
+            for _ in 0..step { quiet.push(NO_TROUBLE) }
+            quiet.push(kind)
+            d.an_hour_on()
+            if undoes { d.save(); d.load(); std.test.assert_eq("changed", d.meals(), SHIFTED); d.undo_key() }
+            Fake.trouble(quiet)
+            d.save()
+            Fake.trouble([])
+            let (from, to) = if undoes { (SHIFTED, MEALS) } else { (MEALS, SHIFTED) }
+            let asks = d.says("It is not clear if")
+            let gave_up = d.says("is not changed") || d.says("is not back")
+            d.load()
+            for meal in from.split(", ") { std.test.assert_eq("nothing is missing at step ${step}, undo ${undoes}, ${meal}: ${d.meals()}", d.meals().contains(meal) || to.split(", ").any({ x => x[0..1] == meal[0..1] && d.meals().contains(x) }), true) }
+            if !asks { std.test.assert_eq("no question at step ${step}, undo ${undoes}: ${d.line()}", d.meals(), if gave_up { from } else { to }); continue }
+            assert d.s.cut.record is .Some(_)
+            d.again()
+            Fake.arrive()
+            d.load()
+            std.test.assert_eq("after Try again, step ${step}, undo ${undoes}: ${d.line()}", d.meals(), to)
+            assert d.s.edit.now is .None && d.s.cut.record is .None
+        } }
+    }
+}
+
+test "after trouble at any request of a change no date is missing, and Try again ends it" { provide { std.sys.Host, ui.WindowHost } { trouble_games(false, 21) } }
+
+test "after trouble at any request of Undo no date is missing, and Try again ends it" { provide { std.sys.Host, ui.WindowHost } { trouble_games(true, 16) } }
+
+test "a change of the old series during the change takes the new one away again" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            add_meals()
+            let d = start()
+            defer d.r.close()
+            d.an_hour_on()
+            for _ in 0..3u64 { let _ = d.save_one() }
+            Fake.change("lunch", r#"{"description":"Bring bread"}"#)
+            d.save()
+            d.load()
+            assert d.says("“Lunch” is not changed. It changed in Google.")
+            std.test.assert_eq("as before", d.meals(), MEALS)
+            assert cancelled("5eed1") && d.s.cut.record is .None
+        } }
+    }
+}
+
+test "Undo leaves everything when the new series changed in Google" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            add_meals()
+            let d = start()
+            defer d.r.close()
+            d.an_hour_on()
+            d.save()
+            Fake.change("5eed1", r#"{"description":"Bring bread"}"#)
+            let _ = Fake.sent()
+            d.undo_key()
+            d.save()
+            sent("nothing is written", [])
+            assert d.says("“Lunch” keeps the change, because it has a new version in Google.")
+        } }
+    }
+}
+
+test "Set aside asks Google what became of it, and gives the typed text back when nothing was changed" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for (trouble, line) in [(Trouble.LateArrival, "“Lunch” is not changed."), (Trouble.LostAnswer, "“Lunch” is there twice")] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                add_meals()
+                let d = start()
+                defer d.r.close()
+                d.s.edit.now_s = 1_799_227_200
+                d.click_spot(d.all("Lunch, 13:00–14:00")[1])
+                d.click("Edit")
+                d.replace("Title", "Late lunch")
+                d.click("Save")
+                d.click("This and all following")
+                let _ = d.save_one()
+                Fake.trouble([trouble, .NoConnection])
+                d.save()
+                Fake.trouble([])
+                d.click("Set aside")
+                d.save()
+                d.load()
+                std.test.assert_eq("${line} ${d.line()}", d.says(line) || d.s.edit.unsaved.len() > 0, true)
+                if d.shows("Undo") { d.click("Undo"); d.save() }
+                assert d.s.cut.record is .None && d.s.edit.unsaved.len() == 1
+            } }
+        }
+    }
+}
+
+test "each kind of repeat goes on by its own rule, and Undo brings the old one back" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for (rule, nth, days, hours, now, then) in [
+            ("RRULE:FREQ=DAILY", 2u64, 0i64, 2i64, "0 13:00–14:00 Lunch, 1 13:00–14:00 Lunch, 2 15:00–16:00 Lunch, 3 15:00–16:00 Lunch, 4 15:00–16:00 Lunch, 5 15:00–16:00 Lunch, 6 15:00–16:00 Lunch", "RRULE:FREQ=DAILY\"")
+            ("RRULE:FREQ=WEEKLY;BYDAY=MO,WE,FR", 1, 1, 0, "0 13:00–14:00 Lunch, 3 13:00–14:00 Lunch, 5 13:00–14:00 Lunch", "RRULE:FREQ=WEEKLY;BYDAY=TU,TH,SA\"")
+            ("RRULE:FREQ=WEEKLY;COUNT=9;BYDAY=MO,WE,FR", 2, 0, 1, "0 13:00–14:00 Lunch, 2 13:00–14:00 Lunch, 4 14:00–15:00 Lunch", "RRULE:FREQ=WEEKLY;COUNT=7;BYDAY=MO,WE,FR\"")
+            ("RRULE:FREQ=DAILY;UNTIL=20270109T225959Z", 3, 0, 1, "0 13:00–14:00 Lunch, 1 13:00–14:00 Lunch, 2 13:00–14:00 Lunch, 3 14:00–15:00 Lunch, 4 14:00–15:00 Lunch, 5 14:00–15:00 Lunch", "RRULE:FREQ=DAILY;UNTIL=2027010")
+            ("RRULE:FREQ=DAILY;INTERVAL=2;COUNT=4", 1, 0, 1, "0 13:00–14:00 Lunch, 2 14:00–15:00 Lunch, 4 14:00–15:00 Lunch, 6 14:00–15:00 Lunch", "RRULE:FREQ=DAILY;INTERVAL=2;COUNT=3\"")
+        ] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                Fake.add(ME, lunch_series(rule))
+                let d = start()
+                defer d.r.close()
+                let before = d.meals()
+                let _ = Fake.sent()
+                d.carry_nth("Lunch, 13:00–14:00", nth, days, hours * 60)
+                d.step("This and all following")
+                let lines = Fake.sent()
+                std.test.assert_eq("${rule}: ${d.line()}\n${std.text.join(lines, "\n")}", lines.len() == 2 && lines[0].contains(then), true)
+                std.test.assert_eq(rule, d.meals(), now)
+                d.undo_key()
+                d.save()
+                d.load()
+                std.test.assert_eq("${rule}, as before", d.meals(), before)
+            } }
+        }
+    }
+}
+
+test "a part of a series can be split again, and its Undo brings back only that part" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, lunch_series(WEEK))
+            let d = start()
+            defer d.r.close()
+            d.carry_nth("Lunch, 13:00–14:00", 2, 0, 60)
+            d.step("This and all following")
+            let once = d.meals()
+            d.carry_nth("Lunch, 14:00–15:00", 2, 0, 60)
+            d.step("This and all following")
+            std.test.assert_eq("three parts", d.meals(), "0 13:00–14:00 Lunch, 1 13:00–14:00 Lunch, 2 14:00–15:00 Lunch, 3 14:00–15:00 Lunch, 4 15:00–16:00 Lunch, 5 15:00–16:00 Lunch, 6 15:00–16:00 Lunch")
+            d.undo_key()
+            d.save()
+            d.load()
+            std.test.assert_eq("two parts", d.meals(), once)
+        } }
+    }
+}
+
+test "from the first date on it is the same as all dates" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, lunch_series(WEEK))
+            let d = start()
+            defer d.r.close()
+            let _ = Fake.sent()
+            d.carry_nth("Lunch, 13:00–14:00", 0, 0, 60)
+            d.step("This and all following")
+            let lines = Fake.sent()
+            std.test.assert_eq("one request: ${std.text.join(lines, "\n")}", lines.len() == 1 && lines[0].starts_with("PATCH me%40example.com/events/lunch?"), true)
+            assert d.shows("Changed all dates of “Lunch”.") && d.s.cut.record is .None
+            std.test.assert_eq("all", d.lunches().len(), 7)
+        } }
+    }
+}
+
+test "what it cannot do it says, and then nothing is sent" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for (rows, nth, why) in [
+            ([lunch_series(WEEK), own_date("08", WITH_NORA)], 1u64, "It has guests. Google Calendar can change this and all following.")
+            ([lunch_series(WEEK), own_date("08", ",\"somethingNew\":1")], 1, "Google Calendar can change this and all following.")
+            ([lunch_series(WEEK), own_date("06", ",\"location\":\"Hall 2\"", "14:00").replace("\"start\":{\"dateTime\":\"2027-01-06T13:00", "\"start\":{\"dateTime\":\"2027-01-06T12:30")], 2, "")
+        ] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                for r in rows { Fake.add(ME, r) }
+                let d = start()
+                defer d.r.close()
+                let _ = Fake.sent()
+                d.carry_nth("Lunch, 13:00–14:00", nth, 0, 60)
+                d.step("This and all following")
+                if why == "" { assert d.says("Changed “Lunch”"); continue }
+                sent(why, [])
+                std.test.assert_eq("${why} ${d.line()}", d.says(why), true)
+                assert d.s.cut.record is .None
+            } }
+        }
+    }
+}
+
+test "a date with guests has no third answer, and the line says who can do it" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, lunch_series(WEEK, WITH_NORA))
+            let d = start()
+            defer d.r.close()
+            d.carry_nth("Lunch, 13:00–14:00", 1, 0, 60)
+            assert !d.shows("This and all following") && d.says("Google Calendar can change this and all following.")
+        } }
+    }
+}
+
+test "a series with a call, whose data holds the word status, is split and not changed as a whole" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let call = ",\"hangoutLink\":\"https://meet.google.com/abc-defg-hij\",\"conferenceData\":{\"createRequest\":{\"requestId\":\"r1\",\"conferenceSolutionKey\":{\"type\":\"hangoutsMeet\"},\"status\":{\"statusCode\":\"success\"}},\"conferenceId\":\"abc-defg-hij\",\"conferenceSolution\":{\"key\":{\"type\":\"hangoutsMeet\"}},\"entryPoints\":[{\"entryPointType\":\"video\",\"uri\":\"https://meet.google.com/abc-defg-hij\"}]}"
+            Fake.add(ME, lunch_series(WEEK, call))
+            let d = start()
+            defer d.r.close()
+            let before = d.meals()
+            let _ = Fake.sent()
+            d.carry_nth("Lunch, 13:00–14:00", 2, 0, 60)
+            d.step("This and all following")
+            let lines = Fake.sent()
+            std.test.assert_eq("the new one first: ${std.text.join(lines, "\n")}", lines.len() == 2 && lines[0].starts_with("POST ") && lines[0].contains("abc-defg-hij") && lines[1].starts_with("PATCH me%40example.com/events/lunch?"), true)
+            assert d.shows("Changed “Lunch” from Wed, Jan 6 on.") && visible(d.s).filter({ e => e.title == "Lunch" }).all({ e => e.link != "" })
+            d.undo_key()
+            d.save()
+            d.load()
+            std.test.assert_eq("as before", d.meals(), before)
+        } }
+    }
+}
+
+test "another repeat can begin at one date, and the dates before it stay" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for own in [false, true] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                Fake.add(ME, lunch_series("RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR"))
+                if own { Fake.add(ME, own_date("08", ",\"location\":\"Hall 2\"")) }
+                let d = start()
+                defer d.r.close()
+                let before = d.meals()
+                d.click_spot(d.all("Lunch, 13:00–14:00")[2])
+                d.click("Edit")
+                d.save()
+                d.click("Repeat: Every weekday")
+                d.click("Every week")
+                d.click("Save")
+                d.save()
+                let _ = Fake.sent()
+                assert d.says("Change the repeat of “Lunch”?") && d.shows("Change all") && !d.shows("Only this one")
+                d.step("This and all following")
+                if own { sent("nothing", []); std.test.assert_eq("as before", d.meals(), before); continue }
+                std.test.assert_eq("once a week from Wednesday: ${d.line()}", d.meals(), "0 13:00–14:00 Lunch, 1 13:00–14:00 Lunch, 2 13:00–14:00 Lunch")
+                d.undo_key()
+                d.save()
+                d.load()
+                std.test.assert_eq("as before", d.meals(), before)
+            } }
+        }
+    }
+}
+
+test "before Try again ends the old series it looks if the new one is still there and the same" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for (doc, line) in [(r#"{"description":"Bring bread"}"#, "It is not clear if “Lunch” is changed. It changed in Google."), (r#"{"status":"cancelled"}"#, "“Lunch” is not changed. It changed in Google.")] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                add_meals()
+                let d = start()
+                defer d.r.close()
+                d.an_hour_on()
+                for _ in 0..3u64 { let _ = d.save_one() }
+                Fake.trouble([NO_TROUBLE, NO_TROUBLE, .NoConnection])
+                d.save()
+                Fake.trouble([])
+                assert d.shows("Try again")
+                Fake.change("5eed1", doc)
+                let _ = Fake.sent()
+                d.click("Try again")
+                d.save()
+                sent("the old series stays: ${line}", [])
+                std.test.assert_eq(d.line(), d.says(line), true)
+            } }
+        }
+    }
+}
+
+test "Undo never deletes the new series when the old one was ended again in the meantime" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            add_meals()
+            let d = start()
+            defer d.r.close()
+            d.an_hour_on()
+            d.save()
+            d.undo_key()
+            let _ = d.save_one()
+            Fake.trouble([.NoConnection])
+            d.save()
+            Fake.trouble([])
+            assert d.shows("Try again")
+            Fake.change("lunch", r#"{"recurrence":["RRULE:FREQ=DAILY;UNTIL=20270106T115900Z"]}"#)
+            let _ = Fake.sent()
+            d.click("Try again")
+            d.save()
+            sent("nothing is deleted", [])
+            assert d.says("It is not clear if “Lunch” is changed. It changed in Google.") && !cancelled("5eed1")
+        } }
+    }
+}
+
+test "the old series is not ended when a date is missing in the new one" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, lunch_series(WEEK))
+            let d = start()
+            defer d.r.close()
+            d.an_hour_on()
+            let _ = (d.save_one(), d.save_one())
+            Fake.change("5eed1", r#"{"recurrence":["RRULE:FREQ=DAILY;COUNT=3"]}"#)
+            let _ = Fake.sent()
+            d.save()
+            sent("the old series stays", [])
+            assert d.says("It is not clear if “Lunch” is changed.") && d.s.cut.record is .Some(_)
+        } }
+    }
+}
+
+test "a change that somebody made to the new series before Try again is never taken for our own" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for (who, own) in [("5eed1", false), ("5eed1", true), ("5eed1_20270108T140000Z", true)] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                if own { add_meals() } else { Fake.add(ME, lunch_series(WEEK)) }
+                let d = start()
+                defer d.r.close()
+                d.an_hour_on()
+                let _ = (d.save_one(), d.save_one())
+                Fake.trouble(if own { [NO_TROUBLE, NO_TROUBLE, NO_TROUBLE, NO_TROUBLE, NO_TROUBLE, NO_TROUBLE, NO_TROUBLE, NO_TROUBLE, .NoConnection] } else { [.NoConnection] })
+                d.save()
+                Fake.trouble([])
+                assert d.shows("Try again") && Fake.shows(who) != ""
+                Fake.change(who, r#"{"description":"Bring bread"}"#)
+                let _ = Fake.sent()
+                d.click("Try again")
+                d.save()
+                sent("nothing more is written after ${who}", [])
+                assert d.says("It is not clear if “Lunch” is changed. It changed in Google.") && !d.shows("Undo")
+            } }
+        }
+    }
+}
+
+test "a repeat that ends on a day without a time is not taken for one that is already cut" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for until in ["20270108", "20270108T130000"] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                Fake.add(ME, lunch_series("RRULE:FREQ=DAILY;UNTIL=${until}"))
+                let d = start()
+                defer d.r.close()
+                let before = d.meals()
+                d.carry_nth("Lunch, 13:00–14:00", 4, 0, 60)
+                d.step("This and all following")
+                std.test.assert_eq("${until} ${d.line()}", d.meals(), before.replace("4 13:00–14:00", "4 14:00–15:00"))
+                d.undo_key()
+                d.save()
+                d.load()
+                std.test.assert_eq("${until} ${d.line()}", d.meals(), before)
+                assert d.shows("“Lunch” is as it was.")
+            } }
+        }
+    }
+}
+
+test "after a lost first request, Try again and Set aside, the new series can still be taken away" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            add_meals()
+            let d = start()
+            defer d.r.close()
+            d.s.edit.now_s = 1_799_227_200
+            d.an_hour_on()
+            let _ = d.save_one()
+            Fake.trouble([.LostAnswer, .NoConnection, .NoConnection])
+            d.save()
+            d.s.edit.now_s = 1_799_228_700
+            d.click("Try again")
+            d.save()
+            Fake.trouble([])
+            d.click("Set aside")
+            d.save()
+            d.load()
+            std.test.assert_eq(d.line(), d.says("“Lunch” is there twice from Wed, Jan 6 on") && d.shows("Undo"), true)
+            d.click("Undo")
+            d.save()
+            d.load()
+            std.test.assert_eq("as before", d.meals(), MEALS)
+        } }
+    }
+}
+
+test "without a connection Try again asks the whole question again, and All is then really all" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for (written, answer) in [(0u64, "All"), (0, "This and all following"), (1, "")] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                Fake.add(ME, lunch_series(WEEK))
+                let d = start()
+                defer d.r.close()
+                d.an_hour_on()
+                let _ = d.save_one()
+                if written == 1 { let _ = d.save_one(); Fake.change("lunch", r#"{"description":"Bring bread"}"#) } else { Fake.trouble([.NoConnection]) }
+                d.save()
+                Fake.trouble([])
+                assert d.says("“Lunch” is not changed.")
+                std.test.assert_eq("Try again after ${written} writes: ${d.line()}", d.shows("Try again"), written == 0)
+                if written == 1 { continue }
+                let _ = Fake.sent()
+                d.click("Try again")
+                assert d.shows("Only this one") && d.shows("This and all following")
+                d.step(answer)
+                let lines = Fake.sent()
+                std.test.assert_eq("${answer}: ${std.text.join(lines, "\n")}", lines.len() == (if answer == "All" { 1u64 } else { 2 }) && d.s.cut.record is .None, true)
+                std.test.assert_eq(answer, visible(d.s).filter({ e => e.start == 840 }).len(), if answer == "All" { 7 } else { 6 })
+            } }
+        }
+    }
+}
+
+test "after a lost first answer a change by somebody else is never taken for our own" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for changes in [false, true] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                Fake.add(ME, lunch_series(WEEK))
+                let d = start()
+                defer d.r.close()
+                d.an_hour_on()
+                let _ = d.save_one()
+                Fake.trouble([.LostAnswer, .NoConnection])
+                d.save()
+                Fake.trouble([])
+                if changes { Fake.change("5eed1", r#"{"description":"Bring bread"}"#) }
+                let _ = Fake.sent()
+                d.click("Try again")
+                d.save()
+                std.test.assert_eq("${changes} ${d.line()}", d.says(if changes { "It is not clear if “Lunch” is changed. It changed in Google." } else { "Changed “Lunch” from" }), true)
+                if changes { assert !Fake.sent().any({ l => l.starts_with("PATCH ") }) }
+            } }
+        }
+    }
+}
+
+test "Undo leaves everything when somebody changed or deleted one date of the new series" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for (date, doc) in [("07", r#"{"summary":"Team lunch"}"#), ("09", r#"{"summary":"Team lunch"}"#), ("09", r#"{"summary":"Lunch"}"#), ("08", r#"{"description":"Bring bread"}"#), ("07", r#"{"status":"cancelled"}"#), ("08", r#"{"attendees":[{"email":"nora@example.com"}]}"#), ("", "")] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                add_meals()
+                let d = start()
+                defer d.r.close()
+                d.an_hour_on()
+                d.save()
+                if date != "" { Fake.change_date("5eed1", "5eed1_202701${date}T140000Z", doc) } else { Fake.touch("5eed1") }
+                let _ = Fake.sent()
+                d.undo_key()
+                d.save()
+                if date == "" { assert d.shows("“Lunch” is as it was."); continue }
+                sent("nothing is written after ${date} ${doc}", [])
+                assert d.says("“Lunch” keeps the change, because it has a new version in Google.")
+            } }
+        }
+    }
+}
+
+test "a date that differs in any way comes along and is known as our own" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for (more, own) in [("", own_date("08", ",\"colorId\":\"11\",\"reminders\":{\"useDefault\":false,\"overrides\":[{\"method\":\"popup\",\"minutes\":45}]}")), ("", WHOLE_DATE)
+            ("", WHOLE_DATE.replace(r#""start":{"date":"2027-01-08"},"end":{"date":"2027-01-09"}"#, r#""start":{"dateTime":"2027-01-08T14:00:00+01:00","timeZone":"Europe/Amsterdam"},"end":{"dateTime":"2027-01-08T15:00:00+01:00","timeZone":"Europe/Amsterdam"}"#))
+            (",\"location\":\"Hall 1\",\"colorId\":\"5\",\"transparency\":\"transparent\"", own_date("08", ""))
+        ] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                Fake.add(ME, lunch_series(WEEK, more))
+                Fake.add(ME, own)
+                Fake.add(ME, own_date("09", "", "14:00", "Brunch"))
+                let d = start()
+                defer d.r.close()
+                let before = d.all_facts()
+                d.carry_nth("Lunch, 13:00–14:00", 2, 0, 60)
+                d.step("This and all following")
+                std.test.assert_eq("it comes along: ${d.line()}", d.shows("Changed “Lunch” from Wed, Jan 6 on."), true)
+                d.undo_key()
+                d.save()
+                d.load()
+                std.test.assert_eq("as before: ${d.line()}", d.all_facts(), before)
+            } }
+        }
+    }
+}
+
+test "a change by somebody else while the dates are written, or right before Undo deletes, stays" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for (undoes, doc) in [(false, r#"{"summary":"Team lunch"}"#), (false, r#"{"description":"Bring bread"}"#), (true, r#"{"summary":"Team lunch"}"#), (true, r#"{"attendees":[{"email":"nora@example.com"}]}"#)] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                add_meals()
+                let d = start()
+                defer d.r.close()
+                d.an_hour_on()
+                if undoes { d.save(); d.undo_key(); let _ = d.save_one() } else { let _ = (d.save_one(), d.save_one()) }
+                Fake.change_date("5eed1", "5eed1_20270108T140000Z", doc)
+                d.save()
+                std.test.assert_eq("undo ${undoes} ${doc} ${d.line()}", d.says("It is not clear if “Lunch” is changed. It changed in Google.") && !cancelled("5eed1"), true)
+            } }
+        }
+    }
+}

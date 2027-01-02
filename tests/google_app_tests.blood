@@ -117,7 +117,7 @@ test "the whole app creates, drags, edits, finds, deletes and brings back an eve
         a.kill()
         let (code, said) = a.runs()
         a.must(code.contains("0") && a.kept("events") == "", "the next run cleans up after the window: ${said}")
-        if a.world.take() is .Some(w) { a.must(w.rows.all({ r => field_of(r.doc, "status") == (if r.id == "mine" { "confirmed" } else { "cancelled" }) }), "nothing is left of the tests") }
+        if a.world.take() is .Some(w) { a.must(w.rows.all({ r => w.is_there(r) == (r.id == "mine") }), "nothing is left of the tests") }
         a.done()
     }
 }
