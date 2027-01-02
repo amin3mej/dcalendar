@@ -333,6 +333,10 @@ pub fn send_hint(d: Draft, mut v: ui.View<Msg>) {
     let c = d.change()
     let n = reached(c)
     let text = if c.act is .Create { "The event is saved and ${if n == 1 { "1 guest gets" } else { "${n} guests get" }} an invitation when you click Send." } else { quiet_word(c) }
+    small_words(text, mut v)
+}
+
+pub fn small_words(text: str, mut v: ui.View<Msg>) {
     v.col("hint", ui.Box { h: .Hug, pad: ui.Insets { left: 0.0, top: 2.0, right: 0.0, bottom: 3.0 } }) { mut v =>
         v.text("t", text, v.style(ui.Style { font: ui.Font { line_height: 18.0, ..ui.Font.sized(13.0, ui.FACE_REGULAR) }, color: .Some(rgb(TEXT_2)) }))
     }

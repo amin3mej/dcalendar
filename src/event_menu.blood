@@ -72,7 +72,7 @@ priv fn menu_rows(s: State, m: EventMenu) -> Vec<Vec<(Deed, str, str)>> {
     let .Some(h) = home_of(s, m.key, monday) else { return [] }
     let top: Vec<(Deed, str, str)> = [(.Open, "Open", "↩")]
     if mine { top.push((.Edit, "Edit", "E")) }
-    if h.event.link != "" && !h.event.declined() && !h.event.past(s.now()) { top.push((.Join, "Join call", "")) }
+    if h.event.link != "" && !h.event.declined() && !h.event.past(s.now()) { top.push((.Join, "Join call", if next_call(s) is .Some(e) && e.id == m.key && e.id == s.call { JOIN_KEY } else { "" })) }
     let middle: Vec<(Deed, str, str)> = [(.Copy, "Copy", "⌘C")]
     if mine { middle.push((.Duplicate, "Duplicate", "⌘D")) }
     let told = stays(s, h)

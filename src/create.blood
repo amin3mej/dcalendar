@@ -498,7 +498,7 @@ pub fn form_end(s: State, mut v: ui.View<Msg>) {
             v.text("t", d.why, v.style(ui.Style { font: ui.Font { line_height: 18.0, ..ui.Font.sized(13.0, ui.FACE_REGULAR) }, color: .Some(rgb(TEXT)) }))
         }
     }
-    if d.sends() { send_hint(d, mut v) }
+    if d.sends() { send_hint(d, mut v) } else if d.edits() is .Some(next) && has_guests(next) && only_reminder(next) { small_words("Guests get nothing.", mut v) }
     v.spacer("g4", fixed(1.0), fixed(5.0))
     v.row("end", ui.Box { h: fixed(30.0), align: .Center }) { mut v =>
         if d.sends() {

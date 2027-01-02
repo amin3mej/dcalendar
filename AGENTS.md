@@ -61,6 +61,7 @@ Tests are in `tests/`: every file that ends with `_tests.blood`. The rest of the
 - `form_reminder.blood`: the row with the reminder and busy or free in the form, and how they go to Google. Google drops the usual reminder when an event becomes whole days, so that change always names the reminder
 - `notes.blood`: turns the HTML of notes into text, and finds the web addresses that may be opened
 - `notes_field.blood`: the field for notes with several lines
+- `locked.blood`: the line with the lock that says why an event cannot change
 - `answers.blood`: how your own answer shows at an event: yes, maybe, not answered or declined
 - `move.blood`: dragging an event to another time or length
 - `google_trial/`, with its steps in `google_trial/steps.blood`: the test program for the real Google. Only its `sign-in` opens the browser, so ask the owner first. `google_trial/guard.blood` stops every request that is not for the tests, and keeps the test logins in a file outside the repository. `google_app_tests.blood` uses the whole app, without a window, in the same program: once with the fake Google, and in `scripts/try-google` with the real one

@@ -327,6 +327,7 @@ priv fn with_details(move events: Vec<Event>) -> Vec<Event> {
         events[i].id = "${i}"
         events[i].simple = !(events[i].title is "Product sync" | "Citron" | "Weekly planning" | "Standup")
         events[i].creator = "sample@example.com"
+        if events[i].title is "Product sync" | "Citron" { events[i].creator = "nora@example.com"; events[i].host = .Some(met("nora", .Yes)) }
         if events[i].title is "Weekly planning" | "Standup" | "Product sync" { events[i].series = events[i].title.clone() }
         match events[i].title {
             "Product sync" => {

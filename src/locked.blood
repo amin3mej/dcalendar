@@ -1,0 +1,39 @@
+namespace dcalendar
+
+@derive(Copy, Eq) pub enum Origin { Plain, Mail, Contact, Shared }
+
+pub fn origin_of(item: EventItem) -> Origin {
+    if item.event_type == "fromGmail" { return .Mail }
+    if item.birthday_properties.contact != "" { return .Contact }
+    if item.guests_can_modify { .Shared } else { .Plain }
+}
+
+priv const ELSEWHERE_ONLY: str = "Change this event in Google Calendar."
+
+pub fn why_locked(s: State, d: Details) -> str {
+    for i in 0..s.accounts.len() {
+        let a = s.accounts[i]
+        let .Some(events) = a.weeks.get_view(d.monday(s)) else { continue }
+        for e in events {
+            let c = a.calendars[e.cal]
+            if event_key(a, c, e) != d.id { continue }
+            if may_change(a, c, e) || (e.series == "" && !(e.repeat.often is .Never)) { return "" }
+            if !c.writable { return "You can only read the calendar “${c.name}”." }
+            if e.origin is .Mail { return "Google made this event from an email." }
+            if e.origin is .Contact { return "Change birthdays in Google Contacts." }
+            if e.host is .Some(host) && !(e.origin is .Shared) {
+                for other in s.accounts { for k in other.calendars { if std.text.lower(k.id) == std.text.lower(host.address) { return "Change this event in the calendar “${k.name}”." } } }
+                let who = shown_guest(s, i, host)
+                return "Only ${if who.sure || who.address == "" { who.name } else { who.address }} can change this event."
+            }
+            return if e.creator == a.login.email { "It has details that Dcalendar does not know. ${ELSEWHERE_ONLY}" } else { ELSEWHERE_ONLY }
+        }
+    }
+    ""
+}
+
+pub fn lock_row(why: str, mut v: ui.View<Msg>) {
+    if why == "" { return }
+    divider("line-5", mut v)
+    line("locked", "lock", mut v) { mut v => v.text("t", why, v.style(ui.Style { font: ui.Font { line_height: 18.0, ..ui.Font.sized(13.0, ui.FACE_REGULAR) }, color: .Some(rgb(TEXT_2)) })) }
+}
