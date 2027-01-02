@@ -198,7 +198,7 @@ pub fn reopen(mut s: State) {
 
 priv fn save_draft(mut s: State, d: Draft, mail: Mail = .Unasked) -> str {
     let permit: Permit = if mail is .Send { .Given { to: named_by(d.change()) } } else { .None }
-    if s.edit.now is .Some(_) || s.edit.question is .Some(_) { return s.edit.blocked() }
+    if s.edit.taken() { return s.edit.blocked() }
     if d.title.trim() == "" && !(d.old is .Some(c) && c.event.untitled) { return "Give the event a title first." }
     if d.bad_time() != "" { return d.bad_time() }
     if d.typed.trim() != "" { return "Choose the guest “${d.typed.trim()}” from the list, or empty the field." }

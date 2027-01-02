@@ -59,7 +59,14 @@ pub fn Edits.blocked(e: Edits) -> str {
 
 pub fn Edits.refuse(mut e: Edits) { e.nudged_s = e.now_s + 2 }
 
-pub fn Edits.nudged(e: Edits) -> bool { (e.now is .Some(_) || e.question is .Some(_)) && e.now_s < e.nudged_s }
+pub fn Edits.taken(e: Edits) -> bool { e.now is .Some(_) || e.question is .Some(_) }
+
+pub fn Edits.refuses(mut e: Edits) -> bool {
+    if e.taken() { e.refuse() }
+    e.taken()
+}
+
+pub fn Edits.nudged(e: Edits) -> bool { e.taken() && e.now_s < e.nudged_s }
 
 pub fn may_change(a: Account, c: Calendar, e: Event) -> bool { e.simple && c.writable && e.creator != "" && e.creator == a.login.email }
 
@@ -361,7 +368,7 @@ pub fn google_answered(mut s: State, move got: Verdict) {
     take_answer(mut s, move got)
     end_split(mut s, before)
     let .Some(c) = before else { return }
-    if s.edit.now is .Some(_) || s.edit.question is .Some(_) { return }
+    if s.edit.taken() { return }
     if !(c.task is .Alone) { go_on(mut s, c, ok, why) } else if ok && c.note != "" && s.edit.said.clone() is .Some(x) { s.edit.said = .Some(Said { text: "${x.text} ${c.note}", ..x }) }
     offer_again(mut s, c, heard)
 }
@@ -486,8 +493,7 @@ priv fn take_answer(mut s: State, move got: Verdict) {
 }
 
 priv fn State.now_in(s: State, c: Change) -> str {
-    for a in s.accounts { if a.login.email == c.email { for k in a.calendars { if k.id == c.to { return "“${c.event.title}” is now in ${k.name}." } } } }
-    "“${c.event.title}” is moved."
+    if calendar_of(s, c.email, c.to) is .Some(k) { "“${c.event.title}” is now in ${k.name}." } else { "“${c.event.title}” is moved." }
 }
 
 priv fn followed(d: Draft, c: Change) -> Draft {

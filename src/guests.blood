@@ -253,10 +253,7 @@ priv fn guest_row(s: State, d: Draft, i: u64, g: Guest, gone: bool, mut v: ui.Vi
         v.describe_label("${shown.name}${if shown.address == "" || shown.address == shown.name { "" } else { ", ${shown.address}" }}${if gone { ", gets a cancellation" } else if fresh { ", gets an invitation" } else { "" }}")
         face(shown.name, mut v)
         v.col("who", ui.Box { h: .Hug, gap: 1.0 }) { mut v =>
-            v.stack("name", ui.Box { w: fixed(v.measure_text(name, ui.Font.sized(13.5, ui.FACE_REGULAR))), h: .Hug }) { mut v =>
-                v.text("t", name, words)
-                if gone { v.col("middle", ui.Box { h: .Fill, justify: .Center }) { mut v => v.rect("strike", ui.Box { h: fixed(1.0), style: v.style(ui.Style { bg: .Some(rgb(SOFT)) }) }) } }
-            }
+            if gone { crossed_out("name", name, 13.5, ui.FACE_REGULAR, SOFT, mut v) } else { v.text("name", name, words) }
             if (!shown.sure || twin) && shown.address != shown.name { v.text("address", shown.address, small) }
         }
         if known && (gone || fresh) { v.text("gets", if gone { "Gets a cancellation" } else { "Gets an invitation" }, quiet) }

@@ -54,7 +54,7 @@ priv fn details_of(m: EventMenu) -> Details { Details { id: m.key.clone(), day: 
 priv fn move_into(mut s: State, m: EventMenu, to: str) {
     let .Some(c) = changeable(s, m.key, monday_of(s, m.day)) else { return }
     if c.calendar == to || c.event.series != "" || c.event.guests.len() > 0 || c.event.tie is .Some(_) { return }
-    if s.edit.blocked() != "" { s.edit.refuse(); return }
+    if s.edit.refuses() { return }
     if s.details is .Some(d) && d.id == m.key { s.details = .None }
     save_change(mut s, Change { act: .Move, to: to.clone(), ..c.clone() })
 }
@@ -100,7 +100,7 @@ priv fn copy_of(mut s: State, c: Copied, day: i64, start: i64) -> Draft {
 }
 
 priv fn make_copy(mut s: State, c: Copied, day: i64, start: i64) {
-    if s.edit.blocked() != "" { s.edit.refuse(); return }
+    if s.edit.refuses() { return }
     let d = copy_of(mut s, c, day, start)
     if d.email == "" { s.edit.say("None of the calendars you show can be changed."); return }
     let why = save_draft(mut s, d)
@@ -119,7 +119,7 @@ pub fn do_with(mut s: State, act: Deed, m: EventMenu, mut cmds: ui.Cmds<Msg>) {
     match act {
         .Open => s.details = .Some(Details { id: m.key.clone(), day: m.day })
         .Edit => edit_step(mut s, .Edit, .Some(Details { id: m.key.clone(), day: m.day }), mut cmds)
-        .Delete => if s.edit.blocked() != "" { s.edit.refuse() } else { delete_event(mut s, m.key, monday) }
+        .Delete => if !s.edit.refuses() { delete_event(mut s, m.key, monday) }
         .Move | .Told | .Answer => ()
         .Block => block_step(mut s, .Ask, .Some(details_of(m)))
         .Unblock => { block_step(mut s, .Remove, .Some(details_of(m))); s.details = .None }

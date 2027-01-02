@@ -5,7 +5,7 @@ priv fn may_pass(said: str) -> bool { said == why(Problem.Offline) || said == wh
 priv fn shows(mut s: State, offer: Offer) { if s.edit.said.clone() is .Some(said) { s.edit.said = .Some(Said { offer: offer.clone(), until: s.edit.now_s + 20, ..said }) } }
 
 pub fn offer_again(mut s: State, c: Change, got: Verdict) {
-    if s.edit.now is .Some(_) || s.edit.question is .Some(_) || c.undoes || c.run.hidden || c.draft is .Some(_) { return }
+    if s.edit.taken() || c.undoes || c.run.hidden || c.draft is .Some(_) { return }
     if got is .Refused { why } && may_pass(why) {
         let change = Change { note: if c.act is .Answer { unsent_note(s, key_of(c)) ?? "" } else { c.note.clone() }, ..c.clone() }
         shows(mut s, .Again { change, back: s.edit.last() })

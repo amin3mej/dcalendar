@@ -54,20 +54,17 @@ pub fn partner(s: State, id: str, tie: Tie) -> Option<Change> {
 
 priv fn partner_in(s: State, id: str, tie: Tie, ahead: bool) -> Option<Change> {
     let found = Option<Change>.None
-    for a in s.accounts {
-        for monday in (if ahead { a.soon } else { a.weeks }).keys() {
-            let .Some(events) = (if ahead { a.soon } else { a.weeks }).get_view(monday) else { continue }
-            for e in events {
-                if e.id != tie.id { continue }
-                let c = a.calendars[e.cal]
-                if tie.blocks && c.id != tie.calendar { continue }
-                let .Some(back) = e.tie.clone() else { continue }
-                if back.blocks == tie.blocks || back.id != id || (ahead && !tie.lone && !back.lone) { continue }
+    let sure = false
+    each_loaded(s, ahead, { i, monday, e =>
+        if !sure && e.id == tie.id && e.tie is .Some(back) && back.blocks != tie.blocks && back.id == id && (!ahead || tie.lone || back.lone) {
+            let a = s.accounts[i]
+            let c = a.calendars[e.cal]
+            if !tie.blocks || c.id == tie.calendar {
                 found = .Some(Change { act: .Update, email: a.login.email.clone(), calendar: c.id.clone(), event: Event { day: e.day + monday, ..e.clone() } })
-                if may_change(a, c, e) { return found }
+                sure = may_change(a, c, e)
             }
         }
-    }
+    })
     found
 }
 
@@ -197,8 +194,7 @@ pub fn block_step(mut s: State, step: BlockStep, before: Option<Details>) {
         .Drop => if d.block is .Some(b) { s.details = .Some(Details { block: .Some(Blocking { open: !b.open, ..b.clone() }), ..d.clone() }) }
         .Pick { email, calendar } => s.details = .Some(Details { block: .Some(Blocking { email: email.clone(), calendar: calendar.clone() }), ..d.clone() })
         .Go | .Remove | .Match => {
-            if s.edit.now is .Some(_) { s.edit.refuse(); return }
-            if holds_up(mut s) { return }
+            if s.edit.refuses() { return }
             let c = blocking_event(s, d) ?? return
             let changes = match step { .Go => blocked(mut s, c, d.block ?? return, changeable(s, d.id, d.monday(s)) is .None), .Match => matched(s, c) ?? return, _ => unblocked(s, c) ?? return }
             s.details = .Some(Details { block: .None, content_h: 0.0, ..d.clone() })
