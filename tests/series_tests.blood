@@ -1,0 +1,263 @@
+namespace dcalendar
+
+priv fn lunch_series(rule: str, more: str = "") -> str {
+    "{\"id\":\"lunch\",\"status\":\"confirmed\",\"summary\":\"Lunch\",\"eventType\":\"default\",\"organizer\":{\"self\":true},\"creator\":{\"email\":\"me@example.com\"},\"start\":{\"dateTime\":\"2027-01-04T13:00:00+01:00\",\"timeZone\":\"Europe/Amsterdam\"},\"end\":{\"dateTime\":\"2027-01-04T14:00:00+01:00\",\"timeZone\":\"Europe/Amsterdam\"},\"recurrence\":[\"${rule}\"]${more}}"
+}
+
+pub fn Desk.lunches(d: Desk) -> Vec<str> { visible(d.s).filter({ e => e.series == "lunch" }).map({ e => "${e.day} ${clock(e.start, false)}–${clock(e.end, false)} ${e.title}" }) }
+
+pub fn Desk.answer_with_return(mut d: Desk) needs { ui.WindowHost } {
+    d.s.edit.armed = true
+    d.type_key(ui.engine.HOST_KEY_ENTER)
+}
+
+pub fn Desk.step(mut d: Desk, name: str) needs { ui.WindowHost, http.Client, std.sys.Clock, std.sys.Fs, std.test.Asserts } {
+    d.click(name)
+    d.save()
+    d.load()
+}
+
+test "moving a repeated event asks first, and only this one changes one date, with Undo" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, lunch_series("RRULE:FREQ=WEEKLY;BYDAY=MO,WE,FR"))
+            let d = start()
+            defer d.r.close()
+            std.test.assert_eq("three dates", d.lunches(), ["0 13:00–14:00 Lunch", "2 13:00–14:00 Lunch", "4 13:00–14:00 Lunch"])
+            for answer in ["Cancel", "Escape"] {
+                let at = d.carry("Lunch, 13:00–14:00", 0, 180)
+                d.drop(at)
+                d.save()
+                assert d.shows("Move “Lunch” to Mon, 16:00?") && d.shows("Lunch, the old place") && d.shows("Lunch, 16:00–17:00, not saved")
+                if answer == "Escape" { d.type_key(ui.engine.HOST_KEY_ESCAPE) } else { d.click(answer) }
+                d.save()
+                assert !d.shows("Only this one") && !d.shows("Lunch, the old place")
+            }
+            sent("nothing before an answer", [])
+            let at = d.carry("Lunch, 13:00–14:00", 0, 180)
+            d.drop(at)
+            d.answer_with_return()
+            d.save()
+            d.load()
+            std.test.assert_eq("one date moved", d.lunches(), ["0 16:00–17:00 Lunch", "2 13:00–14:00 Lunch", "4 13:00–14:00 Lunch"])
+            d.step("Undo")
+            std.test.assert_eq("and back", d.lunches(), ["0 13:00–14:00 Lunch", "2 13:00–14:00 Lunch", "4 13:00–14:00 Lunch"])
+        } }
+    }
+}
+
+test "moving all keeps the dates that were deleted alone deleted, also after Undo" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, lunch_series("RRULE:FREQ=WEEKLY;UNTIL=20270305T225959Z;BYDAY=MO,WE,FR"))
+            let d = start()
+            defer d.r.close()
+            d.delete("Lunch, 13:00–14:00")
+            assert d.shows("Delete “Lunch”?") && d.shows("Lunch, 13:00–14:00, not deleted")
+            d.step("Only this one")
+            std.test.assert_eq("one date is deleted", d.lunches(), ["2 13:00–14:00 Lunch", "4 13:00–14:00 Lunch"])
+            let _ = Fake.sent()
+            let at = d.carry("Lunch, 13:00–14:00", 1, 60)
+            d.drop(at)
+            assert d.shows("Move “Lunch” to Thu, 14:00?")
+            d.click("All")
+            d.save()
+            sent("one request", [r#"PATCH me%40example.com/events/lunch?sendUpdates=none ["v1"] {"start":{"dateTime":"2027-01-05T14:00:00","timeZone":"Europe/Amsterdam"},"end":{"dateTime":"2027-01-05T15:00:00","timeZone":"Europe/Amsterdam"},"recurrence":["RRULE:FREQ=WEEKLY;UNTIL=20270306T235959Z;BYDAY=TU,TH,SA","EXDATE;TZID=Europe/Amsterdam:20270105T140000"]}"#])
+            assert d.shows("Changed all dates of “Lunch”.")
+            d.load()
+            std.test.assert_eq("all moved", d.lunches(), ["3 14:00–15:00 Lunch", "5 14:00–15:00 Lunch"])
+            d.step("Undo")
+            std.test.assert_eq("all back, and the deleted one stays deleted", d.lunches(), ["2 13:00–14:00 Lunch", "4 13:00–14:00 Lunch"])
+            d.delete("Lunch, 13:00–14:00")
+            d.step("All")
+            assert d.lunches().len() == 0 && d.shows("Deleted all dates of “Lunch”.")
+            d.step("Undo")
+            std.test.assert_eq("all back after a delete", d.lunches(), ["2 13:00–14:00 Lunch", "4 13:00–14:00 Lunch"])
+            let _ = Fake.sent()
+            let onto = d.carry("Lunch, 13:00–14:00", -2, 0)
+            d.drop(onto)
+            d.step("All")
+            sent("no date lands on a deleted one", [])
+            assert d.shows("“Lunch” is not changed. A date that was deleted or changed alone is in the way. Try another time of the day.")
+        } }
+    }
+}
+
+test "dates with an own time or title are named before all change, and then there is no Undo" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, lunch_series("RRULE:FREQ=DAILY;COUNT=5"))
+            let d = start()
+            defer d.r.close()
+            let at = d.carry("Lunch, 13:00–14:00", 0, 180)
+            d.drop(at)
+            d.step("Only this one")
+            let _ = Fake.sent()
+            let again = d.carry("Lunch, 13:00–14:00", 0, -60)
+            d.drop(again)
+            d.click("All")
+            d.save()
+            assert d.shows("Change all dates of “Lunch”?") && d.shows("One date was changed alone and will lose that. Undo is not possible.") && !d.shows("Only this one")
+            d.type_key(ui.engine.HOST_KEY_ENTER)
+            d.save()
+            sent("nothing yet", [])
+            d.step("Change all")
+            std.test.assert_eq("all have the new time", d.lunches(), ["0 12:00–13:00 Lunch", "1 12:00–13:00 Lunch", "2 12:00–13:00 Lunch", "3 12:00–13:00 Lunch", "4 12:00–13:00 Lunch"])
+            assert d.shows("Changed all dates of “Lunch”.") && !d.shows("Undo")
+            let moved = d.carry("Lunch, 12:00–13:00", 0, 180)
+            d.drop(moved)
+            d.step("Only this one")
+            let _ = Fake.sent()
+            let third = d.carry("Lunch, 15:00–16:00", 0, 60)
+            d.drop(third)
+            d.step("All")
+            assert d.shows("“Lunch” is not changed. This date got its own time or length before. Change another date to change all.")
+            sent("nothing for a date with an own time", [])
+        } }
+    }
+}
+
+test "a lost answer never moves all dates twice" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for (name, next) in [("lost", Trouble.LostAnswer), ("late", .LateArrival), ("server", .Status { code: 503 })] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                Fake.add(ME, lunch_series("RRULE:FREQ=DAILY;COUNT=3"))
+                let d = start()
+                defer d.r.close()
+                let at = d.carry("Lunch, 13:00–14:00", 0, 60)
+                d.drop(at)
+                d.click("All")
+                let fine = Trouble.Status { code: 0 }
+                Fake.trouble([fine, fine, fine, fine, next, .NoConnection])
+                d.save()
+                Fake.trouble([])
+                assert d.shows("It is not clear if “Lunch” is changed. No connection to Google.") || d.shows("It is not clear if “Lunch” is changed. Google had a problem (503).")
+                if name == "late" { Fake.arrive() }
+                d.step("Try again")
+                std.test.assert_eq("${name}: moved once", d.lunches(), ["0 14:00–15:00 Lunch", "1 14:00–15:00 Lunch", "2 14:00–15:00 Lunch"])
+                assert !d.shows("Undo")
+            } }
+        }
+    }
+}
+
+test "what the app cannot move safely stays as it is, and says so" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, lunch_series("RRULE:FREQ=MONTHLY;BYDAY=1MO"))
+            Fake.change("lunch", r#"{"recurrence":["RRULE:FREQ=MONTHLY;COUNT=1;BYDAY=1MO"]}"#)
+            let d = start()
+            defer d.r.close()
+            let at = d.carry("Lunch, 13:00–14:00", 1, 0)
+            d.drop(at)
+            d.step("All")
+            assert d.shows("“Lunch” is not changed. Only Google Calendar can change all dates of this one that way.")
+            sent("nothing", [])
+            let later = d.carry("Lunch, 13:00–14:00", 0, 60)
+            d.drop(later)
+            d.step("All")
+            std.test.assert_eq("another time on the same day works", d.lunches(), ["0 14:00–15:00 Lunch"])
+        } }
+    }
+}
+
+test "while a question is open nothing else starts, and a change in Google ends the question" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, lunch_series("RRULE:FREQ=WEEKLY;BYDAY=MO"))
+            Fake.add(ME, GYM)
+            let d = start()
+            defer d.r.close()
+            d.delete("Lunch, 13:00–14:00")
+            d.pull(3, 965, 965)
+            let at = d.carry("Gym, 18:00–19:00", 1, 0)
+            d.drop(at)
+            d.undo_key()
+            d.save()
+            sent("nothing", [])
+            assert d.shows("Delete “Lunch”?") && d.shows("Gym, 18:00–19:00") && !d.shows("Create") && d.s.edit.nudged()
+            d.click("Next week")
+            assert d.shows("Delete “Lunch”?")
+            d.click("Today")
+            d.load()
+            assert d.shows("Delete “Lunch”?")
+            Fake.change("lunch", r#"{"summary":"Brunch"}"#)
+            d.load()
+            assert d.shows("“Lunch” changed in Google, so nothing was changed here.") && !d.shows("Only this one")
+        } }
+    }
+}
+
+test "Save in the form asks too, and Cancel brings the form back with its text" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, lunch_series("RRULE:FREQ=DAILY;COUNT=3"))
+            let d = start()
+            defer d.r.close()
+            d.click("Lunch, 13:00–14:00")
+            d.click("Edit")
+            d.replace("Title", "Brunch")
+            d.type_key(ui.engine.HOST_KEY_ENTER)
+            assert d.shows("Save your changes to “Lunch”?") && d.shows("Brunch, 13:00–14:00, not saved")
+            d.click("Cancel")
+            assert d.s.edit.draft is .Some(form) && form.title == "Brunch"
+            d.type_key(ui.engine.HOST_KEY_ENTER)
+            d.step("All")
+            std.test.assert_eq("all have the new title", d.lunches(), ["0 13:00–14:00 Brunch", "1 13:00–14:00 Brunch", "2 13:00–14:00 Brunch"])
+            d.step("Undo")
+            std.test.assert_eq("and the old one again", d.lunches(), ["0 13:00–14:00 Lunch", "1 13:00–14:00 Lunch", "2 13:00–14:00 Lunch"])
+        } }
+    }
+}
+
+test "a repeated invitation can be answered once or for all dates" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, lunch_series("RRULE:FREQ=DAILY;COUNT=3", r#","attendees":[{"email":"me@example.com","self":true,"responseStatus":"needsAction"},{"email":"nora@example.com","responseStatus":"accepted"}]"#).replace(r#""organizer":{"self":true}"#, r#""organizer":{"email":"nora@example.com"}"#))
+            let d = start()
+            defer d.r.close()
+            d.click("Lunch, 13:00–14:00, not answered")
+            d.click("Answer Yes")
+            assert d.shows("Say yes to “Lunch”?") && d.shows("Only this one, or all? Answer at the bottom.")
+            d.step("All")
+            assert d.shows("You answered Yes to all dates of “Lunch”.") && visible(d.s).all({ e => e.mine == .Some(.Yes) })
+            d.click("Answer Maybe")
+            d.step("Only this one")
+            assert d.shows("You answered Maybe to “Lunch”, only on Mon, Jan 4.") && visible(d.s).filter({ e => e.mine == .Some(.Yes) }).len() == 2
+            d.step("Undo")
+            assert visible(d.s).all({ e => e.mine == .Some(.Yes) })
+            for line in Fake.sent() { std.test.assert_eq(line, line.contains("sendUpdates=externalOnly") && !line.contains("nora"), true) }
+        } }
+    }
+}
+
+test "a repeated event that ends on a plain day keeps its last date when all move to an earlier hour" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, lunch_series("RRULE:FREQ=DAILY;UNTIL=20270106"))
+            let d = start()
+            defer d.r.close()
+            let at = d.carry("Lunch, 13:00–14:00", 0, -60)
+            d.drop(at)
+            d.step("All")
+            std.test.assert_eq("three dates", d.lunches(), ["0 12:00–13:00 Lunch", "1 12:00–13:00 Lunch", "2 12:00–13:00 Lunch"])
+        } }
+    }
+}
+
+test "the question about a repeated event writes times as the owner chose" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, lunch_series("RRULE:FREQ=WEEKLY;BYDAY=MO,WE,FR"))
+            let d = start()
+            defer d.r.close()
+            d.s.choices.hours = .Twelve
+            d.settle()
+            let at = d.carry("Lunch, 1:00–2:00 PM", 0, 180)
+            d.drop(at)
+            assert d.shows("Move “Lunch” to Mon, 4:00 PM?") && d.shows("Lunch, 4:00–5:00 PM, not saved")
+            d.step("Only this one")
+            std.test.assert_eq("Google gets the same time", d.lunches()[0], "0 16:00–17:00 Lunch")
+        } }
+    }
+}

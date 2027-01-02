@@ -39,15 +39,7 @@ priv fn colored_button(key: str, text: str, label: str, ink: Paint, back: Paint,
 
 priv fn big_button(key: str, text: str, label: str, mut v: ui.View<Msg>) { colored_button(key, text, label, ON_ACTION, ACTION, ACTION, .SignIn, mut v) }
 
-priv fn copy_sign_in(s: State, key: str, mut v: ui.View<Msg>) {
-    let tap = v.style(ui.Style { corners: .Circle, hover_bg: .Some(rgb(SELECTED)), pressed_bg: .Some(rgb(SELECTED)) })
-    let copied = s.sign_in is .Waiting && s.way is .Copied
-    v.row(key, ui.Box { w: fixed(26.0), h: fixed(26.0), align: .Center, justify: .Center, style: tap }) { mut v =>
-        v.on_click(.CopySignIn)
-        v.describe_label(if copied { "Copied" } else { "Copy sign-in link" })
-        symbol(mut v, "i", if copied { "checkmark" } else { "square.on.square" }, 16.0, 14.5, LINK)
-    }
-}
+priv fn copy_sign_in(s: State, key: str, mut v: ui.View<Msg>) { copy_button(key, s.sign_in is .Waiting && s.way is .Copied, "Copy sign-in link", .CopySignIn, mut v) }
 
 priv fn google_sign(light: bool, mut v: ui.View<Msg>) {
     let middle = ui.canvas.Pt { x: 8.0, y: 8.0 }
@@ -160,6 +152,10 @@ pub fn menu_of(s: State, name: str) -> Menu {
             items.push(Item { text: "Last used", on: chosen is .None, msg: .Choose(Choices { email: "", calendar: "", ..c.clone() }) })
             for i in 0..all.len() { items.push(Item { text: all[i].1.name.clone(), hint: if s.accounts.len() > 1 && all[i].1.name != all[i].0 { all[i].0.clone() } else { "" }, on: chosen == .Some(i), msg: .Choose(Choices { email: all[i].0.clone(), calendar: all[i].1.id.clone(), ..c.clone() }) }) }
             Menu { name: "Calendar for new events", wide: 320.0, items }
+        }
+        "maps" => {
+            for (text, maps) in [("Google Maps", Maps.Google), ("Apple Maps", Maps.Apple)] { items.push(Item { text: text.clone(), on: c.maps == maps, msg: .Choose(Choices { maps, ..c.clone() }) }) }
+            Menu { name: "Open locations in", top: 2.0 * ROW + 17.0, wide: 160.0, items }
         }
         "length" => {
             for minutes in LENGTHS { items.push(Item { text: length(minutes), on: c.length == minutes, msg: .Choose(Choices { length: minutes, ..c.clone() }) }) }
@@ -359,7 +355,7 @@ pub fn settings(s: State, mut v: ui.View<Msg>) {
                     v.spacer("g", fixed(1.0), fixed(if low { 10.0 } else { 11.0 }))
                     match page {
                         .View => view_page(s, mut v)
-                        .Events => { menu_row(s, "calendar", mut v); rule("l1", mut v); menu_row(s, "length", mut v) }
+                        .Events => { menu_row(s, "calendar", mut v); rule("l1", mut v); menu_row(s, "length", mut v); v.spacer("g1", fixed(1.0), fixed(16.0)); menu_row(s, "maps", mut v) }
                         .Reminders => reminders_page(s, mut v)
                         .Shortcuts => shortcuts_page(mut v)
                         .General => general_page(s, mut v)

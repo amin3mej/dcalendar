@@ -1,0 +1,37 @@
+namespace dcalendar
+
+priv const NOTES_MOST: u64 = 6
+
+pub struct Written { change: ui.EditorChange }
+
+impl Eq for Written { fn eq(a: Written, b: Written) -> bool { a.change.change.text == b.change.change.text && a.change.change.basis == b.change.change.basis && a.change.document == b.change.document } }
+
+pub struct Sheet { of: str, doc: ui.SharedDocument, pane: ui.authority.Owner }
+
+pub fn open_page(mut s: State) {
+    let (of, notes): (str, str) = if s.edit.draft is .Some(d) { (d.id.clone(), d.notes.clone()) } else { s.edit.page = .None; return }
+    if s.edit.page is .Some(p) && p.of == of && p.doc.text() == notes { return }
+    s.edit.pages += 1
+    let id = ui.key("notes").index(s.edit.pages)
+    let .Some(doc) = ui.SharedDocument.new(id, notes, ui.doc.HistoryLimit {}, 1) else { return }
+    let .Some(pane) = doc.mount(id.child("pane"), s.edit.window) else { return }
+    s.edit.page = .Some(Sheet { of, doc, pane })
+}
+
+pub fn write_notes(mut s: State, w: Written) {
+    let held = s.edit.page.take()
+    let .Some(p) = move held else { return }
+    let _ = p.doc.apply_change(w.change)
+    let text = p.doc.text().to_owned()
+    s.edit.page = .Some(move p)
+    if s.edit.draft.clone() is .Some(d) { s.edit.draft = .Some(Draft { notes: text, ..d }) }
+}
+
+pub fn notes_field(s: State, mut v: ui.View<Msg>) {
+    let .Some(p) = s.edit.page else { return }
+    let size = ui.Font { line_height: 19.0, ..ui.Font.sized(13.5, ui.FACE_REGULAR) }
+    let style = v.style(ui.Style { radius: 7.0, bg: .Some(rgb(CONTROL)), color: .Some(rgb(TEXT)), pad: ui.Insets.xy(8.0, 4.0) })
+    v.stack("box", ui.Box { h: .Hug, max_h: 19.0 * NOTES_MOST.to_f32() + 8.0 }) { mut v =>
+        v.editor("field", "Notes", p.doc, p.pane, ui.EditorSpec { font: .Some(size), style }, { move change => Msg.Edit(.Notes(Written { change })) })
+    }
+}

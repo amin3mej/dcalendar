@@ -27,6 +27,7 @@ pub fn panel(s: State, mut v: ui.View<Msg>) {
 }
 
 pub fn notice_bar(s: State, mut v: ui.View<Msg>) {
+    if s.edit.question is .Some(c) { question_bar(s, c, mut v); return }
     let .Some((text, button, msg)) = notice(s) else { return }
     let words = v.style(font(13.5, ui.FACE_MEDIUM, TEXT))
     let bar = v.style(ui.Style { overlay: s.settings || s.whats_new is .Some(_), ..pill(v, 6.0) })
@@ -48,6 +49,12 @@ pub fn notice_bar(s: State, mut v: ui.View<Msg>) {
                     v.text("t", button, words)
                 }
                 if button == "Undo" && s.shows_keys() { key_label("⌘Z", mut v) }
+            }
+            if button == "Open" && msg == .Edit(.Open) {
+                v.row("discard", ui.Box { w: .Hug, h: fixed(28.0), align: .Center, pad: ui.Insets.xy(14.0, 0.0), style: tap }) { mut v =>
+                    v.on_click(.Edit(.Discard))
+                    v.text("t", "Discard", words)
+                }
             }
             if s.edit.asks() && edit_line(s) == notice(s) {
                 v.row("aside", ui.Box { w: .Hug, h: fixed(28.0), align: .Center, pad: ui.Insets.xy(14.0, 0.0), style: tap }) { mut v =>

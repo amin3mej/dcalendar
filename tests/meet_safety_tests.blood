@@ -1,0 +1,183 @@
+namespace dcalendar
+
+priv fn Desk.told(d: Desk) -> str { (edit_line(d.s) ?? ("nothing", "", Msg.Tick)).0 }
+
+priv fn Desk.add_call(mut d: Desk, event: str) needs { ui.WindowHost, std.test.Asserts } {
+    d.click(event)
+    d.click("Edit")
+    if d.shows("More options") { d.click("More options") }
+    d.click("Add Google Meet")
+    d.type_key(ui.engine.HOST_KEY_ENTER)
+}
+
+priv const ZOOM: str = r#"{"hangoutLink":"https://zoom.example.com/1","conferenceData":{"conferenceId":"zoom1","conferenceSolution":{"key":{"type":"addOn"}},"entryPoints":[{"entryPointType":"video","uri":"https://zoom.example.com/1"}]}}"#
+
+test "after making a call the app goes on only when nothing but Google's own version differs" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for (name, theirs) in [
+            ("it repeats now", r#"{"recurrence":["RRULE:FREQ=DAILY;COUNT=3"]}"#), ("it has a room", r#"{"attendees":[{"email":"room@example.com","resource":true}]}"#)
+            ("it has an attachment", r#"{"attachments":[{"title":"plan"}]}"#), ("another color", r#"{"colorId":"11"}"#), ("another reminder", r#"{"reminders":{"useDefault":false}}"#)
+            ("something unknown", r#"{"somethingNew":1}"#), ("formatted notes", r#"{"description":"<b>Plan</b>"}"#), ("only a new version", "{}")
+        ] {
+            for delete in [true, false] {
+                provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                    Fake.calendars(MEETS)
+                    Fake.touch_after_calls()
+                    let d = start()
+                    defer d.r.close()
+                    d.coffee_with_call()
+                    d.save()
+                    Fake.change("5eed1", theirs)
+                    let _ = Fake.sent()
+                    if delete { d.delete("Coffee with Sam, 16:00–16:30") } else { let at = d.carry("Coffee with Sam, 16:00–16:30", 0, 60); d.drop(at) }
+                    d.save()
+                    let ours = d.says("changed in Google")
+                    std.test.assert_eq("${name}, ${if delete { "delete" } else { "move" }}: ${d.told()}", ours, theirs != "{}")
+                    std.test.assert_eq("${name}: still there", cancelled("5eed1"), delete && theirs == "{}")
+                } }
+            }
+        }
+    }
+}
+
+test "a new call for all never replaces a call that you did not see, and asks before a date loses its own" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.calendars(MEETS)
+            Fake.add(ME, lunch_series("RRULE:FREQ=DAILY;COUNT=3"))
+            let d = start()
+            defer d.r.close()
+            Fake.change("lunch", ZOOM)
+            d.add_call("Lunch, 13:00–14:00")
+            d.step("All")
+            std.test.assert_eq("the other call stays: ${d.told()}", Fake.shows("lunch").contains("zoom1") && d.says("changed in Google"), true)
+        } }
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.calendars(MEETS)
+            Fake.add(ME, lunch_series("RRULE:FREQ=DAILY;COUNT=3"))
+            let d = start()
+            defer d.r.close()
+            d.add_call("Lunch, 13:00–14:00")
+            d.step("Only this one")
+            let all = d.all("Lunch, 13:00–14:00")
+            d.drag(all[1].x + 9.0, all[1].y + 9.0, all[1].y + 9.0)
+            d.click("Edit")
+            d.click("More options")
+            d.click("Add Google Meet")
+            d.type_key(ui.engine.HOST_KEY_ENTER)
+            let _ = Fake.sent()
+            d.step("All")
+            sent("nothing before the second question", [])
+            assert d.says("One date was changed alone and will lose that.")
+        } }
+    }
+}
+
+test "Undo of all dates with a new time and a call never brings back a date that somebody deleted" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.calendars(MEETS)
+            Fake.touch_after_calls()
+            Fake.add(ME, lunch_series("RRULE:FREQ=DAILY;COUNT=3"))
+            let d = start()
+            defer d.r.close()
+            d.click("Lunch, 13:00–14:00")
+            d.click("Edit")
+            d.click("More options")
+            d.click("Add Google Meet")
+            d.replace("Start", "14:00")
+            d.type_key(ui.engine.HOST_KEY_ENTER)
+            d.step("All")
+            std.test.assert_eq("all moved", d.lunches()[0], "0 14:00–15:00 Lunch")
+            Fake.add(ME, r#"{"id":"lunch_20270105T140000Z","recurringEventId":"lunch","status":"cancelled","originalStartTime":{"dateTime":"2027-01-05T14:00:00+01:00","timeZone":"Europe/Amsterdam"}}"#)
+            d.step("Undo")
+            std.test.assert_eq("the deleted date stays deleted: ${d.told()}", d.lunches().len(), 2)
+        } }
+    }
+}
+
+test "the link is known right after saving, so a quick Undo of removing it brings back the same one" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.calendars(MEETS)
+            Fake.touch_after_calls()
+            let d = start()
+            defer d.r.close()
+            d.coffee_with_call()
+            d.save()
+            d.click("Coffee with Sam, 16:00–16:30")
+            assert d.shows("Join Coffee with Sam")
+            d.click("Edit")
+            d.click("Remove Google Meet")
+            d.type_key(ui.engine.HOST_KEY_ENTER)
+            d.save()
+            let _ = Fake.sent()
+            d.undo_key()
+            d.save()
+            let back = Fake.sent()
+            std.test.assert_eq(std.text.join(back, "\n"), back.len() > 0 && back[back.len() - 1].contains(r#""conferenceId":"5eed2""#), true)
+        } }
+    }
+}
+
+test "the form promises no link for a calendar without Google Meet" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.calendars(MEETS)
+            let d = start()
+            defer d.r.close()
+            d.pull(3, 965, 965)
+            d.write_text("Coffee with Sam")
+            d.click("More options")
+            d.click("Add Google Meet")
+            d.pick("Family")
+            assert d.shows("No Google Meet in “Family”") && !d.says("The link comes")
+        } }
+    }
+}
+
+test "an older text never goes over a newer change, also when the app made a call in between" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.calendars(MEETS)
+            Fake.touch_after_calls()
+            Fake.add(ME, GYM)
+            let d = start()
+            defer d.r.close()
+            d.click("Gym, 18:00–19:00")
+            d.click("Edit")
+            d.replace("Title", "Mine")
+            d.click("Next week")
+            d.click("Today")
+            Fake.change("gym", r#"{"summary":"Theirs"}"#)
+            d.load()
+            d.add_call("Theirs, 18:00–19:00")
+            d.save()
+            d.s.edit.now_s += 20
+            d.settle()
+            d.click("Open")
+            d.click("Save")
+            d.save()
+            std.test.assert_eq("the newer title stays: ${d.told()}", Fake.shows("gym").contains("Theirs"), true)
+        } }
+    }
+}
+
+test "while Google still makes the link, only that link is Google's own change" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for (name, now, goes) in [("the link arrives", r#"{"hangoutLink":"https://meet.google.com/5eed2","conferenceData":{"conferenceId":"5eed2","createRequest":{"requestId":"5eed2","status":{"statusCode":"success"}}}}"#, true), ("somebody puts another call there", ZOOM.replace("\"conferenceData\":{", "\"conferenceData\":{\"createRequest\":null,"), false)] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                Fake.calendars(MEETS)
+                Fake.slow_links()
+                let d = start()
+                defer d.r.close()
+                d.coffee_with_call()
+                d.save()
+                Fake.change("5eed1", now)
+                d.delete("Coffee with Sam, 16:00–16:30")
+                d.save()
+                std.test.assert_eq("${name}: ${d.told()}", cancelled("5eed1"), goes)
+            } }
+        }
+    }
+}

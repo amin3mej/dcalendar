@@ -1,0 +1,87 @@
+namespace dcalendar
+
+test "web addresses in notes and the place open in the browser, and a tricky address stays plain text" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, GYM.replace("\"summary\":\"Gym\"", "\"summary\":\"Gym\",\"location\":\"Hall 1 & Café\",\"description\":\"Plan (https://example.com/plan), bring shoes.<br><a href=\\\"https://example.com/b?x=(1)\\\">Map</a><br>https://google.com@evil.example/login<br>javascript:alert(1)<br>ftp://example.com/a\""))
+            let d = start()
+            defer d.r.close()
+            d.click("Gym, 18:00–19:00")
+            assert d.shows("Open https://example.com/plan") && d.shows("Open https://example.com/b?x=(1)")
+            assert !d.says("Open https://google.com") && !d.says("Open javascript") && !d.says("Open ftp") && d.says("https://google.com@evil.example/login")
+            for (name, link) in [("Open https://example.com/plan", "https://example.com/plan"), ("Hall 1 & Café, open the map", "https://www.google.com/maps/search/?api=1&query=Hall%201%20%26%20Caf%C3%A9")] {
+                d.s.asks = []
+                d.click(name)
+                join_once(mut d.s, 5_000_000_000)
+                std.test.assert_eq(name, d.s.asks.any({ a => a == Ask.Open { link: link.clone() } }), true)
+                assert d.shows("Close")
+            }
+            d.s.asks = []
+            let _ = d.r.send(mut d.s, ui.app.MAIN, .Web { link: "https://google.com@evil.example/login" }, on)
+            join_once(mut d.s, 50_000_000_000)
+            assert d.s.asks.len() == 0
+        } }
+    }
+}
+
+test "an address that only looks like another site is never a link, and a normal one in brackets or quotes is" {
+    for bad in ["https://gооgle.com/login", "https://google.com∕login.evil.example/", "https://goo\u{200b}gle.com/", "https://%67oogle.com/", "https://google.com@evil.example/", "https://google.com\u{3002}evil.example/", "https://münchen.example/", "https:/example.com", "https://", "file:///etc/hosts", "https://example.com\\@evil.example"] {
+        std.test.assert_eq("no link: ${bad}", opens(bad), false)
+    }
+    for good in ["https://example.com", "http://example.com/a?b=c#d", "HTTPS://Example.com/Plan", "https://example.com:8080/x", "https://docs.example.com/%C3%BC"] { std.test.assert_eq("a link: ${good}", opens(good), true) }
+    for text in ["<https://example.com/a>", "\"https://example.com/a\"", "see\thttps://example.com/a", "(https://example.com/a)."] {
+        std.test.assert_eq("finds it in ${text}", pieces(text).any({ x => x.1 && x.0 == "https://example.com/a" }), true)
+    }
+}
+
+test "only the words of a place open the map, not the empty space beside them, and a double click opens it once" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let long = "https://example.com/${"a-long-part-of-the-address/".repeat(6)}"
+            Fake.add(ME, GYM.replace("\"summary\":\"Gym\"", "\"summary\":\"Gym\",\"location\":\"Hall 1\",\"description\":\"${long}\""))
+            let d = start()
+            defer d.r.close()
+            d.click("Gym, 18:00–19:00")
+            let spot = d.all("Hall 1, open the map")[0].clone()
+            assert spot.w < 60.0 && spot.w > 20.0
+            d.s.asks = []
+            d.drag(spot.x + 200.0, spot.y + spot.h / 2.0, spot.y + spot.h / 2.0)
+            join_once(mut d.s, 5_000_000_000)
+            assert d.s.asks.len() == 0 && d.shows("Close")
+            for at in [10_000_000_000u64, 10_300_000_000] { d.click("Hall 1, open the map"); join_once(mut d.s, at) }
+            assert d.s.asks.len() == 1
+            d.click("Hall 1, open the map")
+            join_once(mut d.s, 20_000_000_000)
+            assert d.s.asks.len() == 2
+            let wrapped = d.all("Open ${long}")[0].clone()
+            assert wrapped.h > 40.0 && wrapped.w < 303.0
+        } }
+    }
+}
+
+test "a place opens in the maps that the owner chose, and a place that is a web address opens itself" {
+    provide { std.sys.Host } {
+        let a = App.new("2027-01-06T09:20:00Z")?
+        a.signed_in_as(["ana"])
+        a.account("ana", WORK)
+        a.events("ana /work/", [item("Lunch", "2027-01-06T12:00:00+01:00", "2027-01-06T13:00:00+01:00", ",\"id\":\"lunch\",\"location\":\"Hall 1 & Café\""), item("Talk", "2027-01-07T12:00:00+01:00", "2027-01-07T13:00:00+01:00", ",\"id\":\"talk\",\"location\":\"http://example.com/hall\"")])
+        a.start()
+        a.sees("Lunch, 12:00–13:00")
+        a.tell("Settings")
+        a.tell("Events")
+        a.tell("Open locations in: Google Maps")
+        a.tell("Open locations in: Apple Maps")
+        a.gives("settings.json", "\"maps\":\"Apple\"")
+        a.restart()
+        a.sees("Lunch, 12:00–13:00")
+        a.tell("Lunch, 12:00–13:00")
+        a.tell("Hall 1 & Café, open the map")
+        a.gives("visited", "https://maps.apple.com/?q=Hall%201%20%26%20Caf%C3%A9")
+        a.tell("escape")
+        a.tell("Talk, 12:00–13:00")
+        a.sees("Open http://example.com/hall")
+        a.tell("Open http://example.com/hall")
+        a.gives("visited", "http://example.com/hall")
+        a.done()
+    }
+}

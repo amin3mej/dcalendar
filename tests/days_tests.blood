@@ -57,8 +57,11 @@ test "the small month and search open a hidden weekend when they go to one of it
         a.loses("Saturday")
         a.tell("Mini month and calendars")
         a.tell("January 7, 2027")
-        a.settle()
+        a.tell("Month")
+        a.sees("Open the week of January 7")
         a.must(!a.shows("Saturday"), "a working day changes nothing")
+        a.tell("Week")
+        a.sees("Standup, 11:00–12:00")
         a.tell("January 9, 2027")
         a.sees("Market, 10:00–11:00")
         a.tell("Next week")
@@ -208,5 +211,28 @@ test "the line about a hidden weekend never covers the name or the number of Fri
                 d.r.close()
             }
         }
+    }
+}
+
+test "an event copied from a hidden weekend shows its day when it is pasted into another week" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, GYM.replace("2027-01-05", "2027-01-09"))
+            let d = start()
+            defer d.r.close()
+            d.s.choices.weekends = false
+            d.settle()
+            d.click("Show the weekend, 1 on Sat")
+            d.click("Gym, 18:00–19:00")
+            d.command_key(99)
+            d.type_key(ui.engine.HOST_KEY_ESCAPE)
+            d.click("Next week")
+            d.load()
+            assert !d.shows("Saturday")
+            d.command_key(118)
+            assert d.shows("Saturday") && d.shows("Gym, 18:00–19:00")
+            d.save()
+            assert Fake.shows("5eed1").contains("2027-01-16T17:00:00Z")
+        } }
     }
 }

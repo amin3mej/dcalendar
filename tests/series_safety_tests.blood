@@ -1,0 +1,321 @@
+namespace dcalendar
+
+priv const DAILY: str = "RRULE:FREQ=DAILY;COUNT=3"
+priv const WITH_NORA: str = r#","attendees":[{"email":"me@example.com","self":true,"responseStatus":"accepted"},{"email":"nora@example.com","responseStatus":"accepted"}]"#
+
+priv fn own_date(day: str, more: str, until: str = "14:00", title: str = "Lunch") -> str {
+    "{\"id\":\"lunch_202701${day}T130000Z\",\"recurringEventId\":\"lunch\",\"status\":\"confirmed\",\"summary\":\"${title}\",\"eventType\":\"default\",\"organizer\":{\"self\":true},\"creator\":{\"email\":\"me@example.com\"},\"originalStartTime\":{\"dateTime\":\"2027-01-${day}T13:00:00+01:00\",\"timeZone\":\"Europe/Amsterdam\"},\"start\":{\"dateTime\":\"2027-01-${day}T13:00:00+01:00\",\"timeZone\":\"Europe/Amsterdam\"},\"end\":{\"dateTime\":\"2027-01-${day}T${until}:00+01:00\",\"timeZone\":\"Europe/Amsterdam\"}${more}}"
+}
+
+priv fn invited_series() -> str { lunch_series(DAILY, r#","attendees":[{"email":"me@example.com","self":true,"responseStatus":"needsAction"},{"email":"nora@example.com","responseStatus":"accepted"}]"#).replace(r#""organizer":{"self":true}"#, r#""organizer":{"email":"nora@example.com"}"#) }
+
+pub fn Desk.carry_nth(mut d: Desk, event: str, n: u64, days: i64, minutes: i64) needs { ui.WindowHost, std.test.Asserts } {
+    let all = d.all(event)
+    std.test.assert_eq("there are enough: ${event}", all.len() > n, true)
+    let (x, y) = (all[n].x + all[n].w / 2.0, all[n].y + all[n].h / 2.0)
+    let to = (x + days.to_f32() * (1384.0 - GUTTER) / 7.0, y + y_of(minutes))
+    d.post(ui.engine.EV_MOVE, 0, (x * 16.0).to_i64(), (y * 16.0).to_i64())
+    d.post(ui.engine.EV_DOWN, 0, (x * 16.0).to_i64(), (y * 16.0).to_i64())
+    d.settle()
+    d.post(ui.engine.EV_MOVE, 0, ((x + to.0) * 8.0).to_i64(), ((y + to.1) * 8.0).to_i64())
+    d.post(ui.engine.EV_MOVE, 0, (to.0 * 16.0).to_i64(), (to.1 * 16.0).to_i64())
+    d.settle()
+    d.drop(to)
+}
+
+priv fn Desk.refuses(mut d: Desk, name: str, why: str) needs { ui.WindowHost, http.Client, std.sys.Clock, std.sys.Fs, std.test.Asserts, Fake } {
+    let _ = Fake.sent()
+    d.step("All")
+    sent(name, [])
+    std.test.assert_eq("${name}: ${(edit_line(d.s) ?? ("nothing", "", Msg.Tick)).0}", d.says(why), true)
+}
+
+test "a repeated event with guests at any date is never changed for all without Send" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for (name, rows) in [
+            ("the series has guests", [lunch_series(DAILY, WITH_NORA), own_date("04", "")])
+            ("another date has guests", [lunch_series(DAILY), own_date("06", WITH_NORA)])
+            ("another date has something unknown", [lunch_series(DAILY), own_date("06", ",\"somethingNew\":1")])
+        ] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                for r in rows { Fake.add(ME, r) }
+                let d = start()
+                defer d.r.close()
+                d.delete("Lunch, 13:00–14:00")
+                d.refuses("delete, ${name}", "Google Calendar")
+                d.carry_nth("Lunch, 13:00–14:00", 0, 0, 60)
+                d.refuses("move, ${name}", "Google Calendar")
+            } }
+        }
+    }
+}
+
+test "the line asks before a date loses its own color, reminder or answer" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for more in [",\"colorId\":\"11\"", ",\"reminders\":{\"useDefault\":false}", ",\"transparency\":\"transparent\""] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                Fake.add(ME, lunch_series(DAILY))
+                Fake.add(ME, own_date("06", more))
+                let d = start()
+                defer d.r.close()
+                d.carry_nth("Lunch, 13:00–14:00", 0, 0, 60)
+                d.step("All")
+                sent(more, [])
+                assert d.says("One date was changed alone and will lose that. Undo is not possible.")
+            } }
+        }
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, invited_series())
+            let d = start()
+            defer d.r.close()
+            d.click("Lunch, 13:00–14:00, not answered")
+            d.click("Answer Maybe")
+            d.step("Only this one")
+            d.type_key(ui.engine.HOST_KEY_ESCAPE)
+            let all = d.all("Lunch, 13:00–14:00, not answered")
+            d.drag(all[0].x + 9.0, all[0].y + 9.0, all[0].y + 9.0)
+            let _ = Fake.sent()
+            d.click("Answer Yes")
+            d.step("All")
+            sent("an own answer", [])
+            assert d.says("One date was changed alone and will lose that.")
+            d.step("Change all")
+            assert visible(d.s).all({ e => e.mine == .Some(.Yes) })
+        } }
+    }
+}
+
+test "all dates change only when the app can say what comes out" {
+    provide { std.sys.Host, ui.WindowHost } {
+        let cases: Vec<(str, Vec<str>, str, u64, i64, i64)> = [
+            ("a date with an own length gets another one", [lunch_series(DAILY), own_date("04", "", "15:00")], "End of Lunch", 0, 0, 60)
+            ("every two weeks over the start of the week", [lunch_series("RRULE:FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,FR")], "Lunch, 13:00–14:00", 1, -1, 0)
+            ("monthly to another day", [lunch_series("RRULE:FREQ=MONTHLY;COUNT=3")], "Lunch, 13:00–14:00", 0, 1, 0)
+            ("start and end in two time zones", [lunch_series(DAILY).replace("14:00:00+01:00\",\"timeZone\":\"Europe/Amsterdam", "14:00:00+01:00\",\"timeZone\":\"Europe/London")], "Lunch, 13:00–14:00", 0, 0, 60)
+        ]
+        for (name, rows, edge, nth, days, minutes) in cases {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                for r in rows { Fake.add(ME, r) }
+                let d = start()
+                defer d.r.close()
+                d.scroll_to(600)
+                d.carry_nth(edge, nth, days, minutes)
+                d.refuses(name, "“Lunch” is not changed.")
+            } }
+        }
+    }
+}
+
+test "every two weeks on two days moves inside the week" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, lunch_series("RRULE:FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,FR"))
+            let d = start()
+            defer d.r.close()
+            d.carry_nth("Lunch, 13:00–14:00", 1, 1, 0)
+            d.step("All")
+            std.test.assert_eq("this week", d.lunches(), ["1 13:00–14:00 Lunch", "5 13:00–14:00 Lunch"])
+            d.click("Next week")
+            d.load()
+            std.test.assert_eq("not next week", d.lunches(), [])
+        } }
+    }
+}
+
+test "the end of a series moves over the change of summer time without losing the last date" {
+    for (until, last, by, want) in [("20271030T110000Z", 1100i64, 1440i64, "20271031T120000Z"), ("20271030T220000Z", 1100, 1440, "20271031T220000Z"), ("20270327T225959Z", 2330, 1440, "20270328T215959Z")] {
+        let day = std.time.days_from_civil(std.time.Date { year: 2027, month: if want.starts_with("202710") { 10 } else { 3 }, day: if want.starts_with("202710") { 30 } else { 26 } })
+        let at = day * 1440 + last / 100 * 60 + last % 100
+        let got = later_rules(["RRULE:FREQ=DAILY;UNTIL=${until}"], by, 1, at, "Europe/Amsterdam") ?? []
+        std.test.assert_eq(until, got, ["RRULE:FREQ=DAILY;UNTIL=${want}"])
+    }
+}
+
+test "an event that ends at the change of summer time gets no date too many" {
+    let last = std.time.days_from_civil(std.time.Date { year: 2027, month: 10, day: 30 }) * 1440 + 22 * 60 + 5
+    std.test.assert_eq("every day at five past midnight", later_rules(["RRULE:FREQ=DAILY;UNTIL=20271031T225959Z"], 60, 0, last, "Europe/Amsterdam") ?? [], ["RRULE:FREQ=DAILY;UNTIL=20271031T225959Z"])
+}
+
+test "a new length for all reaches the clicked date too, and a new version at Google does not stop the change" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, lunch_series(DAILY))
+            let d = start()
+            defer d.r.close()
+            d.scroll_to(600)
+            d.carry_nth("End of Lunch", 0, 0, 60)
+            d.step("All")
+            std.test.assert_eq("all longer", d.lunches(), ["0 13:00–15:00 Lunch", "1 13:00–15:00 Lunch", "2 13:00–15:00 Lunch"])
+            d.carry_nth("Lunch, 13:00–15:00", 0, 0, 60)
+            d.click("All")
+            let fine = Trouble.Status { code: 0 }
+            Fake.trouble([fine, fine, fine, fine, .NewVersion])
+            d.save()
+            Fake.trouble([])
+            d.load()
+            std.test.assert_eq("moved once", d.lunches(), ["0 14:00–16:00 Lunch", "1 14:00–16:00 Lunch", "2 14:00–16:00 Lunch"])
+            d.carry_nth("Lunch, 14:00–16:00", 0, 0, 60)
+            d.click("All")
+            Fake.trouble([fine, fine, fine, fine, .NewVersion, fine, fine, fine, fine, fine, fine, .NewVersion, fine, fine, fine, fine, fine, fine, .NewVersion, fine, fine, fine, fine, fine, fine, .NewVersion])
+            d.save()
+            Fake.trouble([])
+            d.load()
+            std.test.assert_eq("not moved for ever: ${(edit_line(d.s) ?? ("nothing", "", Msg.Tick)).0}", d.lunches()[0] == "0 14:00–16:00 Lunch" && d.says("This event is changing at Google."), true)
+        } }
+    }
+}
+
+test "Change all reads the dates again, and asks again when another one changed meanwhile" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, lunch_series(DAILY))
+            Fake.add(ME, own_date("06", "", "14:00", "Own"))
+            let d = start()
+            defer d.r.close()
+            d.carry_nth("Lunch, 13:00–14:00", 0, 0, 60)
+            d.step("All")
+            assert d.says("One date was changed alone")
+            Fake.add(ME, own_date("05", "", "14:00", "Other"))
+            let _ = Fake.sent()
+            d.step("Change all")
+            sent("nothing yet", [])
+            assert d.says("2 dates were changed alone")
+            d.step("Change all")
+            std.test.assert_eq("now all", d.lunches(), ["0 14:00–15:00 Lunch", "1 14:00–15:00 Lunch", "2 14:00–15:00 Lunch"])
+        } }
+    }
+}
+
+test "Change all does not ask again when Google only gave a date or the event a new version" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, lunch_series(DAILY))
+            Fake.add(ME, own_date("06", "", "14:00", "Own"))
+            let d = start()
+            defer d.r.close()
+            d.carry_nth("Lunch, 13:00–14:00", 0, 0, 60)
+            d.step("All")
+            assert d.says("One date was changed alone")
+            Fake.touch("lunch")
+            Fake.touch("lunch_20270106T130000Z")
+            d.step("Change all")
+            std.test.assert_eq("all moved", d.lunches(), ["0 14:00–15:00 Lunch", "1 14:00–15:00 Lunch", "2 14:00–15:00 Lunch"])
+        } }
+    }
+}
+
+test "Undo for all dates works after Google renumbers a deleted series, and says what stays when it cannot" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, lunch_series(DAILY))
+            let d = start()
+            defer d.r.close()
+            d.delete("Lunch, 13:00–14:00")
+            d.step("All")
+            Fake.touch("lunch")
+            d.step("Undo")
+            std.test.assert_eq("the series is back: ${(edit_line(d.s) ?? ("nothing", "", Msg.Tick)).0}", d.lunches().len(), 3)
+            d.carry_nth("Lunch, 13:00–14:00", 0, 0, 60)
+            d.step("All")
+            Fake.touch("lunch")
+            d.step("Undo")
+            std.test.assert_eq("all keep the new time", d.lunches(), ["0 14:00–15:00 Lunch", "1 14:00–15:00 Lunch", "2 14:00–15:00 Lunch"])
+            assert d.shows("“Lunch” has a new version in Google, so Undo was not possible. All dates keep your change.")
+            d.delete("Lunch, 14:00–15:00")
+            d.step("All")
+            Fake.change("lunch", r#"{"status":"confirmed","summary":"Brunch"}"#)
+            d.step("Undo")
+            std.test.assert_eq("somebody else brought it back", d.lunches().len(), 3)
+            d.delete("Brunch, 14:00–15:00")
+            d.step("All")
+            Fake.touch("lunch")
+            d.click("Undo")
+            let fine = Trouble.Status { code: 0 }
+            Fake.trouble([fine, fine, fine, .LostAnswer, .NoConnection])
+            d.save()
+            Fake.trouble([])
+            d.load()
+            if d.shows("Try again") { d.step("Try again") }
+            std.test.assert_eq("a lost answer after a new version does not get stuck: ${(edit_line(d.s) ?? ("nothing", "", Msg.Tick)).0}", d.lunches().len() == 3 && !d.says("not clear"), true)
+        } }
+    }
+}
+
+test "a new time zone ends the question, and the text and the note stay" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, lunch_series(DAILY))
+            let d = start()
+            defer d.r.close()
+            d.click("Lunch, 13:00–14:00")
+            d.click("Edit")
+            d.replace("Title", "Brunch")
+            d.type_key(ui.engine.HOST_KEY_ENTER)
+            assert d.shows("Only this one")
+            provide { NewYork } { in_place(mut d.s, "/var/db/timezone/zoneinfo/America/New_York") }
+            d.save()
+            sent("nothing", [])
+            std.test.assert_eq("the text stays", d.s.edit.question is .None && d.s.edit.unsaved.any({ u => u.title == "Brunch" }), true)
+        } }
+        for how in ["Cancel", "zone", "Google"] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                Fake.add(ME, invited_series())
+                let d = start()
+                defer d.r.close()
+                d.click("Lunch, 13:00–14:00, not answered")
+                d.click("Add a note")
+                d.write_text("Ten minutes late")
+                d.click("Answer Yes")
+                if how == "Cancel" { d.click("Cancel") } else if how == "zone" { provide { NewYork } { in_place(mut d.s, "/var/db/timezone/zoneinfo/America/New_York") } } else { Fake.change("lunch", r#"{"summary":"Brunch"}"#); d.load() }
+                std.test.assert_eq("the note stays after ${how}", d.s.edit.question is .None && d.s.edit.notes.len() == 1, true)
+            } }
+        }
+    }
+}
+
+test "a second Return is no answer, and a question never takes the text of another event or closes the app" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, lunch_series(DAILY))
+            Fake.add(ME, own_date("06", "", "14:00", "Own"))
+            let d = start()
+            defer d.r.close()
+            d.click("Lunch, 13:00–14:00")
+            d.click("Edit")
+            d.replace("Title", "Brunch")
+            d.type_key(ui.engine.HOST_KEY_ENTER)
+            d.type_key(ui.engine.HOST_KEY_ENTER)
+            d.save()
+            sent("a second Return", [])
+            d.click("Cancel")
+            d.type_key(ui.engine.HOST_KEY_ESCAPE)
+            d.carry_nth("Lunch, 13:00–14:00", 0, 0, 60)
+            d.click("All")
+            d.pull(3, 965, 965)
+            d.write_text("Coffee")
+            d.s.edit.leaving = true
+            d.save()
+            assert d.shows("Change all") && !d.s.edit.leaving
+            d.type_key(ui.engine.HOST_KEY_ENTER)
+            std.test.assert_eq("the text stays", d.s.edit.draft is .Some(t) && t.title == "Coffee", true)
+        } }
+    }
+}
+
+test "an account that goes away takes its question along, and Undo brings the account back" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, lunch_series(DAILY))
+            let d = start()
+            defer d.r.close()
+            d.delete("Lunch, 13:00–14:00")
+            d.comma()
+            d.click("Account me@example.com")
+            d.click("Remove me@example.com")
+            assert !d.shows("Only this one") && d.shows("Removed me@example.com.")
+            d.click("Close settings")
+            d.click("Undo")
+            std.test.assert_eq("the account is back", d.s.accounts.len(), 1)
+        } }
+    }
+}

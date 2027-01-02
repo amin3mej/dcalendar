@@ -2,7 +2,7 @@ namespace dcalendar
 
 priv fn person(name: str, address: str) -> str { "{\"names\":[{\"displayName\":\"Old name\"},{\"displayName\":\"${name}\",\"metadata\":{\"primary\":true}}],\"emailAddresses\":[{\"value\":\"${address}\"}]}" }
 
-priv fn App.meeting(mut a: App, guests: str) { a.events("ana /work/ timeMin=2027-01-03", [item("Planning", "2027-01-06T11:00:00+01:00", "2027-01-06T12:00:00+01:00", ",\"id\":\"plan\",\"attendees\":[${guests}]")]) }
+priv fn App.meeting(mut a: App, guests: str, place: str = "/work/") { a.events("ana ${place} timeMin=2027-01-03", [item("Planning", "2027-01-06T11:00:00+01:00", "2027-01-06T12:00:00+01:00", ",\"id\":\"plan\",\"attendees\":[${guests}]")]) }
 
 priv fn App.opens_planning(mut a: App) needs { std.sys.Host } {
     a.sees("Planning, 11:00–12:00")
@@ -21,9 +21,9 @@ test "guests get their names from every account in the background, and a name fr
     provide { std.sys.Host } {
         let a = App.new("2027-01-06T09:20:00Z")?
         a.signed_in_as(["ben", "ana"])
-        a.account("ana", WORK)
+        a.account("ana", in_main(WORK))
         a.account("ben", r#"{"items":[{"id":"club","summary":"Club","selected":true}]}"#)
-        a.meeting(r#"{"self":true,"email":"ana@example.com","responseStatus":"accepted"},{"email":"Maya@Example.com"},{"email":"maya@example.com.a-long-false-domain.example.net","displayName":"Maya\u200b\u2066 Patel\n\u2028\u000b\u3164maya@example.com"},{"email":"jo@example.com"},{"email":"tim@example.com"},{"email":"kit@example.com"},{"email":"lee@example.com","displayName":"Your Bank"},{"email":"tess@example.com","displayName":"Tess In Event"},{"email":"nobody@example.com"},{"email":"\u212ait@example.com"},{"email":"maya@example.com.another-long-false-domain.example.net","displayName":"\u2066\u3164"},{"displayName":"Ghost"}"#)
+        a.meeting(r#"{"self":true,"email":"ana@example.com","responseStatus":"accepted"},{"email":"Maya@Example.com"},{"email":"maya@example.com.a-long-false-domain.example.net","displayName":"Maya\u200b\u2066 Patel\n\u2028\u000b\u3164maya@example.com"},{"email":"jo@example.com"},{"email":"tim@example.com"},{"email":"kit@example.com"},{"email":"lee@example.com","displayName":"Your Bank"},{"email":"tess@example.com","displayName":"Tess In Event"},{"email":"nobody@example.com"},{"email":"\u212ait@example.com"},{"email":"maya@example.com.another-long-false-domain.example.net","displayName":"\u2066\u3164"},{"displayName":"Ghost"}"#, "/ana%40example.com/")
         a.on("ana /people/me/connections? sources=READ_SOURCE_TYPE_CONTACT pageToken= ", 200, "{\"connections\":[${person("Maya Patel", "maya@example.com")}],\"nextPageToken\":\"two\"}")
         a.on("ana /people/me/connections? pageToken=two", 200, "{\"connections\":[${person("Lee Wong", "lee@example.com")},{\"names\":[]}]}")
         a.on("ana /people:listDirectoryPeople?", 200, "{\"people\":[${person("Jo Adams", "jo@example.com")},${person("Wrong Kit", "kit@example.com")}]}")

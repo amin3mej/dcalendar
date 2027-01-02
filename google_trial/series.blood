@@ -1,0 +1,193 @@
+namespace dcalendar
+
+priv fn trial_dates(calendar: str, id: str, token: str) -> Vec<EventItem> needs { http.Client } fails { Problem } {
+    let all = read<EventPage>(plain_call(.Get, "/calendars/${part(calendar)}/events/${part(id)}/instances?showDeleted=true", token, "")?.bytes())?.items.filter({ e => e.status != "cancelled" })
+    all.sort_by { (a: EventItem, b: EventItem) -> std.Ordering => a.id.cmp(b.id) }
+    all
+}
+
+priv fn told_dates(all: Vec<EventItem>) -> str { std.text.join(all.map({ e => "${e.start.date}${hour_at(e.start.date_time)} ${e.end.date}${hour_at(e.end.date_time)} ${e.summary}" }), ", ") }
+
+priv fn asked_by_app(a: TestAccount, calendar: str, item: EventItem, act: Act, days: i64, minutes: i64, scope: Scope) -> Option<State> needs { std.sys.Clock } {
+    let e = absolute(item, true)?
+    let mine = Calendar { id: calendar.clone(), name: "Dcalendar test", color: PLAIN, writable: true }
+    let s = State { today: std.time.civil_from_days(e.day), place: "/zoneinfo/Europe/Amsterdam", accounts: [Account { id: 1, login: a.login.clone(), calendars: [mine] }] }
+    let next = Event { day: e.day + days, start: e.start + minutes, end: e.end + minutes, began: "", ended: "", ..e.clone() }
+    let c = Change { act, email: a.login.email.clone(), calendar: calendar.clone(), event: if act is .Update { next } else { e.clone() }, old: if act is .Update { .Some(e.clone()) } else { .None } }
+    save_change(mut s, c)
+    if s.edit.question is .None { return .None }
+    decide(mut s, if scope is .All { .All } else { .One })
+    .Some(s)
+}
+
+priv fn finish_app(client: Client, mut s: State, mut token: Option<Token>) -> bool needs { http.Client, std.sys.Clock } {
+    while next_job(mut s) is .Some(job) { google_answered(mut s, write(client, job, mut token)) }
+    s.edit.now is .None && s.edit.question is .None && s.edit.last is .Some(_)
+}
+
+priv fn app_says(s: State) -> str { (edit_line(s) ?? ("The app says nothing.", "", Msg.Tick)).0 }
+
+pub fn series_steps(client: Client, a: TestAccount, calendar: str, seed: str) -> bool needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Problem } {
+    let day = now_s() / 86400 + 1
+    let token = Option.Some(a.token.clone())
+    let value = a.token.value.clone()
+    let good = true
+    let name = DAY_NAMES[since_monday(day).to_u64()]
+    let kinds: [(str, str, str, i64, i64); 2] = [
+        ("b1", "a weekly event", "${at_body(day, 10, 11)},\"recurrence\":[\"RRULE:FREQ=WEEKLY;UNTIL=${stamp((day + 35) * 1440, true)}T225959Z;BYDAY=${name}\"]", 1, 60)
+        ("b2", "a daily event of a whole day", "\"start\":{\"date\":\"${day_text(day)}\"},\"end\":{\"date\":\"${day_text(day + 1)}\"},\"recurrence\":[\"RRULE:FREQ=DAILY;INTERVAL=2;COUNT=5\"]", 1, 0)
+    ]
+    for (end, kind, body, days, minutes) in kinds {
+        let id = "${seed}${end}"
+        let _ = plain_call(.Post, "/calendars/${part(calendar)}/events?sendUpdates=none", value, "{\"id\":\"${id}\",\"summary\":\"Series\",${body}}")?
+        let first = trial_dates(calendar, id, value)?
+        let s = asked_by_app(a, calendar, first[2], .Delete, 0, 0, .One) ?? return tell("the app: asks before it changes ${kind}", false)
+        let done = finish_app(client, mut s, mut token)
+        let before = trial_dates(calendar, id, value)?
+        good = tell("the app: delete one date of ${kind}", done && before.len() + 1 == first.len()) && good
+        undo_change(mut s)
+        let _ = finish_app(client, mut s, mut token)
+        good = tell("the app: Undo brings that date back", told_dates(trial_dates(calendar, id, value)?) == told_dates(first)) && good
+        let again = asked_by_app(a, calendar, trial_dates(calendar, id, value)?[2], .Delete, 0, 0, .One) ?? return false
+        let _ = finish_app(client, mut again, mut token)
+
+        let all = asked_by_app(a, calendar, trial_dates(calendar, id, value)?[1], .Update, days, minutes, .All) ?? return false
+        let moved = finish_app(client, mut all, mut token)
+        let after = trial_dates(calendar, id, value)?
+        let right = after.len() == before.len()
+        if right { for i in 0..after.len() { right = right && (wall_minutes(after[i].start) ?? 0) == (wall_minutes(before[i].start) ?? 0) + days * 1440 + minutes } }
+        good = tell("the app: move all dates of ${kind}, and the deleted date stays deleted${if moved && right { "" } else { ". ${app_says(all)} Before: ${told_dates(before)}. After: ${told_dates(after)}" }}", moved && right) && good
+        undo_change(mut all)
+        let _ = finish_app(client, mut all, mut token)
+        good = tell("the app: Undo moves all back, and the deleted date stays deleted", told_dates(trial_dates(calendar, id, value)?) == told_dates(before)) && good
+
+        let gone = asked_by_app(a, calendar, trial_dates(calendar, id, value)?[0], .Delete, 0, 0, .All) ?? return false
+        let deleted = finish_app(client, mut gone, mut token)
+        let none = trial_dates(calendar, id, value)?
+        good = tell("the app: delete all dates of ${kind}${if deleted && none.len() == 0 { "" } else { ". ${app_says(gone)} After: ${told_dates(none)}" }}", deleted && none.len() == 0) && good
+        undo_change(mut gone)
+        let _ = finish_app(client, mut gone, mut token)
+        good = tell("the app: Undo brings all back, without the deleted date", told_dates(trial_dates(calendar, id, value)?) == told_dates(before)) && good
+    }
+    let id = "${seed}b1"
+    let one = asked_by_app(a, calendar, trial_dates(calendar, id, value)?[0], .Update, 0, 120, .One) ?? return false
+    let _ = finish_app(client, mut one, mut token)
+    let kept = trial_dates(calendar, id, value)?
+    good = tell("the app: move one date of a repeated event", wall_minutes(kept[0].start) != wall_minutes(kept[0].original_start_time)) && good
+    let all = asked_by_app(a, calendar, kept[1], .Update, 0, 60, .All) ?? return false
+    let _ = finish_app(client, mut all, mut token)
+    let id_2 = "${seed}b2"
+    let back = trial_dates(calendar, id_2, value)?
+    let onto = asked_by_app(a, calendar, back[0], .Update, 2, 0, .All) ?? return false
+    let _ = finish_app(client, mut onto, mut token)
+    good = tell("the app: refuses to move all dates onto one that was deleted alone", app_says(onto).contains("is in the way") && told_dates(trial_dates(calendar, id_2, value)?) == told_dates(back)) && good
+    good = tell("the app: says first that one date loses its own time, and changes nothing until then", all.edit.question is .Some(q) && q.alone == 1 && told_dates(trial_dates(calendar, id, value)?) == told_dates(kept)) && good
+    good
+}
+
+priv fn same_dates(all: Vec<EventItem>, want: Vec<EventItem>) -> bool { all.len() == want.len() && !all.any({ e => !want.any({ w => w.id == e.id && w.reminders.use_default == e.reminders.use_default && pop_ups(w.reminders.overrides) == pop_ups(e.reminders.overrides) && w.transparency.replace("opaque", "") == e.transparency.replace("opaque", "") }) }) }
+
+pub fn series_reminder_steps(client: Client, a: TestAccount, calendar: str, seed: str) -> bool needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Problem } {
+    let day = now_s() / 86400 + 1
+    let token = Option.Some(a.token.clone())
+    let value = a.token.value.clone()
+    let id = "${seed}b6"
+    let _ = plain_call(.Post, "/calendars/${part(calendar)}/events?sendUpdates=none", value, "{\"id\":\"${id}\",\"summary\":\"Reminders\",${at_body(day, 7, 8)},\"recurrence\":[\"RRULE:FREQ=DAILY;COUNT=3\"]}")?
+    let before = trial_dates(calendar, id, value)?
+    let s = asked_by_app(a, calendar, before[1], .Update, 0, 15, .One) ?? return tell("the app: asks before a reminder for all dates", false)
+    let c = s.edit.now.clone() ?? return false
+    let old = (c.old ?? c.event).clone()
+    s.edit.now = .Some(Change { event: Event { default_alerts: false, alerts: [30], transparency: "transparent", ..old.clone() }, scope: .All, body: "", sent: false, ..c })
+    let done = finish_app(client, mut s, mut token)
+    let after = trial_dates(calendar, id, value)?
+    let right = after.len() == 3 && after.all({ e => !e.reminders.use_default && pop_ups(e.reminders.overrides) == [30] && e.transparency == "transparent" }) && told_dates(after) == told_dates(before)
+    let good = tell("the app: an own reminder and free for all dates${if done && right { "" } else { ". ${app_says(s)}" }}", done && right)
+    undo_change(mut s)
+    let _ = finish_app(client, mut s, mut token)
+    good = tell("the app: Undo brings back the reminder and busy of all dates", same_dates(trial_dates(calendar, id, value)?, before)) && good
+    let _ = change_now(a, calendar, before[2].id, "{\"transparency\":\"transparent\",\"reminders\":{\"useDefault\":false,\"overrides\":[{\"method\":\"popup\",\"minutes\":45}]}}")?
+    let _ = change_now(a, calendar, id, "{\"reminders\":{\"useDefault\":false,\"overrides\":[{\"method\":\"popup\",\"minutes\":60}]}}")?
+    let own = trial_dates(calendar, id, value)?
+    good = tell("a new reminder for all replaces the own one of a date, and leaves its own free", own.all({ e => pop_ups(e.reminders.overrides) == [60] }) && own[2].transparency == "transparent") && good
+    let _ = change_now(a, calendar, id, "{\"transparency\":\"opaque\"}")?
+    tell("busy for all changes no date when all were busy before", trial_dates(calendar, id, value)?[2].transparency == "transparent") && good
+}
+
+priv fn change_now(a: TestAccount, calendar: str, id: str, body: str) -> bool needs { http.Client, std.sys.Clock } fails { Problem } {
+    let job = Job { act: .Update, login: a.login.clone(), calendar: calendar.clone(), id: id.clone() }
+    request(.Patch, job, a.token.value, read_item(calendar, id, a.token.value)?.etag, body)? is .Ok { .. }
+}
+
+priv fn answered_dates(home: TestAccount, guest: TestAccount, id: str, status: str) -> u64 needs { http.Client } fails { Problem } {
+    trial_dates(home.login.email, id, home.token.value)?.filter({ d => d.attendees.any({ x => std.text.lower(x.email) == std.text.lower(guest.login.email) && x.response_status == status }) }).len()
+}
+
+priv fn has_color(calendar: str, id: str, token: str) -> bool needs { http.Client } fails { Problem } { page_text("/calendars/${part(calendar)}/events/${part(id)}", token)?.contains("\"colorId\"") }
+
+pub fn own_date_steps(client: Client, a: TestAccount, guest: Option<TestAccount>, calendar: str, seed: str) -> bool needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Problem } {
+    let day = now_s() / 86400 + 1
+    let token = Option.Some(a.token.clone())
+    let value = a.token.value.clone()
+    let at = "/calendars/${part(calendar)}/events"
+    let endless = "${seed}b3"
+    let _ = plain_call(.Post, "${at}?sendUpdates=none", value, "{\"id\":\"${endless}\",\"summary\":\"Endless\",${at_body(day, 8, 9)},\"recurrence\":[\"RRULE:FREQ=DAILY\"]}")?
+    let dates = trial_dates(calendar, endless, value)?
+    let all = asked_by_app(a, calendar, dates[1], .Update, 0, 60, .All) ?? return false
+    let moved = finish_app(client, mut all, mut token)
+    let later = (wall_minutes(read_item(calendar, endless, value)?.start) ?? 0) - (wall_minutes(dates[0].start) ?? 0)
+    good_or_told("the app: move all dates of an endless daily event (Google lists ${dates.len()} dates)", moved && later == 60, all)
+    let good = moved && later == 60
+    undo_change(mut all)
+    let _ = finish_app(client, mut all, mut token)
+    good = tell("the app: Undo moves the endless event back", wall_minutes(read_item(calendar, endless, value)?.start) == wall_minutes(dates[0].start)) && good
+
+    let id = "${seed}b4"
+    let _ = plain_call(.Post, "${at}?sendUpdates=none", value, "{\"id\":\"${id}\",\"summary\":\"Colors\",${at_body(day, 18, 19)},\"recurrence\":[\"RRULE:FREQ=DAILY;COUNT=4\"]}")?
+    let own = trial_dates(calendar, id, value)?[2].id.clone()
+    let _ = change_now(a, calendar, own, "{\"colorId\":\"11\"}")?
+    let _ = change_now(a, calendar, id, "{\"summary\":\"New title\"}")?
+    good = tell("a new title for all leaves the own color of a date", has_color(calendar, own, value)?) && good
+    let _ = change_now(a, calendar, id, "{${at_body(day, 18, 20)}}")?
+    good = tell("a new length for all leaves the own color of a date", has_color(calendar, own, value)?) && good
+    let early = trial_dates(calendar, id, value)?[3].clone()
+    let _ = change_now(a, calendar, early.id, "{${at_body(day + 3, 12, 14)}}")?
+    let _ = change_now(a, calendar, id, "{${at_body(day, 18, 21)}}")?
+    let kept = read_item(calendar, early.id, value)?
+    good = tell("a new length for all leaves the own start of a date", hour_at(kept.start.date_time) - hour_at(early.start.date_time) == -6) && good
+    let _ = change_now(a, calendar, id, "{${at_body(day, 18, 20)}}")?
+    let _ = change_now(a, calendar, early.id, "{${at_body(day + 3, 18, 20)}}")?
+    let hue = asked_by_app(a, calendar, trial_dates(calendar, id, value)?[0], .Update, 0, 60, .All) ?? return false
+    let _ = finish_app(client, mut hue, mut token)
+    good = tell("the app: asks before a date loses its own color", hue.edit.question is .Some(q) && q.alone == 1) && good
+    decide(mut hue, .All)
+    let _ = finish_app(client, mut hue, mut token)
+    let after = trial_dates(calendar, id, value)?
+    good = tell("the app: after Change all every date has the new time", hue.edit.now is .None && hue.edit.question is .None && after.len() == 4 && after.all({ e => e.start.date_time[11..16] == after[0].start.date_time[11..16] })) && good
+
+    let .Some(g) = guest else { return good }
+    let party = "${seed}b5"
+    let _ = plain_call(.Post, "/calendars/${part(a.login.email)}/events?sendUpdates=all", value, "{\"id\":\"${party}\",\"summary\":\"Party\",${at_body(day, 6, 7)},\"recurrence\":[\"RRULE:FREQ=DAILY;COUNT=3\"],\"attendees\":[{\"email\":\"${a.login.email}\",\"responseStatus\":\"accepted\"},{\"email\":\"${g.login.email}\"}]}")?
+    let _ = soon(g.login.email, party, g.token.value, { _e => true })
+    let held = Option.Some(g.token.clone())
+    for (answer, which, scope, name) in [(Answer.No, 1u64, Scope.One, "the guest declines one date"), (Answer.Yes, 0, Scope.All, "the guest accepts all dates, and the app asks first because of the own answer")] {
+        let e = absolute(trial_dates(g.login.email, party, g.token.value)?[which], false) ?? return false
+        let mine = Calendar { id: g.login.email.clone(), name: "Main", color: PLAIN, writable: true }
+        let s = State { today: std.time.civil_from_days(e.day), place: "/zoneinfo/Europe/Amsterdam", accounts: [Account { id: 1, login: g.login.clone(), calendars: [mine] }] }
+        save_change(mut s, Change { act: .Answer, email: g.login.email.clone(), calendar: g.login.email.clone(), event: e.with_answer(answer, ""), old: .Some(e.clone()) })
+        decide(mut s, if scope is .All { .All } else { .One })
+        let _ = finish_app(client, mut s, mut held)
+        let asked = s.edit.question is .Some(q) && q.alone == 1
+        if scope is .All && asked { decide(mut s, .All); let _ = finish_app(client, mut s, mut held) }
+        let (count, start): (u64, u64) = (if scope is .All { 3 } else { 1 }, std.sys.Clock.now())
+        let right = answered_dates(a, g, party, status_of(answer))?
+        while right != count && std.sys.Clock.now() - start < 15_000_000_000 {
+            std.time.sleep(std.time.millis(500))
+            right = answered_dates(a, g, party, status_of(answer))?
+        }
+        let good_answer = s.edit.now is .None && s.edit.question is .None && right == count && (asked || !(scope is .All))
+        good = tell("the app: ${name}${if good_answer { "" } else { ". ${app_says(s)} ${right} of ${count} dates at the organizer, asked ${asked}" }}", good_answer) && good
+    }
+    good
+}
+
+priv fn good_or_told(name: str, ok: bool, s: State) needs { std.sys.Stdio } { let _ = tell("${name}${if ok { "" } else { ". ${app_says(s)}" }}", ok) }

@@ -27,7 +27,7 @@ test "the form reads both ways to write a time, and a time without AM or PM is t
             for wrong in ["13 pm", "0 am", "4:75 pm", "pm"] {
                 d.replace("End", wrong)
                 d.click("Create")
-                assert d.shows("Write the time like 4:00 PM.")
+                assert d.shows("Write the time like 4:30 PM.")
             }
             d.replace("End", "6 PM")
             d.click("Create")

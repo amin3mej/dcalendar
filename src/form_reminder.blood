@@ -1,0 +1,106 @@
+namespace dcalendar
+
+priv const BEFORE: [i64; 6] = [0, 5, 10, 30, 60, 1440]
+priv const BEFORE_A_DAY: [i64; 3] = [420, 900, 9540]
+
+priv fn one_alert(m: i64, whole: bool, half: bool) -> str {
+    if whole {
+        let days = (m + 1439) / 1440
+        let at = clock(days * 1440 - m, half)
+        return match days { 0 => "That day, ${at}", 1 => "The day before, ${at}", _ => "${days} days before, ${at}" }
+    }
+    if m == 0 { return "At the start" }
+    let (count, name) = if m % 10080 == 0 { (m / 10080, "week") } else if m % 1440 == 0 { (m / 1440, "day") } else if m % 60 == 0 { (m / 60, "hour") } else { return "${m} min before" }
+    "${count} ${name}${if count == 1 { "" } else { "s" }} before"
+}
+
+priv fn alert_words(all: Vec<i64>, whole: bool, half: bool) -> str {
+    match all.len() { 0 => "No reminder", 1 => one_alert(all[0], whole, half), _ => "${all.len()} reminders" }
+}
+
+priv fn usual_alerts(s: State, d: Draft) -> Vec<i64> {
+    for a in s.accounts { if a.login.email == d.email { for c in a.calendars { if c.id == d.calendar { return c.alerts.clone() } } } }
+    []
+}
+
+priv fn alert_rows(s: State, d: Draft) -> Vec<(str, Option<Vec<i64>>)> {
+    let usual = usual_alerts(s, d)
+    let as_usual: Option<Vec<i64>> = if d.mails.len() > 0 || d.alerts == .Some(usual.clone()) { .Some(usual.clone()) } else { .None }
+    let out: Vec<(str, Option<Vec<i64>>)> = []
+    if !d.whole && (usual.len() > 1 || (usual.len() == 1 && !BEFORE.to_vec().contains(usual[0]))) { out.push((alert_words(usual, false, d.half), as_usual.clone())) }
+    let plain = if d.whole { BEFORE_A_DAY.to_vec() } else { BEFORE.to_vec() }
+    if d.alerts is .Some(now) && (d.whole || now != usual) && (now.len() > 1 || (now.len() == 1 && !plain.contains(now[0]))) { out.push((alert_words(now, d.whole, d.half), .Some(now.clone()))) }
+    out.push(("No reminder", if d.alerts is .None && (d.whole || usual.len() == 0) { .None } else { .Some([]) }))
+    for m in plain { out.push((one_alert(m, d.whole, d.half), if !d.whole && usual == [m] { as_usual.clone() } else { .Some([m]) })) }
+    out
+}
+
+pub fn with_alerts(e: Event, d: Draft) -> Event {
+    Event { default_alerts: d.alerts is .None && d.mails.len() == 0, alerts: (d.alerts ?? []).clone(), mails: d.mails.clone(), transparency: d.transparency.clone(), ..e.clone() }
+}
+
+pub fn Draft.alerts_for(d: Draft, whole: bool) -> Option<Vec<i64>> {
+    let was_whole = d.old is .Some(c) && c.event.whole
+    if d.alerts is .Some(own) && own.len() == 0 && (whole || !was_whole) { return d.alerts.clone() }
+    if d.old is .Some(c) && c.event.whole == whole && !c.event.default_alerts { return .Some(c.event.alerts.clone()) }
+    if !whole && d.mails.len() > 0 { .Some([]) } else { .None }
+}
+
+pub fn same_alerts(a: Event, b: Event) -> bool { (a.default_alerts && !a.whole) == (b.default_alerts && !b.whole) && a.alerts == b.alerts }
+
+pub fn is_free(e: Event) -> bool { e.transparency == "transparent" }
+
+pub fn write_alerts(mut w: std.json.Writer, e: Event, changes: bool) {
+    w.key("reminders")
+    w.begin_object()
+    w.field_bool("useDefault", e.default_alerts)
+    if changes || !e.default_alerts {
+        w.key("overrides")
+        w.begin_array()
+        if !e.default_alerts {
+            for (method, all) in [("email", e.mails.clone()), ("popup", e.alerts.clone())] {
+                for m in all {
+                    w.begin_object()
+                    w.field_str("method", method)
+                    w.field_i64("minutes", m)
+                    w.end_object()
+                }
+            }
+        }
+        w.end_array()
+    }
+    w.end_object()
+}
+
+priv fn drop_chip(key: str, name: str, label: str, open: bool, drop: Drop, mut v: ui.View<Msg>) {
+    let look = chip(mut v)
+    let back = v.style(if open { ui.Style { bg: .Some(rgb(SELECTED)), ..look } } else { look })
+    v.row(key, ui.Box { w: .Hug, h: fixed(26.0), align: .Center, gap: 7.0, pad: ui.Insets.xy(9.0, 0.0), style: back }) { mut v =>
+        v.on_click(step(.Drop(drop)))
+        v.describe_label(label)
+        v.text("t", fitted(name, 13.5, ui.FACE_MEDIUM, 170.0, mut v), v.style(font(13.5, ui.FACE_MEDIUM, TEXT)))
+        symbol(mut v, "i", "chevron.down", 12.0, 9.5, if open { TEXT } else { TEXT_2 })
+    }
+}
+
+pub fn reminder_row(s: State, d: Draft, mut v: ui.View<Msg>) {
+    let name = if d.alerts is .Some(own) { alert_words(own, d.whole, d.half) } else if d.whole { "No reminder" } else { alert_words(usual_alerts(s, d), false, d.half) }
+    let free = d.transparency == "transparent"
+    v.row("reminder", ui.Box { h: fixed(26.0), align: .Center }) { mut v =>
+        symbol(mut v, "i", "bell", 18.0, 14.0, TEXT_2)
+        v.spacer("g", fixed(12.0), fixed(1.0))
+        drop_chip("alerts", name, "Reminder: ${name}", d.drop is .Alerts, .Alerts, mut v)
+        v.space()
+        drop_chip("free", if free { "Free" } else { "Busy" }, "Busy or free: ${if free { "Free" } else { "Busy" }}", d.drop is .Free, .Free, mut v)
+    }
+    if !(d.drop is .Alerts | .Free) { return }
+    v.col("choices", ui.Box { h: .Hug, pad: ui.Insets { left: 23.0, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+        if d.drop is .Free {
+            option_row(0, "Busy", .None, !free, step(.Free(false)), mut v)
+            option_row(1, "Free", .None, free, step(.Free(true)), mut v, "others can book this time")
+        } else {
+            let rows = alert_rows(s, d)
+            for i in 0..rows.len() { option_row(i, rows[i].0, .None, rows[i].1 == d.alerts, step(.Remind(rows[i].1.clone())), mut v) }
+        }
+    }
+}

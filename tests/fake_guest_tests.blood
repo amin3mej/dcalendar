@@ -13,12 +13,17 @@ pub fn World.tell_guests(mut w: World, calendar: str, id: str, timed: bool) {
     if calendar == GUEST {
         let mine = list_of(doc, "attendees").filter({ a => field_of(a, "email") == GUEST }).map({ a => a.encode() })
         let sent = std.json.Value.parse("{\"attendees\":[${std.text.join(mine, ",")}]}") ?? return
+        if id.contains("_") {
+            let homes = w.rows.filter({ r => r.id == id.split("_")[0] && r.calendar != GUEST }).map({ r => r.calendar.clone() })
+            for home in homes { if !w.rows.any({ r => r.calendar == home && r.id == id }) { for d in w.dates(home, id.split("_")[0]) { if d.id == id { w.rows.push(d.clone()) } } } }
+        }
         for k in 0..w.rows.len() {
             if w.rows[k].id != id || w.rows[k].calendar == GUEST { continue }
             w.versions += 1
             w.rows[k].version = w.versions
             let home = w.rows[k].calendar.clone()
             w.rows[k].doc = seen_from(merged(w.rows[k].doc, one_answer(w.rows[k].doc, sent), false), home, home)
+            for n in 0..w.rows.len() { if w.rows[n].is_date_of(home, id) { w.rows[n].doc = merged(w.rows[n].doc, one_answer(w.rows[n].doc, sent), false) } }
         }
         return
     }
