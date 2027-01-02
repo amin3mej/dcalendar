@@ -8,7 +8,7 @@ pub fn is_new_call(call: str) -> bool { call.starts_with(NEW_CALL) }
 
 priv fn is_meet(call: str) -> bool { is_new_call(call) || call.contains("\"hangoutsMeet\"") }
 
-priv fn can_meet(s: State, email: str, calendar: str) -> Option<Calendar> {
+pub fn calendar_of(s: State, email: str, calendar: str) -> Option<Calendar> {
     for a in s.accounts { if a.login.email == email { for c in a.calendars { if c.id == calendar { return .Some(c.clone()) } } } }
     .None
 }
@@ -18,7 +18,7 @@ pub fn call_step(mut s: State, step: CallStep, before: Option<Details>) {
     if step is .Again {
         let .Some(d) = before else { return }
         let .Some(c) = changeable(s, d.id, d.monday(s)) else { return }
-        if s.edit.now is .Some(_) || s.edit.question is .Some(_) { s.edit.refuse(); return }
+        if s.edit.refuses() { return }
         save_change(mut s, Change { act: .Update, event: Event { call: "${NEW_CALL}${new_draft_id(mut s)}", ..c.event.clone() }, old: .Some(c.event.clone()), ..c })
         return
     }
@@ -39,7 +39,7 @@ pub fn Event.with_made_call(e: Event, raw: str) -> Event {
 }
 
 pub fn without_wrong_call(s: State, d: Draft) -> Draft {
-    if is_new_call(d.call) && !(can_meet(s, d.email, d.calendar) is .Some(c) && c.meets) { Draft { call: "", ..d.clone() } } else { d.clone() }
+    if is_new_call(d.call) && !(calendar_of(s, d.email, d.calendar) is .Some(c) && c.meets) { Draft { call: "", ..d.clone() } } else { d.clone() }
 }
 
 pub fn write_call(mut w: std.json.Writer, call: str) {
@@ -78,7 +78,7 @@ pub fn call_row(s: State, d: Draft, mut v: ui.View<Msg>) {
     let quiet = v.style(font(12.0, ui.FACE_REGULAR, TEXT_2))
     let soft = v.style(font(13.5, ui.FACE_MEDIUM, SOFT))
     let old = if d.old is .Some(c) { c.event.clone() } else { Event { day: 0, start: 0, end: 0, title: "", cal: 0 } }
-    let home = can_meet(s, d.email, d.calendar)
+    let home = calendar_of(s, d.email, d.calendar)
     let place = d.place.trim()
     let elsewhere = d.call == "" && old.call == "" && place.starts_with("https://") && !place.contains(" ")
     let wrong = is_new_call(d.call) && home is .Some(c) && !c.meets
@@ -106,11 +106,7 @@ pub fn call_row(s: State, d: Draft, mut v: ui.View<Msg>) {
         symbol(mut v, "i", "video.fill", 18.0, 13.0, TEXT_2)
         v.col("lines", ui.Box { h: .Hug, gap: 1.0 }) { mut v =>
             if gone {
-                let wide = v.measure_text(host, ui.Font.sized(13.5, ui.FACE_MEDIUM))
-                v.stack("name", ui.Box { w: fixed(wide), h: .Hug }) { mut v =>
-                    v.text("t", host, soft)
-                    v.col("middle", ui.Box { h: .Fill, justify: .Center }) { mut v => v.rect("strike", ui.Box { h: fixed(1.0), style: v.style(ui.Style { bg: .Some(rgb(SOFT)) }) }) }
-                }
+                crossed_out("name", host, 13.5, ui.FACE_MEDIUM, SOFT, mut v)
             } else { v.text("name", fitted(host, 13.5, ui.FACE_MEDIUM, 200.0, mut v), words) }
             v.text("under", fitted(under, 12.0, ui.FACE_REGULAR, 220.0, mut v), quiet)
         }

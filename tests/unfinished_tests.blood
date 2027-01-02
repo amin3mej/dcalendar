@@ -1,0 +1,307 @@
+namespace dcalendar
+
+priv fn Desk.restart(mut d: Desk) -> Desk needs { ui.WindowHost, http.Client, std.sys.Clock, std.sys.Fs, std.test.Asserts } {
+    let noted = ""
+    assert keep_unfinished("unfinished", d.s.cut, mut noted)
+    let next = start()
+    next.s.edit.now_s = 1_799_227_500
+    next.s.cut = read_unfinished("unfinished")
+    next.save()
+    next.load()
+    next
+}
+
+priv fn cut_off_games(undoes: bool, finishes: bool, steps: u64) needs { std.sys.Host, ui.WindowHost, std.test.Asserts } {
+    let (stays, offers): (u64, u64) = (0, 0)
+    for step in 0..steps {
+        let kind = if step % 2 == 0 { Trouble.LostAnswer } else { Trouble.NoConnection }
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            add_meals()
+            let d = start()
+            defer d.r.close()
+            let quiet: Vec<Trouble> = []
+            for _ in 0..step { quiet.push(NO_TROUBLE) }
+            quiet.push(kind)
+            d.s.edit.now_s = 1_799_227_200
+            d.an_hour_on()
+            if undoes { d.save(); d.load(); d.undo_key() }
+            Fake.trouble(quiet)
+            d.save()
+            Fake.trouble([])
+            let d2 = d.restart()
+            defer d2.r.close()
+            let place = "step ${step}, undo ${undoes}, finish ${finishes}: ${d2.line()} / ${d2.meals()}"
+            if d2.s.cut.record is .None {
+                if d2.says("there twice") {
+                    assert d2.says("Dcalendar cannot tell if it changed in Google since then.") && !cancelled("5eed1") && d2.meals().contains("3 13:00–14:00 Lunch") && d2.meals().contains("3 14:00–15:00 Lunch")
+                    stays += 1
+                    continue
+                }
+                std.test.assert_eq(place, d2.meals() == MEALS || d2.meals() == SHIFTED, true)
+                continue
+            }
+            offers += 1
+            assert d2.says("“Lunch” is there twice from Wed, Jan 6 on, because its change was cut off.")
+            let button = if finishes && d2.shows("Finish") { "Finish" } else if d2.shows("Undo") { "Undo" } else { "Finish" }
+            d2.click(button)
+            d2.save()
+            d2.load()
+            std.test.assert_eq("${place}, ${button}, then ${d2.line()}", d2.meals(), if (button == "Finish") == undoes { MEALS } else { SHIFTED })
+            assert d2.s.cut.record is .None
+        } }
+    }
+    std.test.assert_eq("how often it offers, and leaves both: ${offers}, ${stays}", offers >= 2 && stays >= 2 && stays <= 6, true)
+}
+
+test "after the app was closed in the middle of a change, Finish ends it well" { provide { std.sys.Host, ui.WindowHost } { cut_off_games(false, true, 23) } }
+
+test "after the app was closed in the middle of Undo, Finish ends it well" { provide { std.sys.Host, ui.WindowHost } { cut_off_games(true, true, 17) } }
+
+test "after the app was closed in the middle of a change, Undo ends it well" { provide { std.sys.Host, ui.WindowHost } { cut_off_games(false, false, 23) } }
+
+test "when somebody changed a half in the meantime, nothing is deleted and the line says so" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for (who, before_start, button) in [("5eed1", true, ""), ("lunch", true, "Undo"), ("5eed1", false, "Undo"), ("lunch", false, "Finish")] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                add_meals()
+                let d = start()
+                defer d.r.close()
+                d.s.edit.now_s = 1_799_227_200
+                d.an_hour_on()
+                for _ in 0..3u64 { let _ = d.save_one() }
+                Fake.trouble([NO_TROUBLE, NO_TROUBLE, .NoConnection])
+                d.save()
+                Fake.trouble([])
+                if before_start { Fake.change(who, r#"{"description":"Bring bread"}"#) }
+                let d2 = d.restart()
+                defer d2.r.close()
+                assert d2.says("is there twice from Wed, Jan 6 on, because its change was cut off.")
+                std.test.assert_eq("Finish, ${who}", d2.shows("Finish"), !(before_start && who == "lunch"))
+                std.test.assert_eq("Undo, ${who}", d2.shows("Undo"), !(before_start && who == "5eed1"))
+                if !before_start { Fake.change(who, r#"{"description":"Bring bread"}"#) }
+                let _ = Fake.sent()
+                if button == "" { continue }
+                d2.click(button)
+                d2.save()
+                if before_start { continue }
+                std.test.assert_eq("no request for ${who}", Fake.sent().len(), 0)
+                assert d2.says("it changed in Google since then. Delete one of them in Google Calendar.")
+            } }
+        }
+    }
+}
+
+test "a file that cannot be written stops the change before the first request" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            add_meals()
+            let d = start()
+            defer d.r.close()
+            d.an_hour_on()
+            let _ = d.save_one()
+            let _ = Fake.sent()
+            let _ = next_job(mut d.s)
+            let noted = ""
+            assert !keep_unfinished("/no/such/folder/unfinished", d.s.cut, mut noted) && noted == ""
+            google_answered(mut d.s, .Refused { why: "Dcalendar could not write a file on this Mac." })
+            d.save()
+            sent("nothing", [])
+            assert d.says("is not changed. Dcalendar could not write a file on this Mac.") && d.s.cut.record is .None
+        } }
+    }
+}
+
+test "another change can wait at Google, but a second split asks to end the first one" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            add_meals()
+            let d = start()
+            defer d.r.close()
+            d.s.edit.now_s = 1_799_227_200
+            d.an_hour_on()
+            for _ in 0..3u64 { let _ = d.save_one() }
+            Fake.trouble([.NoConnection])
+            d.save()
+            Fake.trouble([])
+            let d2 = d.restart()
+            defer d2.r.close()
+            d2.carry_nth("Lunch, 13:00–14:00", 1, 0, 120)
+            let _ = Fake.sent()
+            d2.click("This and all following")
+            d2.save()
+            assert d2.says("Another change was cut off. Finish or undo that one first.") && d2.s.cut.record is .Some(_)
+            sent("nothing", [])
+        } }
+    }
+}
+
+test "a half that changes right before it would be deleted stays" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for (who, button) in [("5eed1", "Undo"), ("lunch", "Finish")] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                add_meals()
+                let d = start()
+                defer d.r.close()
+                d.s.edit.now_s = 1_799_227_200
+                d.an_hour_on()
+                for _ in 0..3u64 { let _ = d.save_one() }
+                Fake.trouble([NO_TROUBLE, NO_TROUBLE, .NoConnection])
+                d.save()
+                Fake.trouble([])
+                let d2 = d.restart()
+                defer d2.r.close()
+                d2.click(button)
+                let _ = (d2.save_one(), d2.save_one())
+                Fake.change(who, r#"{"description":"Bring bread"}"#)
+                let _ = Fake.sent()
+                d2.save()
+                sent("no request for ${who}", [])
+                assert d2.says("it changed in Google since then. Delete one of them in Google Calendar.")
+            } }
+        }
+    }
+}
+
+test "after Try again the app no longer takes the last change in Google for its own" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for undoes in [false, true] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                add_meals()
+                let d = start()
+                defer d.r.close()
+                d.s.edit.now_s = 1_799_227_200
+                d.an_hour_on()
+                if undoes { d.save(); d.undo_key() } else { let _ = (d.save_one(), d.save_one()) }
+                Fake.trouble(if undoes { [NO_TROUBLE, NO_TROUBLE, NO_TROUBLE, .NoConnection] } else { [.NoConnection] })
+                d.save()
+                assert d.shows("Try again")
+                Fake.change(if undoes { "lunch" } else { "5eed1" }, r#"{"description":"Bring bread"}"#)
+                d.s.edit.now_s = 1_799_228_700
+                d.click("Try again")
+                Fake.trouble([.NoConnection])
+                d.save()
+                Fake.trouble([])
+                let _ = Fake.sent()
+                let d2 = d.restart()
+                defer d2.r.close()
+                sent("nothing is deleted", [])
+                std.test.assert_eq("undo ${undoes}: ${d2.line()}", d2.says("is there twice from Wed, Jan 6 on") && d2.says("Delete one of them in Google Calendar.") && !d2.shows("Undo"), true)
+            } }
+        }
+    }
+}
+
+test "a login that may only read, and an account that was removed, do not block for ever" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            add_meals()
+            let d = start()
+            defer d.r.close()
+            d.s.edit.now_s = 1_799_227_200
+            d.an_hour_on()
+            for _ in 0..3u64 { let _ = d.save_one() }
+            Fake.trouble([NO_TROUBLE, NO_TROUBLE, .NoConnection])
+            d.save()
+            Fake.trouble([])
+            let d2 = d.restart()
+            defer d2.r.close()
+            Fake.permission("https://www.googleapis.com/auth/calendar.readonly")
+            d2.click("Undo")
+            d2.save()
+            std.test.assert_eq(d2.line(), d2.says("is still there twice. Sign in once more"), true)
+            Fake.permission(SCOPE_CALENDAR)
+            d2.s.edit.now_s += 120
+            d2.save()
+            assert d2.shows("Finish") && d2.shows("Undo")
+            let waits = Change { act: .Update, email: "me@example.com", calendar: ME, event: visible(d2.s)[0].clone(), run: Run { split: .Some(Split { id: "x" }) } }
+            assert blocks_split(d2.s, waits)
+            d2.s.accounts[0].login.email = "other@example.com"
+            assert !blocks_split(d2.s, waits)
+        } }
+    }
+}
+
+test "a client file that cannot be read says why, and the offer comes back" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            add_meals()
+            let d = start()
+            defer d.r.close()
+            d.s.edit.now_s = 1_799_227_200
+            d.an_hour_on()
+            for _ in 0..3u64 { let _ = d.save_one() }
+            Fake.trouble([NO_TROUBLE, NO_TROUBLE, .NoConnection])
+            d.save()
+            Fake.trouble([])
+            let d2 = d.restart()
+            defer d2.r.close()
+            let _ = try std.sys.write_text("client", "broken")
+            d2.click("Undo")
+            d2.save()
+            std.test.assert_eq(d2.line(), d2.says("is still there twice. The Google client file is missing or damaged."), true)
+            let _ = try std.sys.write_text("client", r#"{"installed":{"client_id":"c","client_secret":"s"}}"#)
+            d2.s.edit.now_s += 120
+            d2.save()
+            assert d2.shows("Finish") && d2.shows("Undo")
+        } }
+    }
+}
+
+test "when the app was cut off while it wrote, a change by somebody else stays, however fast it came and whatever the Mac's clock says" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for (undoes, ahead, date) in [(false, 0i64, ""), (false, 0, "5eed1_20270107T140000Z"), (true, 0, ""), (true, 1500, ""), (true, 0, "lunch_20270107T130000Z")] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                add_meals()
+                let d = start()
+                defer d.r.close()
+                d.s.edit.now_s = 1_799_227_200 + ahead
+                d.an_hour_on()
+                if undoes { d.save(); d.undo_key() } else { let _ = (d.save_one(), d.save_one()) }
+                let quiet: Vec<Trouble> = []
+                for _ in 0..if undoes { 5u64 } else { 8 } { quiet.push(NO_TROUBLE) }
+                quiet.push(.NoConnection)
+                Fake.trouble(quiet)
+                d.save()
+                Fake.trouble([])
+                assert d.says("It is not clear if")
+                let who = if undoes { "lunch" } else { "5eed1" }
+                let doc = "{\"description\":\"Bring bread\",\"updated\":\"${if ahead > 0 { "2027-01-06T09:40:00.000Z" } else { "2027-01-06T09:20:20.000Z" }}\"}"
+                if date == "" { Fake.change(who, doc) } else { Fake.change_date(who, date, doc) }
+                let _ = Fake.sent()
+                let d2 = d.restart()
+                defer d2.r.close()
+                sent("nothing is written, undo ${undoes}, ${ahead}, ${date}", [])
+                std.test.assert_eq("undo ${undoes}, ${ahead}, ${date}: ${d2.line()}", d2.says("Dcalendar cannot tell if it changed in Google since then. Delete one of them in Google Calendar.") && !d2.shows("Undo") && !d2.shows("Finish"), true)
+            } }
+        }
+    }
+}
+
+test "after an Undo that was cut off it offers only Finish, so a date of the old series that somebody changed is never ended again" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for changes in [false, true] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                add_meals()
+                let d = start()
+                defer d.r.close()
+                d.an_hour_on()
+                d.save()
+                d.undo_key()
+                let _ = d.save_one()
+                if changes { Fake.change_date("lunch", "lunch_20270107T130000Z", r#"{"description":"Bring bread"}"#) }
+                Fake.trouble([.NoConnection])
+                d.save()
+                Fake.trouble([])
+                assert d.s.cut.record is .Some(r) && r.ready && r.now.etag == ""
+                let d2 = d.restart()
+                defer d2.r.close()
+                std.test.assert_eq("changed ${changes}", (d2.shows("Finish"), d2.shows("Undo")), (true, false))
+                d2.click("Finish")
+                d2.save()
+                d2.load()
+                std.test.assert_eq("as before the change", d2.meals(), MEALS)
+                assert cancelled("5eed1") && Fake.shows("lunch_20270107T130000Z").contains("Bring bread") == changes
+            } }
+        }
+    }
+}

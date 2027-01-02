@@ -89,7 +89,7 @@ pub fn send_steps(client: Client, main: TestAccount, guest: TestAccount, seed: s
     good = series_send_steps(client, main, guest, seed, day)? && good
     let last = listed_event(home, id, value, day)?
     let gone = guest_change(client, main, .Delete, .None, last, .Send, mut token)
-    good = tell("the app: Send deletes the event at the guest too, without Undo", gone.edit.last is .None && read_item(home, id, value)?.status == "cancelled" && soon(away, id, theirs, { e => e.status == "cancelled" })) && good
+    good = tell("the app: Send deletes the event at the guest too, without Undo", gone.edit.last() is .None && read_item(home, id, value)?.status == "cancelled" && soon(away, id, theirs, { e => e.status == "cancelled" })) && good
     good
 }
 
@@ -115,7 +115,7 @@ priv fn series_send_steps(client: Client, main: TestAccount, guest: TestAccount,
 priv fn guest_change(client: Client, a: TestAccount, act: Act, old: Option<Event>, next: Event, mail: Mail, mut token: Option<Token>) -> State needs { http.Client, std.sys.Clock } {
     let mine = Calendar { id: a.login.email.clone(), name: "Main", color: PLAIN, writable: true }
     let s = State { today: std.time.civil_from_days(next.day), place: "/zoneinfo/Europe/Amsterdam", accounts: [Account { id: 1, login: a.login.clone(), calendars: [mine] }] }
-    save_change(mut s, Change { act, email: a.login.email.clone(), calendar: a.login.email.clone(), event: next.clone(), old: old.clone(), mail: if act is .Create { mail } else { .Unasked }, click: act is .Create && mail is .Send, sends_to: others(next.guests).map({ g => g.key() }) })
+    save_change(mut s, Change { act, email: a.login.email.clone(), calendar: a.login.email.clone(), event: next.clone(), old: old.clone(), mail: if act is .Create { mail } else { .Unasked }, run: Run { permit: if act is .Create && mail is .Send { .Given { to: others(next.guests).map({ g => g.key() }) } } else { .None } } })
     if s.edit.question is .Some(_) { decide(mut s, if mail is .Send { .Send } else { .Silent }) }
     let _ = finish_app(client, mut s, mut token)
     s

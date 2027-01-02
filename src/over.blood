@@ -96,7 +96,7 @@ pub fn over_failed(c: Change, why: str) -> str {
 }
 
 pub fn over_aside(c: Change) -> str {
-    if c.unsure == NO_TWIN { let (one, other) = if c.undoes { (c.place.clone(), c.home.clone()) } else { (c.home.clone(), c.place.clone()) }; return "Google no longer has “${c.named}” in ${other}. It may be in ${one}. Look in Google Calendar." }
+    if c.unsure() == NO_TWIN { let (one, other) = if c.undoes { (c.place.clone(), c.home.clone()) } else { (c.home.clone(), c.place.clone()) }; return "Google no longer has “${c.named}” in ${other}. It may be in ${one}. Look in Google Calendar." }
     let (sure, other) = if is_half(c) || (c.after && c.undoes) || (!c.after && !c.undoes) { (c.home.clone(), c.place.clone()) } else { (c.place.clone(), c.home.clone()) }
     "“${c.named}” is in ${sure}. It may be in ${other} too. Look in Google Calendar."
 }

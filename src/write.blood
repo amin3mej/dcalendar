@@ -2,13 +2,16 @@ namespace dcalendar
 
 @derive(Copy, Eq) pub enum Act { Create, Delete, Restore, Update, Move, Answer }
 
-pub struct Job { act: Act, login: Login, calendar: str, id: str, etag: str = "", body: str = "", lost: bool = false, to: str = "", reply: Option<Event> = .None, all: Option<Change> = .None, known: str = "", guests: Option<GuestEdit> = .None, mail: Mail = .Unasked, look: bool = false, rule: bool = false, click: bool = false, blocks: str = "", abroad: Option<Abroad> = .None, twin: Option<OtherSide> = .None }
+pub struct Job { act: Act, login: Login, calendar: str, id: str, etag: str = "", body: str = "", lost: bool = false, to: str = "", reply: Option<Event> = .None, all: Option<Change> = .None, known: str = "", guests: Option<GuestEdit> = .None, mail: Mail = .Unasked, look: bool = false, rule: bool = false, click: bool = false, blocks: str = "", abroad: Option<Abroad> = .None, half: Option<(CutSide, bool)> = .None, twin: Option<OtherSide> = .None }
 
 pub enum Verdict {
     Saved { etag: str, began: str = "", ended: str = "", raw: str = "", left: u64 = 0 }
     Now { event: Event }
     Arrived { event: Event }
-    Ready { etag: str, body: str, undo: str, alone: u64, seen: str, rest: Vec<(str, str)> = [] }
+    Ready { etag: str, body: str, undo: str, alone: u64, seen: str, rest: Vec<(str, str)> = [], split: Option<Split> = .None }
+    Step { split: Split, left: u64 = 0, etag: str = "" }
+    Dropped { why: str }
+    Halved { half: Half }
     Rule { series: str, rule: Option<Rule> }
     Gone
     NotSent
@@ -140,30 +143,12 @@ priv fn asked_for_call(call: std.json.Value) -> str { text_in(call.get_view("cre
 
 priv fn is_pending(call: std.json.Value) -> bool { text_in((call.get_view("createRequest") ?? std.json.Value.Null).get_view("status") ?? std.json.Value.Null, "statusCode") == "pending" }
 
-pub fn plain_text(key: str, v: std.json.Value) -> str {
-    let .Object { keys, values } = v else { return v.encode() }
-    if key != "reminders" { return v.encode() }
-    let out: Vec<str> = []
-    for i in 0..keys.len() {
-        if values[i] is .List { items } { for k in 0..items.len() { out.push("${keys[i]} ${items[k].encode()}") } } else { out.push("${keys[i]} ${values[i].encode()}") }
-    }
-    out.sort()
-    std.text.join(out, "\n")
-}
-
 pub fn only_renumbered(known: str, now: std.json.Value) -> bool {
     let was = std.json.Value.parse(known) ?? return false
     let (old, new) = (was.get_view("conferenceData") ?? std.json.Value.Null, now.get_view("conferenceData") ?? std.json.Value.Null)
     let waits = is_pending(old) && asked_for_call(old) == asked_for_call(new)
-    for (a, b) in [(was.clone(), now.clone()), (now.clone(), was.clone())] {
-        let .Object { keys, values } = a else { return false }
-        for i in 0..keys.len() {
-            if keys[i] is "etag" | "updated" || (waits && keys[i] is "conferenceData" | "hangoutLink") { continue }
-            let same = if b.get_view(keys[i]) is .Some(v) { if keys[i] == "attendees" { same_invited(values[i].clone(), v.to_owned()) } else { plain_text(keys[i], v.to_owned()) == plain_text(keys[i], values[i].clone()) } } else { false }
-            if !same { return false }
-        }
-    }
-    true
+    let answers = was.get_view("attendees") is .Some(a) && now.get_view("attendees") is .Some(b) && same_invited(a.to_owned(), b.to_owned())
+    changed_keys(was, now).all({ key => key is "etag" | "updated" || (waits && key is "conferenceData" | "hangoutLink") || (answers && key == "attendees") })
 }
 
 priv fn renumbered(job: Job, token: str) -> Option<str> needs { http.Client, std.sys.Clock } {
@@ -174,6 +159,8 @@ priv fn renumbered(job: Job, token: str) -> Option<str> needs { http.Client, std
 
 priv fn send(job: Job, token: Token) -> Verdict needs { http.Client, std.sys.Clock } fails { Problem } {
     if job.rule { return .Rule { series: job.id.clone(), rule: read_rule(job, token.value)? } }
+    if job.half is .Some((_, removes)) && removes && !token.writes { return .Halved { half: .Hidden { why: SIGN_IN_MORE } } }
+    if job.half is .Some((side, removes)) { return .Halved { half: send_half(job, side, removes, token.value)? } }
     if !token.writes { return .NotAllowed }
     if job.act is .Move { return move_over(job, token.value)? }
     if job.look { return if job.all is .Some(c) { look_all(c, token.value) } else { look_for(job, token.value)? } }
@@ -214,6 +201,6 @@ pub fn write(client: Client, job: Job, mut token: Option<Token>) -> Verdict need
     } catch { p => .Err(p) }
     match move got {
         .Ok(outcome) => outcome
-        .Err(p) => if job.rule { .Rule { series: job.id.clone(), rule: .None } } else { .Refused { why: why(p) } }
+        .Err(p) => if job.half is .Some(_) { .Halved { half: .Hidden { why: why(p) } } } else if job.rule { .Rule { series: job.id.clone(), rule: .None } } else { .Refused { why: why(p) } }
     }
 }

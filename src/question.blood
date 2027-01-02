@@ -12,7 +12,6 @@ pub fn must_ask(mut s: State, c: Change) -> bool {
     let mail_open = has_guests(c) && c.mail is .Unasked
     if !scope_open && !mail_open && c.warn == "" { return false }
     s.edit.said = .None
-    s.edit.last = .None
     s.ask(c)
     true
 }
@@ -45,7 +44,7 @@ pub fn holds_up(mut s: State) -> bool {
 pub fn decide(mut s: State, d: Decision) {
     if !(d is .Cancel | .Go) && s.edit.question is .Some(q) && q.warn != "" { return }
     if d is .Return | .One && s.edit.question is .Some(q) && q.repeats() { return }
-    if d is .Return && (!s.edit.armed || s.edit.question is .Some(q) && (q.alone > 0 || (has_guests(q) && q.mail is .Unasked))) { return }
+    if d is .Return && (!s.edit.armed || s.edit.question is .Some(q) && (q.run.alone > 0 || (has_guests(q) && q.mail is .Unasked))) { return }
     if d is .Following && !(s.edit.question is .Some(q) && can_follow(q)) { return }
     if d is .Which(scope) { s.edit.which = scope; return }
     if d is .One | .All && s.edit.question is .Some(q) && has_guests(q) && q.mail is .Unasked { return }
@@ -61,9 +60,9 @@ pub fn decide(mut s: State, d: Decision) {
     match d {
         .Cancel | .Which(_) => ()
         .Go => save_change(mut s, Change { warn: "", ..c })
-        .Silent | .Send => save_change(mut s, Change { scope: if c.repeats() && c.event.series != "" { .All } else if c.event.series != "" && c.scope is .Unasked { s.edit.which } else { c.scope }, mail: if d is .Send { .Send } else { .Silent }, click: d is .Send, sends_to: named_by(c), ..c })
+        .Silent | .Send => save_change(mut s, Change { scope: if c.repeats() && c.event.series != "" { .All } else if c.event.series != "" && c.scope is .Unasked { s.edit.which } else { c.scope }, mail: if d is .Send { .Send } else { .Silent }, run: Run { permit: if d is .Send { .Given { to: named_by(c) } } else { .None }, ..c.run.clone() }, ..c })
         .Return | .One => save_change(mut s, Change { scope: .One, ..c })
-        .Following => save_change(mut s, Change { scope: .Following, ..c })
+        .Following => save_change(mut s, Change { scope: .Following, run: Run { split: if c.act is .Update { .Some(Split { id: new_draft_id(mut s) }) } else { .None }, ..c.run.clone() }, ..c })
         .All => save_change(mut s, Change { scope: .All, ..c })
     }
 }
@@ -92,7 +91,7 @@ pub fn question_words(s: State, c: Change) -> str {
     let old = c.old ?? c.event
     let name = "“${old.title}”"
     if c.task is .Over { return "Move ${name} to ${c.place}?" }
-    if c.alone > 0 { return "Change all dates of ${name}?" }
+    if c.run.alone > 0 { return "Change all dates of ${name}?" }
     let e = c.event
     if c.act is .Delete { return "Delete ${name}?" }
     if c.act is .Answer { return "Say ${std.text.lower(answer_name(e.mine ?? Answer.Waiting))} to ${name}?" }
@@ -143,18 +142,18 @@ pub fn question_bar(s: State, c: Change, mut v: ui.View<Msg>) {
     let which = mails && !whole && c.event.series != "" && c.scope is .Unasked
     let color = PLAIN
     let at = if c.task is .Over { c.next[0].clone() } else { c.clone() }
-    for a in s.accounts { for k in a.calendars { if a.login.email == at.email && k.id == at.calendar { color = c.event.color ?? k.color } } }
+    if calendar_of(s, at.email, at.calendar) is .Some(k) { color = c.event.color ?? k.color }
     v.col("notice", ui.Box { h: .Fill, align: .Center, justify: .End, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 22.0 } }) { mut v =>
-        v.row("bar", ui.Box { w: .Hug, h: fixed(if c.alone > 0 || mails || whole || c.warn != "" { 54.0 } else { 40.0 }), align: .Center, gap: 8.0, style: bar }) { mut v =>
+        v.row("bar", ui.Box { w: .Hug, h: fixed(if c.run.alone > 0 || mails || whole || c.warn != "" { 54.0 } else { 40.0 }), align: .Center, gap: 8.0, style: bar }) { mut v =>
             v.describe_live_polite()
             v.row("words", ui.Box { w: .Hug, align: .Center, gap: 8.0, pad: ui.Insets { left: 10.0, top: 0.0, right: 10.0, bottom: 0.0 } }) { mut v =>
                 color_mark(color, mut v)
                 v.col("lines", ui.Box { w: .Hug, h: .Hug, gap: 1.0 }) { mut v =>
                     v.text("t", question_text(s, c, v.width() - if mails { if which { 640.0 } else { 480.0 } } else if follows { 600.0 } else { 420.0 }, mut v), words)
                     if c.warn != "" { v.text("warn", fitted(c.warn, 12.0, ui.FACE_REGULAR, v.width() - 260.0, mut v), v.style(font(12.0, ui.FACE_REGULAR, TEXT_2))) }
-                    if mails && c.alone == 0 { v.text("quiet", if c.people { now_invited(s, c) } else if whole { "All dates change, also the past ones. ${quiet_word(c)}" } else { with_reason(c, v.width() - 640.0, mut v) }, v.style(font(12.0, ui.FACE_REGULAR, TEXT_2))) }
-                    if whole && !mails && c.alone == 0 { v.text("past", "All its dates change, also the past ones.", v.style(font(12.0, ui.FACE_REGULAR, TEXT_2))) }
-                    if c.alone > 0 { v.text("more", "${if c.alone == 1 { "One date was" } else { "${c.alone} dates were" }} changed alone and will lose that. Undo is not possible.", v.style(font(12.0, ui.FACE_REGULAR, TEXT_2))) }
+                    if mails && c.run.alone == 0 { v.text("quiet", if c.people { now_invited(s, c) } else if whole { "All dates change, also the past ones. ${quiet_word(c)}" } else { with_reason(c, v.width() - 640.0, mut v) }, v.style(font(12.0, ui.FACE_REGULAR, TEXT_2))) }
+                    if whole && !mails && c.run.alone == 0 { v.text("past", if follows { "“Change all” also changes the past dates." } else { "All its dates change, also the past ones." }, v.style(font(12.0, ui.FACE_REGULAR, TEXT_2))) }
+                    if c.run.alone > 0 { v.text("more", "${if c.run.alone == 1 { "One date was" } else { "${c.run.alone} dates were" }} changed alone and will lose that. Undo is not possible.", v.style(font(12.0, ui.FACE_REGULAR, TEXT_2))) }
                 }
             }
             if which {
@@ -171,7 +170,7 @@ pub fn question_bar(s: State, c: Change, mut v: ui.View<Msg>) {
             }
             if mails { quiet_button(.Decide(.Silent), mut v); send_button(c, .Decide(.Send), mut v) }
             if c.warn != "" { go_button(mut v) }
-            if c.alone == 0 && !mails && !whole && c.warn == "" { v.row("one", ui.Box { w: .Hug, h: fixed(28.0), align: .Center, gap: 8.0, pad: ui.Insets.xy(14.0, 0.0), style: tap }) { mut v =>
+            if c.run.alone == 0 && !mails && !whole && c.warn == "" { v.row("one", ui.Box { w: .Hug, h: fixed(28.0), align: .Center, gap: 8.0, pad: ui.Insets.xy(14.0, 0.0), style: tap }) { mut v =>
                 v.on_click(.Decide(.One))
                 v.text("t", "Only this one", words)
                 symbol(mut v, "i", "return", 14.0, 11.5, TEXT)
@@ -182,7 +181,7 @@ pub fn question_bar(s: State, c: Change, mut v: ui.View<Msg>) {
             } }
             if !mails && c.warn == "" { v.row("all", ui.Box { w: .Hug, h: fixed(28.0), align: .Center, pad: ui.Insets.xy(14.0, 0.0), style: tap }) { mut v =>
                 v.on_click(.Decide(.All))
-                v.text("t", if c.alone > 0 || whole { "Change all" } else { "All" }, words)
+                v.text("t", if c.run.alone > 0 || whole { "Change all" } else { "All" }, words)
             } }
             v.row("cancel", ui.Box { w: .Hug, h: fixed(28.0), align: .Center, pad: ui.Insets.xy(12.0, 0.0), style: bare }) { mut v =>
                 v.on_click(.Decide(.Cancel))
@@ -194,8 +193,8 @@ pub fn question_bar(s: State, c: Change, mut v: ui.View<Msg>) {
 
 priv fn with_reason(c: Change, room: f32, mut v: ui.View<Msg>) -> str {
     let short = quiet_word(c)
-    if !(c.act is .Delete) || c.event.series == "" { return short }
-    let long = "${short} Google Calendar can delete this and all following."
+    if !(c.act is .Delete | .Update) || c.event.series == "" { return short }
+    let long = "${short} Google Calendar can ${if c.act is .Delete { "delete" } else { "change" }} this and all following."
     if v.measure_text(long, ui.Font.sized(12.0, ui.FACE_REGULAR)) <= room { long } else { short }
 }
 

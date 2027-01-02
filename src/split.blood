@@ -1,0 +1,291 @@
+namespace dcalendar
+
+pub struct Split { id: str, etag: str = "", was: str = "", at: i64 = 0, step: u64 = 0, own: Vec<(i64, str)> = [], dates: Vec<i64> = [], ends: bool = false, short: str = "" }
+
+priv const CARRIED: [str; 13] = ["summary", "location", "description", "colorId", "eventLabelId", "transparency", "visibility", "reminders", "conferenceData", "anyoneCanAddSelf", "guestsCanInviteOthers", "guestsCanModify", "guestsCanSeeOtherGuests"]
+priv const NOT_THIS_WAY: str = "Only Google Calendar can change this and all following that way."
+priv const CHANGED_THERE: str = "It changed in Google."
+
+priv fn without_keys(body: str, gone: Vec<str>) -> str {
+    let .Object { keys, values } = std.json.Value.parse(body) ?? std.json.Value.Null else { return "" }
+    let out = std.json.object()
+    let any = false
+    for i in 0..keys.len() { if !gone.contains(keys[i]) { out.push(keys[i], values[i]); any = true } }
+    if any { out.finish().encode() } else { "" }
+}
+
+priv fn names_in(v: std.json.Value) -> Vec<str> {
+    let out: Vec<str> = []
+    if v is .Object { keys, .. } { for i in 0..keys.len() { out.push(keys[i].clone()) } }
+    out
+}
+
+priv fn rest_of_rules(lines: Vec<str>, from: i64, starts: Vec<i64>, like: When) -> Option<Vec<str>> {
+    let before = starts.filter({ at => at < from })
+    let out: Vec<str> = []
+    for line in lines {
+        if !line.starts_with("EXDATE") { continue }
+        let halves = line.split(":")
+        if halves.len() != 2 || halves[0] != (if like.date != "" { "EXDATE;VALUE=DATE" } else { "EXDATE;TZID=${like.time_zone}" }) { return .None }
+        let later: Vec<str> = []
+        for d in halves[1].split(",") {
+            let at = stamp_minutes(d)?
+            if at >= from { later.push(d.clone()) } else if !before.contains(at) { before.push(at) }
+        }
+        if later.len() > 0 { out.push("${halves[0]}:${std.text.join(later, ",")}") }
+    }
+    for line in lines {
+        if line.starts_with("EXDATE") { continue }
+        let parts: Vec<str> = []
+        for p in line.split(";") {
+            if !p.starts_with("COUNT=") && !p.starts_with("RRULE:COUNT=") { parts.push(p.clone()); continue }
+            let left = (std.num.parse_i64(p.split("=")[1]) ?? return .None) - before.len().to_i64()
+            if left < 1 { return .None }
+            parts.push("${p.split("=")[0]}=${left}")
+        }
+        out.push(std.text.join(parts, ";"))
+    }
+    .Some(out)
+}
+
+priv fn split_off(c: Change, m: Master, all: Alone, split: i64, short: Vec<str>, rules: Vec<str>, seen: str) -> Verdict needs { std.sys.Clock } {
+    let x = c.run.split ?? return .Stale
+    let (e, old) = (c.event.clone(), (c.old ?? c.event).clone())
+    let here = all.dates.find_index({ d => d.at == split && !d.gone }) ?? return .Stale
+    let from = all.dates[here].was
+    let like = m.item.start.clone()
+    if e.whole != old.whole || (like.date == "" && (like.time_zone == "" || like.time_zone != m.item.end.time_zone)) { return .Refused { why: NOT_THIS_WAY } }
+    let moves = !same_times(e, old)
+    if moves && all.dates[here].timed { return .Refused { why: "This date got its own time or length before. Choose another date." } }
+    let (w, back) = (std.json.Writer.new(), std.json.Writer.new())
+    w.begin_object()
+    back.begin_object()
+    if texts(c, m, mut w, mut back) is .Some(no) { return no.clone() }
+    if ways(c, m, mut w, mut back) is .Some(no) { return no.clone() }
+    w.end_object()
+    back.end_object()
+    let patch = std.json.Value.parse(w.finish()) ?? return .Stale
+    let by = by_of(c)
+    let days = std.i64.div_floor(from + by, 1440) - std.i64.div_floor(from, 1440)
+    let later = all.dates.filter({ d => d.at >= split })
+    let lines = rule_lines(e.repeat, e.whole)
+    if c.repeats() {
+        if later.any({ d => d.gone || d.body != "" }) { return .Refused { why: "Some of these dates were changed or deleted alone. Change the repeat in Google Calendar." } }
+        let now = absolute(m.item, false) ?? return .Stale
+        if rule_of(m.item.recurrence, now.day).repeat != old.repeat { return .Stale }
+        if like.date == "" && days_differ(old, When { date_time: "${stamp_text(from)}" }, by) { return .Refused { why: OTHER_DAY } }
+    } else {
+        let all_lines = m.item.recurrence.clone()
+        for line in gone_lines(later.filter({ d => d.gone }).map({ d => d.was }), like) { all_lines.push(line.clone()) }
+        lines = rest_of_rules(all_lines, from, all.starts, like) ?? return .Refused { why: NOT_THIS_WAY }
+        if by != 0 { lines = later_rules(lines, by, days, all.last, like.time_zone) ?? return .Refused { why: NOT_THIS_WAY } }
+    }
+    let out = std.json.Writer.new()
+    out.begin_object()
+    out.field_str("id", x.id)
+    for key in CARRIED {
+        let v = patch.get_view(key) ?? m.raw.get_view(key) ?? continue
+        if v.is_null() { continue }
+        out.key(key)
+        out.raw(v.encode()) catch { std.json.Bad { .. } => return .Stale }
+    }
+    write_when(mut out, "start", from + by, like)
+    write_when(mut out, "end", from + length_of(m.item) + (e.day - old.day) * 1440 + e.end - old.end, m.item.end)
+    if lines.len() > 0 { write_lines(mut out, lines) }
+    out.end_object()
+    let own: Vec<(i64, str)> = []
+    for d in later {
+        if d.gone || d.body == "" { continue }
+        let gone: Vec<str> = if d.timed { [] } else { ["start", "end"] }
+        if d.at == split { for key in names_in(patch) { gone.push(key.clone()) } }
+        let body = without_keys(d.body, gone)
+        if body != "" { own.push((d.was + by, body)) }
+    }
+    .Ready {
+        etag: m.item.etag.clone(), body: out.finish(), undo: lines_body(rules), alone: 0, seen: seen.clone()
+        rest: later.filter({ d => !d.gone && d.body != "" }).map({ d => (d.id.clone(), d.body.clone()) })
+        split: .Some(Split { id: x.id.clone(), at: split, step: 1, own, dates: if c.repeats() { [] } else { later.filter({ d => !d.gone }).map({ d => d.was + by }) }, ends: std.text.join(lines, " ").contains("COUNT=") || std.text.join(lines, " ").contains("UNTIL="), short: lines_body(short) })
+    }
+}
+
+priv fn stamp_text(at: i64) -> str { "${std.time.format_date(std.time.civil_from_days(std.i64.div_floor(at, 1440)))}T${clock(std.i64.rem_floor(at, 1440), false)}:00" }
+
+priv enum Sighting { There { m: Master }, Away, Hidden { why: str } }
+
+priv fn find_it(job: Job, id: str, token: str) -> Sighting needs { http.Client, std.sys.Clock } fails { Problem } {
+    match request(.Get, Job { id: id.clone(), ..job.clone() }, token, "", "")? {
+        .Ok { item, raw, .. } => if item.status == "cancelled" { .Away } else { .There { m: Master { item: item.clone(), raw: raw.clone() } } }
+        .Status { code } => if code == 404 || code == 410 { .Away } else { .Hidden { why: why(refused(code)) } }
+        .Lost { p } => .Hidden { why: why(p) }
+    }
+}
+
+priv fn untouched(x: Split, m: Master) -> bool { x.etag != "" && (m.item.etag == x.etag || only_renumbered(x.was, m.raw)) }
+
+priv enum Dropping { Gone, Changed, Hidden { why: str } }
+
+priv fn drop_new(job: Job, x: Split, token: str) -> Dropping needs { http.Client, std.sys.Clock } fails { Problem } {
+    for _ in 0..MOST_TRIES {
+        let m = match find_it(job, x.id, token)? { .There { m } => m.clone(), .Away => return .Gone, .Hidden { why } => return .Hidden { why } }
+        if !untouched(x, m) || (m.item.etag != x.etag && !dates_ours(job, x, token)?) { return .Changed }
+        match request(.Patch, Job { id: x.id.clone(), ..job.clone() }, token, m.item.etag, r#"{"status":"cancelled"}"#)? {
+            .Ok { .. } => return .Gone
+            .Status { code } => if code != 412 && code != 409 && code != 410 { return .Hidden { why: why(refused(code)) } }
+            .Lost { .. } => ()
+        }
+    }
+    .Hidden { why: "Google did not show it." }
+}
+
+priv fn give_up(job: Job, x: Split, token: str, reason: str) -> Verdict needs { http.Client, std.sys.Clock } fails { Problem } {
+    match drop_new(job, x, token)? {
+        .Gone => .Dropped { why: reason.clone() }
+        .Changed => .Unsure { why: CHANGED_THERE }
+        .Hidden { why } => .Unsure { why }
+    }
+}
+
+pub fn send_split(job: Job, c: Change, x: Split, token: str) -> Verdict needs { http.Client, std.sys.Clock } fails { Problem } {
+    if c.undoes { return if x.step < 2 { old_back(job, c, x, token)? } else { new_gone(job, c, x, token)? } }
+    match x.step { 0 | 1 => make_new(job, c, x, token)?, 2 => carry_own(job, c, x, token)?, _ => cut_old(job, c, x, token)? }
+}
+
+priv fn made(x: Split, etag: str, raw: std.json.Value) -> Verdict { .Step { split: Split { etag: etag.clone(), was: raw.encode(), step: 2, ..x.clone() } } }
+
+priv fn make_new(job: Job, c: Change, x: Split, token: str) -> Verdict needs { http.Client, std.sys.Clock } fails { Problem } {
+    let there = Job { id: x.id.clone(), act: .Create, ..job.clone() }
+    let problem = match request(.Post, there, token, "", c.run.body)? {
+        .Ok { item, raw, .. } => return made(x, item.etag, raw)
+        .Status { code, reason } => if code == 409 { "Google did not show it." } else { return no(code, reason) }
+        .Lost { p } => why(p)
+    }
+    match try find_it(job, x.id, token) { .Ok(.There { m }) => if is_untouched(m) { made(x, m.item.etag, m.raw) } else { .Unsure { why: CHANGED_THERE } }, _ => .Unsure { why: problem } }
+}
+
+priv fn all_there(want: Vec<i64>, got: Vec<i64>, ends: bool) -> bool {
+    let (a, b) = (want.clone(), got.clone())
+    a.sort()
+    b.sort()
+    if a.len() == 0 || b.len() == 0 { return false }
+    if ends { return a == b }
+    let last = std.num.min(a[a.len() - 1], b[b.len() - 1])
+    a.filter({ at => at <= last }) == b.filter({ at => at <= last })
+}
+
+priv fn is_ours(d: Later, own: Vec<(i64, str)>) -> bool {
+    let i = own.find_index({ o => o.0 == d.was }) ?? return d.body == ""
+    let want = std.json.Value.parse(own[i].1) ?? return false
+    let .Some(now) = d.now else { return false }
+    let keys = names_in(want)
+    let more = names_in(std.json.Value.parse(d.body) ?? std.json.Value.Null)
+    now.item.attendees.len() == 0 && (!d.timed || keys.contains("start")) && more.all({ key => key is "start" | "end" || keys.contains(key) }) && is_own(now, want)
+}
+
+priv fn dates_ours(job: Job, x: Split, token: str) -> bool needs { http.Client } fails { Problem } {
+    let c = job.all ?? return false
+    let there = Change { event: Event { series: x.id.clone(), ..c.event.clone() }, ..c.clone() }
+    let series = zoned_master(there, token)?
+    if series.item.recurrence.len() == 0 { return false }
+    let all = changed_alone(there, series, token)? ?? return false
+    let left = all.dates.filter({ d => !d.gone })
+    (if x.dates.len() == 0 { left.len() == all.dates.len() } else { all_there(x.dates, left.map({ d => d.was }), x.ends) }) && left.all({ d => is_ours(d, x.own) })
+}
+
+priv fn carry_own(job: Job, c: Change, x: Split, token: str) -> Verdict needs { http.Client, std.sys.Clock } fails { Problem } {
+    let there = Change { event: Event { series: x.id.clone(), ..c.event.clone() }, ..c.clone() }
+    if x.dates.len() > 0 {
+        let m = match find_it(job, x.id, token)? { .There { m } => m.clone(), .Away => return .Dropped { why: CHANGED_THERE }, .Hidden { why } => return .Unsure { why } }
+        let series = if m.item.start.date != "" { m.clone() } else { zoned_master(there, token)? }
+        let .Some(all) = changed_alone(there, series, token)? else { return give_up(job, x, token, NOT_THIS_WAY)? }
+        if !all_there(x.dates, all.dates.filter({ d => !d.gone }).map({ d => d.was }), x.ends) { return give_up(job, x, token, NOT_THIS_WAY)? }
+        for (was, body) in x.own {
+            let i = all.dates.find_index({ d => d.was == was }) ?? return give_up(job, x, token, NOT_THIS_WAY)?
+            match write_own(Job { id: all.dates[i].id.clone(), body: body.clone(), act: .Update, all: .None, ..job.clone() }, series, token) {
+                .Done => ()
+                .Left => return .Unsure { why: CHANGED_THERE }
+                .Stopped { why } => return .Unsure { why }
+            }
+        }
+    }
+    match find_it(job, x.id, token)? {
+        .There { m } => if !only_renumbered(x.was, m.raw) || (m.item.etag != x.etag && !dates_ours(job, x, token)?) { .Unsure { why: CHANGED_THERE } } else { .Step { split: Split { etag: m.item.etag.clone(), was: m.raw.encode(), step: 3, ..x.clone() } } }
+        .Away => .Dropped { why: CHANGED_THERE }
+        .Hidden { why } => .Unsure { why }
+    }
+}
+
+pub fn ended(item: EventItem, at: i64) -> bool {
+    let rules = item.recurrence.filter({ line => line.starts_with("RRULE:") })
+    if rules.len() == 0 { return (instant_of(item.start) ?? at) < at }
+    let slack: i64 = if item.start.date != "" { 0 } else { 2880 }
+    rules.all({ line => line.replace("RRULE:", "").split(";").any({ p => p.starts_with("UNTIL=") && (stamp_minutes(p.replace("UNTIL=", "")) ?? at) + (if p.ends_with("Z") { 0i64 } else { slack }) < at }) })
+}
+
+priv fn in_parts(lines: Vec<str>) -> Vec<str> {
+    let out = lines.map({ line => { let parts = line.replace("RRULE:", "").split(";"); parts.sort(); std.text.join(parts, ";") } })
+    out.sort()
+    out
+}
+
+priv fn is_short(m: Master, short: str) -> bool { in_parts(m.item.recurrence) == in_parts((std.json.decode<EventItem>(short) ?? EventItem {}).recurrence) }
+
+priv fn same_old_dates(c: Change, token: str) -> bool needs { http.Client } fails { Problem } {
+    let all = changed_alone(c, zoned_master(c, token)?, token)? ?? return false
+    "dates: ${all.seen}" == c.run.seen
+}
+
+priv fn cut_old(job: Job, c: Change, x: Split, token: str) -> Verdict needs { http.Client, std.sys.Clock } fails { Problem } {
+    for _ in 0..MOST_TRIES {
+        let m = match find_it(job, c.event.series, token)? { .There { m } => m.clone(), .Away => return give_up(job, x, token, "Google says that it is deleted.")?, .Hidden { why } => return .Unsure { why } }
+        if m.item.etag != c.run.series_etag {
+            if ended(m.item, x.at) { return .Saved { etag: m.item.etag.clone(), raw: if is_short(m, x.short) { m.raw.encode() } else { "" } } }
+            if !only_renumbered(job.known, m.raw) || !same_old_dates(c, token)? { return give_up(job, x, token, CHANGED_THERE)? }
+        }
+        match find_it(job, x.id, token)? {
+            .There { m } => if !untouched(x, m) { return .Unsure { why: CHANGED_THERE } }
+            .Away => return .Dropped { why: CHANGED_THERE }
+            .Hidden { why } => return .Unsure { why }
+        }
+        match request(.Patch, Job { id: c.event.series.clone(), ..job.clone() }, token, m.item.etag, x.short)? {
+            .Ok { item, .. } => return match try find_it(job, c.event.series, token) { .Ok(.There { m }) if is_short(m, x.short) => .Saved { etag: m.item.etag.clone(), raw: m.raw.encode() }, _ => .Saved { etag: item.etag.clone() } }
+            .Status { code } => if code != 412 && code != 409 && code != 410 { return give_up(job, x, token, why(refused(code)))? }
+            .Lost { p } => return .Unsure { why: why(p) }
+        }
+    }
+    .Unsure { why: "Google did not show it." }
+}
+
+priv fn old_back(job: Job, c: Change, x: Split, token: str) -> Verdict needs { http.Client, std.sys.Clock } fails { Problem } {
+    match find_it(job, x.id, token)? {
+        .There { m } => if !untouched(x, m) || (m.item.etag != x.etag && !dates_ours(job, x, token)?) { return .Stale }
+        .Away => return .Stale
+        .Hidden { why } => return if c.run.lost { .Unsure { why } } else { .Refused { why } }
+    }
+    let series = match rule_back(job, c, token)? { .Ok(m) => m.clone(), .Err(v) => return v.clone() }
+    let left: u64 = 0
+    for (id, body) in c.run.rest {
+        match write_own(Job { id: id.clone(), body: body.clone(), act: .Update, all: .None, ..job.clone() }, series, token) {
+            .Done => ()
+            .Left => left += 1
+            .Stopped { why } => return .Unsure { why }
+        }
+    }
+    match find_it(job, c.event.series, token) catch { p => return .Unsure { why: why(p) } } {
+        .There { m } => .Step { split: Split { step: 2, ..x.clone() }, left, etag: m.item.etag.clone() }
+        .Away => .Unsure { why: CHANGED_THERE }
+        .Hidden { why } => .Unsure { why }
+    }
+}
+
+priv fn new_gone(job: Job, c: Change, x: Split, token: str) -> Verdict needs { http.Client, std.sys.Clock } fails { Problem } {
+    match find_it(job, c.event.series, token)? {
+        .There { m } => if ended(m.item, x.at) { return .Unsure { why: CHANGED_THERE } }
+        .Away => return .Unsure { why: CHANGED_THERE }
+        .Hidden { why } => return .Unsure { why }
+    }
+    match drop_new(job, x, token)? {
+        .Gone => .Saved { etag: c.run.series_etag.clone(), left: c.run.left }
+        .Changed => .Unsure { why: CHANGED_THERE }
+        .Hidden { why } => .Unsure { why }
+    }
+}

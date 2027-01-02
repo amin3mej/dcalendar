@@ -63,7 +63,12 @@ The Mac week view works, light or dark as the Mac is or as the owner chooses, wi
 - Dragging works in the week, not in the month. For another week, use Edit.
 - While you drag in the grid, it does not scroll by itself.
 - When the app is closed in the middle of Undo of "this and all following", later dates that were changed alone can stay plain. Nothing is deleted.
-- "This and all following" only deletes for now. Google needs two separate changes to move or edit that way.
+- "This and all following" does not change events with guests, and it does not change whole days into times or back. Google Calendar can do that.
+- After "This and all following" changed the time, a later date that had an own time keeps its old time.
+- When a change of "this and all following" is cut off while the app writes the dates that were changed alone, or in the middle of its Undo, the app cannot know who wrote last. Then it deletes nothing: both parts stay, and the line says so.
+- When the answer to the first request is lost and the change also adds a call, the app can say "not clear", because Google fills in the call later by itself.
+- When the power fails while `unfinished.json` is written, the app does not ask at the next start, and the later dates can be there twice.
+- When somebody deletes the old series during a change that was cut off, the line says that it is changed, and the new series stays.
 - Undo of "this and all following" writes the old rule back and then each later date that was changed alone, because Google forgets those. In an endless series the app knows only the dates that Google lists, so an own change far in the future can be lost.
 - Tinted and clear Dock icons show as light or dark. Draw them when the owner uses that style.
 - The names of guests stay in memory and load again every hour and after each start. Nothing of them is saved.

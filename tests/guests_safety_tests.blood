@@ -270,12 +270,12 @@ test "a request that would send needs a click on Send, and one click is good for
                 std.test.assert_eq("nothing goes out: ${d.line()}", mails(), [])
                 assert d.says("nobody clicked Send")
             }
-            save_change(mut d.s, Change { click: true, sends_to: ["jo@example.com"], ..moved.clone() })
+            save_change(mut d.s, Change { run: Run { permit: .Given { to: ["jo@example.com"] } }, ..moved.clone() })
             d.save()
             std.test.assert_eq("a click for Jo is no click for Maya and Nora", mails(), [])
-            save_change(mut d.s, Change { click: true, sends_to: named_by(moved), ..moved })
+            save_change(mut d.s, Change { run: Run { permit: .Given { to: named_by(moved) } }, ..moved })
             let _ = d.save_one()
-            std.test.assert_eq("the click is used up", d.s.edit.now is .Some(n) && n.click, false)
+            std.test.assert_eq("the click is used up", d.s.edit.now is .Some(n) && n.run.permit is .Given { .. }, false)
             std.test.assert_eq("one request", mails().len(), 1)
         } }
     }

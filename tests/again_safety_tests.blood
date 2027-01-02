@@ -23,7 +23,7 @@ test "after a conflict and then a delete in Google, the typed text is never lost
         let offered = d.shows("Use that one")
         let there = d.says("There it is now on")
         if offered { d.click("Use that one"); d.save() }
-        std.test.assert_eq("offered ${offered}, there ${there}, draft ${d.s.edit.draft is .Some(_)}, unsaved ${d.s.edit.unsaved.len()}, thrown ${d.s.edit.thrown is .Some(_)}, line ${d.line()}", d.s.edit.draft is .Some(_) || d.s.edit.unsaved.len() > 0 || d.s.edit.thrown is .Some(_), true)
+        std.test.assert_eq("offered ${offered}, there ${there}, draft ${d.s.edit.draft is .Some(_)}, unsaved ${d.s.edit.unsaved.len()}, thrown ${(d.s.edit.said is .Some(x) && x.offer is .Text { .. })}, line ${d.line()}", d.s.edit.draft is .Some(_) || d.s.edit.unsaved.len() > 0 || (d.s.edit.said is .Some(x) && x.offer is .Text { .. }), true)
     } } }
 }
 
@@ -222,7 +222,7 @@ test "Command-Z takes the event back while its details are open" {
         let _ = Fake.sent()
         d.undo_key()
         d.save()
-        std.test.assert_eq("line ${d.line()}, details open ${d.s.details is .Some(_)}, undo waits ${d.s.edit.last is .Some(_)}", Fake.sent().len(), 1)
+        std.test.assert_eq("line ${d.line()}, details open ${d.s.details is .Some(_)}, undo waits ${d.s.edit.last() is .Some(_)}", Fake.sent().len(), 1)
     } } }
 }
 

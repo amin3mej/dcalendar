@@ -69,8 +69,7 @@ pub fn scene(name: str) -> State fails { NoScreen } {
         }
         "edit" => if changeable(s, id_of(s, "Dinner with parents"), s.first()) is .Some(c) { s.edit.draft = .Some(draft_of(c, s.half())); show_draft(mut s, .None); return s }
         "not-changed" => if changeable(s, id_of(s, "Dinner with parents"), s.first()) is .Some(c) {
-            s.edit.say("“Dinner with parents” is not changed. No connection to Google.", .Again)
-            s.edit.again = .Some(c.clone())
+            s.edit.say("“Dinner with parents” is not changed. No connection to Google.", .Again { change: c, back: .None })
             return s
         }
         "edit-changed" | "edit-changed-guests" => if changeable(s, id_of(s, "Dinner with parents"), s.first()) is .Some(c) {
@@ -90,17 +89,23 @@ pub fn scene(name: str) -> State fails { NoScreen } {
         "unsure-move" => {
             hold(mut s, id_of(s, "Focus time"), 2, .All, .None)
             drag(mut s, .End, 2, -195)
-            if s.edit.now.clone() is .Some(c) { s.edit.now = .Some(Change { sent: true, lost: true, unsure: "No connection to Google.", ..c }) }
+            if s.edit.now.clone() is .Some(c) { s.edit.now = .Some(Change { run: Run { stage: .Unclear { why: "No connection to Google." }, lost: true }, ..c }) }
             return s
         }
         "unsure" => {
             delete_event(mut s, id_of(s, "Dinner with parents"), s.first())
-            if s.edit.now.clone() is .Some(c) { s.edit.now = .Some(Change { sent: true, lost: true, unsure: "No connection to Google.", ..c }) }
+            if s.edit.now.clone() is .Some(c) { s.edit.now = .Some(Change { run: Run { stage: .Unclear { why: "No connection to Google." }, lost: true }, ..c }) }
             return s
         }
         "deleted" => { delete_event(mut s, id_of(s, "Dinner with parents"), s.first()); return s }
         "keys" => { s.command = true; return s }
         "question" | "question-alone" | "question-length" | "question-delete" | "question-edit" => { lunch(mut s, name); return s }
+        "question-cut" => {
+            let day = s.first() + 1
+            let there = Half.There { title: "Weekly planning", same: true, day }
+            s.cut = Cut { record: .Some(Unfinished { ready: true }), fate: .Asking, was: there.clone(), now: there }
+            return s
+        }
         "create-guests" | "create-names" | "edit-guests" | "edit-guests-changed" | "question-guests" | "question-guests-delete" | "question-guests-repeated" => { party(mut s, name); return s }
         "block" | "block-calendars" | "blocked" | "blocked-alone" | "blocked-apart" => { blocking(mut s, name); return s }
         "create-repeat" | "create-until" | "create-ends" | "edit-repeat" | "edit-repeat-own" | "question-repeat" => { repeated(mut s, name); return s }
@@ -226,7 +231,7 @@ priv fn lunch(mut s: State, name: str) {
     let e = c.event
     match name {
         "question-delete" => save_change(mut s, c)
-        "question-alone" => s.edit.question = .Some(Change { act: .Update, event: Event { start: 960, end: 1020, ..e.clone() }, old: .Some(e.clone()), scope: .All, alone: 2, ..c })
+        "question-alone" => s.edit.question = .Some(Change { act: .Update, event: Event { start: 960, end: 1020, ..e.clone() }, old: .Some(e.clone()), scope: .All, run: Run { alone: 2 }, ..c })
         "question-edit" => save_change(mut s, Change { act: .Update, event: Event { title: "Long lunch", ..e.clone() }, old: .Some(e.clone()), draft: .Some(draft_of(c, s.half())), ..c })
         "question-length" => save_change(mut s, Change { act: .Update, event: Event { end: 870, ..e.clone() }, old: .Some(e.clone()), ..c })
         _ => save_change(mut s, Change { act: .Update, event: Event { start: 960, end: 1020, ..e.clone() }, old: .Some(e.clone()), ..c })

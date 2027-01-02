@@ -60,3 +60,28 @@ test "a date with the same reminders in another order was not changed alone" {
         std.test.assert_eq("${if order == RING_A { "same order" } else { "other order" }}: asks ${d.shows("Change all")}, ${d.line()} ${std.text.join(d.lunches(), ", ")}", d.shows("Change all"), false)
     } } } }
 }
+
+test "a change of this and all following, and its Undo, go on when Google shows the reminders in another order at every step" {
+    provide { std.sys.Host, ui.WindowHost } { provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+        Fake.add(ME, lunch_series(WEEK, ",${RING_A}"))
+        Fake.add(ME, own_date("08", ",${RING_A.replace("30", "45")}", "15:00"))
+        let d = start()
+        defer d.r.close()
+        let before = d.meals()
+        d.carry_nth("Lunch, 13:00–14:00", 2, 0, 60)
+        d.click("This and all following")
+        let _ = (d.save_one(), d.save_one())
+        Fake.change("5eed1", "{${RING_B}}")
+        let _ = d.save_one()
+        Fake.change("5eed1", "{${RING_A}}")
+        d.save()
+        assert d.shows("Changed “Lunch” from Wed, Jan 6 on.")
+        Fake.change_date("5eed1", "5eed1_20270108T140000Z", "{${RING_B.replace("30", "45")}}")
+        Fake.change("5eed1", "{${RING_B}}")
+        Fake.change("lunch", "{${RING_B}}")
+        d.undo_key()
+        d.save()
+        d.load()
+        std.test.assert_eq(d.line(), d.shows("“Lunch” is as it was."), true)
+        std.test.assert_eq("as before", d.meals(), before)
+    } } } }
