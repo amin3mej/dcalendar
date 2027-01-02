@@ -101,6 +101,7 @@ priv fn read_after(job: Job, token: str, lost: Option<Problem>) -> Verdict needs
     let unclear: Verdict = if open { Verdict.Unsure { why: if lost is .Some(p) { why(p) } else { "Google did not show it." } } } else { .Stale }
     let .Ok(.Ok { item, simple }) = try request(.Get, job, token, "", "") else { return unclear }
     if item.etag == "" || item.etag == job.etag { return unclear }
+    if item.status == "cancelled" && open && job.act is .Delete { return .Saved { etag: item.etag.clone() } }
     if item.status == "cancelled" { return .Gone }
     if item.recurrence.len() > 0 && !job.body.contains("\"recurrence\":[\"") { return .Stale }
     if absolute(item, simple) is .Some(event) { .Now { event } } else { .Stale }

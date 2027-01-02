@@ -5,7 +5,7 @@ pub struct Change {
     draft: Option<Draft> = .None, old: Option<Event> = .None
     undoes: bool = false, again: bool = false, sent: bool = false, lost: bool = false, unsure: str = "", body: str = "", hidden: bool = false
     scope: Scope = .Unasked, series_etag: str = "", undo: str = "", alone: u64 = 0, seen: str = "", did: str = "", tries: u64 = 0, mail: Mail = .Unasked, look: bool = false, click: bool = false, to: Vec<str> = [], lent: bool = false, people: bool = false
-    next: Vec<Change> = [], done: Vec<Change> = [], side: bool = false, one_way: bool = false, named: str = "", told: str = "", words: str = "", undo_words: str = ""
+    next: Vec<Change> = [], done: Vec<Change> = [], task: Task = .Alone, block: bool = false, after: bool = false, one_way: bool = false, named: str = "", place: str = "", told: str = "", note: str = ""
 }
 
 @derive(Copy, Eq) pub enum Offer { Nothing, Warning, Undo, SignIn }
@@ -34,7 +34,7 @@ pub fn Edits.asks(e: Edits) -> bool { e.now is .Some(c) && c.unsure != "" }
 pub fn Edits.blocked(e: Edits) -> str {
     if e.question is .Some(c) { return "First answer the question about “${(c.old ?? c.event).title}” at the bottom." }
     let .Some(c) = e.now else { return "" }
-    if c.unsure == "" { "“${c.event.title}” is still being saved. Try again in a moment." } else { "First answer the question about “${c.event.title}” at the bottom." }
+    if c.unsure == "" { if c.block { "The blocked time of “${c.named}” is still being saved. Try again in a moment." } else { "“${c.event.title}” is still being saved. Try again in a moment." } } else { "First answer the question about ${c.thing()} at the bottom." }
 }
 
 pub fn Edits.refuse(mut e: Edits) { e.nudged_s = e.now_s + 2 }
@@ -75,7 +75,7 @@ priv fn put_back(mut s: State, c: Change) {
 pub fn reapply(mut s: State) { if s.edit.now.clone() is .Some(c) && !c.hidden { show_result(mut s, c); for n in c.next { show_result(mut s, n) } } }
 
 priv fn back(c: Change) -> Change {
-    let plain = Change { undoes: true, sent: false, draft: .None, body: c.undo.clone(), did: c.body.clone(), tries: 0, next: [], done: [], told: "", words: c.undo_words.clone(), undo_words: "", ..c.clone() }
+    let plain = Change { undoes: true, sent: false, draft: .None, body: c.undo.clone(), did: c.body.clone(), tries: 0, next: [], done: [], after: false, told: "", note: "", task: match c.task { .Make => .Remove, .Remove => .Make, other => other }, ..c.clone() }
     match c.act {
         .Create | .Restore => Change { act: .Delete, ..plain }
         .Delete => Change { act: .Restore, ..plain }
@@ -133,11 +133,12 @@ pub fn set_aside(mut s: State) {
     let .Some(c) = s.edit.now.clone() else { return }
     if c.unsure == "" { return }
     if c.act is .Update && c.draft is .Some(d) { s.edit.unsaved.push(Draft { why: "It is not clear if Google has this change. Save tries it again.", ..d.clone() }) }
-    if c.act is .Create | .Restore { s.edit.aside.push((c.clone(), s.edit.now_s + 3600)) }
+    if c.act is .Create | .Restore && !c.block { s.edit.aside.push((c.clone(), s.edit.now_s + 3600)) }
     put_back(mut s, c)
     give_back_note(mut s, c)
     s.edit.now = .None
     ask_again(mut s, c.email)
+    if c.after || c.task is .Make | .Remove { s.edit.say(aside_words(c), .Warning); return }
     s.edit.say(match c.act {
         .Create => "“${c.event.title}” can still appear in Google Calendar for a while. If you create it again, it could be there twice."
         .Delete => "“${c.event.title}” may be deleted or not. Look in Google Calendar."
@@ -319,9 +320,12 @@ priv fn open_question(c: Change, got: Verdict) -> str {
 pub fn google_answered(mut s: State, move got: Verdict) {
     let before = s.edit.now.clone()
     let why = match got { .Refused { why } => why.clone(), .NotAllowed => SIGN_IN_MORE.clone(), .Gone => "Google says that it is deleted.", _ => "It changed in Google." }
-    let ok = got is .Saved { .. } || (got is .Now { event } && before is .Some(c) && ((c.act is .Update && landed(c, event)) || (c.act is .Create && same_event(event, c.event))))
+    let ok = got is .Saved { .. } || (got is .Gone && before is .Some(d) && d.act is .Delete) || (got is .Now { .. } && before is .Some(r) && r.act is .Restore) || (got is .Now { event } && before is .Some(c) && ((c.act is .Update && landed(c, event)) || (c.act is .Create && same_event(event, c.event))))
     take_answer(mut s, move got)
-    if before is .Some(c) && (c.next.len() > 0 || c.done.len() > 0 || c.told != "") && s.edit.now is .None && s.edit.question is .None { go_on(mut s, c, ok, why) }
+    let .Some(c) = before else { return }
+    if s.edit.now is .Some(_) || s.edit.question is .Some(_) { return }
+    if !(c.task is .Alone) { go_on(mut s, c, ok, why); return }
+    if ok && c.note != "" && s.edit.said.clone() is .Some(x) { s.edit.said = .Some(Said { text: "${x.text} ${c.note}", ..x }) }
 }
 
 priv fn take_answer(mut s: State, move got: Verdict) {
@@ -463,7 +467,7 @@ priv fn remember_answer(mut s: State, c: Change, raw: str) {
 
 priv fn landed(c: Change, now: Event) -> bool {
     let (old, want) = ((c.old ?? c.event).clone(), c.event.clone())
-    (same_times(old, want) || same_times(want, now)) && (old.title == want.title || want.title == now.title) && (old.place == want.place || want.place == now.place) && (old.notes == want.notes || want.notes == now.notes) && (old.call == want.call || has_call(want.call, now.call)) && (same_people(old.guests, want.guests) || same_people(want.guests, now.guests)) && (old.repeat == want.repeat || want.repeat == now.repeat)
+    (same_times(old, want) || same_times(want, now)) && (old.title == want.title || want.title == now.title) && (old.place == want.place || want.place == now.place) && (old.notes == want.notes || want.notes == now.notes) && (old.call == want.call || has_call(want.call, now.call)) && (same_people(old.guests, want.guests) || same_people(want.guests, now.guests)) && (old.repeat == want.repeat || want.repeat == now.repeat) && (old.tie == want.tie || want.tie == now.tie)
 }
 
 priv fn keep(mut s: State, d: Draft, move why: str) {
@@ -494,7 +498,7 @@ priv fn other_guests(c: Change, now: Event) -> Option<Change> {
     if !(c.mail is .Send) || c.draft is .Some(_) || !(c.act is .Update | .Delete) || guest_edit(c) is .Some(_) || same_people(old.guests, now.guests) || !same_event(Event { guests: old.guests.clone(), ..now.clone() }, old) { return .None }
     let e = c.event
     let next = if c.act is .Delete { now.clone() } else { Event { day: e.day, start: e.start, end: e.end, whole: e.whole, all_day: e.all_day, began: "", ended: "", ..now.clone() } }
-    .Some(Change { event: next, old: if c.act is .Delete { .None } else { .Some(now.clone()) }, mail: .Unasked, scope: .Unasked, sent: false, body: "", click: false, people: true, next: [], look: false, lost: false, alone: 0, seen: "", series_etag: "", tries: 0, ..c.clone() })
+    .Some(Change { event: next, old: if c.act is .Delete { .None } else { .Some(now.clone()) }, mail: .Unasked, scope: .Unasked, sent: false, body: "", click: false, people: true, next: [], task: .Alone, look: false, lost: false, alone: 0, seen: "", series_etag: "", tries: 0, ..c.clone() })
 }
 
 priv fn same_event(a: Event, b: Event) -> bool {
@@ -506,7 +510,7 @@ priv fn ask_again(mut s: State, email: str) { for a in mut s.accounts { if a.log
 pub fn edit_line(s: State) -> Option<(str, str, Msg)> {
     if s.edit.leaving { return .Some(("Saving your last change before closing…", "", .Tick)) }
     if s.edit.now is .Some(c) {
-        let name = "“${c.event.title}”"
+        let name = c.thing()
         if c.unsure == "" { return .Some((if s.edit.nudged() { s.edit.blocked() } else { match c.act { .Create => "Saving ${name}…", .Delete => "Deleting ${name}…", .Restore => "Bringing back ${name}…", .Update => "Saving ${name}…", .Answer => "Sending your answer to ${name}…" } }, "", .Tick)) }
         let text = "It is not clear if ${name} is ${match c.act { .Create => "saved", .Delete => "deleted", .Restore => "back", .Update => "changed", .Answer => "answered" }}."
         let .Some(i) = s.accounts.find_index({ a => a.login.email == c.email }) else { return .Some(("${text} Its account was removed.", "", .Tick)) }

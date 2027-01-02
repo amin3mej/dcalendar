@@ -53,6 +53,13 @@ pub fn block_steps(client: Client, a: TestAccount, here: str, there: str, seed: 
     let _ = finish_app(client, mut s, mut token)
     let free = event_now(here, id, value)?.tie is .None && read_item(there, tie.id, value)?.status == "cancelled" && read_item(here, id, value)?.status == "confirmed"
     good = tell("the app: Remove takes only the blocked time away${if free { "" } else { ". ${app_says(s)}" }}", free) && good
+
+    let rest = load_week(value, monday)?.events.filter({ e => e.id == id })
+    if rest.len() != 1 { return tell("the app: finds the event after Remove", false) }
+    let free_one = Event { day: rest[0].day + monday, ..rest[0].clone() }
+    app_changes(client, mut s, .Update, .Some(free_one.clone()), Event { title: "Doctor", ..free_one.clone() }, mut token)
+    let changed = free_one.simple && read_item(here, id, value)?.summary == "Doctor"
+    good = tell("the app: may still change the event after Remove${if changed { "" } else { ". It may: ${free_one.simple}. ${app_says(s)}" }}", changed) && good
     good
 }
 

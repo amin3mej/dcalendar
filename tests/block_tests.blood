@@ -3,9 +3,9 @@ namespace dcalendar
 priv const WORK_AND_HOME: str = r##"{"id":"me@example.com","summary":"My work","backgroundColor":"#9fe1e7","selected":true,"accessRole":"owner"},{"id":"home-123","summary":"Home","backgroundColor":"#16a765","selected":true,"accessRole":"owner"}"##
 priv const TEETH: str = r#"{"id":"teeth","status":"confirmed","summary":"Dentist","location":"12 Mill Lane","description":"Bring the letter","eventType":"default","organizer":{"self":true},"creator":{"email":"me@example.com"},"start":{"dateTime":"2027-01-07T16:00:00+01:00","timeZone":"Europe/Amsterdam"},"end":{"dateTime":"2027-01-07T17:00:00+01:00","timeZone":"Europe/Amsterdam"}}"#
 
-priv fn Desk.shown(d: Desk) -> Vec<str> { visible(d.s).map({ e => "${e.title} ${e.day} ${clock(e.start, false)}–${clock(e.end, false)}${if e.second is .Some(_) { ", two bars" } else { "" }}" }) }
+pub fn Desk.shown(d: Desk) -> Vec<str> { visible(d.s).map({ e => "${e.title} ${e.day} ${clock(e.start, false)}–${clock(e.end, false)}${if e.second is .Some(_) { ", two bars" } else { "" }}" }) }
 
-priv fn Desk.block(mut d: Desk) needs { ui.WindowHost, http.Client, std.sys.Clock, std.sys.Fs, std.test.Asserts } {
+pub fn Desk.block(mut d: Desk) needs { ui.WindowHost, http.Client, std.sys.Clock, std.sys.Fs, std.test.Asserts } {
     d.click("Dentist, 16:00–17:00")
     d.click("More")
     d.click("Block time in…")
