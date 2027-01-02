@@ -1,0 +1,27 @@
+namespace dcalendar
+
+priv fn blocks_for(calendar: str, id: str, token: str) -> Vec<str> needs { http.Client } fails { Problem } {
+    read<EventPage>(plain_call(.Get, "/calendars/${part(calendar)}/events?privateExtendedProperty=${part("dcalendarBlockFor=${id}")}&maxResults=10", token, "")?.bytes())?.items.filter({ e => e.status != "cancelled" }).map({ e => e.id.clone() })
+}
+
+priv fn waited_for(calendar: str, id: str, token: str, want: Vec<str>) -> i64 needs { http.Client, std.sys.Clock } fails { Problem } {
+    let start = std.sys.Clock.now()
+    while std.sys.Clock.now() - start < 20_000_000_000 {
+        if blocks_for(calendar, id, token)? == want { return ((std.sys.Clock.now() - start) / 1_000_000).to_i64() }
+        std.time.sleep(std.time.millis(200))
+    }
+    -1
+}
+
+pub fn search_steps(a: TestAccount, there: str, seed: str) -> bool needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Problem } {
+    let day = now_s() / 86400 + 2
+    let value = a.token.value.clone()
+    let (own, id) = ("${seed}u1", "${seed}u2")
+    let none = waited_for(there, own, value, [])?
+    let _ = plain_call(.Post, "/calendars/${part(there)}/events?sendUpdates=none", value, "{\"id\":\"${id}\",\"summary\":\"Busy\",\"visibility\":\"private\",${at_body(day, 8, 9)},\"extendedProperties\":{\"private\":{\"dcalendarBlockFor\":\"${own}\"}}}")?
+    let found = waited_for(there, own, value, [id.clone()])?
+    let good = tell("the search by the private key finds a new block, after ${found} ms", none >= 0 && found >= 0)
+    let _ = request(.Patch, Job { act: .Delete, login: a.login.clone(), calendar: there.clone(), id: id.clone() }, value, read_item(there, id, value)?.etag, "{\"status\":\"cancelled\"}")?
+    let gone = waited_for(there, own, value, [])?
+    tell("and no longer finds it after a delete, after ${gone} ms", gone >= 0) && good
+}
