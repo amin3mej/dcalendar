@@ -27,6 +27,7 @@ test "the rules find every kind of comment and leave text alone" {
             ("a.jsonc", "{\n\"a\": 1 // no", ":2: comment")
             ("a.yml", "#include no", ":1: comment")
             ("a.blood", std.text.join(Vec.filled(801, "x"), "\n"), ":801: more than 800 lines")
+            ("a.blood", "let c = 0x${"112233"}", ":1: color outside theme.blood")
             ("a.py", "x", ":1: scripts/rules.blood does not know this kind of file yet")
         ]
         for (name, text, want) in bad { assert found_in(name, text)? == want }

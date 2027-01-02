@@ -350,8 +350,8 @@ priv fn call(e: Event, c: Ink, copied: bool, mut v: ui.View<Msg>) {
     let words = v.style(font(13.5, ui.FACE_REGULAR, TEXT))
     let dark = v.style(font(13.0, ui.FACE_SEMIBOLD, GRID))
     let back = v.style(ui.Style { corners: .Capsule, bg: .Some(rgb(c.strong)) })
-    let host = (std.url.parse(e.link) ?? return).host
-    let name = if host == "meet.google.com" { "Google Meet" } else { host.clone() }
+    let name = service_of(e.link)
+    if name == "" { return }
     v.row("call", ui.Box { h: fixed(36.0), align: .Center }) { mut v =>
         symbol(mut v, "i", "video.fill", 18.0, 13.0, TEXT_2)
         v.spacer("g", fixed(TEXT_LEFT - 18.0), fixed(1.0))

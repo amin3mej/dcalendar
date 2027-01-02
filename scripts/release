@@ -72,7 +72,11 @@ if [ -n "$pack" ]; then
     tar --no-mac-metadata -czf "$pack/Dcalendar.tar.gz" -C "$room/code/.build" Dcalendar.app
     echo "$VERSION" > "$pack/version"
     echo "$commit" > "$pack/commit"
-    printf 'Dcalendar %s\n\n%s\n' "$VERSION" "${notes:-}" > "$pack/notes"
+    if [ -n "$tagged" ]; then
+        git cat-file tag "$(echo "$notes_at" | awk -v v="$VERSION" '$1 == v { print $2 }')" | sed '1,/^$/d' > "$pack/notes"
+    else
+        printf 'Dcalendar %s\n\n%s\n' "$VERSION" "$notes" > "$pack/notes"
+    fi
     echo "Dcalendar $VERSION is packed in $pack. Nothing is tagged or offered."
     exit
 fi

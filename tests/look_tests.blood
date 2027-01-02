@@ -1,9 +1,10 @@
 namespace dcalendar
 
-priv const SCENES: [str; 133] = [
+priv const SCENES: [str; 148] = [
     "week", "busy", "panel", "settings", "settings-empty", "settings-many", "settings-copied", "settings-nameless", "settings-removed", "settings-refused", "settings-reminders", "ask-reminders", "reminders-blocked", "start", "waiting", "offline", "unloaded", "unreadable", "signed-out", "mini"
     "details", "details-long", "details-guests", "details-links", "details-all-day", "month", "month-full", "month-details", "month-long", "month-long-offline", "month-panel", "month-part", "month-loading", "month-offline", "month-signed-out"
     "search", "search-month", "search-many", "search-open", "search-none", "search-part", "search-offline",
+    "create", "create-month", "create-calendars", "create-days", "create-failed", "create-clock", "create-notes-long", "edit", "edit-month", "edit-long", "move", "delete", "deleted", "unsure", "unsure-move",
     "update", "update-failed", "update-newest",
     "keys", "keys-month", "keys-panel",
     "empty", "empty-alone", "hidden", "start-copied", "start-failed", "start-stopped", "offline-week", "signed-out-panel",
@@ -56,7 +57,7 @@ test "an open window follows the Mac at once and keeps what is open" {
     provide { std.sys.Host, ui.WindowHost, Look } {
         for name in ["details", "month-details", "settings-many", "mini", "offline"] {
             Look.force(0)
-            let d = desk(scene(name), false)
+            let d = desk(scene(name)?, false)
             for _ in 0..4 { d.turn(); d.r.wake_now() }
             let dark = d.page()
             if !d.s.settings { std.test.assert_eq("${name} starts dark", dark, GRID.dark) }
@@ -98,9 +99,9 @@ test "a chosen theme holds against the Mac at once, and Auto follows it again" {
     }
 }
 
-priv fn readable(light: bool, from: u64, to: u64) needs { ui.WindowHost, std.test.Asserts } {
+priv fn readable(light: bool, from: u64, to: u64) needs { ui.WindowHost, std.test.Asserts } fails { NoScreen } {
     for i in from..to {
-        let s = scene(SCENES[i])
+        let s = scene(SCENES[i])?
         s.light = light
         let d = desk(s, false)
         let bad = d.unreadable()
@@ -109,13 +110,13 @@ priv fn readable(light: bool, from: u64, to: u64) needs { ui.WindowHost, std.tes
     }
 }
 
-test "all text is readable in light mode, first half" { provide { std.sys.Host, ui.WindowHost } { readable(true, 0, 14) } }
+test "all text is readable in light mode, first half" { provide { std.sys.Host, ui.WindowHost } { readable(true, 0, SCENES.len() / 2)? } }
 
-test "all text is readable in light mode, second half" { provide { std.sys.Host, ui.WindowHost } { readable(true, 14, SCENES.len()) } }
+test "all text is readable in light mode, second half" { provide { std.sys.Host, ui.WindowHost } { readable(true, SCENES.len() / 2, SCENES.len())? } }
 
-test "all text is readable in dark mode, first half" { provide { std.sys.Host, ui.WindowHost } { readable(false, 0, 14) } }
+test "all text is readable in dark mode, first half" { provide { std.sys.Host, ui.WindowHost } { readable(false, 0, SCENES.len() / 2)? } }
 
-test "all text is readable in dark mode, second half" { provide { std.sys.Host, ui.WindowHost } { readable(false, 14, SCENES.len()) } }
+test "all text is readable in dark mode, second half" { provide { std.sys.Host, ui.WindowHost } { readable(false, SCENES.len() / 2, SCENES.len())? } }
 
 priv struct Drawn { node: u32, icon: bool, state: str, ink: ui.Color, ground: ui.Color }
 
@@ -158,16 +159,16 @@ priv fn listed(pairs: [(str, str)], inks: Vec<str>, grounds: Vec<str>) -> bool {
     false
 }
 
-priv fn colors_known(quarter: u64) needs { ui.WindowHost, std.test.Asserts } {
+priv fn colors_known(quarter: u64) needs { ui.WindowHost, std.test.Asserts } fails { NoScreen } {
     let missing: Vec<str> = []
     let compared: u64 = 0
     for at in SCENES.len() * quarter / 4..SCENES.len() * (quarter + 1) / 4 {
         let scene_name = SCENES[at]
-        let s = scene(scene_name)
+        let s = scene(scene_name)?
         let dark = desk(s, false)
         let on_dark = dark.pairs()
         dark.r.close()
-        let t = scene(scene_name)
+        let t = scene(scene_name)?
         t.light = true
         let light = desk(t, false)
         let on_light = light.pairs()
@@ -189,13 +190,13 @@ priv fn colors_known(quarter: u64) needs { ui.WindowHost, std.test.Asserts } {
     std.test.assert_eq("missing in scripts/contrast.blood: ${std.text.join(missing, "; ")}", missing.len(), 0)
 }
 
-test "every text and icon on the sample screens stands on a color that the contrast check knows, first quarter" { provide { std.sys.Host, ui.WindowHost } { colors_known(0) } }
+test "every text and icon on the sample screens stands on a color that the contrast check knows, first quarter" { provide { std.sys.Host, ui.WindowHost } { colors_known(0)? } }
 
-test "every text and icon on the sample screens stands on a color that the contrast check knows, second quarter" { provide { std.sys.Host, ui.WindowHost } { colors_known(1) } }
+test "every text and icon on the sample screens stands on a color that the contrast check knows, second quarter" { provide { std.sys.Host, ui.WindowHost } { colors_known(1)? } }
 
-test "every text and icon on the sample screens stands on a color that the contrast check knows, third quarter" { provide { std.sys.Host, ui.WindowHost } { colors_known(2) } }
+test "every text and icon on the sample screens stands on a color that the contrast check knows, third quarter" { provide { std.sys.Host, ui.WindowHost } { colors_known(2)? } }
 
-test "every text and icon on the sample screens stands on a color that the contrast check knows, last quarter" { provide { std.sys.Host, ui.WindowHost } { colors_known(3) } }
+test "every text and icon on the sample screens stands on a color that the contrast check knows, last quarter" { provide { std.sys.Host, ui.WindowHost } { colors_known(3)? } }
 
 test "events are readable in every color an event can have" {
     provide { std.sys.Host, ui.WindowHost } {
@@ -217,5 +218,15 @@ test "events are readable in every color an event can have" {
                 d.r.close()
             }
         }
+    }
+}
+
+test "a wrong screen name stops with a message instead of showing the normal week" {
+    provide { std.sys.Host } {
+        let command = std.sys.command(".build/dcalendar")
+        command.args = ["--sample", "detials", "--headless-render", "/dev/null"]
+        let child = std.sys.spawn_io(command, std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Capture, own_group: false, reset_sigpipe: true })?
+        let out = child.close()?
+        assert out.stderr.trim() == "There is no sample screen called detials."
     }
 }

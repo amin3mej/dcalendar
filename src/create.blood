@@ -2,7 +2,6 @@ namespace dcalendar
 
 pub const DRAFT: str = "draft"
 pub const FORM_W: f32 = 335.0
-priv const FORM_PAD: f32 = 18.0
 
 @derive(Copy, Eq) pub enum Drop { None, Calendars, Days, LastDay, Repeats, Until, Alerts, Free }
 
@@ -367,11 +366,23 @@ priv fn option_row(ix: u64, name: str, color: Option<u32>, chosen: bool, move ms
         v.on_click(move msg)
         v.describe_radio(chosen)
         v.describe_label(name)
-        if color is .Some(c) { v.rect("color", ui.Box { w: fixed(11.5), h: fixed(11.5), style: v.style(ui.Style { radius: 3.5, bg: .Some(rgb(ink(c, false).bar)) }) }) }
+        if color is .Some(c) { color_mark(c, mut v) }
         v.text("t", fitted(name, 13.0, ui.FACE_MEDIUM, 240.0, mut v), words)
         v.space()
         if note != "" { v.text("note", note, v.style(font(13.0, ui.FACE_REGULAR, TEXT_2))) }
         if chosen { symbol(mut v, "on", "checkmark", 15.0, 11.0, TEXT_2) }
+    }
+}
+
+pub fn color_mark(color: u32, mut v: ui.View<Msg>) { v.rect("color", ui.Box { w: fixed(11.5), h: fixed(11.5), style: v.style(ui.Style { radius: 3.5, bg: .Some(rgb(ink(color, false).bar)) }) }) }
+
+pub fn calendar_rows(s: State, all: Vec<(str, Calendar)>, chosen: (str, str), pick: (str, str) -> Msg, mut v: ui.View<Msg>) {
+    v.col("calendars", ui.Box { h: .Hug, pad: ui.Insets { left: 0.0, top: 6.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+        for i in 0..all.len() {
+            let (email, c) = all[i].clone()
+            let label = if s.accounts.len() > 1 && c.name != email { "${c.name} (${email})" } else { c.name.clone() }
+            option_row(i, label, .Some(c.color), email == chosen.0 && c.id == chosen.1, pick(email, c.id), mut v)
+        }
     }
 }
 
@@ -386,19 +397,12 @@ pub fn form_head(s: State, mut v: ui.View<Msg>) {
         v.row("pick", ui.Box { w: .Hug, h: .Fill, align: .Center, gap: 7.0 }) { mut v =>
             if d.old is .None { v.on_click(step(.Drop(.Calendars))) }
             v.describe_label("Calendar: ${name}")
-            v.rect("color", ui.Box { w: fixed(11.5), h: fixed(11.5), style: v.style(ui.Style { radius: 3.5, bg: .Some(rgb(ink(color, false).bar)) }) })
+            color_mark(color, mut v)
             v.text("name", fitted(name, 13.5, ui.FACE_MEDIUM, 220.0, mut v), words)
             if d.old is .None { symbol(mut v, "i", "chevron.down", 12.0, 9.5, TEXT_2) }
         }
     }
-    if d.drop is .Calendars {
-        v.col("calendars", ui.Box { h: .Hug, pad: ui.Insets { left: 0.0, top: 6.0, right: 0.0, bottom: 0.0 } }) { mut v =>
-            for i in 0..all.len() {
-                let label = if s.accounts.len() > 1 && all[i].1.name != all[i].0 { "${all[i].1.name} (${all[i].0})" } else { all[i].1.name.clone() }
-                option_row(i, label, .Some(all[i].1.color), all[i].0 == d.email && all[i].1.id == d.calendar, step(.Pick { email: all[i].0.clone(), calendar: all[i].1.id.clone() }), mut v)
-            }
-        }
-    }
+    if d.drop is .Calendars { calendar_rows(s, all, (d.email.clone(), d.calendar.clone()), { email, calendar => step(.Pick { email: email.clone(), calendar: calendar.clone() }) }, mut v) }
     v.spacer("g1", fixed(1.0), fixed(9.0))
     let big = v.style(ui.Style { radius: 9.0, bg: .Some(rgb(GRID)), border_w: 2.0, border: .Some(rgb(LINK)), color: .Some(rgb(TEXT)), pad: ui.Insets.xy(8.0, 0.0) })
     v.field("title", "Title", d.title, ui.FieldSpec { h: fixed(39.0), font: .Some(ui.Font.sized(19.0, ui.FACE_SEMIBOLD)), style: big }, { move t => step(.Title(t)) })
