@@ -147,7 +147,7 @@ priv fn live(args: Vec<str>, fakes: bool) -> u8 needs { ui.WindowHost, ui.deskto
                 s.loading = true
                 let i = w.account
                 if (w.first, w.weeks) == s.span() { s.accounts[i].asked = w.first; s.accounts[i].asked_weeks = w.weeks }
-                s.accounts[i].asking_today = w.holds(s.this_monday())
+                s.accounts[i].asking_today = w.holds(s.this_week())
                 let _ = loads.send(Load { id: s.accounts[i].id, login: s.accounts[i].login.clone(), first: w.first, weeks: w.weeks, ahead: w.ahead })
             }
             if next_names(s, now_s()) is .Some(i) {

@@ -2,7 +2,7 @@ namespace dcalendar
 
 @derive(Eq) pub enum Msg {
     Today, Week(i64), Show { account: u64, cal: u64 }, Panel, Settings, SignIn, CopySignIn, SignInPlain, Cancel, Reload, Keys, Remove(u64), Undo, Join { link: str }, Web { link: str }, JoinOnce { link: str }, Restart, KeepOld, WhatsNew, Choose(Choices), Turn(Page), CheckUpdates, Menu(str), Along(i64), Back(BackMsg)
-    View(View), Day(i64), WeekOf(i64), Mini(i64)
+    View(View), Day(i64), WeekOf(i64), Mini(i64), Whole
     Details { id: str, day: u64 }, CloseDetails, Copy { link: str }, Edit(EditStep), Reply(ReplyStep), Decide(Decision), EventMenu(MenuStep), With(Deed), Paste
     Search, Type(str), Look(u64), Step(i64), Pick(u64)
     Next, ShowAll
@@ -44,6 +44,7 @@ pub struct State {
     now_min: i64 = 0
     zone: str = "", place: str = ""
     week: i64 = 0
+    whole: Option<i64> = .None
     view: View = .Week
     month: i64 = 0, mini: i64 = 0
     accounts: Vec<Account> = []
@@ -77,10 +78,6 @@ pub struct State {
     to_morning: bool = true
     from_minute: Option<i64> = .None
 }
-
-pub fn State.weekday(s: State) -> i64 { std.i64.rem_floor(std.time.days_from_civil(s.today) + 3, 7) }
-
-pub fn State.first(s: State) -> i64 { std.time.days_from_civil(s.today) - s.weekday() + s.week * 7 }
 
 pub fn State.now(s: State) -> i64 { (s.weekday() - s.week * 7) * 1440 + s.now_min }
 
@@ -247,7 +244,7 @@ pub fn arrived(mut s: State, id: u64, first: i64, now_s: i64, move got: Result<L
                 if s.accounts[i].login.picks.find_index({ p => p.id == calendars[j].id }) is .Some(at) { calendars[j].shown = s.accounts[i].login.picks[at].shown }
                 if k != .Some(j) { same = false }
             }
-            let today = s.this_monday()
+            let today = s.this_week()
             for w in 0..later.len() { ahead.push((first + w.to_i64() * 7, later[w].clone())) }
             renew_soon(mut s.accounts[i], old, calendars, ahead, failed, today)
             if first <= today && today < first + later.len().to_i64() * 7 {
@@ -289,6 +286,11 @@ pub fn in_place(mut s: State, place: str) needs { std.sys.Clock } {
     if s.edit.question is .Some(_) { end_question(mut s); s.edit.say("The time zone of this Mac changed, so nothing was changed in your calendar.") }
     renew_drafts(mut s, { old => .Some(in_zone(old.event)) })
     if s.edit.now.clone() is .Some(c) { s.edit.now = .Some(Change { hidden: true, ..c }) }
+    forget_all_weeks(mut s)
+    search_again(mut s)
+}
+
+pub fn forget_all_weeks(mut s: State) {
     for i in 0..s.accounts.len() {
         let id = new_id(mut s)
         forget_weeks(mut s.accounts[i], id)
@@ -297,7 +299,6 @@ pub fn in_place(mut s: State, place: str) needs { std.sys.Clock } {
         let id = new_id(mut s)
         forget_weeks(mut s.removed[i].1, id)
     }
-    search_again(mut s)
 }
 
 pub fn choose(mut a: Account, cal: u64, shown: bool) {
@@ -398,18 +399,20 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     if !(msg is .Tick | .Edit(_) | .Day(_) | .Mini(_)) { leave_draft(mut s) }
     let way: Way = if msg is .CopySignIn || (msg is .SignInPlain && !(s.way is .Browser)) { .Copying } else { .Browser }
     match move msg {
-        .Today => { s.week = 0; s.month = 0; s.to_morning = true; s.keep_mini() }
+        .Today => { s.week = 0; s.month = 0; s.to_morning = true; s.keep_mini(); let today = std.time.days_from_civil(s.today); s.reveal(today) }
+        .Whole => s.whole = .Some(s.span().0)
         .Week(n) => s.step(n)
         .View(view) => s.look_at(view)
         .Day(day) => {
             if s.edit.draft is .Some(d) && d.old is .Some(_) && d.drop is .None { leave_draft(mut s) }
             s.jump(day)
+            s.reveal(day)
             move_draft(mut s, day, before)
         }
-        .WeekOf(day) => { s.look_at(.Week); s.jump(day) }
+        .WeekOf(day) => { s.look_at(.Week); s.jump(day); s.reveal(day) }
         .Menu(name) => if name != s.menu && name != "" { s.menu_at = menu_of(s, name).items.find_index({ i => i.on }) ?? 0; s.menu = name.clone() } else { s.menu = "" }
         .Along(n) => s.menu_at = std.num.clamp(s.menu_at.to_i64() + n, 0, menu_of(s, s.menu).items.len().to_i64() - 1).to_u64()
-        .Choose(c) => { if c.opens != s.choices.opens { s.to_morning = true }; s.choices = c; s.keep_mini(); s.asks.push(.SaveChoices) }
+        .Choose(c) => { if c.opens != s.choices.opens { s.to_morning = true }; if c.weekends != s.choices.weekends { s.whole = .None }; s.start_weeks_on(c.starts); s.choices = c; s.keep_mini(); s.asks.push(.SaveChoices) }
         .Mini(n) => { s.mini += n; if s.edit.draft is .Some(_) { s.details = before } }
         .Edit(step) => edit_step(mut s, step, before, mut cmds)
         .Decide(d) => { s.details = before; decide(mut s, d) }
@@ -470,4 +473,5 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Copy { link } => { s.details = before; s.asks.push(.Copy { link }) }
         .Tick => ()
     }
+    if s.whole is .Some(first) && first != s.span().0 { s.whole = .None }
 }

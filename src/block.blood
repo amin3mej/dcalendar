@@ -92,7 +92,7 @@ pub fn merge_blocks(mut all: Vec<Event>) {
 }
 
 priv fn missing_block(s: State, e: Event, t: Tie) -> str {
-    let monday = e.day - std.i64.rem_floor(e.day + 3, 7)
+    let monday = s.week_of(e.day)
     let loaded = s.accounts.any({ a => a.calendars.any({ c => c.id == t.calendar }) && a.weeks.contains(monday) && !a.partial.contains(monday) })
     if loaded { "was not found" } else { "is not loaded" }
 }

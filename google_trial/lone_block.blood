@@ -31,7 +31,7 @@ priv fn loaded_app(a: TestAccount, day: i64, monday: i64) -> State needs { http.
     let s = one_app(a, "", day)
     s.accounts[0].calendars = got.calendars.map({ c => Calendar { shown: true, ..c.clone() } })
     s.accounts[0].weeks.insert(monday, got.events.map({ e => e.clone() }))
-    s.week = (monday - s.this_monday()) / 7
+    s.week = (monday - s.this_week()) / 7
     link_blocks(mut s)
     s
 }
