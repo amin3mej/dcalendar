@@ -74,7 +74,7 @@ priv fn menu_rows(s: State, m: Menu) -> Vec<Vec<(Deed, str, str)>> {
 priv fn copy_of(mut s: State, c: Copied, day: i64, start: i64) -> Draft {
     let e = c.event
     let long = e.end - e.start
-    let place = if e.link == "" { e.place.clone() } else { e.place.replace(e.link, "").trim() }
+    let place = if e.place.starts_with("https://") && !e.place.contains(" ") { "" } else if e.link == "" { e.place.clone() } else { e.place.replace(e.link, "").trim() }
     let (from, to) = if e.whole { (540i64, 570i64) } else { (start, start + long) }
     let can = s.accounts.any({ a => a.login.email == c.email && a.calendars.any({ k => k.id == c.calendar && k.shown && k.writable }) })
     let (email, calendar) = if can { (c.email.clone(), c.calendar.clone()) } else { usual_calendar(s) ?? ("", "") }
@@ -124,8 +124,8 @@ pub fn menu_step(mut s: State, move step: MenuStep, mut cmds: ui.Cmds<Msg>) {
     match move step {
         .Show(m) => { leave_draft(mut s); s.menu = .Some(move m) }
         .Close => ()
-        .Do(act) => if was is .Some(m) { if act is .Move { s.menu = .Some(Menu { homes: true, home: -1, at: move_row(s, m), ..m.clone() }) } else { do_with(mut s, act, m, mut cmds) } }
-        .Homes(open) => if was is .Some(m) { s.menu = .Some(if open && m.at >= 0 && m.at == move_row(s, m) { Menu { homes: true, home: 0, ..m.clone() } } else { Menu { homes: m.homes && open, ..m.clone() } }) }
+        .Do(act) => if was is .Some(m) { if act is .Move { s.menu = .Some(Menu { homes: true, home: 0, at: move_row(s, m), ..m.clone() }) } else { do_with(mut s, act, m, mut cmds) } }
+        .Homes(open) => if was is .Some(m) { s.menu = .Some(if open && !m.homes && m.at >= 0 && m.at == move_row(s, m) { Menu { homes: true, home: 0, ..m.clone() } } else { Menu { homes: m.homes && open, ..m.clone() } }) }
         .Into(to) => if was is .Some(m) { move_into(mut s, m, to) }
         .Move(by) => if was is .Some(m) && m.homes {
             let n = homes_now(s, m).0.len().to_i64()

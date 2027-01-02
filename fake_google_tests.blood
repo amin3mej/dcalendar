@@ -1,6 +1,6 @@
 namespace dcalendar
 
-@derive(Copy, Eq) priv enum Trouble { NoConnection, LostAnswer, LateArrival, Status { code: u16 } }
+@derive(Copy, Eq) priv enum Trouble { NoConnection, LostAnswer, LateArrival, Arrive, Status { code: u16 } }
 
 priv struct Row { calendar: str, id: str, version: u64, doc: std.json.Value, left: bool = false }
 
@@ -71,17 +71,19 @@ pub fn World.answer(mut w: World, req: http.ClientRequest) -> (u16, str) {
     }
     if req.method is .Post && req.url.contains("/move?") {
         let to = std.url.query_param(address.query ?? "", "destination") ?? ""
-        let .Some(i) = w.rows.find_index({ r => r.calendar == calendar && r.id == id && field_of(r.doc, "status") != "cancelled" }) else { return (404, "{}") }
+        let .Some(i) = w.rows.find_index({ r => r.calendar == calendar && r.id == id }) else { return (404, "{}") }
         if req.headers.get("If-Match") is .Some(v) && v != "\"v${w.rows[i].version}\"" { return (412, "{}") }
         let left = Row { left: true, doc: merged(w.rows[i].doc, std.json.Value.parse(r#"{"status":"cancelled"}"#) ?? return (500, ""), false), ..w.rows[i].clone() }
         w.versions += 1
         w.rows[i].version = w.versions
         w.rows[i].calendar = to.clone()
         let kept = w.rows[i].clone()
+        if field_of(w.rows[i].doc, "status") == "cancelled" { return (404, "{}") }
         let others = w.rows.filter({ r => r.id != id || (r.calendar != to && r.calendar != calendar) })
         w.rows = [kept]
         for r in others { w.rows.push(r.clone()) }
-        w.rows.push(left.clone())
+        w.versions += 1
+        w.rows.push(Row { version: w.versions, ..left.clone() })
         return (200, left.text())
     }
     if req.method is .Post {
@@ -97,6 +99,7 @@ pub fn World.answer(mut w: World, req: http.ClientRequest) -> (u16, str) {
     let gone = field_of(w.rows[i].doc, "status") == "cancelled"
     if req.method is .Delete && gone { return (410, "{}") }
     if !(req.method is .Delete && req.headers.get("If-Match") is .None) && req.headers.get("If-Match") != .Some("\"v${w.rows[i].version}\"") { return (412, "{}") }
+    if w.rows[i].left { return (403, "{}") }
     w.versions += 1
     w.rows[i].version = w.versions
     if req.method is .Delete {
@@ -182,6 +185,7 @@ priv layer FakeWorld: Fake {
                     .NoConnection => return .Err(false)
                     .LostAnswer => { let _ = w.answer(req); return .Err(true) }
                     .LateArrival => { w.late.push(req.clone()); return .Err(true) }
+                    .Arrive => for old in std.mem.take(mut w.late) { let _ = w.answer(old) }
                     .Status { code } => if code != 0 { return .Ok((code, "{}")) }
                 }
             }

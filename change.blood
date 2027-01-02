@@ -362,6 +362,7 @@ pub fn google_answered(mut s: State, move got: Verdict) {
         }
         .Arrived { event } => {
             take_along(mut s, c)
+            renew_drafts(mut s, { old => if old.event.id == c.event.id && old.event.etag == c.event.etag && old.email == c.email && old.calendar == c.to && same_event(event, old.event) { .Some(event.clone()) } else { .None } })
             show_result(mut s, Change { event: event.clone(), ..c.clone() })
             s.edit.say(s.now_in(c))
         }

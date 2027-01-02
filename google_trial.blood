@@ -161,7 +161,12 @@ priv fn trial_move_steps(client: Client, job: Job, mut token: Option<Token>) -> 
     good = tell("another calendar: after the move the app knows its newest version, for Undo", now is .Ok { item, .. } && item.etag == saved_etag(moved)) && good
     let old = request(.Get, job, value, "", "")?
     good = tell("another calendar: the old place has no event any more", !(old is .Ok { item, .. } && item.status == "confirmed")) && good
-    good = tell("another calendar: after a lost answer the app finds the event in the new place", write(client, Job { act: .Move, etag: made, lost: true, ..job.clone() }, mut token) is .Arrived { .. }) && good
+    good = tell("another calendar: after a lost answer the app finds the event in the new place", write(client, Job { act: .Move, etag: made.clone(), lost: true, ..job.clone() }, mut token) is .Arrived { .. }) && good
+    let twice = request(.Post, Job { act: .Move, ..job.clone() }, value, made, "")?
+    let kept = request(.Get, there, value, "", "")?
+    good = tell("another calendar: the same move sent twice is refused, and the event stays", twice is .Status { code } && code == 412 && kept is .Ok { item, .. } && item.status == "confirmed" && item.etag == saved_etag(moved)) && good
+    let gone = request(.Patch, job, value, made, r#"{"status":"cancelled"}"#)?
+    good = tell("another calendar: a delete in the old place is refused", gone is .Status { code } && code == 412) && good
     let back = write(client, Job { act: .Move, etag: saved_etag(moved), ..there.clone() }, mut token)
     let home = request(.Get, job, value, "", "")?
     good = tell("another calendar: Undo brings it back as it was", back is .Saved { .. } && home is .Ok { item, simple } && simple && trial_facts(item) == trial_facts(first)) && good

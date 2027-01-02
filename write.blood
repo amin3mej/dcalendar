@@ -99,7 +99,7 @@ priv fn move_over(job: Job, token: str) -> Verdict needs { http.Client, std.sys.
     match request(.Post, job, token, job.etag, "")? {
         .Ok { .. } => found_there(job, token, true) ?? hidden
         .Lost { p } => found_there(job, token, false) ?? .Unsure { why: why(p) }
-        .Status { code } => if code == 412 { read_after(Job { lost: false, ..job.clone() }, token, .None) } else { found_there(job, token, false) ?? .Refused { why: why(refused(code)) } }
+        .Status { code } => found_there(job, token, false) ?? if code == 412 { read_after(Job { lost: false, ..job.clone() }, token, .None) } else { .Refused { why: why(refused(code)) } }
     }
 }
 
