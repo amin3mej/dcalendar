@@ -46,6 +46,7 @@ jobs:
         run: |
           scripts/release "$BUMP"
           [ "$(cat "$PACK/commit")" = "$GITHUB_SHA" ]
+          cp icon/install.dmg "$PACK/"
       - name: Prove the login lock with the app installed
         env:
           PACK: ${{ runner.temp }}/pack
@@ -77,6 +78,7 @@ jobs:
         env:
           APP_ID: dev.djawadi.dcalendar
           APPLE_HASH: f16cd3c54c7f83cea4bf1a3e6a0819c8aaa8e4a1528fd144715f350643d2df3a
+          IMAGE_HASH: 9f08daa1a18e2fffe32eb8afe335eff3d95a8177224ff8c839c4ae496cdffa16
         run: |
           set -euo pipefail
           fail() { echo "$*" >&2; exit 1; }
@@ -92,6 +94,7 @@ jobs:
           [ "$code" = "./Contents/MacOS/Dcalendar ./Contents/PlugIns/Dock.docktileplugin/Contents/MacOS/Dock " ] || fail "Unexpected programs in the app: $code"
           curl -q -fsS --proto =https --retry 3 -o apple.cer https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer
           echo "$APPLE_HASH  apple.cer" | shasum -a 256 -c -
+          echo "$IMAGE_HASH  unsigned/install.dmg" | shasum -a 256 -c -
       - name: Sign and notarize without starting the app
         env:
           KEY: ${{ secrets.DEVELOPER_ID_KEY }}
@@ -154,14 +157,19 @@ jobs:
           tar --no-mac-metadata -czf "out/Dcalendar-$version.tar.gz" -C app Dcalendar.app
 
           image=out/Dcalendar.dmg
-          mkdir "$room/disk"
-          ditto "$app" "$room/disk/Dcalendar.app"
-          ln -s /Applications "$room/disk/Applications"
+          disk=$room/disk
+          mkdir "$disk"
+          hdiutil convert -quiet unsigned/install.dmg -format UDRW -o "$room/install.dmg"
+          hdiutil attach -quiet -nobrowse -mountpoint "$disk" "$room/install.dmg"
+          ditto "$app" "$disk/Dcalendar.app"
+          rm -rf "$disk/.fseventsd" "$disk/.Trashes"
+          [ "$(find "$disk" -mindepth 1 -maxdepth 1 -exec basename {} \; | LC_ALL=C sort | tr '\n' ' ')" = ".DS_Store .background Applications Dcalendar.app " ] || fail "Unexpected files in the disk image."
           for try in 1 2 3 4 5; do
-            hdiutil create -quiet -ov -fs HFS+ -format UDZO -volname Dcalendar -srcfolder "$room/disk" "$image" && break
-            [ "$try" -lt 5 ] || fail "The disk image could not be made."
+            hdiutil detach -quiet "$disk" && break
+            [ "$try" -lt 5 ] || fail "The disk image could not be closed."
             sleep 10
           done
+          hdiutil convert -quiet "$room/install.dmg" -format UDZO -o "$image"
           codesign --force --timestamp --keychain "$keychain" --sign "$identity" "$image"
           notarize "$image"
           xcrun stapler staple -q "$image"
