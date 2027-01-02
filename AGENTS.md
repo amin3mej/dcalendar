@@ -61,6 +61,7 @@ Tests are in `tests/`: every file that ends with `_tests.blood`. The rest of the
 - `series.blood`: a change to all dates of a repeated event. It first reads, then sends one request that is never computed twice
 - `block.blood`: blocks the time of an event in another calendar: the panel, the pair of events, and one change that the other follows, with one Undo. It never writes into the event, and takes an older link out (`without_link`)
 - `lone_block.blood`: which event a block belongs to. Only the block knows its event, also an invitation. The link back (`Tie.lone`) is made in memory after every load and change, and never goes to Google
+- `notion.blood`: blocks that Notion Calendar made. It knows them by the text in their notes, and shows them as one with the event at the same time. Only a look: the app never changes such a block along
 - `over.blood`: moves an event to a calendar of another account: first a new event there, and only when Google proved it, the old one is deleted. It says before what the new event would lose
 - `repeat.blood`: how an event repeats: the choices and “Until” in the form, the rule for Google, and the words for rules that the app cannot make
 - `create.blood`: the form for a new event, also used to edit one

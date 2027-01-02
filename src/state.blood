@@ -96,6 +96,7 @@ pub fn visible_in(s: State, first: i64, ahead: bool = false) -> Vec<Event> {
         }
     }
     merge_blocks(mut out)
+    join_notion(s, first, ahead, mut out)
     if ahead { return out }
     hands_on(s, mut out, first)
     in_doubt(s, mut out, first)
