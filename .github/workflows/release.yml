@@ -102,17 +102,22 @@ jobs:
           NOTARY_KEY: ${{ secrets.NOTARY_KEY }}
           NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
           NOTARY_ISSUER: ${{ secrets.NOTARY_ISSUER }}
+          GOOGLE_CLIENT: ${{ secrets.GOOGLE_CLIENT }}
           TEAM: 63L4VWD38K
           APP_ID: dev.djawadi.dcalendar
         run: |
           set -euo pipefail
-          export -n KEY CERTIFICATE NOTARY_KEY NOTARY_KEY_ID NOTARY_ISSUER
+          export -n KEY CERTIFICATE NOTARY_KEY NOTARY_KEY_ID NOTARY_ISSUER GOOGLE_CLIENT
           umask 077
           fail() { echo "$*" >&2; exit 1; }
           [ -n "$KEY" ] && [ -n "$CERTIFICATE" ] || fail "The certificate is not in the environment production yet."
           [ -n "$NOTARY_KEY" ] && [ -n "$NOTARY_KEY_ID" ] && [ -n "$NOTARY_ISSUER" ] || fail "The key for notarization is not in the environment production yet."
           version=$(cat unsigned/version)
           app=app/Dcalendar.app
+          shared=$app/Contents/Resources/shared-google-client.json
+          [ ! -e "$shared" ] && [ ! -L "$shared" ] && [ ! -L "${shared%/*}" ] || fail "The build must not bring a Google client."
+          printf '%s' "$GOOGLE_CLIENT" | jq -ce '.installed | select((.client_id | endswith(".apps.googleusercontent.com")) and (.client_secret | length > 0)) | {installed: {client_id, client_secret}}' > "$shared" 2>/dev/null || fail "The Google client is not in the environment production yet."
+          chmod 644 "$shared"
           plugin=$app/Contents/PlugIns/Dock.docktileplugin
           room=$(mktemp -d "$RUNNER_TEMP/sign.XXXXXX")
           keychain=$room/sign.keychain-db
@@ -223,8 +228,9 @@ jobs:
           tar -xzf "signed/Dcalendar-$version.tar.gz" -C update
           allowed -t exec update/Dcalendar.app
           xcrun stapler validate -q update/Dcalendar.app
-          diff -r update/Dcalendar.app /Applications/Dcalendar.app
+          diff -rq update/Dcalendar.app /Applications/Dcalendar.app
 
+          jq -e '.installed.client_id and .installed.client_secret' /Applications/Dcalendar.app/Contents/Resources/shared-google-client.json > /dev/null || fail "The Google client is missing in the app."
           xattr -dr com.apple.quarantine /Applications/Dcalendar.app
           /Applications/Dcalendar.app/Contents/MacOS/Dcalendar --headless-render picture.png --frames 2
           test -s picture.png
