@@ -78,6 +78,7 @@ jobs:
         env:
           APP_ID: dev.djawadi.dcalendar
           APPLE_HASH: f16cd3c54c7f83cea4bf1a3e6a0819c8aaa8e4a1528fd144715f350643d2df3a
+          IMAGE_HASH: 9f08daa1a18e2fffe32eb8afe335eff3d95a8177224ff8c839c4ae496cdffa16
         run: |
           set -euo pipefail
           fail() { echo "$*" >&2; exit 1; }
@@ -93,6 +94,7 @@ jobs:
           [ "$code" = "./Contents/MacOS/Dcalendar ./Contents/PlugIns/Dock.docktileplugin/Contents/MacOS/Dock " ] || fail "Unexpected programs in the app: $code"
           curl -q -fsS --proto =https --retry 3 -o apple.cer https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer
           echo "$APPLE_HASH  apple.cer" | shasum -a 256 -c -
+          echo "$IMAGE_HASH  unsigned/install.dmg" | shasum -a 256 -c -
       - name: Sign and notarize without starting the app
         env:
           KEY: ${{ secrets.DEVELOPER_ID_KEY }}
