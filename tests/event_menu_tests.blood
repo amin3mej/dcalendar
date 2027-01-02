@@ -17,7 +17,7 @@ pub fn Desk.command_key(mut d: Desk, letter: i64) needs { ui.WindowHost } {
     d.settle()
 }
 
-priv fn copied(id: str, title: str, from: str, to: str, more: str = "") -> str { body(id, title, from, to, more).replace("\"useDefault\":true", "\"useDefault\":false,\"overrides\":[]") }
+priv fn copied(id: str, title: str, from: str, to: str, more: str = "") -> str { body(id, title, from, to, more).replace("\"start\":", "\"colorId\":\"5\",\"start\":").replace("\"useDefault\":true", "\"useDefault\":false,\"overrides\":[]") }
 
 priv fn posted(title: str, from: str, to: str, id: str) -> str { "${COFFEE}${copied(id, title, from, to, ",\"location\":\"Hall 1\",\"transparency\":\"transparent\"")}" }
 
@@ -92,7 +92,7 @@ test "an event that is not yours offers only what is possible, and a copy of it 
             let d = start()
             defer d.r.close()
             d.menu_of("Gym, 18:00–19:00")
-            assert d.shows("Open") && d.shows("Join call") && d.shows("Copy") && !d.shows("Edit") && !d.shows("Duplicate") && !d.shows("Delete")
+            assert d.shows("Open") && d.shows("Join call") && d.shows("Copy") && d.shows("Duplicate") && !d.shows("Edit") && !d.shows("Delete")
             d.type_key(ui.engine.HOST_KEY_DOWN)
             d.type_key(ui.engine.HOST_KEY_DOWN)
             d.type_key(ui.engine.HOST_KEY_DOWN)

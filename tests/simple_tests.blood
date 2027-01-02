@@ -17,7 +17,7 @@ test "only an event of which the app knows every field can be changed" {
                 Fake.add(ME, odd[i])
                 d.load()
                 d.click("Gym, 18:00–19:00")
-                std.test.assert_eq(odd[i], d.shows("Close") && !d.shows("More"), true)
+                std.test.assert_eq(odd[i], d.shows("Close") && !d.shows("Edit"), true)
                 d.type_key(ui.engine.HOST_KEY_ESCAPE)
                 Fake.forget("gym")
             }

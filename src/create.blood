@@ -6,7 +6,7 @@ pub const FORM_W: f32 = 335.0
 @derive(Copy, Eq) pub enum Drop { None, Calendars, Days, LastDay, Repeats, Until, Alerts, Free }
 
 pub struct Draft {
-    half: bool = false, sure: (i64, i64)
+    half: bool = false, sure: (i64, i64), copy: Option<Event> = .None
     id: str, day: i64, start: i64, end: i64
     email: str, calendar: str
     title: str = "", place: str = "", notes: str = "", call: str = "", guests: Vec<Guest> = [], typed: str = "", at: u64 = 0, all_guests: bool = false, whole: bool = false
@@ -35,7 +35,14 @@ pub fn Draft.event(d: Draft) -> Event {
         id: d.id.clone(), place: d.place.trim(), notes: if d.notes.trim() == "" { "" } else { d.notes.clone() }, simple: true, creator: d.email.clone(), repeat: d.repeat
         uid: "${d.id}@google.com", visibility: d.visibility.clone()
     }
-    let .Some(c) = d.old else { return d.with_people(d.with_call(with_alerts(fresh, d))) }
+    let .Some(c) = d.old else {
+        if d.copy is .Some(e) {
+            fresh = Event { tint: e.tint.clone(), color: e.color, ..fresh }
+            if e.untitled && d.title.trim() == "" { fresh = Event { title: e.title.clone(), untitled: true, ..fresh } }
+            if d.notes == e.notes { fresh = Event { raw: e.raw.clone(), formatted: e.formatted, ..fresh } }
+        }
+        return d.with_people(d.with_call(with_alerts(fresh, d)))
+    }
     let e = c.event
     let untitled = e.untitled && d.title.trim() == ""
     let next = Event { day: d.day, start, end, whole: d.whole, all_day: fresh.all_day, title: if untitled || d.title == e.title { e.title.clone() } else { d.name() }, untitled, place: d.place.trim(), repeat: d.repeat, ..e.clone() }
@@ -200,7 +207,7 @@ pub fn reopen(mut s: State) {
 priv fn save_draft(mut s: State, d: Draft, mail: Mail = .Unasked) -> str {
     let permit: Permit = if mail is .Send { .Given { to: named_by(d.change()) } } else { .None }
     if s.edit.taken() { return s.edit.blocked() }
-    if d.title.trim() == "" && !(d.old is .Some(c) && c.event.untitled) { return "Give the event a title first." }
+    if d.title.trim() == "" && !(d.old is .Some(c) && c.event.untitled) && !(d.copy is .Some(e) && e.untitled) { return "Give the event a title first." }
     if d.bad_time() != "" { return d.bad_time() }
     if d.typed.trim() != "" { return "Choose the guest “${d.typed.trim()}” from the list, or empty the field." }
     if d.repeat_problem() != "" { return d.repeat_problem() }
@@ -213,7 +220,7 @@ priv fn save_draft(mut s: State, d: Draft, mail: Mail = .Unasked) -> str {
     }
     s.edit.last_email = d.email.clone()
     s.edit.last_calendar = d.calendar.clone()
-    let fresh = Change { act: .Create, email: d.email.clone(), calendar: d.calendar.clone(), event: d.event(), draft: .Some(Draft { why: "", ..d.clone() }), mail, run: Run { permit: permit.clone() } }
+    let fresh = Change { act: .Create, note: if d.copy is .Some(e) { left_out(e) } else { "" }, email: d.email.clone(), calendar: d.calendar.clone(), event: d.event(), draft: .Some(Draft { why: "", ..d.clone() }), mail, run: Run { permit: permit.clone() } }
     save_change(mut s, match set_aside_before(mut s, fresh.event, d.email, d.calendar) {
         .Some(c) => if c.act is .Create { Change { event: Event { id: c.event.id.clone(), ..fresh.event.clone() }, retyped: true, run: Run { lost: true, permit }, ..fresh } } else { Change { draft: fresh.draft.clone(), mail, retyped: true, run: Run { stage: .Ready, look: false, lost: true, permit, ..c.run.clone() }, ..c } }
         .None => fresh
@@ -353,7 +360,7 @@ priv fn input(key: str, label: str, value: str, w: ui.Sizing, mut v: ui.View<Msg
 }
 
 priv fn Draft.bad_time(d: Draft) -> str {
-    if d.whole { "" } else if minute_from(d.from) is .None || minute_from(d.to) is .None { "Write the time like ${clock(990, d.half)}." } else if d.end <= d.start { "The event has to end after it starts." } else { "" }
+    if d.whole { "" } else if minute_from(d.from) is .None || minute_from(d.to) is .None { "Write the time like ${clock(990, d.half)}." } else if d.end < d.start || (d.end == d.start && !(d.copy is .Some(e) && e.start == e.end)) { "The event has to end after it starts." } else { "" }
 }
 
 priv fn option_row(ix: u64, name: str, color: Option<u32>, chosen: bool, move msg: Msg, mut v: ui.View<Msg>, note: str = "") {

@@ -31,7 +31,7 @@ pub struct Event {
     id: str = "", place: str = "", notes: str = "", guests: Vec<Guest> = [], series: str = ""
     half: bool = false
     etag: str = "", simple: bool = false, creator: str = ""
-    doubt: Doubt = .None, doubt_word: str = "not clear", was_end: Option<i64> = .None, whole: bool = false, untitled: bool = false, formatted: bool = false, raw: str = "", visibility: str = "", transparency: str = ""
+    doubt: Doubt = .None, doubt_word: str = "not clear", was_end: Option<i64> = .None, whole: bool = false, files: bool = false, untitled: bool = false, formatted: bool = false, raw: str = "", visibility: str = "", transparency: str = ""
     repeat: Repeat = Repeat {}, tie: Option<Tie> = .None, second: Option<u32> = .None
     began: str = "", ended: str = "", began_zone: str = "", ended_zone: str = ""
     call: str = "", text: str = "", mine: Option<Answer> = .None, note: str = "", host: Option<Guest> = .None
@@ -89,7 +89,7 @@ priv struct EventItem {
     id: str = "", description: str = "", etag: str = "", recurring_event_id: str = "", recurrence: Vec<str> = [], creator: Creator = Creator {}, organizer: Organizer = Organizer {}
     status: str = "", summary: str = "", color_id: str = "", event_label_id: str = "", event_type: str = "", hangout_link: str = "", location: str = "", visibility: str = "", transparency: str = ""
     start: When = When {}, end: When = When {}, original_start_time: When = When {}, attendees: Vec<Attendee> = [], conference_data: std.json.Value = std.json.Value.Null
-    extended_properties: Extended = Extended {}, birthday_properties: BirthdayOf = BirthdayOf {}, guests_can_modify: bool = false
+    extended_properties: Extended = Extended {}, birthday_properties: BirthdayOf = BirthdayOf {}, guests_can_modify: bool = false, attachments: std.json.Value = std.json.Value.Null
     reminders: Alerts = Alerts {}, @std.Json(rename: "iCalUID") uid: str = ""
 }
 
@@ -316,7 +316,7 @@ priv fn event_of(item: EventItem, cal: u64, first: i64, simple: bool = false) ->
         guests: item.attendees.filter({ a => !a.resource }).map({ a => guest_of(a) }), series: item.recurring_event_id.clone()
         etag: item.etag.clone(), creator: item.creator.email.clone()
         simple
-        whole, untitled: item.summary == "", formatted: item.description.contains("<"), raw: item.description.clone(), visibility: item.visibility.clone(), transparency: item.transparency.clone()
+        whole, files: !item.attachments.is_null(), untitled: item.summary == "", formatted: item.description.contains("<"), raw: item.description.clone(), visibility: item.visibility.clone(), transparency: item.transparency.clone()
         began: if whole { item.start.date.clone() } else { item.start.date_time.clone() }, ended: if whole { item.end.date.clone() } else { item.end.date_time.clone() }
         began_zone: item.start.time_zone.clone(), ended_zone: item.end.time_zone.clone(), tie: tie_of(item)
         mine: if me is .Some(i) { .Some(guest_of(item.attendees[i]).answer) } else { .None }, note: if me is .Some(i) { item.attendees[i].comment.trim() } else { "" }

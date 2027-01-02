@@ -374,7 +374,7 @@ test "while Google's answer is missing, the event itself looks neither saved nor
             d.load()
             assert d.all("Gym, 18:00–19:00, not clear").len() == 1
             d.click("Gym, 18:00–19:00, not clear")
-            assert d.shows("Close") && !d.shows("More")
+            assert d.shows("Close") && !d.shows("Edit")
             d.type_key(ui.engine.HOST_KEY_ESCAPE)
             d.click("Month")
             d.load()

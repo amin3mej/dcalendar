@@ -12,7 +12,7 @@ test "an invitation can be answered from the right-click menu, with the keys too
                 let d = invited_desk()
                 defer d.r.close()
                 d.menu_of("Planning, 12:00–13:00, not answered")
-                assert d.shows("Answer") && !d.shows("Edit") && !d.shows("Duplicate") && !d.shows("Move to") && !d.shows("Delete")
+                assert d.shows("Answer") && !d.shows("Edit") && d.shows("Duplicate") && !d.shows("Move to") && !d.shows("Delete")
                 if keys {
                     d.type_key(ui.engine.HOST_KEY_DOWN)
                     d.type_key(ui.engine.HOST_KEY_DOWN)

@@ -215,7 +215,11 @@ Pictures: `events-menu-dark`, `events-menu-light`, `events-menus-and-links`.
 - **Right-click menu:** 224 wide, rows 28, radius 10, padding 4, `CONTROL` in dark and `POPOVER` in light. It stays 8 inside the window. Arrows, Return and Escape work. The right arrow opens the list of "Move to" and the left arrow closes it. A list that is higher than the window scrolls, and follows the keys.
 - What is not possible is not in it, with one exception: for your own event with guests, or a repeated one, a quiet line says that it can't move.
 - "Answer" on an invitation opens Yes, Maybe and No next to it. An answer from there never sends a note that is still being written.
-- **Keys** for the event with open details: E, Command-C, Command-D, Delete. Command-V pastes. A copy has no guests and no call.
+- **Keys** for the event with open details: E, Command-C, Command-D, Delete. Command-V pastes into the week, also while details are open.
+- **Copy and Duplicate** (`--sample details-more`) are there for every event, also one that you can only read: in the right-click menu and in the menu with the three dots, with the same words and keys. The original stays as it is, and nobody gets an email.
+  - **What goes along:** title, time, place, notes with formatting, color, reminder, busy or free, and private. An event without a title or without a length is copied as it is.
+  - **What stays behind:** guests, answers, the call, the room, attachments, the repeat, the link of blocked time, and what other apps saved in the event. The line names what you would miss: "Created “Planning”. Without the guests and the call."
+  - **Where:** the same calendar. When you cannot change that one, or it is hidden, the copy goes to the calendar for new events.
 - **Another calendar of the same account:** at once, with Undo. With guests it is not possible.
 - **A calendar of another account** (`--sample menu-move-over`): the list of "Move to" shows these calendars too, each account under its address. A new event comes first, and only then the old one is deleted, in exactly the version that you saw. So it can be there twice for a moment, but never gone. When the second step fails, both stay and the line says so. Undo brings the old one back first, with its old link.
   - **Proof:** just before the delete, and before every further try, the app reads both again. It deletes only when the new one is there, says the same as the old one, and has its new link.
