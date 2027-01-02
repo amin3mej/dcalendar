@@ -11,6 +11,9 @@ priv fn Desk.all_facts(d: Desk) -> Vec<str> {
     out
 }
 
+pub const RUNG: str = r#"{"reminders":{"useDefault":false,"overrides":[{"method":"popup","minutes":45}]},"updated":"2027-01-06T09:20:00.310Z"}"#
+pub const NO_RING: str = r#"{"reminders":{"useDefault":false,"overrides":[]},"updated":"2027-01-06T09:20:00.310Z"}"#
+
 pub fn Desk.meals(d: Desk) -> str {
     let all = visible(d.s).filter({ e => e.title is "Lunch" | "Brunch" | "Late lunch" }).map({ e => "${e.day} ${clock(e.start, false)}–${clock(e.end, false)} ${e.title}" })
     all.sort()
@@ -504,9 +507,10 @@ test "without a connection Try again asks the whole question again, and All is t
 
 test "after a lost first answer a change by somebody else is never taken for our own" {
     provide { std.sys.Host, ui.WindowHost } {
-        for changes in [false, true] {
+        for (ring, doc) in [("", ""), ("\"useDefault\":true", ""), ("\"useDefault\":false,\"overrides\":[{\"method\":\"popup\",\"minutes\":10},{\"method\":\"email\",\"minutes\":60}]", ""), ("", r#"{"description":"Bring bread"}"#), ("\"useDefault\":true", RUNG), ("\"useDefault\":true", NO_RING), ("\"useDefault\":false,\"overrides\":[{\"method\":\"popup\",\"minutes\":10}]", RUNG)] {
+            let changes = doc != ""
             provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
-                Fake.add(ME, lunch_series(WEEK))
+                Fake.add(ME, lunch_series(WEEK, if ring == "" { "" } else { ",\"reminders\":{${ring}}" }))
                 let d = start()
                 defer d.r.close()
                 d.an_hour_on()
@@ -514,11 +518,11 @@ test "after a lost first answer a change by somebody else is never taken for our
                 Fake.trouble([.LostAnswer, .NoConnection])
                 d.save()
                 Fake.trouble([])
-                if changes { Fake.change("5eed1", r#"{"description":"Bring bread"}"#) }
+                if changes { Fake.change("5eed1", doc) }
                 let _ = Fake.sent()
                 d.click("Try again")
                 d.save()
-                std.test.assert_eq("${changes} ${d.line()}", d.says(if changes { "It is not clear if “Lunch” is changed. It changed in Google." } else { "Changed “Lunch” from" }), true)
+                std.test.assert_eq("${ring} ${doc} ${d.line()}", d.says(if changes { "It is not clear if “Lunch” is changed. It changed in Google." } else { "Changed “Lunch” from" }), true)
                 if changes { assert !Fake.sent().any({ l => l.starts_with("PATCH ") }) }
             } }
         }
