@@ -45,7 +45,7 @@ pub fn Edits.nudged(e: Edits) -> bool { (e.now is .Some(_) || e.question is .Som
 
 pub fn may_change(a: Account, c: Calendar, e: Event) -> bool { e.simple && c.writable && e.creator != "" && e.creator == a.login.email }
 
-pub fn may_write_to(c: Calendar, e: Event) -> bool { e.simple && c.writable && e.creator != "" }
+pub fn may_write_to(c: Calendar, e: Event) -> bool { (e.simple || e.open) && c.writable && e.creator != "" }
 
 pub fn own_event(s: State, key: str, monday: i64) -> bool { change_of(s, key, monday, .Delete, may_change) is .Some(_) }
 
@@ -67,7 +67,7 @@ priv fn settle(mut s: State, c: Change, shown: Option<Event>) {
 priv fn settle_in(mut weeks: Map<i64, Vec<Event>>, c: Change, cal: u64, shown: Option<Event>) {
     weeks.for_each_mut({ monday, mut events =>
         events.retain({ e => e.cal != cal || (e.id != c.event.id && !(c.new_repeat() && e.series == c.event.id)) })
-        if shown is .Some(e) && touches(e, monday) { events.push(Event { cal, day: e.day - monday, simple: e.simple && (e.series != "" || e.repeat.often is .Never), at: 0, until: 0, ..e.clone() }) }
+        if shown is .Some(e) && touches(e, monday) { let one = e.series != "" || e.repeat.often is .Never; events.push(Event { cal, day: e.day - monday, simple: e.simple && one, open: e.open && one, at: 0, until: 0, ..e.clone() }) }
     })
 }
 
@@ -308,6 +308,7 @@ pub fn next_job(mut s: State) -> Option<Job> needs { std.sys.Clock } {
         }
         c.body = event_json(c.event, c.old, s.place)
     }
+    if c.act is .Restore && c.event.planned && !c.many() && c.body == "" { c.body = r#"{"status":"tentative"}"# }
     if has_guests(c) && (c.mail is .Unasked || (c.act is .Create && !(c.mail is .Send))) {
         s.edit.now = .Some(Change { sent: true, ..c.clone() })
         google_answered(mut s, .Refused { why: "It has guests, so choose first if they get an email." })

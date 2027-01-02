@@ -55,7 +55,7 @@ priv fn gone_lines(gone: Vec<i64>, like: When) -> Vec<str> {
     ["EXDATE;${if like.date != "" { "VALUE=DATE" } else { "TZID=${like.time_zone}" }}:${std.text.join(gone.map({ at => stamp(at, like.date != "") }), ",")}"]
 }
 
-priv struct Alone { starts: Vec<i64> = [], own: Vec<i64> = [], gone: Vec<i64> = [], lost: u64 = 0, last: i64 = 0, seen: str = "", guests: bool = false, mixed: bool = false, answers: bool = false, changed: bool = false, strange: bool = false, dates: Vec<Later> = [] }
+priv struct Alone { starts: Vec<i64> = [], own: Vec<i64> = [], gone: Vec<i64> = [], lost: u64 = 0, last: i64 = 0, seen: str = "", guests: bool = false, mixed: bool = false, answers: bool = false, changed: bool = false, strange: bool = false, closed: bool = false, dates: Vec<Later> = [] }
 
 priv const ITS_OWN: str = " kind etag id htmlLink created updated sequence iCalUID recurringEventId originalStartTime recurrence start end creator organizer status attendees attendeesOmitted "
 
@@ -95,7 +95,7 @@ priv fn said_by(item: EventItem) -> Vec<str> {
 priv fn same_addresses(a: Vec<Attendee>, b: Vec<Attendee>) -> bool { a.len() == b.len() && a.all({ x => b.any({ y => std.text.lower(x.email) == std.text.lower(y.email) }) }) }
 
 priv fn changed_alone(c: Change, m: Master, token: str) -> Option<Alone> needs { http.Client } fails { Problem } {
-    let out = Alone { guests: m.item.attendees.len() > 0, strange: !is_simple(m.raw, " recurrence ") }
+    let out = Alone { guests: m.item.attendees.len() > 0, strange: !is_simple(m.raw, " recurrence "), closed: !google_allows(m.item) }
     for line in m.item.recurrence {
         if line.starts_with("EXDATE") { for d in line.split(":")[1].split(",") { if stamp_minutes(d) is .Some(at) { out.own.push(at) } } }
     }
@@ -121,6 +121,7 @@ priv fn changed_alone(c: Change, m: Master, token: str) -> Option<Alone> needs {
             if e.attendees.len() > 0 { out.guests = true }
             if !same_addresses(e.attendees, m.item.attendees) { out.mixed = true; details.push("attendees") }
             if !is_simple(raw[i]) { out.strange = true }
+            if !google_allows(e) { out.closed = true }
             if said_by(e) != said_by(m.item) { out.answers = true }
             let plain = from == was && to - from == long && details.len() == 0
             out.dates.push(Later { id: e.id.clone(), at, was, gone: false, now: .Some(Master { item: e.clone(), raw: raw[i].clone() }), timed: from != was || to - from != long, body: if plain { "" } else { own_body(raw[i], details, m.item.start.date != "") } })
@@ -263,7 +264,7 @@ priv fn prepared(c: Change, m: Master, moved_alone: bool, all: Alone, chosen: Op
     let edit = guest_edit(c)
     if edit is .Some(_) && all.answers { return .Refused { why: "Some guests answered only some of its dates. Change the guests of all dates in Google Calendar." } }
     if edit is .Some(_) && all.changed { return .Refused { why: "Some of its dates were changed alone. Change the guests of all dates in Google Calendar." } }
-    if all.strange { return .Refused { why: "One of its dates has details that Dcalendar does not know. Change all dates in Google Calendar." } }
+    if all.closed { return .Refused { why: "Google does not let Dcalendar change one of its dates. Change all dates in Google Calendar." } }
     let rules = m.item.recurrence.clone()
     for line in gone_lines(all.gone, m.item.start) { rules.push(line.clone()) }
     let (w, back) = (std.json.Writer.new(), std.json.Writer.new())
@@ -271,7 +272,7 @@ priv fn prepared(c: Change, m: Master, moved_alone: bool, all: Alone, chosen: Op
     back.begin_object()
     if c.act is .Delete {
         w.field_str("status", "cancelled")
-        back.field_str("status", "confirmed")
+        back.field_str("status", m.item.status)
         if all.gone.len() > 0 { write_lines(mut back, rules) }
         w.end_object()
         back.end_object()

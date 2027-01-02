@@ -35,7 +35,7 @@ test "a repeated event with guests at any date is never changed for all without 
         for (name, rows) in [
             ("the series has guests", [lunch_series(DAILY, WITH_NORA), own_date("04", "")])
             ("another date has guests", [lunch_series(DAILY), own_date("06", WITH_NORA)])
-            ("another date has something unknown", [lunch_series(DAILY), own_date("06", ",\"somethingNew\":1")])
+            ("Google locks another date", [lunch_series(DAILY), own_date("06", ",\"locked\":true")])
         ] {
             provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
                 for r in rows { Fake.add(ME, r) }

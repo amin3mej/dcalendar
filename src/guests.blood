@@ -103,7 +103,7 @@ pub fn send_guests(job: Job, edit: GuestEdit, token: str) -> Verdict needs { htt
         if item.etag != job.etag && !only_renumbered(job.known, raw) { return .Now { event: now } }
         let body = with_guests(job.body, raw, edit) ?? return .Stale
         match request(.Patch, job, token, item.etag, body)? {
-            .Ok { item: saved, raw: answer, .. } => return if saved.etag != "" && saved.status == "confirmed" { .Saved { etag: saved.etag.clone(), raw: answer.encode() } } else { read_after(job, token, .Some(.Google { why: UNREADABLE })) }
+            .Ok { item: saved, raw: answer, .. } => return if saved.etag != "" && saved.status != "cancelled" { .Saved { etag: saved.etag.clone(), raw: answer.encode() } } else { read_after(job, token, .Some(.Google { why: UNREADABLE })) }
             .Status { code, reason } => if code != 412 && code != 409 { return no(code, reason) }
             .Lost { p } => return read_after(job, token, .Some(p.clone()))
         }

@@ -79,7 +79,7 @@ priv fn menu_rows(s: State, m: EventMenu) -> Vec<Vec<(Deed, str, str)>> {
     if mine { middle.push((.Duplicate, "Duplicate", "⌘D")) }
     let told = stays(s, h)
     let other: Vec<(Deed, str, str)> = []
-    if told != "" { other.push((.Told, told, "")) } else if mine && homes_of(s, h).any({ c => c.id != h.calendar }) { other.push((.Move, "Move to", "")) }
+    if told != "" { other.push((.Told, told, "")) } else if own_event(s, m.key, monday) && homes_of(s, h).any({ c => c.id != h.calendar }) { other.push((.Move, "Move to", "")) }
     if can_block(s, details_of(m)) { other.push((.Block, BLOCK_IN, "")) }
     if (own_event(s, m.key, monday) || is_lone(h.event)) && blocks_in(s, h.event) is .Some(place) { other.push((.Unblock, "Remove the block in", place.name)) }
     let out = if invite_of(s, details_of(m)) is .Some(_) { [top, [(Deed.Answer, "Answer", "")], middle] } else { [top, middle] }

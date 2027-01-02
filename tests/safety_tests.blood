@@ -109,16 +109,22 @@ test "on a shared calendar you can delete events of others too, but not one with
     }
 }
 
-test "an event that is only planned for now cannot be deleted yet" {
+test "an event that is only planned stays planned after a change, a delete and Undo, and one without a status stays closed" {
     provide { std.sys.Host, ui.WindowHost } {
         provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
             Fake.add(ME, GYM.replace("confirmed", "tentative"))
             Fake.add(ME, r#"{"id":"bare","summary":"Bare","start":{"dateTime":"2027-01-06T17:00:00Z"},"end":{"dateTime":"2027-01-06T18:00:00Z"},"eventType":"default","organizer":{"self":true},"creator":{"email":"me@example.com"}}"#)
             let d = start()
             defer d.r.close()
-            d.click("Gym, 18:00–19:00")
-            assert d.shows("Close") && !d.shows("More")
-            d.type_key(ui.engine.HOST_KEY_ESCAPE)
+            d.delete("Gym, 18:00–19:00")
+            d.save()
+            d.step("Undo")
+            std.test.assert_eq("planned again: ${d.line()}", Fake.shows("gym").contains(r#""status":"tentative""#), true)
+            d.edit("Gym, 18:00–19:00")
+            d.replace("Title", "Swim")
+            d.click("Save")
+            d.save()
+            std.test.assert_eq("changed: ${d.line()}", d.shows("Changed “Swim”.") && Fake.shows("gym").contains(r#""status":"tentative""#), true)
             d.click("Bare, 18:00–19:00")
             assert d.shows("Close") && !d.shows("More")
         } }
