@@ -160,7 +160,7 @@ test "a click on a reminder opens the event, and Join opens the call, also when 
         a.write("browser", "broken")
         a.close_window()
         a.happens("join ${id}")
-        a.sees("Your browser did not open the call.")
+        a.sees("Your browser did not open the link.")
         a.done()
     }
 }
