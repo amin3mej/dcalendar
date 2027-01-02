@@ -282,7 +282,8 @@ priv fn trial_run(root: str, client: Client) -> u8 needs { http.Client, std.sys.
         let seed = std.enc.hex_str(std.sys.Random.bytes(16)?)
         let before = tell("remove what an older run left", clean_all(accounts)?)
         let calendars = test_calendars(main.folder, main.token.value)?
-        trial_steps(client, main.login, calendars, seed, mut token)? && before
+        let alone = trial_steps(client, main.login, calendars, seed, mut token)? && before
+        (accounts.len() < 2 || answer_steps(client, main, accounts[1], seed)?) && alone
     } catch {
         std.sys.IoError { .. } | std.Malformed { .. } | std.os.Errno { .. } => tell("read or write the notes of the test", false)
         p => tell("the step after the last one. ${why(p)}", false)

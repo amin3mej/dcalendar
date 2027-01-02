@@ -151,7 +151,7 @@ Pictures in `design/mac/`: `events-questions`, `events-question-dark`, `events-q
 ### Email to guests
 - **No email** is there when an event that already exists changes: time, place, text, guests, or delete. One short sentence says what can still happen. For a change: "Without an email, the change can still show up in their calendars." For a new guest: "Without an email, Jo may never see the event." For delete: "Without an email, it can just disappear from their calendars."
 - **A new event with guests has only Send and Cancel, no No email.** The owner decided this on 2027-01-01, because Google warns that events made without an email can be lost for some guests. In the form, the X and Escape are Cancel.
-- Send uses `sendUpdates=all` and No email uses `none`. Always set it, because Google's default is `externalOnly`. Answering an invitation is not a change to the guests: its answer always goes to the organizer.
+- Send uses `sendUpdates=all` and No email uses `none`. Always set it, because Google's default is `externalOnly`. Answering an invitation is not a change to the guests: its answer always goes to the organizer. It uses `externalOnly`, because Google writes that `all` tells all guests and does not say if an answer is different. An organizer with Google Calendar sees the answer there, without an email. One with another calendar gets Google's email.
 - After Send there is no Undo, and the line says what was sent. After No email there is Undo, also without an email.
 - When only the own reminder changed, the button says Save and guests get nothing.
 - `attendees` is written as a whole list. Read the newest one first, or answers of guests get lost.
@@ -195,6 +195,7 @@ Pictures: `events-answers`, `events-answers-week-dark`, `events-answers-week-lig
 - A declined event has no Join and no reminder, is never the next event, and does not count as busy. Open and Maybe keep Join.
 - Where Blood cannot strike text through, draw a 1 high rect as wide as the measured title.
 - Details: Yes, Maybe, No below the calendar, 30 high. A click answers at once. A note is written first and goes with the answer to the organizer.
+- An answer changes only the own answer, with `attendeesOmitted`. Tried at the real Google on 2027-01-01: the organizer sees the answer and the note, every other answer stays, and Undo brings back "Not answered". When the time changed since the owner saw it, no answer goes out and the new time shows.
 - View-only events say why, with a lock, at the end of the details.
 
 ### Menus, moving and blocking time
