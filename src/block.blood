@@ -216,7 +216,7 @@ pub fn block_step(mut s: State, step: BlockStep, before: Option<Details>) {
             if s.edit.refuses() { return }
             let c = blocking_event(s, d) ?? return
             if !(step is .Go) && !is_lone(c.event) && !own_event(s, d.id, d.monday(s)) { return }
-            if step is .Go && d.block is .Some(b) && notion_blocks_of(s, d.id, c.event.day).any({ n => n.key.starts_with("${b.email} ${b.calendar} ") }) {
+            if step is .Go && d.block is .Some(b) && notion_blocks_of(s, d.id, d.monday(s)).any({ n => n.key.starts_with("${b.email} ${b.calendar} ") }) {
                 s.details = .Some(Details { block: .None, content_h: 0.0, ..d.clone() })
                 s.edit.say("Notion Calendar already blocks this time in ${calendar_name(s, b.calendar)}.", .Warning)
                 return

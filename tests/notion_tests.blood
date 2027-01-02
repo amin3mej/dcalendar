@@ -2,6 +2,8 @@ namespace dcalendar
 
 priv const NOTION_BUSY: str = r#"{"id":"n1","status":"confirmed","summary":"Busy","description":"Event blocked with Notion Calendar<br><a href=\"https://www.notion.com/product/calendar?utm_content=blockedEvent\">www.notion.com/product/calendar?utm_content=blockedEvent</a>","visibility":"private","extendedProperties":{"private":{"someKey":"x"}},"eventType":"default","organizer":{"self":true},"creator":{"email":"me@example.com"},"start":{"dateTime":"2027-01-07T16:00:00+01:00","timeZone":"Europe/Amsterdam"},"end":{"dateTime":"2027-01-07T17:00:00+01:00","timeZone":"Europe/Amsterdam"}}"#
 priv const WORK_HOME_CLUB: str = r##"{"id":"me@example.com","summary":"My work","backgroundColor":"#9fe1e7","selected":true,"accessRole":"owner"},{"id":"home-123","summary":"Home","backgroundColor":"#16a765","selected":true,"accessRole":"owner"},{"id":"club-1","summary":"Club","backgroundColor":"#f83a22","selected":true,"accessRole":"owner"}"##
+priv const TRIP: str = r#"{"id":"trip","status":"confirmed","summary":"Trip","eventType":"default","organizer":{"self":true},"creator":{"email":"me@example.com"},"start":{"date":"2027-01-01"},"end":{"date":"2027-01-07"}}"#
+priv const TRIP_BUSY: str = r#"{"id":"n1","status":"confirmed","summary":"Busy","description":"Event blocked with Notion Calendar","extendedProperties":{"private":{"someKey":"x"}},"eventType":"default","organizer":{"self":true},"creator":{"email":"me@example.com"},"start":{"date":"2027-01-01"},"end":{"date":"2027-01-07"}}"#
 priv const AS_ONE: [str; 1] = ["Dentist 3 16:00–17:00, two bars"]
 priv const AS_TWO: [str; 2] = ["Busy 3 16:00–17:00", "Dentist 3 16:00–17:00"]
 
@@ -142,6 +144,110 @@ test "a reminder of the block is not lost when both are one line in the menu bar
                 if first == "home" { d.s.accounts[0].soon.for_each_mut({ _, mut events => events.reverse() }) }
                 let all = coming(d.s, 1_799_227_200)
                 std.test.assert_eq("${first} first: ${all.map({ c => "${c.title} due ${c.due ?? -1}" })}", (all.map({ c => c.title.clone() }), all[0].due is .Some(_)), (["Dentist"], true))
+            } }
+        }
+    }
+}
+
+test "an event from last week into this week names its block, and a delete says that it stays" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = notion_desk(TRIP, TRIP_BUSY)
+            defer d.r.close()
+            let shown = visible(d.s).map({ e => "${e.title} ${e.day} ${if e.second is .Some(_) { "two bars" } else { "" }}" })
+            d.s.details = .Some(Details { id: "${ME} home-123 trip", day: 0 })
+            d.settle()
+            let row = d.says("By Notion Calendar. It stays as it is.")
+            d.s.details = .None
+            delete_event(mut d.s, "${ME} home-123 trip", d.s.first())
+            d.save()
+            std.test.assert_eq("shown ${shown}; line: ${d.line()}", (row, d.says("Its Notion Calendar block in My work is still there.")), (true, true))
+        } }
+    }
+}
+
+test "Show opens the block of an event from last week, also when last week is loaded" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = notion_desk(TRIP, TRIP_BUSY)
+            defer d.r.close()
+            d.s.week = -1
+            d.load()
+            d.s.week = 0
+            d.settle()
+            d.s.details = .Some(Details { id: "${ME} home-123 trip", day: 0 })
+            d.settle()
+            std.test.assert_eq("row", d.says("By Notion Calendar. It stays as it is."), true)
+            d.click("Show the block in My work")
+            std.test.assert_eq("details ${if d.s.details is .Some(x) { "${x.id} ${x.day}" } else { "none" }}", d.says("Event blocked with Notion Calendar"), true)
+        } }
+    }
+}
+
+test "a new title for an event whose block has the real title says something" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = notion_desk(TEETH, NOTION_BUSY.replace("\"Busy\"", "\"Dentist\""))
+            defer d.r.close()
+            d.click("Dentist, 16:00–17:00")
+            d.click("Edit")
+            d.replace("Title", "Doctor")
+            d.click("Save")
+            d.save()
+            std.test.assert_eq("${in_order_shown(d)}; line: ${d.line()}", d.line().contains("Notion Calendar block"), true)
+        } }
+    }
+}
+
+test "a move into the calendar of the block says something" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = notion_desk()
+            defer d.r.close()
+            let c = changeable(d.s, "${ME} home-123 teeth", d.s.first()) ?? return
+            save_change(mut d.s, Change { act: .Move, to: ME, ..c })
+            d.save()
+            std.test.assert_eq("${in_order_shown(d)}; line: ${d.line()}", d.line().contains("Notion Calendar block"), true)
+        } }
+    }
+}
+
+test "an event in a calendar that two accounts see, with the first copy hidden, still joins" {
+    let s = scene("blocked-notion") catch { _ => return }
+    s.details = .None
+    let a = s.accounts[0].clone()
+    let first = s.first()
+    let home = a.calendars[1].clone()
+    let dentist = (a.weeks.lookup(first) ?? []).filter({ e => e.title == "Dentist" }).map({ e => Event { uid: "dentist@google.com", ..e.clone() } })
+    let weeks: Map<i64, Vec<Event>> = Map.new()
+    weeks.insert(first, dentist.map({ e => Event { cal: 0, ..e.clone() } }))
+    s.accounts.insert(0, Account { id: 9, login: Login { email: "two@example.com", refresh: "" }, calendars: [Calendar { shown: false, ..home.clone() }], weeks })?
+    s.accounts[1].weeks.insert(first, (a.weeks.lookup(first) ?? []).map({ e => if e.title == "Dentist" { Event { uid: "dentist@google.com", ..e.clone() } } else { e.clone() } }))
+    std.test.assert_eq("bars", visible(s).filter({ e => e.title == "Dentist" || (e.title == "Busy" && e.day == 3) }).map({ e => "${e.title} ${e.second is .Some(_)}" }), ["Dentist true"])
+}
+
+test "a delete says that the block stays, also when its calendar is hidden" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = notion_desk()
+            defer d.r.close()
+            for c in mut d.s.accounts[0].calendars { if c.id == ME { c.shown = false } }
+            d.settle()
+            delete_event(mut d.s, "${ME} home-123 teeth", d.s.first())
+            d.save()
+            std.test.assert_eq("${in_order_shown(d)}; line: ${d.line()}", d.line().contains("Notion Calendar block"), true)
+        } }
+    }
+}
+
+test "a block does not hide behind my event when an event of somebody else in my other calendar fits too" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for (name, other) in [("somebody else made it", TEETH.replace("Dentist", "Dinner").replace("\"email\":\"me@example.com\"", "\"email\":\"nora@example.com\"")), ("free", TEETH.replace("Dentist", "Dinner").replace("\"eventType\"", "\"transparency\":\"transparent\",\"eventType\""))] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                Fake.add("club-1", TEETH.replace("\"teeth\"", "\"gym\"").replace("Dentist", "Gym"))
+                let d = notion_desk(other)
+                defer d.r.close()
+                std.test.assert_eq(name, in_order_shown(d), ["Busy 3 16:00–17:00", "Dinner 3 16:00–17:00", "Gym 3 16:00–17:00"])
             } }
         }
     }
