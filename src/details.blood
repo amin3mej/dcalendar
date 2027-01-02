@@ -236,7 +236,7 @@ priv fn content(monday: i64, e: Event, calendar: Calendar, c: Ink, copied: bool,
     if e.place != "" && e.place != e.link {
         line("where", "mappin", mut v) { mut v => v.col("t", ui.Box {}) { mut v => v.text("place", e.place, paragraph) } }
     }
-    if e.link != "" { call(e, c, copied, mut v) }
+    if e.link != "" { call(e, c, copied, mut v) } else if e.call != "" { no_call(e, mine, mut v) }
     if e.guests.len() > 0 {
         divider("line-2", mut v)
         guests(people, mut v)

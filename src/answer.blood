@@ -2,7 +2,7 @@ namespace dcalendar
 
 @derive(Eq) pub enum ReplyStep { Say(Answer), Noting, Note(str) }
 
-pub struct Invite { who: str, answer: Answer, note: str, typing: Option<str>, doubt: bool }
+pub struct Invite { who: str, answer: Answer, note: str, typing: Option<str>, doubt: bool, asked: Option<Answer> }
 
 pub fn may_answer(a: Account, c: Calendar, e: Event) -> bool { c.writable && c.id == a.login.email && e.mine is .Some(_) && e.host is .Some(_) }
 
@@ -15,7 +15,7 @@ pub fn invite_of(s: State, d: Details) -> Option<Invite> {
     let note = c.event.note.clone()
     let text = unsent_note(s, d.id)
     let typing: Option<str> = if d.noting || (text is .Some(x) && x.trim() != note) { .Some(text ?? note.clone()) } else { .None }
-    .Some(Invite { who: if host.sure { host.name } else { host.address }, answer: c.event.mine?, note, typing, doubt: s.edit.now is .Some(q) && q.unsure != "" && key_of(q) == d.id })
+    .Some(Invite { who: if host.sure { host.name } else { host.address }, answer: c.event.mine?, note, typing, doubt: s.edit.now is .Some(q) && q.unsure != "" && key_of(q) == d.id, asked: if s.edit.question is .Some(q) && q.act is .Answer && key_of(q) == d.id { q.event.mine } else { .None } })
 }
 
 pub fn Event.declined(e: Event) -> bool { e.mine == .Some(.No) }
@@ -34,7 +34,7 @@ pub fn reply_step(mut s: State, move step: ReplyStep, before: Option<Details>, m
         .Note(text) => keep_note(mut s, d.id, text)
         .Say(answer) => {
             let note = (unsent_note(s, d.id) ?? c.event.note).trim()
-            if s.edit.now is .Some(_) { s.edit.refuse(); return }
+            if s.edit.now is .Some(_) || s.edit.question is .Some(_) { s.edit.refuse(); return }
             s.details = .Some(Details { noting: false, ..d.clone() })
             drop_note(mut s, d.id)
             if c.event.mine == .Some(answer) && note == c.event.note { return }
@@ -60,6 +60,16 @@ pub fn give_back_note(mut s: State, c: Change) { if c.act is .Answer && !c.undoe
 pub fn not_sent(c: Change) -> str { if c.undoes { "your answer was not taken back" } else { "your answer was not sent" } }
 
 pub fn answer_name(a: Answer) -> str { match a { .Yes => "Yes", .No => "No", .Maybe => "Maybe", .Waiting => "Not answered" } }
+
+pub fn all_words(c: Change) -> str {
+    let name = "“${(c.old ?? c.event).title}”"
+    match c.act {
+        .Delete => "Deleted all dates of ${name}."
+        .Restore => "All dates of ${name} are back."
+        .Answer => if c.event.mine is .Some(.Waiting) { "Your answer to all dates of ${name} is taken back." } else { "You answered ${answer_name(c.event.mine ?? Answer.Waiting)} to all dates of ${name}." }
+        _ => if c.undoes { "All dates of “${c.event.title}” are as they were." } else { "Changed all dates of ${name}." }
+    }
+}
 
 pub fn answered_words(c: Change) -> str {
     let answer = c.event.mine ?? Answer.Waiting
@@ -118,6 +128,7 @@ priv fn note_id() -> ui.Id { content_id().child("note").child("field") }
 pub fn answer_rows(i: Invite, mut v: ui.View<Msg>) {
     let track = v.style(ui.Style { corners: .Capsule, bg: .Some(rgb(CONTROL)), pad: ui.Insets.all(2.0) })
     let on = v.style(ui.Style { corners: .Capsule, bg: .Some(rgb(CHOSEN)) })
+    let asked = v.style(ui.Style { corners: .Capsule, border_w: 2.0, border: .Some(rgb(LINK)) })
     let off = v.style(ui.Style { corners: .Capsule, hover_bg: .Some(rgb(HOVER)), pressed_bg: .Some(rgb(HOVER)) })
     let quiet = v.style(font(13.0, ui.FACE_REGULAR, TEXT_2))
     let blue = v.style(font(13.5, ui.FACE_MEDIUM, LINK))
@@ -126,13 +137,17 @@ pub fn answer_rows(i: Invite, mut v: ui.View<Msg>) {
         for answer in [Answer.Yes, Answer.Maybe, Answer.No] {
             let name = answer_name(answer)
             let chosen = i.answer == answer
-            v.row(name, ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, style: if chosen { on } else { off } }) { mut v =>
+            v.row(name, ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, style: if i.asked == .Some(answer) { asked } else if chosen { on } else { off } }) { mut v =>
                 v.on_click(.Reply(.Say(answer)))
                 v.describe_radio(chosen)
                 v.describe_label("Answer ${name}")
                 v.text("t", name, v.style(font(13.0, ui.FACE_MEDIUM, if chosen { TEXT } else { TEXT_2 })))
             }
         }
+    }
+    if i.asked is .Some(_) {
+        v.row("asked", ui.Box { h: fixed(30.0), align: .Center, pad: ui.Insets { left: 0.0, top: 4.0, right: 0.0, bottom: 0.0 } }) { mut v => v.text("t", "Only this one, or all? Answer at the bottom.", quiet) }
+        return
     }
     if i.doubt {
         v.row("doubt", ui.Box { h: fixed(30.0), align: .Center, pad: ui.Insets { left: 0.0, top: 4.0, right: 0.0, bottom: 0.0 } }) { mut v => v.text("t", "Not clear if this answer was sent.", quiet) }

@@ -17,6 +17,8 @@ int32_t dcalendar_look_light(void) {
     return [name isEqualToString:NSAppearanceNameAqua];
 }
 
+int32_t dcalendar_look_return(void) { return CGEventSourceKeyState(kCGEventSourceStateCombinedSessionState, 36) || CGEventSourceKeyState(kCGEventSourceStateCombinedSessionState, 76); }
+
 int32_t dcalendar_look_command(void) { return (NSEvent.modifierFlags & NSEventModifierFlagCommand) != 0; }
 
 int32_t dcalendar_look_twelve(void) { return [[NSDateFormatter dateFormatFromTemplate:@"j" options:0 locale:NSLocale.autoupdatingCurrentLocale] containsString:@"a"]; }
