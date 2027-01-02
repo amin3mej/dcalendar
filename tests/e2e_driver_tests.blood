@@ -274,3 +274,19 @@ pub fn App.accept_sign_in(mut a: App, name: str, scope: str) {
 }
 
 pub fn near(a: f64, b: f64) -> bool { std.f64.abs(a - b) < 0.6 }
+
+test "the fake Google drops a connection that ends before it asks anything, and answers the next one" {
+    provide { std.sys.Host } {
+        for ending in ["", "setsockopt(S, SOL_SOCKET, SO_LINGER, pack(\"ii\", 1, 0));"] {
+            let a = App.new("2027-01-06T09:20:00Z")?
+            let command = std.sys.command("/usr/bin/perl")
+            command.args = ["-MSocket", "-e", "sub c { socket(S, PF_INET, SOCK_STREAM, 0); connect(S, sockaddr_in(${a.port}, INADDR_LOOPBACK)) or die } c(); ${ending} close S; c(); syswrite S, \"GET /next HTTP/1.1\\r\\n\\r\\n\"; sleep 5"]
+            let started = try std.sys.spawn_io(command, std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Inherit, own_group: false, reset_sigpipe: true })
+            if move started is .Ok(child) { if std.mem.replace(mut a.program, .Some(move child)) is .Some(old) { old.abort() } }
+            let start = std.sys.Clock.now()
+            while a.asked.len() == 0 && std.sys.Clock.now() - start < PATIENCE_NS { a.serve(); std.time.sleep(std.time.millis(5)) }
+            a.must(a.asked.len() == 1 && a.asked_times("/next") == 1, "only the real question counts")
+            a.done()
+        }
+    }
+}
