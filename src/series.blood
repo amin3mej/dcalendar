@@ -320,7 +320,7 @@ priv fn holds(m: Master, body: str) -> bool {
                 let (want, now) = (std.json.decode<Alerts>(v.encode()) ?? return false, m.item.reminders.clone())
                 want.use_default == now.use_default && pop_ups(want.overrides) == pop_ups(now.overrides) && by_mail(want.overrides) == by_mail(now.overrides)
             }
-            "recurrence" => m.item.recurrence.all({ line => body.contains("\"${line}\"") })
+            "recurrence" => m.item.recurrence.len() > 0 && m.item.recurrence.all({ line => body.contains("\"${line}\"") })
             _ => text_in(m.raw, key) == (v.as_str() ?? "")
         }
         if !same { return false }

@@ -71,6 +71,24 @@ test "the details of a declined event have its link, but no Join" {
     }
 }
 
+test "the free time shows up to five hours, in hours and minutes" {
+    provide { std.sys.Host } {
+        let a = App.new("2027-01-06T08:59:00+01:00")?
+        a.signed_in_as(["ana"])
+        a.account("ana", WORK)
+        a.events("ana /work/", [item("Review", "2027-01-06T14:00:00+01:00", "2027-01-06T15:00:00+01:00", "")])
+        a.start()
+        a.sees("Review, 14:00–15:00")
+        a.settle()
+        a.must(a.shows("08:59") && !a.shows(" free"), "one minute more than five hours says nothing")
+        for (now, text) in [("09:00", "5 h free"), ("11:30", "2 h 30 min free"), ("13:00", "1 h free"), ("13:01", "59 min free")] {
+            a.at(now)
+            a.sees(text)
+        }
+        a.done()
+    }
+}
+
 test "the free time is never written over a declined event" {
     provide { std.sys.Host } {
         let a = with_choices("")?
@@ -79,7 +97,7 @@ test "the free time is never written over a declined event" {
         a.sees("25 min free")
         for now in ["2027-01-06T09:25:00Z", "2027-01-06T09:52:00Z"] {
             a.write("now", now)
-            a.loses("min free")
+            a.loses(" free")
         }
         a.choose("Declined events")
         a.sees("8 min free")
