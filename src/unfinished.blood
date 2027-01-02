@@ -97,7 +97,7 @@ pub fn is_untouched(m: Master) -> bool {
 priv fn as_made(w: MadeWith, m: Master) -> bool {
     let all = m.item.reminders.overrides.clone()
     if !is_untouched(m) { return false }
-    if w.usual { all.len() == 0 } else { (w.whole || !m.item.reminders.use_default) && pop_ups(all) == in_order(w.alerts.clone()) && by_mail(all) == in_order(w.mails.clone()) }
+    if w.usual { (w.whole || m.item.reminders.use_default) && all.len() == 0 } else { (w.whole || !m.item.reminders.use_default) && pop_ups(all) == in_order(w.alerts.clone()) && by_mail(all) == in_order(w.mails.clone()) }
 }
 
 pub fn send_half(job: Job, side: CutSide, removes: bool, token: str) -> Half needs { http.Client, std.sys.Clock } fails { Problem } {

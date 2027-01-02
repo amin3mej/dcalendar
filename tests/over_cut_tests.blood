@@ -222,3 +222,28 @@ test "a side with only a changed reminder is never deleted after the next start,
         }
     }
 }
+
+test "Undo never deletes a new event whose usual reminder somebody turned off after the move was cut off" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for changed in [false, true] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                let d = two_desk("")
+                defer d.r.close()
+                Fake.calendars(ONLY_WORK)
+                Fake.change("demo", r#"{"reminders":{"useDefault":true}}"#)
+                d.load()
+                d.to_studio()
+                let _ = d.save_one()
+                let _ = next_job(mut d.s)
+                if changed { Fake.change(studio_id(), r#"{"updated":"2027-01-06T09:20:00.310Z","reminders":{"useDefault":false}}"#) }
+                let d2 = d.closed()
+                defer d2.r.close()
+                let offers = may_go_back(d2.s)
+                settle_cut(mut d2.s, .Undo)
+                d2.save()
+                let left = Fake.all().any({ r => r.starts_with("studio-1 ") && r.contains(" confirmed ") })
+                std.test.assert_eq("changed ${changed}: Undo offered ${offers}, then ${d2.line()} ${std.text.join(Fake.all(), " / ")} new: ${Fake.shows(studio_id())}", (offers, left), (!changed, changed))
+            } }
+        }
+    }
+}

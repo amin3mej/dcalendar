@@ -54,7 +54,7 @@ pub fn move_over_steps(client: Client, main: TestAccount, other: TestAccount, he
     let gone = lost_fields(was, back)
     good = tell("the app: Undo brings the old event back as it was, with its old link${if gone == "" { "" } else { ". Other: ${gone}" }}", gone == "" && text_in(back, "hangoutLink") == first && text_in(back, "status") == "confirmed") && good
     good = tell("the app: and the new one is gone${if read_item(there, new, theirs)?.status == "cancelled" { "" } else { ". ${app_says(s)}" }}", read_item(there, new, theirs)?.status == "cancelled") && good
-    let _ = plain_call(.Patch, "/calendars/${part(here)}/events/${part(old)}?sendUpdates=none", mine, r#"{"reminders":{"useDefault":false,"overrides":[{"method":"popup","minutes":120}]}}"#)?
+    let _ = request(.Patch, Job { act: .Update, login: main.login.clone(), calendar: here.clone(), id: old.clone() }, mine, text_in(back, "etag"), r#"{"reminders":{"useDefault":false,"overrides":[{"method":"popup","minutes":120}]}}"#)?
     good = tell("the app: a changed reminder gives the event a new version", read_item(here, old, mine)?.etag != text_in(back, "etag")) && good
     for (way, more, last) in [("Undo", "", "7"), ("Finish", ",${call.replace("REQUEST", "${seed}cut")}", "8")] { good = cut_move_steps(client, main, other, here, "${seed}${last}", way, more, day, monday)? && good }
     good
@@ -91,7 +91,7 @@ priv fn cut_move_steps(client: Client, main: TestAccount, other: TestAccount, he
     let found = (read_item(here, old, mine)?.status, read_item(there, new, theirs)?.status)
     let want = if way == "Undo" { ("confirmed", "cancelled") } else { ("cancelled", "confirmed") }
     good = tell("the app: ${way} leaves the event in one calendar${if found == want { "" } else { ". ${app_says(s)}" }}", found == want) && good
-    if found.1 == "confirmed" { let _ = plain_call(.Patch, "/calendars/${part(there)}/events/${part(new)}?sendUpdates=none", theirs, r#"{"status":"cancelled"}"#)? }
+    if found.1 == "confirmed" { let _ = request(.Patch, Job { act: .Delete, login: other.login.clone(), calendar: there.clone(), id: new.clone() }, theirs, read_item(there, new, theirs)?.etag, r#"{"status":"cancelled"}"#)? }
     good
 }
 
