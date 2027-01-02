@@ -143,7 +143,7 @@ test "All after only this one leaves one block for each date" {
             defer d.r.close()
             d.block_lunch("Only this one")
             let c = changeable(d.s, "${ME} home-123 ${times_of(AT_HOME, "lunch")[1].split(" ")[0]}", d.s.first()) ?? return
-            block_dates(mut d.s, Change { blocking: .Some(Blocking { email: ME, calendar: ME }), place: "My work", ..c }, true)
+            block_dates(mut d.s, Change { blocking: .Some(Blocking { email: ME, calendar: ME }), place: "My work", ..c }, .All)
             d.save()
             d.load()
             std.test.assert_eq("${d.line()}", (d.shown(), Fake.all().filter({ r => r.starts_with("${ME} ") && r.contains(" confirmed Busy") && !r.contains("_") }).len()), (["Lunch 0 13:00–14:00, two bars", "Lunch 2 13:00–14:00, two bars", "Lunch 4 13:00–14:00, two bars"], 1))
@@ -264,3 +264,69 @@ test "the block can be in another account, and an event with guests blocks all d
         } }
     }
 }
+
+priv fn first_six(all: Vec<str>) -> Vec<str> { all.slice(0, std.num.min(all.len(), 6)) }
+
+priv fn later_than(all: Vec<str>, day: i64) -> Vec<str> { all.filter({ t => (std.num.parse_i64(t.split(" ")[0]) ?? 0) >= day * 1440 }) }
+
+test "a block from one date on has only the later dates, and follows a change of all dates, with Undo" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for rule in [MWF, "RRULE:FREQ=DAILY", "RRULE:FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE"] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                Fake.calendars(WORK_AND_HOME)
+                Fake.add(AT_HOME, lunch_series(rule))
+                let d = start()
+                defer d.r.close()
+                let c = changeable(d.s, "${ME} home-123 ${times_of(AT_HOME, "lunch")[1].split(" ")[0]}", d.s.first()) ?? return
+                let day = c.event.day
+                s_ask_block(mut d, c)
+                d.step("This and all following")
+                std.test.assert_eq("${rule}: ${d.line()}", (d.says("blocks time in My work from Wed, Jan 6 on.") || d.says("from Tue, Jan 5 on."), first_six(as_block())), (true, first_six(later_than(as_event(), day))))
+                let was = first_six(as_block())
+                d.carry_nth("Lunch, 13:00–14:00", 0, 0, 120)
+                d.step("All")
+                std.test.assert_eq("${rule}, moved: ${d.line()}", first_six(as_block()), first_six(later_than(as_event(), day)))
+                d.step("Undo")
+                std.test.assert_eq("${rule}, Undo: ${d.line()}", first_six(as_block()), was)
+            } }
+        }
+    }
+}
+
+priv fn s_ask_block(mut d: Desk, c: Change) needs { ui.WindowHost } {
+    d.s.ask(Change { act: .Update, old: .None, mail: .Silent, blocking: .Some(Blocking { email: ME, calendar: ME }), place: "My work", scope: .Unasked, ..c.clone() })
+    d.settle()
+}
+
+test "after a change or a delete of this and all following, each event has its own block, and Undo leaves one" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for (act, how) in [("move", "All"), ("delete", "All"), ("move", "Only this one"), ("move", "This and all following"), ("delete", "This and all following")] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                let d = lunch_desk()
+                defer d.r.close()
+                let c = changeable(d.s, "${ME} home-123 ${times_of(AT_HOME, "lunch")[if how == "All" { 0u64 } else { 2 }].split(" ")[0]}", d.s.first()) ?? return
+                s_ask_block(mut d, c)
+                d.step(how)
+                let (was, events) = (as_block(), as_event())
+                let wanted = was.len()
+                if how != "Only this one" { assert wanted > 0 }
+                if act == "move" { d.carry_nth("Lunch, 13:00–14:00", 1, 0, 120) } else { let e = changeable(d.s, "${ME} home-123 ${times_of(AT_HOME, "lunch")[1].split(" ")[0]}", d.s.first()) ?? return; save_change(mut d.s, e); d.settle() }
+                d.step("This and all following")
+                let all: Vec<str> = []
+                for r in Fake.all() { let p = r.split(" "); if p[0] == AT_HOME && p[2] == "confirmed" && !p[1].contains("_") { for t in times_of(AT_HOME, p[1]) { all.push(std.text.join(t.split(" ").slice(1, 3), " ")) } } }
+                let busy = as_block()
+                for b in singles() { busy.push(b.clone()) }
+                all.sort()
+                busy.sort()
+                if how == "All" { std.test.assert_eq("${act}, ${how}: ${d.line()}", busy, all) } else { std.test.assert_eq("${act}, ${how}, no loose one: ${d.line()} ${busy} of ${all}", busy.all({ b => all.contains(b) }) && busy.len() == (if act == "delete" { 0u64 } else { if how == "Only this one" { 1 } else { wanted } }), true) }
+                d.step("Undo")
+                let back = as_block()
+                for b in singles() { back.push(b.clone()) }
+                back.sort()
+                std.test.assert_eq("${act}, ${how}, Undo: ${d.line()}", (as_event(), back.len()), (events, if how == "Only this one" { 1u64 } else { wanted }))
+            } }
+        }
+    }
+}
+
+priv fn singles() -> Vec<str> needs { Fake } { Fake.single_times(ME) }

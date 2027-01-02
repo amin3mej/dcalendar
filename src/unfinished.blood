@@ -4,7 +4,7 @@ namespace dcalendar
 
 @derive(Eq, std.Json) pub struct CutSide { email: str = "", calendar: str = "", id: str = "", etag: str = "", from: i64 = 0, call: bool = false, made: Option<MadeWith> = .None }
 
-@derive(Eq, std.Json) pub struct Unfinished { kind: str = "", was: CutSide = CutSide {}, now: CutSide = CutSide {}, ready: bool = false, undoes: bool = false }
+@derive(Eq, std.Json) pub struct Unfinished { kind: str = "", was: CutSide = CutSide {}, now: CutSide = CutSide {}, ready: bool = false, undoes: bool = false, heir: str = "", since: str = "" }
 
 @derive(Copy, Eq) pub enum Fate { Busy, Look, Asking, Finish, Undo }
 
@@ -57,7 +57,7 @@ priv fn note_block(mut s: State, c: Change) {
     let .Some(t) = b.twin.clone() else { return }
     let was = CutSide { email: t.login.email.clone(), calendar: t.calendar.clone(), id: t.event.id.clone(), from: b.by }
     let now = CutSide { email: b.email.clone(), calendar: b.calendar.clone(), id: b.event.id.clone() }
-    s.cut = Cut { record: .Some(Unfinished { kind: BLOCKS, was, now, ready: !b.drops, undoes: c.undoes }), fate: .Busy }
+    s.cut = Cut { record: .Some(Unfinished { kind: BLOCKS, was, now, ready: !b.drops, undoes: c.undoes, heir: b.heir.clone(), since: b.from.clone() }), fate: .Busy }
 }
 
 pub fn finish_block(mut s: State) -> bool {
@@ -69,7 +69,7 @@ pub fn finish_block(mut s: State) -> bool {
     let named = title_of_series(s, r.was.id)
     s.cut.fate = .Busy
     s.edit.said = .None
-    s.edit.now = .Some(Change { act: .Update, task: .Match, email: r.now.email.clone(), calendar: r.now.calendar.clone(), event: Event { cal: 0, day: 0, start: 0, end: 0, title: "Busy", id: r.now.id.clone() }, mirrors: true, block: true, drops: !r.ready, by: r.was.from, undoes: true, twin: .Some(twin), named, place })
+    s.edit.now = .Some(Change { act: .Update, task: .Match, email: r.now.email.clone(), calendar: r.now.calendar.clone(), event: Event { cal: 0, day: 0, start: 0, end: 0, title: "Busy", id: r.now.id.clone() }, mirrors: true, block: true, drops: !r.ready, by: r.was.from, heir: r.heir.clone(), from: r.since.clone(), undoes: true, twin: .Some(twin), named, place })
     true
 }
 

@@ -23,6 +23,7 @@ priv shareable service Fake {
     fn mute_calls()
     fn touch_after_calls()
     fn dates_of(calendar: str, id: str) -> Vec<str>
+    fn single_times(calendar: str) -> Vec<str>
     fn shows(id: str) -> str
     fn sent() -> Vec<str>
     fn answer(req: http.ClientRequest) -> Result<(u16, str), bool>
@@ -239,6 +240,11 @@ priv layer FakeWorld: Fake {
     }
     fn forget(id: str) { std.sync.Shared.with_mutex<World, ()>(world, |mut w: World| { w.rows.retain({ r => r.id != id }) }) }
     fn mute_calls() { std.sync.Shared.with_mutex<World, ()>(world, |mut w: World| { w.mute = true }) }
+    fn single_times(calendar: str) -> Vec<str> {
+        std.sync.Shared.with_mutex<World, Vec<str>>(world, |mut w: World| -> Vec<str> {
+            w.rows.filter({ r => r.calendar == calendar && !r.left && !r.id.contains("_") && field_of(r.doc, "status") == "confirmed" && r.doc.get_view("recurrence") is .None }).map({ r => "${minutes_in(r.doc, "start")} ${minutes_in(r.doc, "end")}" })
+        })
+    }
     fn dates_of(calendar: str, id: str) -> Vec<str> {
         std.sync.Shared.with_mutex<World, Vec<str>>(world, |mut w: World| -> Vec<str> {
             if !w.rows.any({ r => r.calendar == calendar && r.id == id && field_of(r.doc, "status") == "confirmed" }) { return [] }

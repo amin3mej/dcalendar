@@ -4,7 +4,7 @@ pub struct Change {
     act: Act, email: str, calendar: str, event: Event
     draft: Option<Draft> = .None, old: Option<Event> = .None
     scope: Scope = .Unasked, mail: Mail = .Unasked, to: str = "", undoes: bool = false, retyped: bool = false, people: bool = false
-    run: Run = Run {}, warn: str = "", home: str = "", twin: Option<OtherSide> = .None, mirrors: bool = false, drops: bool = false, blocking: Option<Blocking> = .None, by: i64 = 0, revive: str = ""
+    run: Run = Run {}, warn: str = "", home: str = "", twin: Option<OtherSide> = .None, mirrors: bool = false, drops: bool = false, blocking: Option<Blocking> = .None, by: i64 = 0, revive: str = "", heir: str = "", from: str = ""
     next: Vec<Change> = [], done: Vec<Change> = [], task: Task = .Alone, block: bool = false, after: bool = false, one_way: bool = false, named: str = "", place: str = "", told: str = "", note: str = ""
 }
 

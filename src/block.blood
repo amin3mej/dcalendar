@@ -12,11 +12,11 @@ namespace dcalendar
 priv struct Extended { @std.Json(rename: "private") own: Ties = Ties {} }
 
 @derive(std.Json) @std.Json(rename_all: "camelCase")
-priv struct Ties { dcalendar_block: str = "", dcalendar_block_for: str = "", dcalendar_block_series: str = "" }
+priv struct Ties { dcalendar_block: str = "", dcalendar_block_for: str = "", dcalendar_block_series: str = "", dcalendar_block_from: str = "" }
 
 pub const BLOCK_IN: str = "Block time in…"
 
-pub const TIE_KEYS: [str; 3] = ["dcalendarBlock", "dcalendarBlockFor", "dcalendarBlockSeries"]
+pub const TIE_KEYS: [str; 4] = ["dcalendarBlock", "dcalendarBlockFor", "dcalendarBlockSeries", "dcalendarBlockFrom"]
 
 pub fn tie_of(item: EventItem) -> Option<Tie> {
     let own = item.extended_properties.own
@@ -37,13 +37,14 @@ pub fn only_ties(v: std.json.Value) -> bool {
     true
 }
 
-pub fn write_series_tie(mut w: std.json.Writer, series: str) {
+pub fn write_series_tie(mut w: std.json.Writer, series: str, from: str) {
     w.key("extendedProperties")
     w.begin_object()
     w.key("private")
     w.begin_object()
     w.field_str(TIE_KEYS[1], series)
     w.field_str(TIE_KEYS[2], series)
+    if from != "" { w.field_str(TIE_KEYS[3], from) }
     w.end_object()
     w.end_object()
 }
@@ -162,7 +163,7 @@ priv fn along(c: Change) -> str {
 
 priv fn task_words(c: Change) -> str { if c.task is .Over { over_words(c) } else if c.task is .Match { "The blocked time of “${c.named}” is ${if c.undoes && !c.mirrors { "as it was" } else { "at the same time again" }}." } else if c.task is .Make { "“${c.named}” blocks time in ${c.place}${on_all(c)}." } else { "“${c.named}” no longer blocks time in ${c.place}${on_all(c)}." } }
 
-priv fn on_all(c: Change) -> str { if c.mirrors { " on all dates" } else { "" } }
+priv fn on_all(c: Change) -> str { if !c.mirrors { "" } else if c.from != "" && c.task is .Make { " from ${short_day(std.time.civil_from_days(c.event.day))} on" } else { " on all dates" } }
 
 priv fn failed_words(c: Change, why: str) -> str {
     match c.task {
@@ -170,7 +171,7 @@ priv fn failed_words(c: Change, why: str) -> str {
         .Match => "The blocked time of “${c.named}” is not changed. ${why}"
         .Over => over_failed(c, why)
         .Remove => if c.block { "The blocked time of “${c.named}” is not removed. ${why}" } else { "${task_words(c)} Its details can still show the old one. ${why}" }
-        .Follow | .Alone => if c.mirrors { "“${c.named}” is ${done_word(c)} on all dates. Its blocked time in ${c.place} ${if c.act is .Delete { "is still there" } else { "is still as before" }}. ${why}" } else { "“${c.named}” is ${done_word(c)}, but not its blocked time. ${why}" }
+        .Follow | .Alone => if c.mirrors { "“${c.named}” is ${done_word(c)}${if c.heir == "" { " on all dates" } else { " from that date on" }}. Its blocked time in ${c.place} ${if c.act is .Delete { "is still there" } else { "is still as before" }}. ${why}" } else { "“${c.named}” is ${done_word(c)}, but not its blocked time. ${why}" }
     }
 }
 
