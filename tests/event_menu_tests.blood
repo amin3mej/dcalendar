@@ -1,0 +1,316 @@
+namespace dcalendar
+
+pub fn Desk.right_click(mut d: Desk, x: f32, y: f32) needs { ui.WindowHost } {
+    d.post(ui.engine.EV_MOVE, 0, (x * 16.0).to_i64(), (y * 16.0).to_i64())
+    for kind in [ui.engine.EV_DOWN, ui.engine.EV_UP] { d.post(kind, 1 << ui.engine.BUTTON_SHIFT.to_u64(), (x * 16.0).to_i64(), (y * 16.0).to_i64()) }
+    d.settle()
+}
+
+pub fn Desk.menu_of(mut d: Desk, event: str) needs { ui.WindowHost, std.test.Asserts } {
+    let spot = d.all(event)
+    std.test.assert_eq("an event to click: ${event}", spot.len() > 0, true)
+    d.right_click(spot[0].x + 20.0, spot[0].y + spot[0].h / 2.0)
+}
+
+pub fn Desk.command_key(mut d: Desk, letter: i64) needs { ui.WindowHost } {
+    d.post(ui.engine.EV_KEY, 1, letter, 0)
+    d.settle()
+}
+
+priv fn copied(id: str, title: str, from: str, to: str, more: str = "") -> str { body(id, title, from, to, more).replace("\"useDefault\":true", "\"useDefault\":false,\"overrides\":[]") }
+
+priv fn posted(title: str, from: str, to: str, id: str) -> str { "${COFFEE}${copied(id, title, from, to, ",\"location\":\"Hall 1\",\"transparency\":\"transparent\"")}" }
+
+test "a right click on your own event offers everything, and Copy, Paste and Duplicate make a new event with Undo" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, GYM.replace(r#""summary":"Gym""#, r#""summary":"Gym","location":"Hall 1""#))
+            let d = start()
+            defer d.r.close()
+            let gym = d.all("Gym, 18:00–19:00")[0].clone()
+            d.menu_of("Gym, 18:00–19:00")
+            for row in ["Open", "Edit", "Copy", "Duplicate", "Delete"] { std.test.assert_eq("the menu has ${row}", d.shows(row), true) }
+            assert !d.shows("Join call") && d.s.details is .None
+            let open = d.all("Open")[0].clone()
+            assert open.x > gym.x && open.x < gym.x + 60.0 && open.y + 166.0 < 852.0
+            d.click("Copy")
+            assert d.shows("Copied “Gym”.") && !d.shows("Duplicate")
+            d.right_click(column(3), d.grid_top() + y_of(965))
+            let row = d.all("New event")[0].clone()
+            assert d.shows("Paste “Gym”") && row.y > d.grid_top() + y_of(965) && row.y < d.grid_top() + y_of(965) + 12.0 && row.x > column(3)
+            d.click("Paste “Gym”")
+            d.save()
+            sent("pasted at 16:00 on Thursday", [posted("Gym", "2027-01-07T15:00:00Z", "2027-01-07T16:00:00Z", "5eed1")])
+            assert d.shows("Gym, 16:00–17:00") && d.shows("Created “Gym”.")
+            d.undo_key()
+            d.save()
+            assert cancelled("5eed1") && !cancelled("gym")
+            let _ = Fake.sent()
+            d.menu_of("Gym, 18:00–19:00")
+            d.click("Duplicate")
+            d.save()
+            sent("duplicated at the same time", [posted("Gym", "2027-01-05T17:00:00Z", "2027-01-05T18:00:00Z", "5eed2")])
+            assert d.all("Gym, 18:00–19:00").len() == 2
+        } }
+    }
+}
+
+test "the keys work on the open event, and Command-V pastes into the week that you see" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, GYM)
+            let d = start()
+            defer d.r.close()
+            d.click("Gym, 18:00–19:00")
+            d.command_key(99)
+            assert d.shows("Copied “Gym”.") && d.shows("Close")
+            d.type_key(ui.engine.HOST_KEY_ESCAPE)
+            d.click("Next week")
+            d.load()
+            d.command_key(118)
+            d.save()
+            sent("the same weekday and time, a week later", ["${COFFEE}${copied("5eed1", "Gym", "2027-01-12T17:00:00Z", "2027-01-12T18:00:00Z", ",\"transparency\":\"transparent\"")}"])
+            d.click("Gym, 18:00–19:00")
+            d.type_key(101)
+            assert d.s.edit.draft is .Some(x) && x.title == "Gym" && d.shows("Save")
+            d.command_key(99)
+            d.command_key(118)
+            assert d.s.edit.now is .None
+            d.type_key(ui.engine.HOST_KEY_ESCAPE)
+            d.click("Gym, 18:00–19:00")
+            d.type_key(ui.engine.HOST_KEY_BACKSPACE)
+            d.save()
+            assert cancelled("5eed1") && !cancelled("gym")
+        } }
+    }
+}
+
+test "an event that is not yours offers only what is possible, and a copy of it has no guests and no call" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, GYM.replace(r#""creator":{"email":"me@example.com"}"#, r#""creator":{"email":"sam@example.com"},"hangoutLink":"https://meet.google.com/sample","attendees":[{"self":true,"responseStatus":"accepted"},{"email":"sam@example.com"}]"#).replace("2027-01-05", "2027-01-06"))
+            let d = start()
+            defer d.r.close()
+            d.menu_of("Gym, 18:00–19:00")
+            assert d.shows("Open") && d.shows("Join call") && d.shows("Copy") && !d.shows("Edit") && !d.shows("Duplicate") && !d.shows("Delete")
+            d.type_key(ui.engine.HOST_KEY_DOWN)
+            d.type_key(ui.engine.HOST_KEY_DOWN)
+            d.type_key(ui.engine.HOST_KEY_DOWN)
+            d.type_key(ui.engine.HOST_KEY_ENTER)
+            std.test.assert_eq("${if d.s.event_menu is .Some(m) { "${m.at}" } else { "no menu" }} ${std.text.join(d.spots().map({ x => x.name.clone() }).filter({ n => n.contains("Gym") || n.contains("Cop") }), " / ")}", d.shows("Copied “Gym”.") && d.s.event_menu is .None, true)
+            d.command_key(118)
+            d.save()
+            sent("no guests, no call", ["${COFFEE}${copied("5eed1", "Gym", "2027-01-06T17:00:00Z", "2027-01-06T18:00:00Z", ",\"transparency\":\"transparent\"")}"])
+            d.menu_of("Gym, 18:00–19:00")
+            d.type_key(ui.engine.HOST_KEY_ESCAPE)
+            assert d.s.event_menu is .None && d.s.details is .None
+        } }
+    }
+}
+
+test "while a change is being saved, the menu starts no other one and the line says why" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, GYM)
+            let d = start()
+            defer d.r.close()
+            d.menu_of("Gym, 18:00–19:00")
+            d.click("Copy")
+            d.drop(d.carry("Gym, 18:00–19:00", 1, 0))
+            for row in ["Delete", "Duplicate"] {
+                d.menu_of("Gym, 18:00–19:00")
+                d.click(row)
+                assert d.says("“Gym” is still being saved. Try again in a moment.") && d.s.edit.now is .Some(c) && c.act is .Update
+            }
+            d.command_key(118)
+            d.save()
+            assert Fake.all().len() == 1 && d.titles() == ["Gym 2"]
+        } }
+    }
+}
+
+test "a copy of a private event stays private, and its call stays out" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, GYM.replace(r#""summary":"Gym""#, r#""summary":"Gym","visibility":"private","location":"https://zoom.us/j/1""#))
+            let d = start()
+            defer d.r.close()
+            d.menu_of("Gym, 18:00–19:00")
+            d.click("Duplicate")
+            d.save()
+            sent("private and free, without the call", ["${COFFEE}${copied("5eed1", "Gym", "2027-01-05T17:00:00Z", "2027-01-05T18:00:00Z", ",\"visibility\":\"private\",\"transparency\":\"transparent\"")}"])
+            d.s.edit.now_s += 30
+            d.settle()
+            Fake.forget("5eed1")
+            d.load()
+            d.click("Gym, 18:00–19:00")
+            d.click("Edit")
+            d.replace("Title", "Gym 2")
+            Fake.change("gym", r#"{"status":"cancelled"}"#)
+            d.click("Save")
+            d.save()
+            let _ = Fake.sent()
+            assert d.says("Create makes a new one.")
+            d.click("Create")
+            d.save()
+            assert Fake.sent()[0].contains(r#""visibility":"private","transparency":"transparent""#)
+        } }
+    }
+}
+
+test "a paste goes to a calendar that you see, also when the copied event is from a hidden or removed one" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let both = r#"{"id":"me@example.com","summary":"Me","selected":true,"accessRole":"owner"},{"id":"family","summary":"Family","selected":true,"accessRole":"owner"}"#
+            Fake.calendars(both)
+            Fake.add("family", GYM)
+            let d = start()
+            defer d.r.close()
+            d.menu_of("Gym, 18:00–19:00")
+            d.click("Copy")
+            d.command_key(118)
+            d.save()
+            assert Fake.sent()[0].starts_with("POST family/events?")
+            d.undo_key()
+            d.save()
+            for hidden in [both.replace(r#""summary":"Family","selected":true"#, r#""summary":"Family","selected":false"#), both.replace(r#""selected":true,"accessRole":"owner"}"#, r#""selected":true,"accessRole":"reader"}"#).replace(r#""summary":"Me","selected":true,"accessRole":"reader""#, r#""summary":"Me","selected":true,"accessRole":"owner""#), both.split(",{")[0].clone()] {
+                Fake.calendars(hidden)
+                d.load()
+                for a in mut d.s.accounts { for c in mut a.calendars { if c.id == "family" { c.shown = !hidden.contains("false") } } }
+                let _ = Fake.sent()
+                d.command_key(118)
+                d.save()
+                std.test.assert_eq("it goes to the main calendar: ${hidden}", Fake.sent()[0].starts_with(COFFEE), true)
+                assert d.shows("Gym, 18:00–19:00")
+                d.undo_key()
+                d.save()
+            }
+        } }
+    }
+}
+
+test "a copy never takes away the Undo of the last change" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, GYM)
+            Fake.add(ME, GYM.replace(r#""id":"gym""#, r#""id":"swim""#).replace("Gym", "Swim").replace("2027-01-05", "2027-01-06"))
+            let d = start()
+            defer d.r.close()
+            d.menu_of("Gym, 18:00–19:00")
+            d.click("Delete")
+            d.save()
+            d.menu_of("Swim, 18:00–19:00")
+            d.click("Copy")
+            assert d.shows("Undo") && d.s.copied is .Some(c) && c.event.title == "Swim"
+            d.undo_key()
+            d.save()
+            assert !cancelled("gym") && d.shows("Gym, 18:00–19:00")
+        } }
+    }
+}
+
+test "a menu of an event that is gone blocks no key, and the month has the same menu" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, GYM)
+            let d = start()
+            defer d.r.close()
+            d.menu_of("Gym, 18:00–19:00")
+            Fake.forget("gym")
+            d.load()
+            assert !d.shows("Duplicate")
+            d.type_key(109)
+            assert d.s.view is .Month
+            Fake.add(ME, GYM)
+            d.load()
+            let chip = d.spots().filter({ x => x.name.contains("Gym") })[0].name.clone()
+            d.menu_of(chip)
+            d.click("Copy")
+            assert d.s.copied is .Some(_)
+            d.menu_of(chip)
+            d.click("Duplicate")
+            d.save()
+            assert Fake.sent()[0].contains("2027-01-05T17:00:00Z")
+        } }
+    }
+}
+
+test "a copy has no call, also when the event has one call and the address of another as its place" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, GYM.replace(r#""summary":"Gym""#, r#""summary":"Gym","hangoutLink":"https://meet.google.com/sample","location":"https://zoom.us/j/1""#))
+            let d = start()
+            defer d.r.close()
+            d.menu_of("Gym, 18:00–19:00")
+            d.click("Copy")
+            d.command_key(118)
+            d.save()
+            assert !Fake.sent()[0].contains("https://")
+        } }
+    }
+}
+
+test "the menu of a repeated event deletes with the question, copies one date, never moves, and waits while a question is open" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.calendars(HOMES)
+            Fake.add(ME, lunch_series("RRULE:FREQ=WEEKLY;BYDAY=MO,WE,FR"))
+            Fake.add(ME, GYM)
+            let d = start()
+            defer d.r.close()
+            d.menu_of("Lunch, 13:00–14:00")
+            assert d.shows("Repeated events can’t move") && !d.shows("Move to") && d.shows("Edit") && d.shows("Delete")
+            d.click("Duplicate")
+            d.save()
+            let one = Fake.sent()
+            std.test.assert_eq("a single event: ${std.text.join(one, " / ")}", one.len() == 1 && one[0].starts_with("POST me%40example.com/events?") && !one[0].contains("recurrence") && !one[0].contains("recurringEventId"), true)
+            d.undo_key()
+            d.save()
+            let _ = Fake.sent()
+            d.menu_of("Lunch, 13:00–14:00")
+            d.click("Delete")
+            d.save()
+            assert d.shows("Delete “Lunch”?")
+            for row in ["Duplicate", "Delete", "Move to"] {
+                d.menu_of("Gym, 18:00–19:00")
+                d.click(row)
+                if row == "Move to" { d.click("Move to Family") }
+                d.save()
+                assert d.shows("Delete “Lunch”?") && d.s.edit.now is .None && d.s.edit.draft is .None
+            }
+            d.menu_of("Gym, 18:00–19:00")
+            d.click("Copy")
+            d.command_key(118)
+            d.save()
+            std.test.assert_eq("nothing before the answer", Fake.sent().len(), 0)
+            assert d.shows("Delete “Lunch”?")
+            d.step("Only this one")
+            std.test.assert_eq("one date is gone", d.lunches().len(), 2)
+        } }
+    }
+}
+
+test "the arrow keys step over the quiet line to Delete, in both directions" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.calendars(HOMES)
+            Fake.add(ME, lunch_series("RRULE:FREQ=WEEKLY;BYDAY=MO,WE,FR"))
+            let d = start()
+            defer d.r.close()
+            for (key, times) in [(ui.engine.HOST_KEY_DOWN, 5u64), (ui.engine.HOST_KEY_UP, 1)] {
+                d.menu_of("Lunch, 13:00–14:00")
+                for _ in 0..times { d.type_key(key) }
+                d.type_key(ui.engine.HOST_KEY_ENTER)
+                assert d.shows("Delete “Lunch”?")
+                d.right_click(column(1), d.grid_top() + y_of(1205))
+                d.click("New event")
+                assert d.shows("Delete “Lunch”?") && d.s.edit.draft is .None
+                d.click("Cancel")
+            }
+            d.menu_of("Lunch, 13:00–14:00")
+            for _ in 0..6 { d.type_key(ui.engine.HOST_KEY_DOWN) }
+            d.type_key(ui.engine.HOST_KEY_ENTER)
+            assert d.s.details is .Some(_)
+        } }
+    }
+}

@@ -1,0 +1,386 @@
+namespace dcalendar
+
+test "the form says at once when a time cannot be, and Fewer options hides the rest without losing it" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = start()
+            defer d.r.close()
+            d.pull(3, 965, 965)
+            d.write_text("Coffee with Sam")
+            d.replace("End", "25:00")
+            assert d.shows("Write the time like 16:30.")
+            d.click("Create")
+            assert d.s.edit.now is .None && d.all("Write the time like 16:30.").len() == 1
+            d.replace("End", "15:00")
+            d.replace("Start", "16:00")
+            d.replace("End", "17:00")
+            assert !d.shows("Write the time like 16:30.")
+            d.click("More options")
+            assert d.shows("All day") && d.shows("Fewer options")
+            d.replace("Place", "Corner café")
+            d.click("Fewer options")
+            assert !d.shows("All day") && d.shows("More options")
+            d.click("Create")
+            d.save()
+            assert Fake.shows("5eed1").contains("Corner café")
+        } }
+    }
+}
+
+test "an event over two days shows its last day in the form, and can end earlier or later" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, gym("2027-01-05T17:00:00Z", "2027-01-06T18:00:00Z"))
+            let d = start()
+            defer d.r.close()
+            d.click("Gym")
+            d.click("Edit")
+            assert d.shows("Last day: Wed, Jan 6")
+            d.replace("End", "20:00")
+            d.click("Save")
+            d.save()
+            assert d.says("“Gym” is now on Tue, Jan 5, 18:00–Wed, Jan 6, 20:00.")
+            d.click("Gym")
+            d.click("Edit")
+            d.click("Last day: Wed, Jan 6")
+            d.click("January 5, 2027")
+            assert !d.says("Last day") && d.s.edit.draft is .Some(x) && x.end == 1200
+            let _ = Fake.sent()
+            d.click("Save")
+            d.save()
+            sent("ends on the first day", ["PATCH ${AT} [\"v2\"] {\"start\":{\"dateTime\":\"2027-01-05T17:00:00Z\"},\"end\":{\"dateTime\":\"2027-01-05T19:00:00Z\"}}"])
+            assert d.shows("Gym, 18:00–20:00")
+        } }
+    }
+}
+
+test "notes take several lines: Return makes a new line, Command-Return saves, and Edit brings them back" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = start()
+            defer d.r.close()
+            d.pull(3, 965, 965)
+            d.write_text("Coffee with Sam")
+            d.click("More options")
+            d.click("Notes")
+            d.write_text("Show the new flow first.")
+            d.type_key(ui.engine.HOST_KEY_ENTER)
+            d.write_text("Then a < b & c.")
+            assert d.s.edit.now is .None && d.s.edit.draft is .Some(x) && x.notes == "Show the new flow first.\nThen a < b & c."
+            d.post(ui.engine.EV_KEY, 1, ui.engine.HOST_KEY_ENTER.to_i64(), 0)
+            d.settle()
+            d.save()
+            sent("two lines", ["${COFFEE}${body("5eed1", "Coffee with Sam", "2027-01-07T15:00:00Z", "2027-01-07T15:30:00Z", ",\"description\":\"Show the new flow first.\\nThen a &lt; b &amp; c.\"")}"])
+            d.load()
+            d.click("Coffee with Sam, 16:00–16:30")
+            d.click("Edit")
+            d.click("Notes")
+            d.write_text("One more: ")
+            assert d.s.edit.draft is .Some(y) && y.notes.contains("One more: ") && y.notes.contains("Show the new flow first.\nThen a < b & c.".split("\n")[1])
+            d.undo_key()
+            assert d.s.edit.now is .None && d.s.edit.draft is .Some(z) && z.notes == "Show the new flow first.\nThen a < b & c."
+        } }
+    }
+}
+
+test "an end at midnight is the day that the form shows, and the last day stays when the start changes" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, gym("2027-01-05T17:00:00Z", "2027-01-07T16:00:00Z"))
+            let d = start()
+            defer d.r.close()
+            d.click("Gym")
+            d.click("Edit")
+            assert d.shows("Last day: Thu, Jan 7")
+            d.replace("End", "00:00")
+            d.click("Save")
+            d.save()
+            sent("Thursday at 00:00", ["PATCH ${AT} [\"v1\"] {\"start\":{\"dateTime\":\"2027-01-05T17:00:00Z\"},\"end\":{\"dateTime\":\"2027-01-06T23:00:00Z\"}}"])
+            assert d.says("“Gym” is now on Tue, Jan 5, 18:00–Thu, Jan 7, 00:00.")
+            d.click("Gym")
+            d.click("Edit")
+            assert d.shows("Last day: Thu, Jan 7")
+            d.click("Last day: Thu, Jan 7")
+            d.click("January 6, 2027")
+            d.replace("End", "17:00")
+            d.replace("Start", "17:30")
+            assert d.shows("Last day: Wed, Jan 6")
+            d.replace("End", "20:00")
+            d.click("Save")
+            d.save()
+            sent("Wednesday at 20:00", ["PATCH ${AT} [\"v2\"] {\"start\":{\"dateTime\":\"2027-01-05T16:30:00Z\"},\"end\":{\"dateTime\":\"2027-01-06T19:00:00Z\"}}"])
+            d.click("Gym")
+            d.click("Edit")
+            d.replace("End", "17:30")
+            d.click("Save")
+            d.save()
+            assert d.says("“Gym” is now on Tue, Jan 5, 17:30–Wed, Jan 6, 17:30.")
+        } }
+    }
+}
+
+test "All day keeps every day of a long event, and back again" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, gym("2027-01-05T17:00:00Z", "2027-01-07T16:00:00Z"))
+            let d = start()
+            defer d.r.close()
+            d.click("Gym")
+            d.click("Edit")
+            d.click("More options")
+            d.click("All day")
+            assert d.shows("Last day: Thu, Jan 7")
+            d.click("All day")
+            assert d.shows("Last day: Thu, Jan 7") && d.s.edit.draft is .Some(x) && x.start == 1080 && x.end == 2880 + 1020
+            d.click("All day")
+            d.click("Save")
+            d.save()
+            sent("three whole days", ["PATCH ${AT} [\"v1\"] {\"start\":{\"date\":\"2027-01-05\",\"dateTime\":null,\"timeZone\":null},\"end\":{\"date\":\"2027-01-08\",\"dateTime\":null,\"timeZone\":null},\"reminders\":{\"useDefault\":false,\"overrides\":[]}}"])
+        } }
+    }
+}
+
+test "notes without formatting go back exactly as they came, and a space before Return is not a conflict" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, GYM.replace("\"summary\":\"Gym\"", "\"summary\":\"Gym\",\"description\":\"One  \\n\\n\\n\\nTwo \\n\""))
+            let d = start()
+            defer d.r.close()
+            d.click("Gym, 18:00–19:00")
+            d.click("Edit")
+            d.click("Notes")
+            d.post(ui.engine.EV_KEY, 1, ui.engine.HOST_KEY_DOWN.to_i64(), 0)
+            d.settle()
+            d.write_text("Three \nFour")
+            Fake.trouble([.LostAnswer])
+            d.click("Save")
+            d.save()
+            sent("every space and line", ["PATCH ${AT} [\"v1\"] {\"description\":\"One  \\n\\n\\n\\nTwo \\nThree \\nFour\"}"])
+            assert d.says("“Gym” is changed.") && !d.says("was not saved")
+        } }
+    }
+}
+
+test "Command-Z in the notes never brings back the notes of another event" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, GYM)
+            let d = start()
+            defer d.r.close()
+            d.pull(3, 700, 700)
+            d.write_text("Coffee with Sam")
+            d.click("More options")
+            d.click("Notes")
+            d.write_text("secret")
+            d.replace("Notes", "x")
+            d.type_key(ui.engine.HOST_KEY_BACKSPACE)
+            d.click("Create")
+            d.save()
+            d.click("Gym, 18:00–19:00")
+            d.click("Edit")
+            d.click("More options")
+            d.click("Notes")
+            d.undo_key()
+            d.undo_key()
+            assert d.s.edit.draft is .Some(x) && x.title == "Gym" && x.notes == ""
+        } }
+    }
+}
+
+test "Escape and a click outside keep what was typed, Open brings it back, and Discard throws it away" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = start()
+            defer d.r.close()
+            for way in ["escape", "outside"] {
+                d.pull(3, 700, 700)
+                d.click("More options")
+                d.click("Notes")
+                d.write_text("Bring the contract")
+                if way == "escape" { d.type_key(ui.engine.HOST_KEY_ESCAPE) } else { d.click("Month"); d.click("Week") }
+                assert d.s.edit.draft is .None && d.shows("Your text for “New event” is not saved.") && d.shows("Open") && d.shows("Discard")
+                d.click("Open")
+                assert d.s.edit.draft is .Some(x) && x.notes == "Bring the contract"
+                d.click("Close")
+                d.click("Discard")
+                assert d.s.edit.unsaved.len() == 0 && d.shows("Your text for “New event” is deleted.")
+                if way == "escape" { d.click("Undo") } else { d.undo_key() }
+                assert d.shows("Open") && d.s.edit.unsaved.len() == 1 && d.s.edit.unsaved[0].notes == "Bring the contract"
+                d.click("Discard")
+                d.s.edit.now_s += 10
+                let_undo_end(mut d.s)
+                d.settle()
+                d.undo_key()
+                assert d.s.edit.unsaved.len() == 0 && !d.says("is not saved") && !d.says("is deleted")
+            }
+            d.pull(3, 700, 700)
+            d.type_key(ui.engine.HOST_KEY_ESCAPE)
+            assert d.s.edit.unsaved.len() == 0 && !d.says("is not saved")
+        } }
+    }
+}
+
+test "a last day that cannot be keeps the form open with its reason, also after Open" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, gym("2027-01-05T17:00:00Z", "2027-01-07T16:00:00Z"))
+            let d = start()
+            defer d.r.close()
+            for end in ["17:00", "00:00"] {
+                d.click("Gym")
+                d.click("Edit")
+                d.replace("Title", "Swim")
+                d.replace("End", end)
+                d.click("Last day: Thu, Jan 7")
+                d.click("January 5, 2027")
+                assert d.shows("The event has to end after it starts.") && d.shows("Save") && d.s.edit.draft is .Some(x) && x.title == "Swim"
+                d.click("Month")
+                d.load()
+                d.click("Week")
+                d.click("Open")
+                assert d.shows("The event has to end after it starts.") && d.shows("Save") && d.s.edit.draft is .Some(y) && y.title == "Swim"
+                d.click("Save")
+                assert d.s.edit.now is .None
+                d.click("Close")
+                d.click("Discard")
+            }
+        } }
+    }
+}
+
+test "All day on and off gives back the same end, and a changed last day counts in both directions" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, gym("2027-01-05T17:00:00Z", "2027-01-06T23:00:00Z"))
+            let d = start()
+            defer d.r.close()
+            d.click("Gym")
+            d.click("Edit")
+            d.click("More options")
+            d.click("All day")
+            d.click("All day")
+            assert d.shows("Last day: Thu, Jan 7") && d.s.edit.draft is .Some(x) && x.end == 2880
+            d.click("Save")
+            d.save()
+            sent("nothing changed", [])
+            Fake.forget("gym")
+            Fake.add(ME, gym("2027-01-05T17:00:00Z", "2027-01-07T16:00:00Z"))
+            d.load()
+            d.click("Gym")
+            d.click("Edit")
+            d.click("More options")
+            d.click("All day")
+            d.click("Last day: Thu, Jan 7")
+            d.click("January 5, 2027")
+            d.click("All day")
+            assert !d.says("Last day") && d.s.edit.draft is .Some(y) && y.end == 1020 && d.shows("The event has to end after it starts.")
+            d.replace("End", "20:00")
+            d.click("All day")
+            assert d.shows("Last day: Tue, Jan 5")
+            d.click("Close")
+            d.click("Discard")
+            Fake.forget("gym")
+            Fake.add(ME, GYM.replace("\"dateTime\":\"2027-01-05T17:00:00Z\"", "\"date\":\"2027-01-05\"").replace("\"dateTime\":\"2027-01-05T18:00:00Z\"", "\"date\":\"2027-01-08\""))
+            d.load()
+            d.click("Gym")
+            d.click("Edit")
+            d.click("All day")
+            assert d.shows("Last day: Thu, Jan 7") && d.s.edit.draft is .Some(z) && z.nights == 2
+            d.click("Last day: Thu, Jan 7")
+            d.click("January 5, 2027")
+            d.click("All day")
+            assert d.shows("Last day: Tue, Jan 5") && !d.shows("Last day: Thu, Jan 7")
+        } }
+    }
+}
+
+test "the details name the same last day as the form for an end at midnight" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, gym("2027-01-05T17:00:00Z", "2027-01-06T23:00:00Z"))
+            let d = start()
+            defer d.r.close()
+            d.click("Gym")
+            assert d.says("Jan 7") && !d.says("Jan 6")
+        } }
+    }
+}
+
+test "the round handles never stop the app when the end is at the very start of the day" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            for (from, to) in [("2027-01-05T09:00:00Z", "2027-01-06T23:00:00Z"), ("2027-01-04T23:00:00Z", "2027-01-04T23:10:00Z")] {
+                Fake.forget("gym")
+                Fake.add(ME, gym(from, to))
+                let d = start()
+                defer d.r.close()
+                d.scroll_to(0)
+                d.click(d.spots().filter({ x => x.name.starts_with("Gym") })[0].name.clone())
+                d.click("Edit")
+                if d.shows("Last day: Thu, Jan 7") { d.click("Last day: Thu, Jan 7"); d.click("January 5, 2027") }
+                for handle in ["Change the start", "Change the end"] {
+                    let spot = d.all(handle)[0].clone()
+                    d.drag(spot.x + 5.0, spot.y + 5.0, spot.y + 60.0)
+                    assert d.s.edit.draft is .Some(x) && x.start >= 0 && d.shows("Save")
+                }
+            }
+        } }
+    }
+}
+
+test "after a conflict, All day off still gives back the old end, and a day from midnight to midnight is one day" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, gym("2027-01-05T17:00:00Z", "2027-01-06T23:00:00Z"))
+            let d = start()
+            defer d.r.close()
+            d.click("Gym")
+            d.click("Edit")
+            d.click("More options")
+            d.click("All day")
+            Fake.change("gym", r#"{"location":"Hall 2"}"#)
+            d.click("Save")
+            d.save()
+            assert d.says("This event changed in Google.")
+            d.click("All day")
+            assert d.shows("Last day: Thu, Jan 7") && d.s.edit.draft is .Some(x) && x.end == 2880 && x.place == "Hall 2"
+            d.click("Close")
+            if d.shows("Discard") { d.click("Discard") }
+            Fake.forget("gym")
+            Fake.add(ME, gym("2027-01-04T23:00:00Z", "2027-01-05T23:00:00Z"))
+            d.load()
+            d.click("Gym")
+            assert d.shows("Tuesday, January 5") && d.shows("All day") && !d.says("Jan 6")
+        } }
+    }
+}
+
+test "in 12-hour time a long event keeps its last day and its half of the day, and the menu uses the chosen length" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, gym("2027-01-05T17:00:00Z", "2027-01-07T16:00:00Z"))
+            let d = start()
+            defer d.r.close()
+            d.s.choices = Choices { hours: .Twelve, length: 60, ..d.s.choices }
+            d.settle()
+            d.click("Gym")
+            assert d.says("6:00 PM") && d.says("5:00 PM")
+            d.click("Edit")
+            assert d.shows("Last day: Thu, Jan 7")
+            d.replace("Start", "7")
+            assert d.s.edit.draft is .Some(x) && x.start == 1140 && x.end == 2 * 1440 + 1020
+            d.replace("End", "4")
+            assert d.s.edit.draft is .Some(x) && x.end == 2 * 1440 + 960
+            d.replace("End", "12 am")
+            assert d.s.edit.draft is .Some(x) && x.end == 2 * 1440 && d.shows("Last day: Thu, Jan 7")
+            d.replace("End", "4 pm")
+            d.click("Save")
+            d.save()
+            assert d.says("“Gym” is now on Tue, Jan 5, 7:00 PM–Thu, Jan 7, 4:00 PM.")
+            d.right_click(column(3), d.grid_top() + y_of(1205))
+            assert d.shows("8:00 PM")
+            d.click("New event")
+            assert d.s.edit.draft is .Some(x) && x.start == 1200 && x.end == 1260
+        } }
+    }
+}

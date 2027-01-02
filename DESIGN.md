@@ -189,10 +189,19 @@ Pictures: `events-form-dark`, `events-form-light`, `events-form-small`, `events-
 - Rows are 36 high, guests 30, list rows 28, suggestions 40. Icon 18, then 12. Fields and chips 26 high, radius 7, `CONTROL`. Quiet text on `CONTROL` or `HOVER` is `SOFT`, on `SELECTED` it is `TEXT`.
 - Notes grow from 1 to 6 lines, then they scroll. Return makes a new line there, Command-Return saves. With guests, Command-Return does nothing.
 - A list opens inside the form, below its chip. Only one is open.
+- **Reminder:** No reminder, at the start, 5, 10 and 30 minutes, 1 hour, 1 day. A new event shows the usual reminder of its calendar. For whole days: the day before at 17:00 or 09:00, or 7 days before. The choice of a time does not go along to whole days.
+- **Typed text is never lost without a way back.** Escape, the X and a click outside close the form at once, without a question. When something was typed, the line at the bottom says "Your text for … is not saved." with Open and Discard. Discard has Undo for 10 seconds, also with Command-Z. For an event with guests, Cancel throws it away.
+- **Days:** an event of a day or longer has a row "Ends Fri, Jan 8". An end at 00:00 belongs to the day that starts then. A new start does not move the chosen last day. All day keeps every day, in both directions.
 - **Buttons:** Create or Save without guests. Send to 4 guests for a new event, and No email next to it for a change; then "Fewer options" goes away to make room. "Send to 5 people" when a removed guest also gets an email. The owner is never counted. A repeated event has "Save…", and the line at the bottom asks the rest.
 - **Guests:** at most 5 suggestions by name and address. Up, Down, Return. More than 6 guests become one line with the count, the answers and "Show all".
 - **Google Meet:** needs `conferenceDataVersion=1`. The link can come later: ask again, then show "No call yet" with Try again. Removing shows a line through it, with Keep, until Save. Tried at the real Google on 2027-01-01: the link is there at once, Undo of removing brings back the same link, and a move, a new title, a delete and its Undo leave the call alone. Calls of other services stay, and only Google Calendar can remove them. A few seconds after making a call Google changes `etag` and `updated` of the event by itself, and nothing else. A new call for all dates replaces the own call of a date, so the line asks first.
 - **Repeat:** seven choices, and "Until", with no end as the first choice. Other repeats from Google are shown in words and cannot be changed here.
+
+### Icons in the event details
+Pictures of the app: `events-details-icons-dark` and `events-details-edit-dark`. Older pictures still show words next to these two icons.
+
+- Edit is only the pencil, 24 round, like the three dots and the X next to it. Copy link is only the copy icon, 26 round, the same button as Copy sign-in link. After a click it is a check mark for a moment.
+- Both keep a spoken name for VoiceOver: "Edit", "Copy link" and "Copied".
 
 ### Invitations and declined events
 Pictures: `events-answers`, `events-answers-week-dark`, `events-answers-week-light`, `events-answers-month-dark`, `events-answers-month-light`, `events-invitation-dark`, `events-invitation-light`.
@@ -204,6 +213,7 @@ Pictures: `events-answers`, `events-answers-week-dark`, `events-answers-week-lig
 | Not answered | no tint, 1 wide outline in the bar color | ring of 8, 1.5 wide | bar as an outline, "Not answered" |
 | Declined | no box, past bar color, title `HOUR`, medium, struck through, on one line | past dot, title struck through | past bar, struck through, "Declined" |
 
+- The outline, the ring and the half dot use the `check` color of the event. It is the bar color, a little stronger in light mode, so that a thin line stays easy to see. An open event under 15 minutes has a box of 12, or the outline would run through its title. A whole day with Maybe has the bar in pieces at its left end.
 - A declined event has no Join and no reminder, is never the next event, and does not count as busy. Open and Maybe keep Join.
 - Where Blood cannot strike text through, draw a 1 high rect as wide as the measured title.
 - Details: Yes, Maybe, No below the calendar, 30 high. A click answers at once. A note is written first and goes with the answer to the organizer.
@@ -213,7 +223,7 @@ Pictures: `events-answers`, `events-answers-week-dark`, `events-answers-week-lig
 ### Menus, moving and blocking time
 Pictures: `events-menu-dark`, `events-menu-light`, `events-menus-and-links`, `events-length-dark`, `events-block-dark`, `events-blocked-dark`, `events-blocked-light`.
 
-- Right-click menu: 224 wide, rows 28, radius 10, padding 4, `CONTROL` in dark and `POPOVER` in light. It stays 8 inside the window. Arrows, Return and Escape work. What is not possible is not in it.
+- Right-click menu: 224 wide, rows 28, radius 10, padding 4, `CONTROL` in dark and `POPOVER` in light. It stays 8 inside the window. Arrows, Return and Escape work. The right arrow opens the list of "Move to" and the left arrow closes it. What is not possible is not in it, with one exception: for your own event with guests, or a repeated one, a quiet line says that it can't move.
 - Keys for the event with open details: E, Command-C, Command-D, Delete. Command-V pastes. A copy has no guests and no call.
 - **Another calendar:** in the same account at once, with Undo. In another account it is a new event and then a delete, so never lose both. It asks only when a call is lost. With guests it is not possible. Google only moves normal events, no focus time or birthdays ([move](https://developers.google.com/workspace/calendar/api/v3/reference/events/move)).
 - **Blocked time:** an own private event called "Busy", without place, notes, guests or reminder. Both keep the address of the other in `extendedProperties.private`. The week shows one event with two bars, 3 wide and 2 apart. When the private calendar is hidden, the block shows as "Busy". Move, length and delete go to both, with one Undo.

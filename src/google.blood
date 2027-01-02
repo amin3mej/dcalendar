@@ -29,10 +29,10 @@ pub struct Event {
     id: str = "", place: str = "", notes: str = "", guests: Vec<Guest> = [], series: str = ""
     half: bool = false
     etag: str = "", simple: bool = false, creator: str = ""
-    doubt: Doubt = .None, doubt_word: str = "not clear", was_end: Option<i64> = .None, whole: bool = false, untitled: bool = false, formatted: bool = false, raw: str = ""
+    doubt: Doubt = .None, doubt_word: str = "not clear", was_end: Option<i64> = .None, whole: bool = false, untitled: bool = false, formatted: bool = false, raw: str = "", visibility: str = "", transparency: str = ""
     began: str = "", ended: str = "", began_zone: str = "", ended_zone: str = ""
     call: str = "", mine: Option<Answer> = .None, note: str = "", host: Option<Guest> = .None
-    uid: str = "", alerts: Vec<i64> = [], default_alerts: bool = false, at: i64 = 0, until: i64 = 0
+    uid: str = "", alerts: Vec<i64> = [], mails: Vec<i64> = [], default_alerts: bool = false, at: i64 = 0, until: i64 = 0
 }
 
 @derive(Copy, Eq) pub enum Doubt { None, Change, Delete }
@@ -66,6 +66,8 @@ priv struct Alerts { use_default: bool = false, overrides: Vec<Alert> = [] }
 
 priv fn pop_ups(all: Vec<Alert>) -> Vec<i64> { all.filter({ a => a.method == "popup" }).map({ a => a.minutes }) }
 
+priv fn by_mail(all: Vec<Alert>) -> Vec<i64> { all.filter({ a => a.method != "popup" }).map({ a => a.minutes }) }
+
 @derive(std.Json) @std.Json(rename_all: "camelCase")
 priv struct Solutions { allowed_conference_solution_types: Vec<str> = [] }
 
@@ -77,7 +79,7 @@ priv struct EventPage { items: Vec<EventItem> = [], next_page_token: str = "" }
 @derive(std.Json) @std.Json(rename_all: "camelCase")
 priv struct EventItem {
     id: str = "", description: str = "", etag: str = "", recurring_event_id: str = "", recurrence: Vec<str> = [], creator: Creator = Creator {}, organizer: Organizer = Organizer {}
-    status: str = "", summary: str = "", color_id: str = "", event_type: str = "", hangout_link: str = "", location: str = ""
+    status: str = "", summary: str = "", color_id: str = "", event_type: str = "", hangout_link: str = "", location: str = "", visibility: str = "", transparency: str = ""
     start: When = When {}, end: When = When {}, original_start_time: When = When {}, attendees: Vec<Attendee> = [], conference_data: std.json.Value = std.json.Value.Null
     reminders: Alerts = Alerts {}, @std.Json(rename: "iCalUID") uid: str = ""
 }
@@ -157,7 +159,7 @@ pub fn fresh_token(client: Client, login: Login) -> Token needs { http.Client, s
 
 pub fn now_s() -> i64 needs { std.sys.Clock } { std.sys.Clock.wall().ns / 1_000_000_000 }
 
-pub fn load_week(token: str, first: i64, weeks: i64 = 1) -> Loaded needs { http.Client, std.sys.Clock } fails { Problem } {
+pub fn load_week(token: str, email: str, first: i64, weeks: i64 = 1) -> Loaded needs { http.Client, std.sys.Clock } fails { Problem } {
     let calendars: Vec<Calendar> = []
     let page = ""
     while true {
@@ -200,7 +202,7 @@ pub fn load_week(token: str, first: i64, weeks: i64 = 1) -> Loaded needs { http.
                 .Ok(got) => {
                     let (got, simple) = got
                     for k in 0..got.items.len() {
-                        let item = got.items[k]
+                        let item = got.items[k].seen_in(calendars[i].id, email)
                         if event_of(item, i, first, simple[k]) is .Some(e) { events.push(e.clone()) }
                         for w in 0..later.len() { if event_of(item, i, first + (w.to_i64() + 1) * 7, simple[k]) is .Some(e) { later[w].push(e.clone()) } }
                     }
@@ -219,12 +221,12 @@ pub fn load_week(token: str, first: i64, weeks: i64 = 1) -> Loaded needs { http.
 
 pub fn load(client: Client, login: Login, first: i64, mut token: Option<Token>, weeks: i64 = 1) -> Loaded needs { http.Client, std.sys.Clock } fails { Problem } {
     if token is .Some(t) && t.until_s > now_s() {
-        let got = try load_week(t.value, first, weeks)
+        let got = try load_week(t.value, login.email, first, weeks)
         if !(got is .Err(.SignedOut)) { return Loaded { writes: t.writes, ..move got? } }
     }
     let t = fresh_token(client, login)?
     token = .Some(t.clone())
-    Loaded { writes: t.writes, ..load_week(t.value, first, weeks)? }
+    Loaded { writes: t.writes, ..load_week(t.value, login.email, first, weeks)? }
 }
 
 priv const HARMLESS: str = " anyoneCanAddSelf colorId conferenceData created creator description end etag eventLabelId eventType guestsCanInviteOthers guestsCanModify guestsCanSeeOtherGuests hangoutLink htmlLink iCalUID id kind location organizer originalStartTime recurringEventId reminders sequence start status summary transparency updated visibility "
@@ -265,6 +267,10 @@ priv fn minute_of(text: str, first: i64) -> i64 needs { std.sys.Clock } fails { 
     (std.time.days_from_civil(at.date) - first) * 1440 + at.time.hour.to_i64() * 60 + at.time.minute.to_i64()
 }
 
+pub fn EventItem.seen_in(item: EventItem, calendar: str, email: str) -> EventItem {
+    if calendar == email { item.clone() } else { EventItem { attendees: item.attendees.map({ a => Attendee { me: false, ..a.clone() } }), ..item.clone() } }
+}
+
 priv fn event_of(item: EventItem, cal: u64, first: i64, simple: bool = false) -> Option<Event> needs { std.sys.Clock } {
     if item.status == "cancelled" || item.event_type == "workingLocation" { return .None }
     let whole = item.start.date != ""
@@ -294,12 +300,12 @@ priv fn event_of(item: EventItem, cal: u64, first: i64, simple: bool = false) ->
         guests: item.attendees.filter({ a => !a.resource }).map({ a => guest_of(a) }), series: item.recurring_event_id.clone()
         etag: item.etag.clone(), creator: item.creator.email.clone()
         simple
-        whole, untitled: item.summary == "", formatted: item.description.contains("<"), raw: item.description.clone()
+        whole, untitled: item.summary == "", formatted: item.description.contains("<"), raw: item.description.clone(), visibility: item.visibility.clone(), transparency: item.transparency.clone()
         began: if whole { item.start.date.clone() } else { item.start.date_time.clone() }, ended: if whole { item.end.date.clone() } else { item.end.date_time.clone() }
         began_zone: item.start.time_zone.clone(), ended_zone: item.end.time_zone.clone()
         mine: if me is .Some(i) { .Some(guest_of(item.attendees[i]).answer) } else { .None }, note: if me is .Some(i) { item.attendees[i].comment.trim() } else { "" }
         host: if item.organizer.me || item.organizer.email == "" { .None } else { .Some(guest_of(Attendee { email: item.organizer.email.clone(), display_name: item.organizer.display_name.clone() })) }
-        uid: item.uid.clone(), alerts: pop_ups(item.reminders.overrides), default_alerts: item.reminders.use_default, at, until
+        uid: item.uid.clone(), alerts: pop_ups(item.reminders.overrides), mails: by_mail(item.reminders.overrides), default_alerts: item.reminders.use_default, at, until
     })
 }
 
