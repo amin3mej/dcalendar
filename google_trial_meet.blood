@@ -41,9 +41,13 @@ pub fn meet_steps(client: Client, a: TestAccount, calendar: str, seed: str) -> b
     good = tell("the app: a new event with a call has a link at once", first.0.starts_with("https://meet.google.com/") && first.1 != "") && good
     let theirs = event_now(calendar, id, value)?
     app_changes(client, mut s, .Update, .Some(theirs.clone()), Event { title: "Call two", ..theirs.clone() }, mut token)
-    let _ = request(.Patch, Job { act: .Update, login: a.login.clone(), calendar: calendar.clone(), id: id.clone() }, value, read_item(calendar, id, value)?.etag, "{\"colorId\":\"11\"}")?
+    for _ in 0..3u64 {
+        if request(.Patch, Job { act: .Update, login: a.login.clone(), calendar: calendar.clone(), id: id.clone() }, value, read_item(calendar, id, value)?.etag, "{\"colorId\":\"11\"}")? is .Ok { .. } { break }
+    }
     app_undoes(client, mut s, mut token)
-    good = tell("the app: Undo stops when somebody else changed the color", read_item(calendar, id, value)?.summary == "Call two" && read_item(calendar, id, value)?.color_id == "11") && good
+    let seen = read_item(calendar, id, value)?
+    let stopped = seen.summary == "Call two" && seen.color_id == "11"
+    good = tell("the app: Undo stops when somebody else changed the color${if stopped { "" } else { ". ${app_says(s)} Title ${seen.summary}, color ${seen.color_id}" }}", stopped) && good
     let was = event_now(calendar, id, value)?
     app_changes(client, mut s, .Update, .Some(was.clone()), Event { start: was.start + 60, end: was.end + 60, began: "", ended: "", ..was.clone() }, mut token)
     good = tell("the app: a new time keeps the call", call_of(calendar, id, value)? == first) && good
