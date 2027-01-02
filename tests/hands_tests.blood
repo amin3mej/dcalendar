@@ -113,7 +113,7 @@ test "notes that you typed come back after a conflict, also when Google now has 
             Fake.change("gym", r#"{"description":"<b>Hall 2</b><br>at six"}"#)
             d.click("Save")
             d.save()
-            assert d.says("Save replaces the new notes with yours.") && d.s.edit.draft is .Some(x) && x.notes == "Bring shoes" && d.shows("Notes")
+            assert d.says("Your notes replace the new ones.") && d.s.edit.draft is .Some(x) && x.notes == "Bring shoes" && d.shows("Notes")
             assert Fake.shows("gym").contains("Hall 2")
             let _ = Fake.sent()
             d.click("Save")

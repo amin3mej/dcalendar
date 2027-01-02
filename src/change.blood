@@ -572,7 +572,7 @@ pub fn edit_line(s: State) -> Option<(str, str, Msg)> {
     }
     if s.stopped && (s.edit.draft is .Some(_) || s.edit.unsaved.len() > 0) && sign_in_line(s) is .Some(line) { return .Some(line) }
     if s.edit.draft is .Some(d) && s.accounts.any({ a => a.login.email == d.email && a.reads_only }) { return .Some(("Sign in once more to ${if d.old is .Some(_) { "change" } else { "create" }} events.", "Sign in", .SignIn)) }
-    if s.edit.said is .Some(said) && s.edit.now_s < said.until && !(said.offer is .Nothing && s.accounts.any({ a => a.problem is .SignedOut | .Offline })) {
+    if s.edit.said is .Some(said) && s.edit.now_s < said.until && !(said.offer is .Nothing | .Show && s.accounts.any({ a => a.problem is .SignedOut | .Offline })) {
         return .Some(match said.offer { .Undo => (said.text.clone(), "Undo", .Edit(.Undo)), .Again => (said.text.clone(), "Try again", .Edit(.Again)), .Show => (said.text.clone(), "Show", .Edit(.Show)), .SignIn => (said.text.clone(), "Sign in", .SignIn), .Nothing | .Warning => (said.text.clone(), "", .Tick) })
     }
     if s.edit.unsaved.len() > 0 && s.edit.draft is .None { return .Some(("Your text for “${s.edit.unsaved[s.edit.unsaved.len() - 1].name()}” is not saved.", "Open", .Edit(.Open))) }
