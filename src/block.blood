@@ -288,6 +288,10 @@ priv fn blocked(mut s: State, c: Change, b: Blocking) -> Vec<Change> {
 
 priv fn matched(s: State, c: Change) -> Option<Vec<Change>> {
     let e = c.event
+    if e.tie is .Some(t) && !t.blocks {
+        let other = other_date(s, e)?
+        return .Some([Change { act: .Update, task: .Match, ..same_change(other, c.calendar, c.email, e.series, calendar_name(s, c.calendar)) }])
+    }
     let p = partner(s, e.id, e.tie.clone()?)?
     if e.series != "" && (p.event.series != "" || (p.event.tie is .Some(x) && x.series != "")) {
         let place = calendar_name(s, p.calendar)
@@ -369,7 +373,9 @@ pub fn block_rows(s: State, e: Event, day: i64, mine: bool, mut v: ui.View<Msg>)
     let found = partner(s, e.id, t)
     if !t.blocks && found is .None {
         let why = if mine { lonely(s, Event { day, ..e.clone() }) } else { "" }
-        if why != "" { lock_row("Blocked time. ${why}", mut v) }
+        if why != "" && other_date(s, e) is .Some(o) {
+            block_line("block", "Blocked by an event in", PLAIN, calendar_name(s, o.calendar), .Some(("Match", "Match the blocked time", block_msg(.Match))), "“${o.event.title}” is not there on this date.", mut v)
+        } else if why != "" { lock_row("Blocked time. ${why}", mut v) }
         return
     }
     let lone = t.lone || (found is .Some(p) && is_lone(p.event))

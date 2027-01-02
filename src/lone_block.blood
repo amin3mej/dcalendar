@@ -117,6 +117,19 @@ pub fn blocking_event(s: State, d: Details) -> Option<Change> {
 
 pub const SAID_NO: str = "You declined its event. You can delete it."
 
+pub fn other_date(s: State, e: Event) -> Option<Change> {
+    let t = e.tie.clone()?
+    if t.blocks || t.series == "" || e.series == "" || lonely(s, e) == "" || lonely(s, e) == SAID_NO { return .None }
+    let found = Option<Change>.None
+    each_loaded(s, false, { i, monday, o =>
+        let a = s.accounts[i]
+        if found is .None && o.series == t.series && is_mine(a, a.calendars[o.cal], o) {
+            found = .Some(Change { act: .Update, email: a.login.email.clone(), calendar: a.calendars[o.cal].id.clone(), event: Event { day: o.day + monday, ..o.clone() } })
+        }
+    })
+    found
+}
+
 pub fn lonely(s: State, e: Event) -> str {
     let .Some(t) = e.tie else { return "" }
     let (there, declined) = (false, false)

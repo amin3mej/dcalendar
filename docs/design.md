@@ -246,13 +246,12 @@ Pictures: `events-block-dark`, `events-blocked-dark`, `events-blocked-light`.
   - **Only a look:** the app never changes the block, because Notion Calendar may do that itself. After every change that parts the two, such as a move, a delete or another title, the line says "Its Notion Calendar block in Work did not change." or "… is still there.", and the block shows again. When it gets the new time, both join again.
   - **Details:** "Blocks time in Work", "By Notion Calendar. It stays as it is." and Show, which opens the block. Each block has its own row. While a block is open it stands next to its event.
   - "Block time in…" makes no second block where Notion Calendar already has one.
-- **A repeated event** (`--sample question-block`, `--sample blocked-repeat`): after "Block in Work" the line asks "Block the time of “Team lunch” in Work?" with Only this one, All and Cancel. Return means Only this one. All makes one repeated block, and the details then say "On all dates. Others see “Busy”."
-  - **It follows:** a change to one date or to all dates takes the block along, also the blocks of single dates, with one Undo. Remove takes it away on all dates.
-  - **Words:** "“Team lunch” blocks time in Work on all dates." When the block could not follow: "“Team lunch” is changed on all dates. Its blocked time in Work is still as before.", with Try again.
-  - **Changed somewhere else,** such as on the phone: both times show, and one Match makes all dates of the block right.
-  - **Cut off:** when the app was closed before the block could follow, the next start says "A change was cut off. The blocked time of “Team lunch” in Work may not fit.", with Match.
+- **A repeated event** (`--sample question-block`, `--sample blocked-repeat`): after "Block in Work" the line asks "Block the time of “Team lunch” in Work?" with Only this one, This and all following, All and Cancel. Return means Only this one. The last two make one repeated block, and the details then say "On all dates. Others see “Busy”."
+  - **It follows:** a change to one date, to this and all following, or to all dates takes the block along, also the blocks of single dates, with one Undo. When this and all following makes a second event of the later dates, they get their own block. Remove takes it away on all dates.
+  - **Words:** "“Team lunch” blocks time in Work on all dates." or "… from Thu, Jan 7 on." When the block could not follow: "“Team lunch” is changed on all dates. Its blocked time in Work is still as before.", with Try again.
+  - **Changed somewhere else,** such as on the phone: both times show, and one Match makes all dates of the block right. It has no Undo, because the event decides.
+  - **Cut off:** when the app was closed before the block could follow, the next start says "A change was cut off. The blocked time of “Team lunch” in Work may not fit.", with Match. The same line comes back after a block could not follow, until Match or the next change of this event makes it right.
   - **Time zone:** a repeated block has the time zone of its event, because Google needs it. So others can find out the zone, but nothing else. A single block has none.
-  - "This and all following" for a block: **not built yet**.
 
 ## Settings
 Pictures: `settings-view-dark`, `settings-view-light`, `settings-account-dark`, `settings-account-light`, `settings-general-dark`, `settings-events-dark`, `settings-reminders-dark`, `settings-shortcuts-dark`, `settings-menu-dark`, `settings-mouse-dark`, `settings-small-dark`, `settings-sign-in-again-dark`, `settings-no-account-dark`.

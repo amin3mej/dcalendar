@@ -26,6 +26,8 @@ The rule is: whatever Google allows an account to do with an event, the app lets
 - The block of a repeated event with more than 20 dates that were moved alone is not made or changed. Old dates count too.
 - Blocked time follows only changes made in Dcalendar. After a move in Google Calendar or on a phone, the event and its block show as two events with two times.
 - Remove takes the block of a repeated event away on all dates, not on a single one.
+- When an event has blocks in two calendars and the app is closed while the first one follows, the next start offers Match only for that one. The details of the event offer it for the other.
+- When somebody splits a repeated event on the phone, the later dates are a new event without a block. The block ends with the old event after Match.
 - When all dates change, the app takes the blocks of single dates along in every calendar where it has loaded a block of this event. One in another calendar, in a week that is not loaded, stays as it is.
 - When a change of all dates deletes blocks of single dates and its first try was cut off, Undo may not bring all of them back.
 - A block of Notion Calendar that lost its text in the notes, or that an older or newer version of Notion Calendar writes in another way, stays a second event.

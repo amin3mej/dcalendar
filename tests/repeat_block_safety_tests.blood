@@ -280,3 +280,20 @@ test "no event that Google does not have shows while the block follows" {
         std.test.assert_eq("${answer}, during: ${during} AFTER SAVE, BEFORE LOAD: ${after}", wrong, false)
     } } } }
 }
+
+test "a block on a date that was deleted on the phone says so, and Match takes only that date away" {
+    provide { std.sys.Host, ui.WindowHost } { provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+        let d = lunch_desk()
+        defer d.r.close()
+        d.probe_block("All")
+        assert change_it(AT_HOME, times_of(AT_HOME, "lunch")[1].split(" ")[0], r#"{"status":"cancelled"}"#)
+        d.load()
+        let alone = visible(d.s).filter({ e => e.title == "Busy" })
+        std.test.assert_eq(d.state(), alone.len(), 1)
+        d.s.details = .Some(Details { id: alone[0].id.clone(), day: alone[0].day.to_u64() })
+        d.settle()
+        assert d.says("“Lunch” is not there on this date.") && !d.says("not in your loaded calendars")
+        d.step("Match the blocked time")
+        std.test.assert_eq(d.state(), (as_block(), d.shown()), (as_event(), ["Lunch 0 13:00–14:00, two bars", "Lunch 4 13:00–14:00, two bars"]))
+    } } }
+}
