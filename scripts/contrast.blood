@@ -138,7 +138,7 @@ pub fn main() -> u8 {
         let bad: Vec<str> = []
         for (ground, inks) in WORDS_ON { pairs(ground, inks, WORDS, mut bad) }
         for (ground, inks) in ICONS_ON { pairs(ground, inks, ICONS, mut bad) }
-        let theme = std.sys.Fs.read_text("theme.blood") ?? ""
+        let theme = std.sys.Fs.read_text("src/theme.blood") ?? ""
         for line in theme.split("\n") {
             if !line.starts_with("pub const ") || !line.contains(": Paint") { continue }
             let name = line.split(":")[0].replace("pub const ", "")
@@ -146,7 +146,7 @@ pub fn main() -> u8 {
         }
         let parts = theme.split("pub fn todays_google_color")
         let google = colors_in(parts[parts.len() - 1])
-        if parts.len() != 2 || google.len() != GOOGLE { bad.push("theme.blood: found ${google.len()} Google colors, expected ${GOOGLE}") }
+        if parts.len() != 2 || google.len() != GOOGLE { bad.push("src/theme.blood: found ${google.len()} Google colors, expected ${GOOGLE}") }
         for one in google { event(one, mut bad) }
         for i in 0..4096u32 { event(((i >> 8) * 17 << 16) | ((i >> 4 & 15) * 17 << 8) | ((i & 15) * 17), mut bad) }
         for line in bad { std.sys.Stdio.eprintln(line) }
