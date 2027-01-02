@@ -41,7 +41,7 @@ test "an event with guests or a block never moves to another calendar" {
                 std.test.assert_eq(words, d.shows(words) && !d.shows("Move to"), true)
                 let open = d.s.event_menu.clone() ?? return
                 d.type_key(ui.engine.HOST_KEY_ESCAPE)
-                for to in [ME, "home-123"] { move_into(mut d.s, open, to) }
+                for to in [ME, "home-123"] { move_into(mut d.s, open, ME, to) }
                 d.save()
                 sent("nothing moves", [])
             }

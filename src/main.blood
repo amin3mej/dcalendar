@@ -151,7 +151,7 @@ pub fn live(args: Vec<str>, fakes: bool) -> u8 needs { ui.WindowHost, ui.desktop
             mind_the_clock(mut s)
             close_when_saved(mut r, s)
             let job = next_job(mut s)
-            if !keep_unfinished(halfway, s.cut, mut noted) && job is .Some(j) && j.all is .Some(c) && c.split is .Some(_) { google_answered(mut s, .Refused { why: "Dcalendar could not write a file on this Mac." }) } else if job is .Some(j) { s.saving += 1; let _ = saves.send(j.clone()) }
+            if !keep_unfinished(halfway, s.cut, mut noted) && job is .Some(_) && s.cut.fate is .Busy { google_answered(mut s, .Refused { why: "Dcalendar could not write a file on this Mac." }) } else if job is .Some(j) { s.saving += 1; let _ = saves.send(j.clone()) }
             tell_the_mac(mut r, mut s, kept)
             Mac.take_files(wants_file(s))
             if s.edit.hold is .None && next_ask(s, now_s()) is .Some(w) {
@@ -399,7 +399,7 @@ priv fn shell(s: State, mut sh: ui.app.Shell<ui.app.Main, Msg>) {
 }
 
 priv fn pretend(mut s: State) {
-    if s.edit.now.clone() is .Some(c) && c.unsure == "" { s.edit.now = .Some(Change { sent: true, ..c }); google_answered(mut s, .Saved { etag: "sample" }) }
+    if s.edit.now.clone() is .Some(c) && c.unsure() == "" { s.edit.now = .Some(Change { run: Run { stage: .Sent, ..c.run.clone() }, ..c }); google_answered(mut s, .Saved { etag: "sample" }) }
 }
 
 pub fn close_when_saved(mut r: ui.app.Runner<ui.app.Main, Msg>, s: State) { if s.edit.leaving && !s.edit.busy() { r.request_quit() } }

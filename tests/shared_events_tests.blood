@@ -76,7 +76,7 @@ test "an open menu cannot move somebody else's event to another calendar" {
         assert !d.shows("Move to")
         let open = d.s.event_menu.clone() ?? return
         d.type_key(ui.engine.HOST_KEY_ESCAPE)
-        move_into(mut d.s, open, ME)
+        move_into(mut d.s, open, ME, ME)
         d.save()
         sent("nothing moves", [])
     } } }

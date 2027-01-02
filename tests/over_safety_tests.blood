@@ -1,0 +1,371 @@
+namespace dcalendar
+
+priv const ONLY_WORK: str = r##"{"id":"me@example.com","summary":"Work","selected":true,"accessRole":"owner"}"##
+
+priv fn Desk.over(mut d: Desk) needs { ui.WindowHost, std.test.Asserts } {
+    d.menu_of("Demo, 15:00–16:00")
+    d.click("Move to")
+    d.click("Move to Studio (${ANA})")
+}
+
+priv fn studio_id() -> str needs { Fake } {
+    for r in Fake.all() { if r.starts_with("studio-1 ") { return r.split(" ")[1].clone() } }
+    ""
+}
+
+priv fn studios() -> u64 needs { Fake } { Fake.all().filter({ r => r.starts_with("studio-1 ") && r.contains(" confirmed ") }).len() }
+
+test "a booked room is not lost without a word" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = two_desk(r#","attendees":[{"email":"room@resource.calendar.google.com","resource":true,"responseStatus":"accepted"}]"#)
+            defer d.r.close()
+            d.over()
+            d.save()
+            std.test.assert_eq("asked: ${d.s.edit.question is .Some(_)} line: ${d.line()} new: ${Fake.shows(studio_id())}", d.s.edit.question is .Some(_) || Fake.shows(studio_id()).contains("room@"), true)
+        } }
+    }
+}
+
+test "after Set aside, an older copy never replaces the newer event" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = two_desk("")
+            defer d.r.close()
+            Fake.calendars(ONLY_WORK)
+            Fake.change("demo", r#"{"visibility":"default"}"#)
+            d.load()
+            d.over()
+            Fake.trouble([Trouble.LateArrival])
+            d.save()
+            d.click("Set aside")
+            Fake.arrive()
+            Fake.change("demo", r#"{"visibility":"private","colorId":"11","description":"<i>Bold</i> plan"}"#)
+            d.load()
+            d.over()
+            d.save()
+            std.test.assert_eq("${d.line()} all: ${std.text.join(Fake.all(), " / ")} new: ${Fake.shows(studio_id())}", alive("Demo").len() == 2 || Fake.shows(studio_id()).contains("\"visibility\":\"private\""), true)
+        } }
+    }
+}
+
+test "after Set aside and a change, more tries never make a second new event" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for third in [true, false] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                let d = two_desk("")
+                defer d.r.close()
+                Fake.calendars(ONLY_WORK)
+                d.over()
+                Fake.trouble([Trouble.LateArrival])
+                d.save()
+                d.click("Set aside")
+                Fake.arrive()
+                Fake.change("demo", r#"{"location":"Hall 3"}"#)
+                d.load()
+                d.over()
+                d.save()
+                let words = d.line()
+                if !third { std.test.assert_eq("both stay", (words, studios()), ("“Demo” is in Studio, but also still in Work. The two are not the same. Delete one of them, then move it again.", 1)); continue }
+                d.over()
+                d.save()
+                std.test.assert_eq("line: ${d.line()} all: ${std.text.join(Fake.all(), " / ")}", studios(), 1)
+            } }
+        }
+    }
+}
+
+test "Undo of a half move says where the event is when it fails" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for how in ["aside", "changed"] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                let d = two_desk("")
+                defer d.r.close()
+                Fake.calendars(ONLY_WORK)
+                d.over()
+                let _ = d.save_one()
+                Fake.trouble([Trouble.Status { code: 403 }])
+                d.save()
+                let before = d.line()
+                if how == "changed" { Fake.change(studio_id(), r#"{"location":"Hall 9"}"#) } else { Fake.trouble([NO_TROUBLE, Trouble.LateArrival]) }
+                d.click("Undo")
+                d.save()
+                if how == "aside" { d.click("Set aside") }
+                std.test.assert_eq("${how} after ${before}", (d.line(), alive("Demo").len()), (if how == "aside" { "“Demo” is in Work. It may be in Studio too. Look in Google Calendar." } else { "“Demo” is in Studio, but also still in Work. It changed in Google." }, 2))
+            } }
+        }
+    }
+}
+
+test "a new time zone while the answer is lost does not leave two without a word" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = two_desk("")
+            defer d.r.close()
+            Fake.calendars(ONLY_WORK)
+            d.over()
+            Fake.trouble([Trouble.LateArrival])
+            d.save()
+            Fake.arrive()
+            provide { NewYork } {
+                in_place(mut d.s, "/var/db/timezone/zoneinfo/America/New_York")
+                try_again(mut d.s)
+                d.save()
+            }
+            std.test.assert_eq("one event", (d.line(), alive("Demo")), ("“Demo” is now in Studio.", ["studio-1"]))
+        } }
+    }
+}
+
+test "without a new Google Meet link the old event stays" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = two_desk(OLD_MEET)
+            defer d.r.close()
+            Fake.calendars(ONLY_WORK)
+            Fake.no_links(true)
+            d.over()
+            d.click("Move")
+            d.save()
+            std.test.assert_eq("both stay", (d.line(), alive("Demo").len()), ("“Demo” is in Studio, but also still in Work. Google made no link for its call.", 2))
+        } }
+    }
+}
+
+test "a calendar that the first account may only read is offered from the other account" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = two_desk("")
+            defer d.r.close()
+            d.s.accounts[0].calendars.push(Calendar { writable: false, ..d.s.accounts[1].calendars[0].clone() })
+            d.settle()
+            d.menu_of("Demo, 15:00–16:00")
+            assert d.shows("Move to")
+        } }
+    }
+}
+
+test "the usual reminder of the old calendar goes along" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = two_desk("")
+            defer d.r.close()
+            Fake.calendars(ONLY_WORK.replace("\"selected\"", "\"defaultReminders\":[{\"method\":\"popup\",\"minutes\":10}],\"selected\""))
+            Fake.change("demo", r#"{"reminders":{"useDefault":true,"overrides":[]}}"#)
+            d.load()
+            let _ = Fake.sent()
+            d.over()
+            d.save()
+            let asks = Fake.sent()
+            std.test.assert_eq("${asks[0]}", asks[0].contains(r#""reminders":{"useDefault":false,"overrides":[{"method":"popup","minutes":10}]}"#) && alive("Demo") == ["studio-1"], true)
+        } }
+    }
+}
+
+test "when somebody took the new event away, Try again never deletes the old one" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = two_desk("")
+            defer d.r.close()
+            Fake.calendars(ONLY_WORK)
+            d.over()
+            let _ = d.save_one()
+            Fake.trouble([NO_TROUBLE, NO_TROUBLE, Trouble.LateArrival])
+            d.save()
+            Fake.change(studio_id(), r#"{"status":"cancelled"}"#)
+            d.click("Try again")
+            d.save()
+            std.test.assert_eq("line: ${d.line()} all: ${std.text.join(Fake.all(), " / ")}", alive("Demo").len() > 0, true)
+        } }
+    }
+}
+
+test "a whole day gets the usual reminder of its new calendar, as a copy does" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = two_desk("")
+            defer d.r.close()
+            Fake.calendars(ONLY_WORK)
+            Fake.add(ME, r#"{"id":"trip","status":"confirmed","eventType":"default","summary":"Trip","reminders":{"useDefault":false},"organizer":{"self":true},"creator":{"email":"me@example.com"},"start":{"date":"2027-01-07"},"end":{"date":"2027-01-08"}}"#)
+            d.load()
+            let _ = Fake.sent()
+            let c = changeable(d.s, "${ME} ${ME} trip", d.s.first()) ?? return
+            go_over(mut d.s, c, other_homes(d.s, ME)[0])
+            d.save()
+            let asks = Fake.sent()
+            std.test.assert_eq("${d.line()} ${asks[0]}", asks[0].contains(r#""reminders":{"useDefault":true}"#) && alive("Trip") == ["studio-1"], true)
+        } }
+    }
+}
+
+
+test "after a new time zone a second move makes no second new event" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = two_desk("")
+            defer d.r.close()
+            Fake.calendars(ONLY_WORK)
+            d.over()
+            Fake.trouble([Trouble.LateArrival])
+            d.save()
+            Fake.arrive()
+            provide { NewYork } {
+                in_place(mut d.s, "/var/db/timezone/zoneinfo/America/New_York")
+                try_again(mut d.s)
+                d.save()
+                d.load()
+                let c = changeable(d.s, "${ME} ${ME} demo", d.s.first()) ?? return
+                go_over(mut d.s, c, other_homes(d.s, ME)[0])
+                d.save()
+            }
+            std.test.assert_eq("line: ${d.line()} all: ${std.text.join(Fake.all(), " / ")}", studios(), 1)
+        } }
+    }
+}
+
+test "in Undo too the event is never gone, whichever request fails, and no second one is made" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for first in [true, false] {
+            for ends in ["Try again", "Set aside"] {
+                for trouble in [Trouble.NoConnection, Trouble.Status { code: 403 }, Trouble.LostAnswer, Trouble.LateArrival, Trouble.Status { code: 503 }] {
+                    provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                        let d = two_desk("")
+                        defer d.r.close()
+                        Fake.calendars(ONLY_WORK)
+                        d.over()
+                        d.save()
+                        d.click("Undo")
+                        if !first { let _ = d.save_one() }
+                        Fake.trouble(if first { [trouble] } else { [NO_TROUBLE, trouble] })
+                        while d.save_one() { std.test.assert_eq("never gone", alive("Demo").len() > 0, true) }
+                        d.settle()
+                        let words = d.line()
+                        let next = if d.shows(ends) { ends } else if d.shows("Undo") { "Undo" } else { "" }
+                        if next != "" { d.click(next); d.save() }
+                        Fake.arrive()
+                        let (all, line) = (alive("Demo"), d.line())
+                        std.test.assert_eq("${first} ${ends}: ${words} [${next}] ${line} ${std.text.join(all, " ")}", all.len() == 1 || (all.len() == 2 && (line.contains("also still in") || line.contains("It may be in"))), true)
+                    } }
+                }
+            }
+        }
+    }
+}
+
+test "when the old event cannot be read, nothing is deleted without a comparison" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for code in [503u16, 403u16, 404u16] {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = two_desk("")
+            defer d.r.close()
+            Fake.calendars(ONLY_WORK)
+            Fake.change("demo", r#"{"visibility":"default"}"#)
+            d.load()
+            d.over()
+            Fake.trouble([Trouble.LateArrival])
+            d.save()
+            d.click("Set aside")
+            Fake.arrive()
+            Fake.change("demo", r#"{"visibility":"private","colorId":"11"}"#)
+            d.load()
+            d.over()
+            Fake.trouble([NO_TROUBLE, NO_TROUBLE, NO_TROUBLE, Trouble.Status { code }])
+            d.save()
+            std.test.assert_eq("${code} ${d.line()} all: ${std.text.join(Fake.all(), " / ")} new: ${Fake.shows(studio_id())}", alive("Demo").len(), 2)
+        } }
+        }
+    }
+}
+
+test "plain events of many kinds go over, and none stays twice" {
+    provide { std.sys.Host, ui.WindowHost } {
+        let log: Vec<str> = []
+        for (what, change) in [
+            ("space after the place", r#"{"location":"Hall 2 "}"#)
+            ("line after the place", r#"{"location":"Hall 2\n"}"#)
+            ("usual reminder", r#"{"reminders":{"useDefault":true}}"#)
+            ("no reminder", r#"{"reminders":{"useDefault":false,"overrides":[]}}"#)
+            ("no reminder, without a list", r#"{"reminders":{"useDefault":false}}"#)
+            ("spaces in the title", r#"{"summary":"Demo "}"#)
+            ("notes with lines", r#"{"description":" a\n\nb &amp; c <br> "}"#)
+            ("opaque, default", r#"{"transparency":"opaque","visibility":"default"}"#)
+            ("two zones", r#"{"end":{"dateTime":"2027-01-08T16:00:00+01:00","timeZone":"Asia/Tokyo"}}"#)
+            ("nothing", "{}")
+        ] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                let d = two_desk("")
+                defer d.r.close()
+                Fake.calendars(ONLY_WORK)
+                Fake.change("demo", change)
+                d.load()
+                let c = changeable(d.s, "${ME} ${ME} demo", d.s.first()) ?? return
+                go_over(mut d.s, c, other_homes(d.s, ME)[0])
+                d.save()
+                if d.line() != "“Demo” is now in Studio." && !what.starts_with("spaces in the title") || Fake.all().filter({ x => x.contains(" confirmed Demo") }).len() != 1 { log.push("${what}: ${d.line()}") }
+            } }
+        }
+        std.test.assert_eq(std.text.join(log, "\n"), log.len(), 0)
+    }
+}
+
+test "when one of the two is gone, the line names the only place where the event is" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for (what, want, left) in [("gone before the delete", "“Demo” is only in Work. Google no longer has it in Studio.", ME), ("gone after a lost delete", "Google no longer has “Demo” in Studio. It may be in Work. Look in Google Calendar.", ME), ("half, old gone", "“Demo” is only in Studio. Google no longer has it in Work.", "studio-1")] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                let d = two_desk("")
+                defer d.r.close()
+                Fake.calendars(ONLY_WORK)
+                d.over()
+                let _ = d.save_one()
+                if what == "gone after a lost delete" { Fake.trouble([NO_TROUBLE, NO_TROUBLE, Trouble.LateArrival]); d.save() }
+                if what == "half, old gone" { Fake.trouble([NO_TROUBLE, NO_TROUBLE, Trouble.Status { code: 403 }]); d.save(); Fake.change("demo", r#"{"status":"cancelled"}"#); d.click("Undo") } else { Fake.change(studio_id(), r#"{"status":"cancelled"}"#) }
+                if what == "gone after a lost delete" { d.click("Try again") }
+                d.save()
+                if d.shows("Set aside") { d.click("Set aside") }
+                std.test.assert_eq(what, (d.line(), alive("Demo")), (want.clone(), [left.clone()]))
+            } }
+        }
+    }
+}
+
+test "a slow Google Meet link offers Try again, and that ends the move" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for ready in [false, true] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                let d = two_desk(OLD_MEET)
+                defer d.r.close()
+                Fake.calendars(ONLY_WORK)
+                Fake.slow_links()
+                d.over()
+                d.click("Move")
+                d.save()
+                let line = "“Demo” is in Studio, but also still in Work. Its new Google Meet link is not ready yet."
+                std.test.assert_eq("first", (d.line(), alive("Demo").len(), d.shows("Try again")), (line.clone(), 2, true))
+                if ready { Fake.change(studio_id(), r#"{"hangoutLink":"https://meet.google.com/new"}"#) }
+                d.click("Try again")
+                d.save()
+                std.test.assert_eq("ready ${ready}", (d.line(), alive("Demo").len()), if ready { ("“Demo” is now in Studio.", 1) } else { (line, 2) })
+            } }
+        }
+    }
+}
+
+test "after a delete without an answer, the line never promises a place that the app did not see" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = two_desk("")
+            defer d.r.close()
+            Fake.calendars(ONLY_WORK)
+            d.over()
+            let _ = d.save_one()
+            Fake.trouble([NO_TROUBLE, NO_TROUBLE, Trouble.LostAnswer, Trouble.NoConnection])
+            d.save()
+            Fake.change(studio_id(), r#"{"status":"cancelled"}"#)
+            d.click("Try again")
+            d.save()
+            let asked = d.line()
+            d.click("Set aside")
+            std.test.assert_eq("asked: ${asked} all: ${std.text.join(Fake.all(), " / ")} line: ${d.line()}", d.line().contains("is only in Work"), false)
+        } }
+    }
+}

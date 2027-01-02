@@ -49,7 +49,7 @@ priv fn rest_of_rules(lines: Vec<str>, from: i64, starts: Vec<i64>, like: When) 
 }
 
 priv fn split_off(c: Change, m: Master, all: Alone, split: i64, short: Vec<str>, rules: Vec<str>, seen: str) -> Verdict needs { std.sys.Clock } {
-    let x = c.split ?? return .Stale
+    let x = c.run.split ?? return .Stale
     let (e, old) = (c.event.clone(), (c.old ?? c.event).clone())
     let here = all.dates.find_index({ d => d.at == split && !d.gone }) ?? return .Stale
     let from = all.dates[here].was
@@ -154,12 +154,12 @@ priv fn made(x: Split, etag: str, raw: std.json.Value) -> Verdict { .Step { spli
 
 priv fn make_new(job: Job, c: Change, x: Split, token: str) -> Verdict needs { http.Client, std.sys.Clock } fails { Problem } {
     let there = Job { id: x.id.clone(), act: .Create, ..job.clone() }
-    let problem = match request(.Post, there, token, "", c.body)? {
+    let problem = match request(.Post, there, token, "", c.run.body)? {
         .Ok { item, raw, .. } => return made(x, item.etag, raw)
         .Status { code, reason } => if code == 409 { "Google did not show it." } else { return no(code, reason) }
         .Lost { p } => why(p)
     }
-    match try find_it(job, x.id, token) { .Ok(.There { m }) => if as_made(made_with(c.body), m) { made(x, m.item.etag, m.raw) } else { .Unsure { why: CHANGED_THERE } }, _ => .Unsure { why: problem } }
+    match try find_it(job, x.id, token) { .Ok(.There { m }) => if as_made(made_with(c.run.body), m) { made(x, m.item.etag, m.raw) } else { .Unsure { why: CHANGED_THERE } }, _ => .Unsure { why: problem } }
 }
 
 priv fn all_there(want: Vec<i64>, got: Vec<i64>, ends: bool) -> bool {
@@ -231,13 +231,13 @@ priv fn is_short(m: Master, short: str) -> bool { in_parts(m.item.recurrence) ==
 
 priv fn same_old_dates(c: Change, token: str) -> bool needs { http.Client } fails { Problem } {
     let all = changed_alone(c, zoned_master(c, token)?, token)? ?? return false
-    "dates: ${all.seen}" == c.seen
+    "dates: ${all.seen}" == c.run.seen
 }
 
 priv fn cut_old(job: Job, c: Change, x: Split, token: str) -> Verdict needs { http.Client, std.sys.Clock } fails { Problem } {
     for _ in 0..MOST_TRIES {
         let m = match find_it(job, c.event.series, token)? { .There { m } => m.clone(), .Away => return give_up(job, x, token, "Google says that it is deleted.")?, .Hidden { why } => return .Unsure { why } }
-        if m.item.etag != c.series_etag {
+        if m.item.etag != c.run.series_etag {
             if ended(m.item, x.at) { return .Saved { etag: m.item.etag.clone(), raw: if is_short(m, x.short) { m.raw.encode() } else { "" } } }
             if !only_renumbered(job.known, m.raw) || !same_old_dates(c, token)? { return give_up(job, x, token, CHANGED_THERE)? }
         }
@@ -259,11 +259,11 @@ priv fn old_back(job: Job, c: Change, x: Split, token: str) -> Verdict needs { h
     match find_it(job, x.id, token)? {
         .There { m } => if !untouched(x, m) || (m.item.etag != x.etag && !dates_ours(job, x, token)?) { return .Stale }
         .Away => return .Stale
-        .Hidden { why } => return if c.lost { .Unsure { why } } else { .Refused { why } }
+        .Hidden { why } => return if c.run.lost { .Unsure { why } } else { .Refused { why } }
     }
     let series = match rule_back(job, c, token)? { .Ok(m) => m.clone(), .Err(v) => return v.clone() }
     let left: u64 = 0
-    for (id, body) in c.rest {
+    for (id, body) in c.run.rest {
         match write_own(Job { id: id.clone(), body: body.clone(), act: .Update, all: .None, ..job.clone() }, series, token) {
             .Done => ()
             .Left => left += 1
@@ -284,7 +284,7 @@ priv fn new_gone(job: Job, c: Change, x: Split, token: str) -> Verdict needs { h
         .Hidden { why } => return .Unsure { why }
     }
     match drop_new(job, x, token)? {
-        .Gone => .Saved { etag: c.series_etag.clone(), left: c.left }
+        .Gone => .Saved { etag: c.run.series_etag.clone(), left: c.run.left }
         .Changed => .Unsure { why: CHANGED_THERE }
         .Hidden { why } => .Unsure { why }
     }
