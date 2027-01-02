@@ -109,7 +109,7 @@ pub fn do_with(mut s: State, act: Deed, m: EventMenu, mut cmds: ui.Cmds<Msg>) {
         .Join => if held is .Some(h) { s.asks.push(.Open { link: h.event.link.clone() }) }
         .Copy => if held is .Some(h) { if s.edit.last is .None && s.edit.thrown is .None { s.edit.say("Copied “${h.event.title}”.") }; s.copied = .Some(h.clone()) }
         .Duplicate => if held is .Some(h) { make_copy(mut s, h, h.event.day, h.event.start) }
-        .New => if s.view is .Month { edit_step(mut s, .Day(m.on), .None, mut cmds) } else if begin(mut s, m.on, m.minute, std.num.min(m.minute + s.choices.length, 1440), false) { show_draft(mut s, .None) }
+        .New => if s.edit.question is .Some(_) { s.edit.refuse() } else if s.view is .Month { edit_step(mut s, .Day(m.on), .None, mut cmds) } else if begin(mut s, m.on, m.minute, std.num.min(m.minute + s.choices.length, 1440), false) { show_draft(mut s, .None) }
         .Paste => if s.copied is .Some(c) { make_copy(mut s, c, m.on, if s.view is .Month { c.event.start } else { m.minute }) }
     }
 }
@@ -132,9 +132,13 @@ pub fn menu_step(mut s: State, move step: MenuStep, mut cmds: ui.Cmds<Msg>) {
             let n = homes_now(s, m).0.len().to_i64()
             s.event_menu = .Some(EventMenu { home: if n == 0 { -1 } else if m.home < 0 { if by > 0 { 0 } else { n - 1 } } else { std.i64.rem_floor(m.home + by, n) }, ..m.clone() })
         } else if was is .Some(m) {
-            let n: i64 = 0
-            for g in menu_rows(s, m) { for (act, _, _) in g { if !(act is .Told) { n += 1 } } }
-            if n > 0 { s.event_menu = .Some(EventMenu { at: if m.at < 0 { if by > 0 { 0 } else { n - 1 } } else { std.i64.rem_floor(m.at + by, n) }, ..m.clone() }) }
+            let rows: Vec<Deed> = []
+            for g in menu_rows(s, m) { for (act, _, _) in g { rows.push(act) } }
+            let n = rows.len().to_i64()
+            if n == 0 { return }
+            let at = if m.at < 0 { if by > 0 { 0 } else { n - 1 } } else { std.i64.rem_floor(m.at + by, n) }
+            if rows[at.to_u64()] is .Told { at = std.i64.rem_floor(at + by, n) }
+            s.event_menu = .Some(EventMenu { at, ..m.clone() })
         }
         .Enter => if was is .Some(m) && m.homes {
             let (homes, _) = homes_now(s, m)
