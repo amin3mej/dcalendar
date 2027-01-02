@@ -2,7 +2,7 @@ namespace dcalendar
 
 @derive(Eq) pub struct Tie { blocks: bool, calendar: str = "", id: str, lone: bool = false }
 
-@derive(Copy, Eq) pub enum Task { Alone, Follow, Make, Remove, Match }
+@derive(Copy, Eq) pub enum Task { Alone, Follow, Make, Remove, Match, Over }
 
 @derive(Eq) pub struct Blocking { email: str, calendar: str, open: bool = false }
 
@@ -131,12 +131,13 @@ priv fn along(c: Change) -> str {
     match c.act { .Delete => "Its blocked time is deleted too.", .Restore => "Its blocked time is back too.", _ => if c.undoes { "Its blocked time too." } else { "Its blocked time moved along." } }
 }
 
-priv fn task_words(c: Change) -> str { if c.task is .Match { "The blocked time of “${c.named}” is ${if c.undoes { "as it was" } else { "at the same time again" }}." } else if c.task is .Make { "“${c.named}” blocks time in ${c.place}." } else { "“${c.named}” no longer blocks time in ${c.place}." } }
+priv fn task_words(c: Change) -> str { if c.task is .Over { over_words(c) } else if c.task is .Match { "The blocked time of “${c.named}” is ${if c.undoes { "as it was" } else { "at the same time again" }}." } else if c.task is .Make { "“${c.named}” blocks time in ${c.place}." } else { "“${c.named}” no longer blocks time in ${c.place}." } }
 
 priv fn failed_words(c: Change, why: str) -> str {
     match c.task {
         .Make => "The time of “${c.named}” is not blocked. ${why}"
         .Match => "The blocked time of “${c.named}” is not changed. ${why}"
+        .Over => over_failed(c, why)
         .Remove => if c.block { "The blocked time of “${c.named}” is not removed. ${why}" } else { "${task_words(c)} Its details can still show the old one. ${why}" }
         .Follow | .Alone => "“${c.named}” is ${done_word(c)}, but not its blocked time. ${why}"
     }
@@ -146,6 +147,7 @@ pub fn aside_words(c: Change) -> str {
     match c.task {
         .Make => if c.block { "The time of “${c.named}” may be blocked or not. Look in Google Calendar." } else { "The time of “${c.named}” is not blocked." }
         .Match => "The blocked time of “${c.named}” may be changed or not. Look in Google Calendar."
+        .Over => over_aside(c)
         .Remove => "The blocked time of “${c.named}” may be removed or not. Look in Google Calendar."
         .Follow | .Alone => "“${c.named}” is ${done_word(c)}. Its blocked time may be ${done_word(c)} or not. Look in Google Calendar."
     }

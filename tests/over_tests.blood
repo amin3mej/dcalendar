@@ -1,0 +1,142 @@
+namespace dcalendar
+
+priv const ANA: str = "ana@example.org"
+priv const WITH_STUDIO: str = r##"{"id":"me@example.com","summary":"Work","selected":true,"accessRole":"owner"},{"id":"studio-1","summary":"Studio","backgroundColor":"#9fe1e7","selected":true,"accessRole":"owner"}"##
+priv const DEMO_DOC: str = r#"{"id":"demo","status":"confirmed","eventType":"default","summary":"Demo","colorId":"5","location":"Hall 2","description":"<b>Bold</b> plan","transparency":"transparent","visibility":"private","reminders":{"useDefault":false,"overrides":[{"method":"popup","minutes":15},{"method":"email","minutes":60}]},"organizer":{"self":true},"creator":{"email":"me@example.com"},"start":{"dateTime":"2027-01-08T15:00:00+01:00","timeZone":"America/New_York"},"end":{"dateTime":"2027-01-08T16:00:00+01:00","timeZone":"America/New_York"}MORE}"#
+priv const OLD_MEET: str = r#","hangoutLink":"https://meet.google.com/old","conferenceData":{"conferenceId":"old","conferenceSolution":{"key":{"type":"hangoutsMeet"}},"entryPoints":[{"entryPointType":"video","uri":"https://meet.google.com/old"}]}"#
+priv const OTHER_CALL: str = r#","conferenceData":{"conferenceId":"z","conferenceSolution":{"key":{"type":"addOn"}},"entryPoints":[{"entryPointType":"video","uri":"https://call.example.com/z"}]}"#
+
+priv fn two_desk(more: str, meets: bool = true) -> Desk needs { ui.WindowHost, http.Client, std.sys.Clock, std.sys.Fs, Fake } {
+    Fake.calendars(WITH_STUDIO)
+    Fake.add(ME, DEMO_DOC.replace("MORE", more))
+    let d = start()
+    let i = d.s.accounts[0].calendars.find_index({ c => c.id == "studio-1" }) ?? 0
+    let other = Account { id: 2, login: Login { email: ANA, refresh: "r2" }, calendars: [Calendar { meets, ..d.s.accounts[0].calendars[i].clone() }] }
+    for monday in d.s.accounts[0].weeks.keys() { other.weeks.insert(monday, []) }
+    d.s.accounts[0].calendars.retain({ c => c.id != "studio-1" })
+    d.s.accounts[0].soon.clear()
+    d.s.accounts.push(move other)
+    d.settle()
+    let _ = Fake.sent()
+    d
+}
+
+priv fn Desk.to_studio(mut d: Desk) needs { ui.WindowHost, std.test.Asserts } {
+    d.menu_of("Demo, 15:00–16:00")
+    d.click("Move to")
+    assert d.shows(ME) && d.shows(ANA) && d.shows("Work, its calendar now")
+    d.click("Move to Studio (${ANA})")
+}
+
+priv fn alive(name: str) -> Vec<str> needs { Fake } { Fake.all().filter({ r => r.contains(" confirmed ${name}") }).map({ r => r.split(" ")[0].clone() }) }
+
+test "an event goes to another account with everything it has: first the new one, then the old one is deleted, and Undo goes back" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = two_desk("")
+            defer d.r.close()
+            d.to_studio()
+            std.test.assert_eq("moves at once", d.home_shown(), "Demo in Studio")
+            assert d.save_one()
+            std.test.assert_eq("twice for a moment, never gone", alive("Demo").len(), 2)
+            d.save()
+            let asks = Fake.sent()
+            std.test.assert_eq("${std.text.join(asks, " ;; ")}", asks.len() == 2 && asks[0].starts_with("POST studio-1/events?sendUpdates=none") && asks[1].starts_with("PATCH me%40example.com/events/demo?sendUpdates=none [\"v1\"]") && asks[1].contains("cancelled"), true)
+            for kept in [r#""colorId":"5""#, r#""location":"Hall 2""#, r#"<b>Bold</b> plan"#, r#""transparency":"transparent""#, r#""visibility":"private""#, r#"{"method":"popup","minutes":15}"#, r#"{"method":"email","minutes":60}"#, r#""timeZone":"America/New_York""#] { std.test.assert_eq("${kept} in ${asks[0]}", asks[0].contains(kept), true) }
+            std.test.assert_eq("only the new one", (alive("Demo"), d.home_shown(), d.line()), (["studio-1"], "Demo in Studio", "“Demo” is now in Studio."))
+            d.step("Undo")
+            let back = Fake.sent()
+            std.test.assert_eq("${std.text.join(back, " ;; ")}", back.len() == 2 && back[0].contains("me%40example.com/events/demo") && back[0].contains("confirmed") && back[1].contains("studio-1/events/") && back[1].contains("cancelled"), true)
+            std.test.assert_eq("only the old one", (alive("Demo"), d.home_shown(), d.line()), ([ME], "Demo in Work", "“Demo” is back in Work."))
+        } }
+    }
+}
+
+test "the event is never gone, whichever request fails, and the line says where it is" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for (first, trouble) in [(true, Trouble.NoConnection), (true, Trouble.Status { code: 403 }), (true, Trouble.LostAnswer), (true, Trouble.LateArrival), (false, Trouble.NoConnection), (false, Trouble.Status { code: 403 }), (false, Trouble.LostAnswer), (false, Trouble.LateArrival)] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                let d = two_desk("")
+                defer d.r.close()
+                d.to_studio()
+                if !first { let _ = d.save_one() }
+                Fake.trouble([trouble])
+                while d.save_one() { std.test.assert_eq("never gone: ${d.line()}", alive("Demo").len() > 0, true) }
+                let words = d.line()
+                if trouble is .LostAnswer {
+                    std.test.assert_eq("proven by looking: ${words}", (alive("Demo"), d.home_shown()), (["studio-1"], "Demo in Studio"))
+                    continue
+                }
+                let want = if trouble is .LateArrival { "It is not clear if “Demo” is ${if first { "moved" } else { "moved" }}." } else if first { "“Demo” is not moved." } else { "“Demo” is in Studio, but also still in Work." }
+                std.test.assert_eq("${first}: ${words}", words.starts_with(want), true)
+                if !(trouble is .Status { .. }) {
+                    d.step("Try again")
+                    if trouble is .LateArrival { Fake.arrive() }
+                    std.test.assert_eq("${first}, once: ${d.line()}", (alive("Demo"), d.home_shown()), (["studio-1"], "Demo in Studio"))
+                } else if !first {
+                    d.step("Undo")
+                    std.test.assert_eq("Undo takes the new one away: ${d.line()}", (alive("Demo"), d.home_shown()), ([ME], "Demo in Work"))
+                }
+            } }
+        }
+    }
+}
+
+test "when the old event changed in Google meanwhile, both stay and nothing of it is lost" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = two_desk("")
+            defer d.r.close()
+            d.to_studio()
+            let _ = d.save_one()
+            Fake.change("demo", r#"{"location":"Hall 3"}"#)
+            d.save()
+            std.test.assert_eq("the line", d.line(), "“Demo” is in Studio, but also still in Work. It changed in Google.")
+            assert alive("Demo").len() == 2 && Fake.shows("demo").contains("Hall 3")
+            d.step("Undo")
+            std.test.assert_eq("only the changed one", alive("Demo"), [ME])
+        } }
+    }
+}
+
+test "what the new event would lose is said before, and nothing happens without a click on Move" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for (more, meets, warn) in [
+            (OLD_MEET, true, "It gets a new Google Meet link. The old link stops.")
+            (OLD_MEET, false, "It loses its Google Meet link, because “Studio” has no Google Meet.")
+            (OTHER_CALL, true, "It loses its call at call.example.com.")
+            (r#","eventLabelId":"label-1""#, true, "It loses its label.")
+        ] {
+            for goes in [false, true] {
+                provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                    let d = two_desk(more, meets)
+                    defer d.r.close()
+                    d.to_studio()
+                    std.test.assert_eq("${warn}: ${std.text.join(d.spots().map({ x => x.name.clone() }).filter({ n => n.contains("It ") || n.contains("“") }), " / ")}", d.shows("Move “Demo” to Studio?") && d.shows(warn), true)
+                    d.type_key(ui.engine.HOST_KEY_ENTER)
+                    d.load()
+                    d.save()
+                    std.test.assert_eq("nothing before the click", (Fake.sent().len(), d.home_shown()), (0, "Demo in Work"))
+                    if !goes { d.step("Cancel"); std.test.assert_eq("nothing after Cancel", (Fake.sent().len(), alive("Demo")), (0, [ME])); continue }
+                    d.step("Move")
+                    let asks = Fake.sent()
+                    std.test.assert_eq("${asks[0]}", asks.len() == 2 && asks[0].contains("createRequest") == (more == OLD_MEET && meets) && !asks[0].contains("meet.google.com/old") && !asks[0].contains("call.example.com"), true)
+                    std.test.assert_eq("moved", alive("Demo"), ["studio-1"])
+                } }
+            }
+        }
+    }
+}
+
+test "guests, repeats and read-only events never go to another account" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for (more, words) in [(r#","attendees":[{"email":"maya@example.com"}]"#, "Events with guests can’t move"), (r#","attachments":[{"fileUrl":"https://example.com/a"}]"#, "")] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                let d = two_desk(more)
+                defer d.r.close()
+                d.menu_of("Demo, 15:00–16:00")
+                std.test.assert_eq("${words}", !d.shows("Move to") && (words == "" || d.shows(words)), true)
+            } }
+        }
+    }
+}

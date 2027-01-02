@@ -1,0 +1,51 @@
+namespace dcalendar
+
+pub struct Place { email: str, calendar: Calendar }
+
+pub fn other_homes(s: State, email: str) -> Vec<Place> {
+    let own = s.accounts.find_index({ a => a.login.email == email }) ?? return []
+    let out: Vec<Place> = []
+    for a in s.accounts {
+        if a.login.email == email { continue }
+        for c in a.calendars { if c.writable && c.shown && !s.accounts[own].calendars.any({ k => k.id == c.id }) { out.push(Place { email: a.login.email.clone(), calendar: c.clone() }) } }
+    }
+    out
+}
+
+priv fn lost_call(e: Event, to: Calendar) -> str {
+    let host = (std.url.parse(e.link) ?? return "").host
+    if is_meet(e.call) { return if to.meets { "It gets a new Google Meet link. The old link stops." } else { "It loses its Google Meet link, because “${to.name}” has no Google Meet." } }
+    if e.place.contains(e.link) || e.raw.contains(e.link) { "" } else { "It loses its call at ${host}." }
+}
+
+pub fn go_over(mut s: State, c: Change, p: Place) {
+    let e = c.event
+    let warn: Vec<str> = []
+    for text in [lost_call(e, p.calendar), if e.label != "" { "It loses its label." } else { "" }] { if text != "" { warn.push(text.clone()) } }
+    let id = if set_aside_before(mut s, e, p.email, p.calendar.id) is .Some(before) { before.event.id.clone() } else { new_draft_id(mut s) }
+    let (named, place, home) = (e.title.clone(), p.calendar.name.clone(), calendar_name(s, c.calendar))
+    let next = Event { cal: 0, id: id.clone(), etag: "", creator: p.email.clone(), uid: "${id}@google.com", text: "", host: .None, mine: .None, call: if is_meet(e.call) && p.calendar.meets { "new:${id}" } else { "" }, link: if is_meet(e.call) || e.call != "" { "" } else { e.link.clone() }, ..e.clone() }
+    let old = Change { act: .Delete, task: .Over, named: named.clone(), place: place.clone(), home: home.clone(), ..c.clone() }
+    save_change(mut s, Change { act: .Create, email: p.email.clone(), calendar: p.calendar.id.clone(), event: next, next: [old], task: .Over, named, place, home, warn: std.text.join(warn, " ") })
+}
+
+pub fn over_words(c: Change) -> str { if c.undoes { "“${c.named}” is back in ${c.home}." } else { "“${c.named}” is now in ${c.place}." } }
+
+pub fn over_failed(c: Change, why: str) -> str {
+    let (there, still) = if c.undoes { ("back in ${c.home}", c.place.clone()) } else { ("in ${c.place}", c.home.clone()) }
+    if c.after { "“${c.named}” is ${there}, but also still in ${still}. ${why}" } else if c.undoes { "“${c.named}” is not back in ${c.home}. ${why}" } else { "“${c.named}” is not moved. ${why}" }
+}
+
+pub fn over_aside(c: Change) -> str {
+    let (there, still) = if c.undoes { (c.home.clone(), c.place.clone()) } else { (c.place.clone(), c.home.clone()) }
+    if c.after { "“${c.named}” is in ${there}. It may still be in ${still} too. Look in Google Calendar." } else { "“${c.named}” is still in ${still}. It may be in ${there} too. Look in Google Calendar." }
+}
+
+pub fn Change.uses(c: Change, email: str) -> bool { c.email == email || c.next.any({ n => n.email == email }) }
+
+pub fn go_button(mut v: ui.View<Msg>) {
+    v.row("go", ui.Box { w: .Hug, h: fixed(30.0), align: .Center, pad: ui.Insets.xy(15.0, 0.0), style: v.style(ui.Style { corners: .Capsule, bg: .Some(rgb(ACTION)) }) }) { mut v =>
+        v.on_click(.Decide(.Go))
+        v.text("t", "Move", v.style(font(13.5, ui.FACE_SEMIBOLD, ON_ACTION)))
+    }
+}

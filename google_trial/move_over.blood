@@ -4,7 +4,7 @@ priv const KEPT: [str; 7] = ["summary", "location", "description", "colorId", "t
 
 priv fn raw_event(calendar: str, id: str, token: str) -> std.json.Value needs { http.Client } fails { Problem } { std.json.Value.parse(page_text("/calendars/${part(calendar)}/events/${part(id)}", token)?) ?? std.json.Value.Null }
 
-priv fn in_order(v: std.json.Value, key: str) -> str {
+priv fn plain_field(v: std.json.Value, key: str) -> str {
     let found = v.get_view(key) ?? std.json.Value.Null
     if key != "reminders" { return found.encode() }
     let all = list_in(found, "overrides")
@@ -21,7 +21,7 @@ priv fn list_in(v: std.json.Value, key: str) -> Vec<str> {
 
 priv fn lost_fields(was: std.json.Value, now: std.json.Value) -> str {
     let out: Vec<str> = []
-    for key in KEPT { if in_order(was, key) != in_order(now, key) { out.push(key.clone()) } }
+    for key in KEPT { if plain_field(was, key) != plain_field(now, key) { out.push(key.clone()) } }
     for key in ["start", "end"] {
         let (a, b) = (was.get_view(key) ?? std.json.Value.Null, now.get_view(key) ?? std.json.Value.Null)
         if instant(text_in(a, "dateTime")) != instant(text_in(b, "dateTime")) { out.push("the moment of the ${key}") }

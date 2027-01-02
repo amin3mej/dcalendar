@@ -5,7 +5,7 @@ pub struct Change {
     draft: Option<Draft> = .None, old: Option<Event> = .None
     undoes: bool = false, again: bool = false, sent: bool = false, lost: bool = false, unsure: str = "", body: str = "", hidden: bool = false, to: str = ""
     scope: Scope = .Unasked, series_etag: str = "", undo: str = "", alone: u64 = 0, seen: str = "", did: str = "", tries: u64 = 0, mail: Mail = .Unasked, look: bool = false, click: bool = false, rest: Vec<(str, str)> = [], cut: str = "", left: u64 = 0, sends_to: Vec<str> = [], lent: bool = false, people: bool = false
-    next: Vec<Change> = [], done: Vec<Change> = [], task: Task = .Alone, block: bool = false, after: bool = false, one_way: bool = false, named: str = "", place: str = "", told: str = "", note: str = ""
+    next: Vec<Change> = [], done: Vec<Change> = [], task: Task = .Alone, warn: str = "", home: str = "", block: bool = false, after: bool = false, one_way: bool = false, named: str = "", place: str = "", told: str = "", note: str = ""
 }
 
 pub fn Change.there(c: Change) -> Change { if c.act is .Move { Change { calendar: c.to.clone(), to: c.calendar.clone(), ..c.clone() } } else { c.clone() } }
@@ -155,7 +155,7 @@ pub fn set_aside(mut s: State) {
     give_back_note(mut s, c)
     s.edit.now = .None
     ask_again(mut s, c.email)
-    if c.after || c.task is .Make | .Remove | .Match { s.edit.say(aside_words(c), .Warning); return }
+    if c.after || c.task is .Make | .Remove | .Match | .Over { s.edit.say(aside_words(c), .Warning); return }
     s.edit.say(match c.act {
         .Create => "“${c.event.title}” can still appear in Google Calendar for a while. If you create it again, it could be there twice."
         .Delete => "“${c.event.title}” may be deleted or not. Look in Google Calendar."
@@ -185,8 +185,8 @@ priv fn may_write(s: State, c: Change) -> bool {
 }
 
 pub fn forget_account(mut s: State, email: str) {
-    if s.edit.question is .Some(q) && q.email == email { end_question(mut s) }
-    if (s.edit.last is .Some(u) && u.email == email) || (s.edit.again is .Some(x) && x.email == email) { s.edit.last = .None; s.edit.again = .None; s.edit.said = .None }
+    if s.edit.question is .Some(q) && q.uses(email) { end_question(mut s) }
+    if (s.edit.last is .Some(u) && u.uses(email)) || (s.edit.again is .Some(x) && x.uses(email)) { s.edit.last = .None; s.edit.again = .None; s.edit.said = .None }
 }
 
 priv fn seconds(day: i64, minute: i64) -> i64 needs { std.sys.Clock } {
@@ -269,11 +269,12 @@ pub fn event_json(e: Event, before: Option<Event>, place: str) -> str needs { st
         if e.call != "" { write_call(mut w, e.call) }
         write_guests(mut w, e)
         w.field_str("id", e.id)
-        w.field_str("summary", e.title)
+        w.field_str("summary", if e.untitled { "" } else { e.title })
+        if e.tint != "" { w.field_str("colorId", e.tint) }
         times(mut w, e, .None, place)
         if !(e.repeat.often is .Never) { write_lines(mut w, rule_lines(e.repeat, e.whole)) }
         if e.place != "" { w.field_str("location", e.place) }
-        if e.notes != "" { w.field_str("description", html_text(e.notes)) }
+        if e.notes != "" || e.raw != "" { w.field_str("description", if e.raw != "" { e.raw.clone() } else { html_text(e.notes) }) }
         if e.visibility != "" { w.field_str("visibility", e.visibility) }
         if e.transparency != "" { w.field_str("transparency", e.transparency) }
         write_alerts(mut w, e, false)
@@ -564,7 +565,7 @@ pub fn edit_line(s: State) -> Option<(str, str, Msg)> {
     if s.edit.now is .Some(c) {
         let name = c.thing()
         if c.unsure == "" { return .Some((if s.edit.nudged() { s.edit.blocked() } else { match c.act { .Create => "Saving ${name}…", .Delete => "Deleting ${name}…", .Restore => "Bringing back ${name}…", .Update => "Saving ${name}…", .Move => "Moving ${name}…", .Answer => "Sending your answer to ${name}…" } }, "", .Tick)) }
-        let text = "It is not clear if ${name} is ${match c.act { .Create => "saved", .Delete => "deleted", .Restore => "back", .Update => "changed", .Move => "moved", .Answer => "answered" }}."
+        let text = "It is not clear if ${name} is ${if c.task is .Over && !c.undoes { "moved" } else { match c.act { .Create => "saved", .Delete => "deleted", .Restore => "back", .Update => "changed", .Move => "moved", .Answer => "answered" } }}."
         let .Some(i) = s.accounts.find_index({ a => a.login.email == c.email }) else { return .Some(("${text} Its account was removed.", "", .Tick)) }
         if s.accounts[i].problem is .SignedOut { return .Some(("${text} ${c.unsure}", "Sign in", .SignIn)) }
         if c.mail is .Send { return .Some(("It is not clear if ${if reached(c) == 1 { "the guest" } else { "the ${reached(c)} guests" }} of ${name} got the change. ${c.unsure}", "Check again", .Edit(.Retry))) }
