@@ -206,7 +206,7 @@ priv fn may_write(s: State, c: Change) -> bool {
 
 pub fn forget_account(mut s: State, email: str) {
     if s.edit.question is .Some(q) && q.email == email { end_question(mut s) }
-    if s.edit.held() is .Some(c) && c.email == email { s.edit.said = .None }
+    if (s.edit.held() is .Some(c) && c.email == email) || (s.edit.last() is .Some(u) && u.email == email) { s.edit.said = .None }
 }
 
 priv fn seconds(day: i64, minute: i64) -> i64 needs { std.sys.Clock } {

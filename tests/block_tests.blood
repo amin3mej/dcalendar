@@ -218,6 +218,15 @@ test "the block can be in another account, and the main calendar of that account
             d.click("Undo")
             d.save()
             std.test.assert_eq("both are back", d.shown(), ["Dentist 3 16:00–17:00, two bars"])
+            let on = d.carry("Dentist, 16:00–17:00", 1, 0)
+            d.drop(on)
+            let _ = d.save_one()
+            Fake.trouble([Trouble.NoConnection])
+            d.save()
+            assert d.shows("Try again")
+            forget_account(mut d.s, "ana@example.org")
+            d.settle()
+            std.test.assert_eq("nothing to try without the account of the event", d.shows("Try again"), false)
         } }
     }
 }
