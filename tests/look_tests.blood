@@ -1,6 +1,6 @@
 namespace dcalendar
 
-priv const SCENES: [str; 161] = [
+priv const SCENES: [str; 163] = [
     "week", "busy", "panel", "settings", "settings-empty", "settings-many", "settings-copied", "settings-nameless", "settings-removed", "settings-refused", "settings-reminders", "ask-reminders", "reminders-blocked", "start", "waiting", "offline", "unloaded", "unreadable", "signed-out", "mini"
     "details", "details-more", "details-long", "details-guests", "details-links", "details-all-day", "month", "month-full", "month-details", "month-long", "month-long-offline", "month-panel", "month-part", "month-loading", "month-offline", "month-signed-out"
     "search", "search-month", "search-many", "search-open", "search-none", "search-part", "search-offline",
@@ -9,7 +9,7 @@ priv const SCENES: [str; 161] = [
     "keys", "keys-month", "keys-panel",
     "empty", "empty-alone", "hidden", "start-copied", "start-failed", "start-stopped", "offline-week", "signed-out-panel", "start-no-file", "install", "install-open", "install-drag",
     "whats-new", "whats-new-many", "whats-new-one", "whats-new-bar", "whats-new-create", "settings-version", "create-old-login", "declined", "month-declined", "numbers", "month-numbers", "months-none", "months-two", "months-three", "settings-general", "settings-account", "settings-again", "settings-calendars", "settings-events", "settings-shortcuts", "settings-hours", "settings-opens", "settings-calendar", "twelve", "month-twelve", "no-weekends", "month-no-weekends", "sunday", "month-sunday", "invitation", "invitation-note", "invitation-answered", "question", "question-length", "question-delete", "question-edit", "question-alone", "create-meet", "edit-meet", "edit-meet-gone", "details-no-call", "create-more", "create-notes", "unsaved", "menu", "menu-empty", "menu-move", "menu-move-over", "question-over", "create-reminder", "create-free", "answers", "month-answers", "search-answers", "question-delete-theirs",
-    "create-guests", "create-names", "edit-guests", "edit-guests-changed", "question-guests", "question-guests-delete", "question-guests-repeated", "create-repeat", "create-until", "create-ends", "edit-repeat", "edit-repeat-own", "edit-birthday", "edit-mail", "question-repeat", "question-cut", "question-cut-move", "block", "block-calendars", "blocked", "blocked-alone", "blocked-apart", "blocked-notion", "menu-answer", "menu-block", "invitation-block", "invitation-blocked", "not-changed", "edit-changed", "edit-changed-guests",
+    "create-color", "menu-color", "create-guests", "create-names", "edit-guests", "edit-guests-changed", "question-guests", "question-guests-delete", "question-guests-repeated", "create-repeat", "create-until", "create-ends", "edit-repeat", "edit-repeat-own", "edit-birthday", "edit-mail", "question-repeat", "question-cut", "question-cut-move", "block", "block-calendars", "blocked", "blocked-alone", "blocked-apart", "blocked-notion", "menu-answer", "menu-block", "invitation-block", "invitation-blocked", "not-changed", "edit-changed", "edit-changed-guests",
 ]
 
 priv fn Desk.turn(mut d: Desk) needs { ui.WindowHost, Look } {

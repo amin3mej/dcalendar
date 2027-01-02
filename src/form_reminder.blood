@@ -69,12 +69,13 @@ pub fn write_alerts(mut w: std.json.Writer, e: Event, changes: bool) {
     w.end_object()
 }
 
-priv fn drop_chip(key: str, name: str, label: str, open: bool, drop: Drop, mut v: ui.View<Msg>) {
+priv fn drop_chip(key: str, name: str, label: str, open: bool, drop: Drop, mut v: ui.View<Msg>, color: Option<u32> = .None) {
     let look = chip(mut v)
     let back = v.style(if open { ui.Style { bg: .Some(rgb(SELECTED)), ..look } } else { look })
     v.row(key, ui.Box { w: .Hug, h: fixed(26.0), align: .Center, gap: 7.0, pad: ui.Insets.xy(9.0, 0.0), style: back }) { mut v =>
         v.on_click(step(.Drop(drop)))
         v.describe_label(label)
+        if color is .Some(c) { color_mark(c, mut v) }
         v.text("t", fitted(name, 13.5, ui.FACE_MEDIUM, 170.0, mut v), v.style(font(13.5, ui.FACE_MEDIUM, TEXT)))
         symbol(mut v, "i", "chevron.down", 12.0, 9.5, if open { TEXT } else { TEXT_2 })
     }

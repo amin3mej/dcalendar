@@ -209,8 +209,10 @@ priv fn texts(c: Change, m: Master, mut w: std.json.Writer, mut back: std.json.W
     if title != (if old.untitled { "" } else { old.title }) && title == m.item.summary { return .Some(have_it("title")) }
     if e.place != old.place && e.place == m.item.location { return .Some(have_it("place")) }
     if e.notes != old.notes && html_text(e.notes) == m.item.description { return .Some(have_it("text in the notes")) }
+    if e.tint != old.tint && e.tint == m.item.color_id { return .Some(have_it("color")) }
     if e.title != old.title || e.untitled != old.untitled { w.field_str("summary", title); back.field_str("summary", m.item.summary) }
     if e.place != old.place { w.field_str("location", e.place); back.field_str("location", m.item.location) }
+    if e.tint != old.tint { write_tint(mut w, e.tint); write_tint(mut back, m.item.color_id) }
     if e.notes != old.notes { w.field_str("description", html_text(e.notes)); back.field_str("description", m.item.description) }
     if e.call != old.call {
         write_call(mut w, e.call)
