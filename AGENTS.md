@@ -32,6 +32,7 @@ Tests are in `tests/`: every file that ends with `_tests.blood`. The rest of the
 - `panel.blood`: accounts and calendars at the left, and the line for problems
 - `details.blood`: the panel of one event
 - `empty.blood`: the card of the first start, and the quiet line of a week without events or with every calendar hidden
+- `install.blood`: the card of an app that is not in Applications. Its button copies the app there and opens it, and never replaces another one
 - `loaded.blood`: when a week was last loaded, and the words for it. Everything that says how old events are uses it
 - `people.blood`: the names of guests: asks Google for contacts, and decides which name shows and if it is proven
 - `search.blood`: the search panel, its results and the jump to an event. `search_google.blood` asks Google for matching events
@@ -111,7 +112,7 @@ Tests are in `tests/`: every file that ends with `_tests.blood`. The rest of the
 - Never switch off a check or a rule to make it pass. Ask the owner.
 - Pictures and commits use sample data only. Never real events, names or accounts, and never a login, a token or the Google client file.
 - No comments of any kind in code: no `//`, `///`, `#`, `<!-- -->` or `shortcut:`. Only a shebang is allowed. This wins over the `ponytail` skill. Known limits go in the list in [docs/plan.md](docs/plan.md).
-- Only `/Applications/Dcalendar.app` uses the owner's calendars and logins. `scripts/try-google` uses only the two test accounts. Every other build shows the sample week or the fakes of the tests, whatever options it gets.
+- Only `/Applications/Dcalendar.app` uses the owner's calendars and logins. `scripts/try-google` uses only the two test accounts. Every other build shows the sample week, the fakes of the tests, or only the card that says to move it to Applications, whatever options it gets.
 - A change in how the app talks to Google runs `scripts/try-google` before the merge. Write only "passed" and the commit in the pull request. Every step in it runs on the fake too.
 - A change in `update.blood`, `trial/`, `scripts/stage`, `scripts/app` or `scripts/release` runs `scripts/check-update` and `scripts/check-release` before the merge. GitHub cannot run them, because they need the signing certificate.
 - The version number lives only in the git tags (`v0.2.0`). `scripts/release` raises it, so never write it in a file or a pull request.
