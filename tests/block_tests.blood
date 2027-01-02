@@ -97,7 +97,7 @@ test "when only one of the two requests works, the line says so, both times show
                 d.save()
                 std.test.assert_eq("the words", d.says("“Dentist” is changed, but not its blocked time."), true)
                 std.test.assert_eq("both show", d.shown(), ["Dentist 3 17:00–18:00", "Busy 3 16:00–17:00"])
-                d.step("Undo")
+                if trouble is .NoConnection { assert d.shows("Try again") && !d.shows("Undo"); d.undo_key(); d.save() } else { d.step("Undo") }
                 std.test.assert_eq("together again", d.shown(), ["Dentist 3 16:00–17:00, two bars"])
             } }
         }
@@ -115,7 +115,8 @@ test "when only one of the two requests works, the line says so, both times show
             d.save()
             std.test.assert_eq("no block", d.says("The time of “Dentist” is not blocked. No connection to Google."), true)
             std.test.assert_eq("only the event", d.shown(), ["Dentist 3 16:00–17:00"])
-            d.step("Undo")
+            d.undo_key()
+            d.save()
             d.click("Close")
             d.block()
             std.test.assert_eq("and once more", d.shown(), ["Dentist 3 16:00–17:00, two bars"])

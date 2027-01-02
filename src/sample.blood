@@ -66,6 +66,19 @@ pub fn scene(name: str) -> State {
             return s
         }
         "edit" => if changeable(s, id_of(s, "Dinner with parents"), s.first()) is .Some(c) { s.edit.draft = .Some(draft_of(c, s.half())); show_draft(mut s, .None); return s }
+        "not-changed" => if changeable(s, id_of(s, "Dinner with parents"), s.first()) is .Some(c) {
+            s.edit.say("“Dinner with parents” is not changed. No connection to Google.", .Again)
+            s.edit.again = .Some(c.clone())
+            return s
+        }
+        "edit-changed" | "edit-changed-guests" => if changeable(s, id_of(s, "Dinner with parents"), s.first()) is .Some(c) {
+            let seen = c.event.clone()
+            let d = draft_of(Change { event: Event { day: c.event.day + 1, start: 840, end: 900, ..c.event.clone() }, ..c }, s.half())
+            let guests = if name == "edit-changed-guests" { [met("maya", .Yes)].to_vec() } else { [] }
+            s.edit.draft = .Some(Draft { title: "Dinner at home", guests, why: "This event changed in Google. Your changes go into the new version.", theirs: .Some(seen), ..d })
+            show_draft(mut s, .None)
+            return s
+        }
         "move" => {
             hold(mut s, id_of(s, "Focus time"), 2, .All, .None)
             drag(mut s, .Move, 2, -195)
@@ -327,6 +340,7 @@ priv fn with_details(move events: Vec<Event>) -> Vec<Event> {
         events[i].id = "${i}"
         events[i].simple = !(events[i].title is "Product sync" | "Citron" | "Weekly planning" | "Standup")
         events[i].creator = "sample@example.com"
+        if events[i].title is "Product sync" | "Citron" { events[i].creator = "nora@example.com"; events[i].host = .Some(met("nora", .Yes)) }
         if events[i].title is "Weekly planning" | "Standup" | "Product sync" { events[i].series = events[i].title.clone() }
         match events[i].title {
             "Product sync" => {

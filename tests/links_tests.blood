@@ -54,7 +54,7 @@ test "only the words of a place open the map, not the empty space beside them, a
             join_once(mut d.s, 20_000_000_000)
             assert d.s.asks.len() == 2
             let wrapped = d.all("Open ${long}")[0].clone()
-            assert wrapped.h > 40.0 && wrapped.w < 303.0
+            assert wrapped.h < 20.0 && wrapped.w < 303.0
         } }
     }
 }

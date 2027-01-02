@@ -22,7 +22,7 @@ pub struct Client { id: str, secret: str }
 
 pub struct Event {
     day: i64, start: i64, end: i64, title: str
-    cal: u64
+    cal: u64, origin: Origin = .Plain
     color: Option<u32> = .None
     link: str = "", kind: Kind = .Plain
     all_day: bool = false
@@ -82,9 +82,11 @@ priv struct EventItem {
     id: str = "", description: str = "", etag: str = "", recurring_event_id: str = "", recurrence: Vec<str> = [], creator: Creator = Creator {}, organizer: Organizer = Organizer {}
     status: str = "", summary: str = "", color_id: str = "", event_type: str = "", hangout_link: str = "", location: str = "", visibility: str = "", transparency: str = ""
     start: When = When {}, end: When = When {}, original_start_time: When = When {}, attendees: Vec<Attendee> = [], conference_data: std.json.Value = std.json.Value.Null
-    extended_properties: Extended = Extended {}
+    extended_properties: Extended = Extended {}, birthday_properties: BirthdayOf = BirthdayOf {}, guests_can_modify: bool = false
     reminders: Alerts = Alerts {}, @std.Json(rename: "iCalUID") uid: str = ""
 }
+
+@derive(std.Json) priv struct BirthdayOf { contact: str = "", @std.Json(rename: "type") kind: str = "" }
 
 @derive(std.Json) priv struct Creator { email: str = "" }
 
@@ -302,7 +304,7 @@ priv fn event_of(item: EventItem, cal: u64, first: i64, simple: bool = false) ->
         title: if item.summary != "" { item.summary.clone() } else { "Busy" }
         color: event_color(item.color_id), link: call_link(item), call: if item.conference_data.is_null() { "" } else { item.conference_data.encode() }
         kind: match item.event_type { "focusTime" => .Focus, "birthday" => .Birthday, _ => .Plain }
-        all_day: whole || to - from >= 1440
+        all_day: whole || to - from >= 1440, origin: origin_of(item)
         id: item.id.clone(), place: item.location.trim(), notes: plain(item.description)
         guests: item.attendees.filter({ a => !a.resource }).map({ a => guest_of(a) }), series: item.recurring_event_id.clone()
         etag: item.etag.clone(), creator: item.creator.email.clone()

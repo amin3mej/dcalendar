@@ -30,6 +30,7 @@ The Mac week view works, light or dark as the Mac is or as the owner chooses, wi
 - In the month, nothing says that all calendars are hidden or that a month is empty.
 - Undo is for the last change only, for 10 seconds.
 - Only simple events can be changed for now: confirmed, made by you, and with no detail that the app does not know. Everything else is read-only.
+- The line that says why an event cannot change does not name your second account when that one can change it. When two of your accounts write to the same shared calendar, it can name Google Calendar and not that calendar. For an old event without a known organizer it speaks of a calendar that is not there.
 - When you set a question aside, the event can still arrive at Google later. For one hour the app knows it, and the same event typed again is not doubled. After a restart it has forgotten the question: then the same event typed again can be there twice.
 - The app saves one change at a time. While it is not clear if a change arrived, it writes nothing else until you try again or set it aside.
 - When an answer from Google gets lost, there is no Undo for that change.
@@ -76,7 +77,6 @@ The Mac week view works, light or dark as the Mac is or as the owner chooses, wi
 - Search shows at most 50 coming and 50 past events.
 - Blood has no function for the name of a time zone, so `date` gives it.
 - Blood has no command to scroll the grid, so the app sets the offset on the open window.
-- Web addresses in the notes of an event are text: they cannot be clicked or copied.
 - Blood does not tell the app about light and dark, so `look.m` asks macOS. Drawing code does not know the mode either: every color carries both values, and `choose_colors` in `theme.blood` picks one in the finished frame. Look at it again with each new version of Blood.
 - The contrast check finds a missing pair of colors only on the screens in `SCENES` of `look_tests.blood`. Add each new sample screen there.
 - Shapes drawn with `canvas` need `in_mode(rgb(NAME), s.light)`, because Blood stores their colors in another form.
