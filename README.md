@@ -8,6 +8,17 @@ I made it for one person: me. It shows my week, what is next and how long I am f
 
 You are welcome to read the code and use it for your own calendar. I don't offer the app or help with it.
 
+## Install
+
+You need a Mac with Apple silicon and macOS 15 or newer.
+
+1. Download [Dcalendar.dmg](https://github.com/amin3mej/dcalendar/releases/latest/download/Dcalendar.dmg) and open it.
+2. Drag Dcalendar onto Applications, and open it from there. macOS asks once if you want to open an app from the internet.
+3. Dcalendar needs a file from your own Google project, `google-client.json`. [Build it](#build-it) says how to get one. If you have Dcalendar on another Mac, copy the file from there. In the Finder, choose Go > Go to Folder, type `~/Library/Application Support/Dcalendar`, and put the file there.
+4. Click Sign in with Google. Add more accounts in Settings.
+
+New versions come by themselves. Click Restart when Dcalendar says that one is ready.
+
 ## Build it
 
 You need a Mac with Apple silicon, macOS 15 or newer, Xcode 26 or newer, and the version of Blood in [workspace.blood](workspace.blood).
