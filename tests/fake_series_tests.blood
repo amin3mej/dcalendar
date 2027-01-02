@@ -110,5 +110,10 @@ pub fn World.change_dates(mut w: World, calendar: str, id: str, was_gone: bool, 
         if doc.get_view(key) is .None { continue }
         for i in 0..w.rows.len() { if w.rows[i].is_date_of(calendar, id) { w.rows[i].doc = merged(w.rows[i].doc, std.json.Value.parse("{\"${key}\":${object_of(doc, key).encode()}}") ?? return, false) } }
     }
+    let all = w.rows.find_index({ r => r.calendar == calendar && r.id == id }) ?? return
+    for key in ["reminders", "transparency"] {
+        if doc.get_view(key) is .None || object_of(doc, key).encode() == object_of(w.rows[all].doc, key).encode() { continue }
+        for i in 0..w.rows.len() { if w.rows[i].is_date_of(calendar, id) { w.rows[i].doc = merged(w.rows[i].doc, std.json.Value.parse("{\"${key}\":${object_of(doc, key).encode()}}") ?? return, false) } }
+    }
     if doc.get_view("attendees") is .Some(_) { for i in 0..w.rows.len() { if w.rows[i].is_date_of(calendar, id) { w.rows[i].doc = merged(w.rows[i].doc, one_answer(w.rows[i].doc, doc), false) } } }
 }

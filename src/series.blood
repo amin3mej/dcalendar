@@ -206,6 +206,8 @@ pub fn later_rules(lines: Vec<str>, by: i64, days: i64, last: i64, zone: str) ->
     .Some(out)
 }
 
+priv const HAVE_IT: str = "The other dates already have this. Save it again, and click “Only this one”."
+
 priv fn by_of(c: Change) -> i64 { let old = c.old ?? c.event; (c.event.day - old.day) * 1440 + c.event.start - old.start }
 
 priv fn prepared(c: Change, m: Master, moved_alone: bool, all: Alone) -> Verdict needs { std.sys.Clock } {
@@ -246,16 +248,6 @@ priv fn prepared(c: Change, m: Master, moved_alone: bool, all: Alone) -> Verdict
         write_call(mut w, e.call)
         write_call(mut back, if m.item.conference_data.is_null() { "" } else { m.item.conference_data.encode() })
     }
-    if is_free(e) != is_free(old) {
-        w.field_str("transparency", if is_free(e) { "transparent" } else { "opaque" })
-        back.field_str("transparency", if m.item.transparency == "" { "opaque" } else { m.item.transparency })
-    }
-    if !same_alerts(e, old) {
-        let was = Event { default_alerts: m.item.reminders.use_default, alerts: pop_ups(m.item.reminders.overrides), mails: by_mail(m.item.reminders.overrides), ..old.clone() }
-        if e.default_alerts && was.mails.len() > 0 { return .Refused { why: "The other dates have a reminder by email that would be lost. Change the reminder of all dates in Google Calendar." } }
-        write_alerts(mut w, Event { mails: was.mails.clone(), ..e.clone() }, true)
-        write_alerts(mut back, was, true)
-    }
     let lines = rule_lines(e.repeat, e.whole)
     if c.repeats() {
         if all.own.len() > 0 { return .Refused { why: "Some of its dates were changed or deleted alone. Change the repeat in Google Calendar." } }
@@ -264,6 +256,18 @@ priv fn prepared(c: Change, m: Master, moved_alone: bool, all: Alone) -> Verdict
         if rule_of(rules, now.day).repeat != old.repeat { return .Stale }
         if m.item.start.date == "" && days_differ(now, m.item.start, by_of(c)) { return .Refused { why: OTHER_DAY } }
         if same_times(e, old) { write_lines(mut w, lines); write_lines(mut back, rules) }
+    }
+    if is_free(e) != is_free(old) {
+        if (m.item.transparency == "transparent") == is_free(e) { return .Refused { why: HAVE_IT } }
+        w.field_str("transparency", if is_free(e) { "transparent" } else { "opaque" })
+        back.field_str("transparency", if m.item.transparency == "" { "opaque" } else { m.item.transparency })
+    }
+    if !same_alerts(e, old) {
+        let was = Event { default_alerts: m.item.reminders.use_default, alerts: pop_ups(m.item.reminders.overrides), mails: by_mail(m.item.reminders.overrides), ..old.clone() }
+        if e.default_alerts && was.mails.len() > 0 { return .Refused { why: "The other dates have a reminder by email that would be lost. Change the reminder of all dates in Google Calendar." } }
+        if same_alerts(e, was) { return .Refused { why: HAVE_IT } }
+        write_alerts(mut w, Event { mails: was.mails.clone(), ..e.clone() }, true)
+        write_alerts(mut back, was, true)
     }
     if !same_times(e, old) {
         if moved_alone { return .Refused { why: "This date got its own time or length before. Change another date to change all." } }
