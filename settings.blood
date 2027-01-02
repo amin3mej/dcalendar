@@ -358,7 +358,10 @@ pub fn settings(s: State, mut v: ui.View<Msg>) {
                         .Account { email } => if s.accounts.find_index({ a => a.login.email == email }) is .Some(i) { account_page(s, i, mut v) } else { v.row("gone", ui.Box { h: fixed(28.0), align: .Center, pad: ui.Insets.xy(12.0, 0.0) }) { mut v => v.text("t", "Removed", v.style(font(13.0, ui.FACE_REGULAR, HOUR))) } }
                         .Add => if connecting(s) {
                             v.col("first", ui.Box { h: .Fill, align: .Center, justify: .Center, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 59.0 } }) { mut v =>
-                                v.col("words", ui.Box { w: fixed(342.0), h: .Hug }) { mut v => first_steps(s, mut v) }
+                                v.col("words", ui.Box { w: fixed(342.0), h: .Hug }) { mut v =>
+                                    v.describe_live_polite()
+                                    first_steps(s, mut v)
+                                }
                             }
                         }
                     }

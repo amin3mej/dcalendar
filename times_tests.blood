@@ -2,6 +2,13 @@ namespace dcalendar
 
 priv fn twelve(move s: State) -> State { State { choices: Choices { hours: .Twelve, ..s.choices }, ..s } }
 
+priv fn Desk.edits(mut d: Desk, start: i64, end: i64) needs { ui.WindowHost } {
+    d.pull(3, 965, 965)
+    let .Some(x) = d.s.edit.draft.clone() else { return }
+    d.s.edit.draft = .Some(draft_of(Change { act: .Update, email: x.email.clone(), calendar: x.calendar.clone(), event: Event { day: x.day, start, end, title: "Trip", cal: 0, id: "trip" } }, true))
+    d.settle()
+}
+
 test "the form reads both ways to write a time, and a time without AM or PM is the sensible one" {
     provide { std.sys.Host, ui.WindowHost } {
         provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
@@ -34,6 +41,58 @@ test "the form reads both ways to write a time, and a time without AM or PM is t
     }
 }
 
+test "a start typed letter by letter or corrected stays in the half of the day that it had" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            for (begins, steps, begin_at) in [
+                (540i64, "1|12|1|11", 660i64), (540, "12:30", 750), (540, "1|12|12:|12:3|12:30", 750), (540, "2|2:|2:3|2:30|2:30 |2:30 p|2:30 pm", 870)
+                (30, "12:30 A|12:30 |12:30|12:3|12:|12|1||1|1:|1:3|1:30", 90), (840, "9|9:|9:3|9:30", 1290), (840, "9:30 a|9:30 am|10 am|11", 660), (540, "15|15:3|15:30|4", 960)
+            ] {
+                let d = start()
+                d.s = twelve(d.s.clone())
+                d.edits(begins, begins + 60)
+                for text in steps.split("|") { d.replace("Start", text) }
+                let .Some(x) = d.s.edit.draft.clone() else { assert false; return }
+                std.test.assert_eq("${begins}: ${steps}", (x.start, x.end), (begin_at, begin_at + 60))
+                d.r.close()
+            }
+        } }
+    }
+}
+
+test "an end typed without AM or PM stays in its half of the day when the event goes over days" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = start()
+            defer d.r.close()
+            d.s = twelve(d.s.clone())
+            d.edits(840, 2 * 1440 + 600)
+            d.replace("End", "1")
+            d.replace("End", "11")
+            d.replace("End", "11:00")
+            assert d.s.edit.draft is .Some(y) && y.end == 2 * 1440 + 660
+            d.replace("End", "11:00 pm")
+            assert d.s.edit.draft is .Some(y) && y.end == 2 * 1440 + 1380
+        } }
+    }
+}
+
+test "in 12-hour time the form shows the whole day next to both times" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = start_on(std.time.Date { year: 2027, month: 3, day: 24 })
+            defer d.r.close()
+            d.s = twelve(d.s.clone())
+            d.pull(2, 750, 780)
+            let day = d.all("Day: Wed, Mar 24")
+            let start = d.all("Start")
+            let text = d.all("Wed, Mar 24")
+            assert day.len() == 1 && start.len() > 0 && text.len() > 0
+            assert text[0].w > 70.0 && day[0].x + day[0].w + 4.0 <= start[0].x
+        } }
+    }
+}
+
 test "a click makes an event of the chosen length, which always ends on the same day" {
     provide { std.sys.Host, ui.WindowHost } {
         provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
@@ -55,9 +114,13 @@ test "in 12-hour time, no time in the week or the month is cut, in every window 
         for small in [false, true] {
             for name in ["busy", "month-full", "declined"] {
                 let s = twelve(scene(name))
+                let week = s.accounts[0].weeks.lookup(s.first()) ?? []
+                week.push(Event { day: 0, start: 660, end: 750, title: "Deep work", cal: 0, kind: .Focus, id: "deep" })
+                s.accounts[0].weeks.insert(s.first(), week)
                 s.panel = small
                 let d = desk(move s, small)
                 let spots = d.spots()
+                for p in spots { if p.name.starts_with("11:00 AM") && name != "month-full" { assert p.h < 20.0 } }
                 let times = spots.filter({ p => p.w > 0.0 && p.name.len() < 20 && (p.name.ends_with(" AM") || p.name.ends_with(" PM")) })
                 std.test.assert_eq("${name}, small ${small}: times show only where there is room", times.len() > 5, !small || name != "month-full")
                 for t in times {

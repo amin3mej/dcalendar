@@ -194,7 +194,7 @@ priv fn draft_scene(mut s: State, name: str) {
     if name == "create-month" { s.look_at(.Month) }
     let day = s.first() + 3
     s.edit.draft = .Some(Draft {
-        id: "sample", day, start: 960, end: 990, from: "16:00", to: "16:30", email: "sample@example.com", calendar: "personal", title: "Coffee with Sam"
+        id: "sample", day, start: 960, end: 990, sure: (960, 990), from: "16:00", to: "16:30", email: "sample@example.com", calendar: "personal", title: "Coffee with Sam"
         more: name == "create-more", place: if name == "create-more" { "Corner café" } else { "" }
         real: if name == "create-clock" { (1020, 1050) } else { (960, 990) }, drop: match name { "create-calendars" => .Calendars, "create-days" => .Days, _ => .None }
         why: if name == "create-failed" { "Not saved. No connection to Google." } else { "" }

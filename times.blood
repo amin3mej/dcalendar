@@ -46,9 +46,11 @@ pub fn minute_from(text: str) -> Option<i64> {
     if hour > 23 { .None } else { .Some((hour * 60 + minute).to_i64()) }
 }
 
-pub fn minute_near(text: str, half: bool, after: i64) -> Option<i64> {
-    let at = minute_from(text)?
-    if !half || says_half(text) || at < 60 || at >= 780 { return .Some(at) }
+pub fn is_open(text: str, at: i64) -> bool { !says_half(text) && at >= 60 && at < 780 }
+
+pub fn in_half_of(at: i64, sure: i64) -> i64 { if at < 720 && sure % 1440 >= 720 { at + 720 } else { at } }
+
+pub fn next_after(at: i64, start: i64) -> i64 {
     let early = at % 720
-    .Some(if early > after || early + 720 <= after { early } else { early + 720 })
+    if early > start || early + 720 <= start { early } else { early + 720 }
 }

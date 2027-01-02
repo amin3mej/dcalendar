@@ -84,7 +84,7 @@ Red is only for now and today. Never use it as a button color.
 
 ## 5. Words and formats, the same in both apps
 - Week starts on Monday. Times are as the Mac shows them, or as the owner chooses in Settings: 24-hour with two digits, `09:30`, or 12-hour, `9:30 AM`. See section 10.
-- A time that is typed can have either form: `16:30`, `4:30 PM`, `430p`. In 12-hour time, one without AM or PM stays in the same half of the day, and an end is the next such time after the start. The iPhone hour scale may use `9`.
+- A time that is typed can have either form: `16:30`, `4:30 PM`, `430p`. In 12-hour time, a start without AM or PM stays in the half of the day that it had, `12:30` is noon, and an end is the next such time after the start. When the event goes over days, the end stays in its half too. The form leaves out the calendar icon in 12-hour time, so that the day and both times fit. The iPhone hour scale may use `9`.
 - Free time before the next event: **40 min free**. The Mac image says "Next in 40 min", so this is a change.
 - Names: Day, Week, Month, Today, Join, Create, Undo.
 - Month title: month in bold, year in regular.
