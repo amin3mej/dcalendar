@@ -32,6 +32,7 @@ pub fn Draft.event(d: Draft) -> Event {
     let fresh = Event {
         day: d.day, start, end, title: d.name(), cal: 0, whole: d.whole, all_day: d.whole || end - start >= 1440
         id: d.id.clone(), place: d.place.trim(), notes: d.notes.trim(), simple: true, creator: d.email.clone(), repeat: d.repeat
+        uid: "${d.id}@google.com", default_alerts: true
     }
     let .Some(c) = d.old else { return d.with_people(d.with_call(fresh)) }
     let e = c.event
