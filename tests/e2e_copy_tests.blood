@@ -1,0 +1,79 @@
+namespace dcalendar
+
+priv const HOMES_HERE: str = r##"{"id":"me@example.com","summary":"Me","selected":true,"accessRole":"owner"},{"id":"team-1","summary":"Team","selected":true,"accessRole":"writer"},{"id":"days-1","summary":"Days","selected":true,"accessRole":"reader"}"##
+priv const NOON: str = r#""start":{"dateTime":"2027-01-06T12:00:00+01:00","timeZone":"Europe/Amsterdam"},"end":{"dateTime":"2027-01-06T13:00:00+01:00","timeZone":"Europe/Amsterdam"}"#
+priv const MINE_MADE: str = r#""organizer":{"email":"me@example.com","self":true},"creator":{"email":"me@example.com"}"#
+priv const NORA_MADE: str = r#""organizer":{"email":"nora@example.com"},"creator":{"email":"nora@example.com"}"#
+priv const ALL_OF_IT: str = r##""location":"Hall 1","description":"<b>Bring</b> the plan","colorId":"5","visibility":"private","transparency":"transparent","reminders":{"useDefault":false,"overrides":[{"method":"popup","minutes":25}]}"##
+priv const SAM_COMES: str = r#""attendees":[{"email":"me@example.com","self":true,"responseStatus":"accepted"},{"email":"sam@example.com","responseStatus":"accepted"}]"#
+
+priv fn planning(who: str, more: str = "", kind: str = "default") -> str { "{\"id\":\"plan\",\"status\":\"confirmed\",\"summary\":\"Planning\",\"eventType\":\"${kind}\",${who},${NOON},${ALL_OF_IT}${more}}" }
+
+priv fn with_one(calendar: str, doc: str) -> App needs { std.sys.Host } fails { std.sys.IoError } {
+    let a = App.new("2027-01-06T09:20:00Z")?
+    a.world = .Some(World { calendars: HOMES_HERE, rows: [row(calendar, "plan", doc)], troubles: [], log: [], versions: 1, scope: scopes_asked(true, true) })
+    a.signed_in_as(["me"])
+    a.start()
+    a.sees(if doc.contains("summary") { "Planning" } else { "Busy" })
+    a.settle()
+    a
+}
+
+priv fn App.first_name(a: App, title: str) -> str needs { std.sys.Host } {
+    for l in a.read("screen").lines() { let name = l.split("|")[0]; if name.starts_with("${title}, ") { return name.clone() } }
+    title.clone()
+}
+
+priv fn App.copies(a: App) -> Vec<str> { a.asked.filter({ k => k.contains("POST ") && k.contains("/events?") }) }
+
+priv fn App.copies_by(mut a: App, way: str, name: str) needs { std.sys.Host } {
+    if way == "menu" { a.tell("menu of ${name}"); a.sees("Duplicate"); a.tell("Duplicate"); return }
+    a.tell(name)
+    a.sees("More")
+    if way == "dots" { a.tell("More"); a.sees("Duplicate"); a.tell("Duplicate") }
+    if way == "key" { a.tell("command d") }
+    if way == "paste" { a.tell("command c"); a.sees("Copied “Planning”."); a.must(a.shows("More"), "the details stay open"); a.tell("command v") }
+}
+
+test "every event that you see can be duplicated in the built app, from both menus, with Command-D and with Command-C and V, and the line says what stayed behind" {
+    provide { std.sys.Host } {
+        let cases: Vec<(str, str, str, str)> = [
+            ("an attachment", "me@example.com", planning(MINE_MADE, ",\"attachments\":[{\"title\":\"plan\",\"fileUrl\":\"https://example.com/plan\"}]"), "Created “Planning”. Without the attachments.")
+            ("another app's field", "team-1", planning(MINE_MADE, ",\"extendedProperties\":{\"private\":{\"secretfield\":\"1\"},\"shared\":{\"secretfield\":\"2\"}}"), "Created “Planning”.")
+            ("focus time", "me@example.com", planning(MINE_MADE, "", "focusTime"), "Created “Planning”.")
+            ("from Gmail", "me@example.com", planning(MINE_MADE, "", "fromGmail"), "Created “Planning”.")
+            ("an invitation", "me@example.com", planning(NORA_MADE, ",${SAM_COMES},\"hangoutLink\":\"https://meet.google.com/sample\""), "Created “Planning”. Without the guests and the call.")
+            ("read only, a repeat", "days-1", planning(NORA_MADE, ",\"recurrence\":[\"RRULE:FREQ=WEEKLY;COUNT=3\"]"), "Created “Planning”. Without the repeat.")
+        ]
+        let ways: Vec<str> = ["menu", "dots", "key", "paste"]
+        for i in 0..cases.len() {
+            let (what, calendar, doc, line) = cases[i].clone()
+            for way in ways.filter({ w => i == 0 || i == 5 || w == ways[i % 4] }) {
+                let a = with_one(calendar, doc)?
+                let name = a.first_name("Planning")
+                a.copies_by(way, name)
+                a.sees(line)
+                let sent = a.copies()
+                a.must(sent.len() == 1 && sent[0].contains("/calendars/${if calendar == "team-1" { "team-1" } else { "me%40example.com" }}/events?") && sent[0].contains("sendUpdates=none"), "${what}, ${way}: one new event, and no email")
+                for part in [r#""summary":"Planning""#, r#""location":"Hall 1""#, r#"<b>Bring</b> the plan"#, r#""colorId":"5""#, r#""visibility":"private""#, r#""transparency":"transparent""#, r#""minutes":25"#] { a.must(sent[0].contains(part), "${what}, ${way}: the copy has ${part} in ${sent[0]}") }
+                for part in ["attendees", "sam@", "conferenceData", "meet.google", "recurrence", "secretfield", "attachments", "eventType", "recurringEventId"] { a.must(!sent[0].contains(part), "${what}, ${way}: the copy has no ${part}") }
+                a.done()
+            }
+        }
+    }
+}
+
+test "in the built app an event without a title and one without a length are copied as they are, and no form opens" {
+    provide { std.sys.Host } {
+        let untitled = planning(MINE_MADE).replace("\"summary\":\"Planning\",", "")
+        let short = planning(MINE_MADE).replace("T13:00:00", "T12:00:00")
+        for (doc, title, part) in [(untitled, "Busy", "\"summary\":\"\""), (short, "Planning", "\"end\":{\"dateTime\":\"2027-01-06T11:00:00Z\"")] {
+            let a = with_one("me@example.com", doc)?
+            let name = a.first_name(title)
+            a.copies_by("key", name)
+            a.sees("Created “${title}”.")
+            a.must(!a.shows("Calendar: Me") && a.copies().len() == 1 && a.copies()[0].contains(part), "${title}: ${std.text.join(a.copies(), " / ")}")
+            a.done()
+        }
+    }
+}

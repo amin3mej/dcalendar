@@ -235,12 +235,13 @@ pub fn from_outside(mut r: ui.app.Runner<ui.app.Main, Msg>, mut o: Outside, clos
     else if keys.len() > 0 { for key in keys { let _ = ui.WindowHost.post_event(host, 7, mods, key.to_i64(), 0) } }
     else {
         let wheel = order.starts_with("wheel ")
-        let name = if wheel { order.replace("wheel ", "") } else { order.clone() }
+        let right = order.starts_with("menu of ")
+        let name = if wheel { order.replace("wheel ", "") } else if right { order.replace("menu of ", "") } else { order.clone() }
         let i = all.find_index({ n => n.name == name && n.w > 0.0 }) ?? return
         let x = ((all[i].x + all[i].w / 2.0) * 16.0).to_i64()
         let y = ((all[i].y + all[i].h / 2.0) * 16.0).to_i64()
         let _ = ui.WindowHost.post_event(host, 3, 0, x, y)
-        if wheel { let _ = ui.WindowHost.post_event(host, 6, 0, 0, -9999 * 16) } else { press(host, x, y) }
+        if wheel { let _ = ui.WindowHost.post_event(host, 6, 0, 0, -9999 * 16) } else if right { for kind in [4u64, 5u64] { let _ = ui.WindowHost.post_event(host, kind, 1 << ui.engine.BUTTON_SHIFT.to_u64(), x, y) } } else { press(host, x, y) }
     }
     o.step = next
 }

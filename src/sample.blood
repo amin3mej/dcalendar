@@ -159,6 +159,7 @@ pub fn scene(name: str) -> State fails { NoScreen } {
         }
         "settings-refused" | "settings-reminders" => { if name == "settings-refused" { s.back.allowed = DENIED; s.back.login = 2 }; s.settings = true; s.turned = .Reminders; return s }
         "details" => { s.details = .Some(Details { id: id_of(s, "Product sync"), day: 2 }); return s }
+        "details-more" => { s.details = .Some(Details { id: id_of(s, "Product sync"), day: 2, menu: true }); s.edit.say("Created “Product sync”. Without the guests, the room, the call, the attachments and the repeat."); return s }
         "busy" | "details-long" | "details-all-day" | "panel" | "keys-panel" | "start" | "waiting" | "offline" | "unloaded" | "signed-out" | "settings" | "settings-removed" | "settings-empty" | "settings-many" | "settings-copied" | "settings-nameless" | "unreadable" | "update" | "update-failed" => ()
         "" | "week" => return s
         _ => fail NoScreen { name: name.clone() }
