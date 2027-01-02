@@ -131,3 +131,20 @@ test "after somebody else changed the repeat the form takes the new one, keeps t
         } }
     }
 }
+
+test "a single event keeps its chosen repeat when the save did not work" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, DENTIST)
+            let d = start()
+            defer d.r.close()
+            d.edit("Dentist, 16:00–16:30")
+            d.click("More options")
+            d.repeat("Does not repeat", "Every day")
+            d.click("Save")
+            Fake.trouble([Trouble.NewVersion, .NoConnection])
+            d.save()
+            std.test.assert_eq("${d.line()}", d.s.edit.draft is .Some(x) && x.repeat.often is .Day && x.why == "Not saved. This event changed in Google.", true)
+        } }
+    }
+}
