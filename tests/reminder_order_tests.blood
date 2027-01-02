@@ -7,7 +7,7 @@ priv const TEN_LAST: str = r#"{"method":"popup","minutes":30},{"method":"email",
 
 test "another order of the same reminders is no change, and another reminder is one" {
     provide { std.sys.Host, ui.WindowHost } {
-        for (order, same) in [(TEN_LAST, true), (TEN_LAST.replace("60", "90"), false), (TEN_LAST.replace("email", "popup"), false), (r#"{"method":"popup","minutes":10}"#, false)] {
+        for (order, same) in [(TEN_LAST, true), (TEN_LAST.replace("60", "90"), false), (TEN_LAST.replace("email", "popup"), false), ("${TEN_LAST},{\"method\":\"popup\",\"minutes\":10}", false), (r#"{"method":"popup","minutes":10}"#, false)] {
             provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
                 Fake.add(ME, GYM.replace("\"creator\"", "\"attendees\":[{\"email\":\"maya@example.com\",\"responseStatus\":\"needsAction\"}],${reminded(TEN_FIRST)[1..reminded(TEN_FIRST).len() - 1]},\"creator\""))
                 let d = start()
@@ -24,7 +24,39 @@ test "another order of the same reminders is no change, and another reminder is 
     }
 }
 
-test "the reminders of an event are the same list in every order" {
-    let lists = [TEN_FIRST, TEN_LAST].map({ o => pop_ups((std.json.decode<Alerts>("{\"useDefault\":false,\"overrides\":[${o}]}") ?? Alerts {}).overrides) })
-    std.test.assert_eq("sorted", lists[0], lists[1])
+priv const RING_A: str = "\"reminders\":{\"useDefault\":false,\"overrides\":[{\"method\":\"popup\",\"minutes\":10},{\"method\":\"popup\",\"minutes\":30}]}"
+priv const RING_B: str = "\"reminders\":{\"useDefault\":false,\"overrides\":[{\"method\":\"popup\",\"minutes\":30},{\"method\":\"popup\",\"minutes\":10}]}"
+
+test "Undo of this and all following works when Google shows the reminders in another order" {
+    provide { std.sys.Host, ui.WindowHost } { for order in [RING_A, RING_B] { provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+        Fake.add(ME, lunch_series("RRULE:FREQ=WEEKLY;BYDAY=MO,WE,FR", ",${RING_A}"))
+        let d = start()
+        defer d.r.close()
+        d.click("Lunch, 13:00–14:00")
+        d.click("Close")
+        d.delete("Lunch, 13:00–14:00")
+        d.click("Cancel")
+        let second = d.all("Lunch, 13:00–14:00")[1].clone()
+        d.drag(second.x + 20.0, second.y + 10.0, second.y + 10.0)
+        d.click("More")
+        d.click("Delete")
+        d.step("This and all following")
+        std.test.assert_eq("one left: ${d.line()}", d.lunches().len(), 1)
+        Fake.change("lunch", "{${order}}")
+        d.step("Undo")
+        std.test.assert_eq("${if order == RING_A { "same order" } else { "other order" }}: ${d.line()}", d.lunches().len(), 3)
+    } } } }
+}
+
+test "a date with the same reminders in another order was not changed alone" {
+    provide { std.sys.Host, ui.WindowHost } { for order in [RING_A, RING_B] { provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+        Fake.add(ME, lunch_series("RRULE:FREQ=WEEKLY;COUNT=6;BYDAY=MO,WE,FR", ",${RING_A}"))
+        Fake.add(ME, own_date("06", ",${order}", "13:00", "Lunch").replace("T13:00:00+01:00\",\"timeZone\":\"Europe/Amsterdam\"},\"end\":{\"dateTime\":\"2027-01-06T13:00","T13:00:00+01:00\",\"timeZone\":\"Europe/Amsterdam\"},\"end\":{\"dateTime\":\"2027-01-06T14:00"))
+        let d = start()
+        defer d.r.close()
+        std.test.assert_eq("three dates", d.lunches().len(), 3)
+        d.carry_nth("Lunch, 13:00–14:00", 0, 0, 60)
+        d.step("All")
+        std.test.assert_eq("${if order == RING_A { "same order" } else { "other order" }}: asks ${d.shows("Change all")}, ${d.line()} ${std.text.join(d.lunches(), ", ")}", d.shows("Change all"), false)
+    } } } }
 }
