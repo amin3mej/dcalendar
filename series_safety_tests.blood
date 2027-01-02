@@ -310,8 +310,10 @@ test "an account that goes away takes its question along, and Undo brings the ac
             defer d.r.close()
             d.delete("Lunch, 13:00–14:00")
             d.comma()
+            d.click("Account me@example.com")
             d.click("Remove me@example.com")
-            assert !d.shows("Only this one") && d.shows("Undo")
+            assert !d.shows("Only this one") && d.shows("Removed me@example.com.")
+            d.click("Close settings")
             d.click("Undo")
             std.test.assert_eq("the account is back", d.s.accounts.len(), 1)
         } }
