@@ -1,6 +1,6 @@
 # What Google does
 
-Read this before you change a request in `write.blood`, `series.blood`, `following.blood`, `split.blood`, `unfinished.blood`, `guests.blood`, `answer.blood`, `meet.blood`, `repeat.blood` or `block.blood`. What the owner sees is in [DESIGN.md](DESIGN.md). Permissions and the setup at Google are in [PLAN.md](PLAN.md#google).
+Read this before you change a request in `write.blood`, `series.blood`, `following.blood`, `split.blood`, `unfinished.blood`, `guests.blood`, `answer.blood`, `meet.blood`, `repeat.blood`, `block.blood` or `over.blood`. What the owner sees is in [DESIGN.md](DESIGN.md). Permissions and the setup at Google are in [PLAN.md](PLAN.md#google).
 
 "Tried" means that the real Google did it with the test accounts, on 2027-01-01 and 2027-01-02.
 
@@ -67,6 +67,8 @@ Google has no single request for it. Tried on 2027-01-02, without guests:
 
 ## Another calendar
 - Google only moves normal events, no focus time or birthdays ([move](https://developers.google.com/workspace/calendar/api/v3/reference/events/move)).
+- To another account Google cannot move an event, so the app makes a new one and deletes the old one. Tried: the new event keeps time zone, notes with formatting, color, reminders, free and private, and has its own Meet link at once. After Undo the old event has its old link again.
+- Tried: a changed reminder gives an event a new `etag`. But `updated` stays the same for a single event, so `created` and `updated` alone do not prove that nobody changed it.
 
 ## Blocked time
 - The event and its block know each other through `extendedProperties.private`: the own event keeps the calendar and the id of the block, and the block keeps only the id, so that no address of a private calendar goes into a work calendar.

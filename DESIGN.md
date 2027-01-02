@@ -217,7 +217,12 @@ Pictures: `events-menu-dark`, `events-menu-light`, `events-menus-and-links`.
 - "Answer" on an invitation opens Yes, Maybe and No next to it. An answer from there never sends a note that is still being written.
 - **Keys** for the event with open details: E, Command-C, Command-D, Delete. Command-V pastes. A copy has no guests and no call.
 - **Another calendar of the same account:** at once, with Undo. With guests it is not possible.
-- **A calendar of another account** (**not built yet**): a new event and then a delete, so never lose both. It asks only when a call is lost. With guests it is not possible.
+- **A calendar of another account** (`--sample menu-move-over`): the list of "Move to" shows these calendars too, each account under its address. A new event comes first, and only then the old one is deleted, in exactly the version that you saw. So it can be there twice for a moment, but never gone. When the second step fails, both stay and the line says so. Undo brings the old one back first, with its old link.
+  - **Proof:** just before the delete, and before every further try, the app reads both again. It deletes only when the new one is there, says the same as the old one, and has its new link.
+  - **What goes along:** time and time zone, place, notes with formatting, color, reminders, busy or free, and private. The usual reminder of the old calendar goes along as an own one, when the new calendar has another.
+  - **It asks before** (`--sample question-over`) only when something would be lost: "It gets a new Google Meet link. The old link stops.", "It loses its Google Meet link.", "It loses the link to its call.", "It loses its room." or "It loses its label.", with Move and Cancel. Return does nothing there.
+  - **Cut off** (`--sample question-cut-move`): when the app was closed in the middle, the line says at the next start "“Demo” is in both Work and Studio, because its move was cut off." with Finish and Undo, as for [this and all following](#repeated-events). Finish leaves it only in the new calendar, and Undo only in the old one.
+  - Events with guests, repeated events and events with blocked time stay.
 
 ## Blocked time
 Pictures: `events-block-dark`, `events-blocked-dark`, `events-blocked-light`.

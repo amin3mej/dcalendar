@@ -13,7 +13,8 @@ pub fn World.tell_guests(mut w: World, calendar: str, id: str, timed: bool) {
     let host = field_of(object_of(doc, "organizer"), "email")
     let hosts = calendar == GUEST && (host == "" || host == GUEST)
     let others = list_of(doc, "attendees").map({ a => field_of(a, "email") }).filter({ a => a != calendar })
-    let guest = if hosts && others.len() > 0 { others[0].clone() } else { GUEST.clone() }
+    if hosts && others.len() == 0 { return }
+    let guest = if hosts { others[0].clone() } else { GUEST.clone() }
     if calendar == GUEST && !hosts {
         let mine = list_of(doc, "attendees").filter({ a => field_of(a, "email") == GUEST }).map({ a => a.encode() })
         let sent = std.json.Value.parse("{\"attendees\":[${std.text.join(mine, ",")}]}") ?? return

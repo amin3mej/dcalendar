@@ -1,0 +1,55 @@
+namespace dcalendar
+
+@derive(Copy, Eq) pub enum Part { Title, Times, Place, Notes, Call, Free, Alerts, Guests, Repeat, Tie }
+
+pub fn Part.key(p: Part) -> str { match p { .Title => "summary", .Place => "location", .Notes => "description", .Call => "conferenceData", .Alerts => "reminders", .Free => "transparency", _ => "" } }
+
+pub fn changed_parts(a: Event, b: Event) -> Vec<Part> {
+    let out: Vec<Part> = []
+    for (part, same) in [
+        (Part.Title, a.title == b.title && a.untitled == b.untitled)
+        (.Times, same_times(a, b))
+        (.Place, a.place == b.place)
+        (.Notes, a.notes == b.notes)
+        (.Call, a.call == b.call)
+        (.Free, is_free(a) == is_free(b))
+        (.Alerts, same_alerts(a, b))
+        (.Guests, same_people(a.guests, b.guests))
+        (.Repeat, a.repeat == b.repeat)
+        (.Tie, a.tie == b.tie)
+    ] { if !same { out.push(part) } }
+    out
+}
+
+pub fn told_parts(a: Event, b: Event) -> Vec<Part> { changed_parts(Event { notes: a.notes.trim(), ..a.clone() }, Event { notes: b.notes.trim(), ..b.clone() }) }
+
+pub fn same_event(a: Event, b: Event) -> bool { told_parts(a, b).all({ p => p is .Call | .Repeat | .Tie }) }
+
+pub fn landed(c: Change, now: Event) -> bool {
+    let want = c.event
+    let missing = told_parts(want, now)
+    changed_parts(c.old ?? want, want).all({ p => !missing.contains(p) || (p is .Call && has_call(want.call, now.call)) })
+}
+
+pub fn plain_text(key: str, v: std.json.Value) -> str {
+    let .Object { keys, values } = v else { return v.encode() }
+    if key != "reminders" { return v.encode() }
+    let out: Vec<str> = []
+    for i in 0..keys.len() {
+        if values[i] is .List { items } { for k in 0..items.len() { out.push("${keys[i]} ${items[k].encode()}") } } else { out.push("${keys[i]} ${values[i].encode()}") }
+    }
+    out.sort()
+    std.text.join(out, "\n")
+}
+
+pub fn changed_keys(was: std.json.Value, now: std.json.Value) -> Vec<str> {
+    let out: Vec<str> = []
+    for (a, b) in [(was.clone(), now.clone()), (now.clone(), was.clone())] {
+        let .Object { keys, values } = a else { out.push("no event"); continue }
+        for i in 0..keys.len() {
+            let same = if b.get_view(keys[i]) is .Some(v) { plain_text(keys[i], v.to_owned()) == plain_text(keys[i], values[i].clone()) } else { false }
+            if !same && !out.contains(keys[i]) { out.push(keys[i].clone()) }
+        }
+    }
+    out
+}

@@ -4,9 +4,8 @@
 The Mac week view works, light or dark as the Mac is or as the owner chooses, with real Google calendars, from more than one account. The month view and the mini month work too. Settings adds and removes accounts and remembers which calendars you show. Reminders, the next event in the menu bar and opening at login work while the window is closed. Search finds events in every account. Keys work in the week and in the month, and holding Command shows them. You can create, move, edit and delete simple and repeated events, with Undo, and choose how an event repeats. You can answer invitations, invite guests, add a Google Meet call to an event, and block its time in another calendar. Day is drawn but does nothing yet.
 
 ## Next
-1. "Move to" a calendar of another account.
-2. "Repeats" and the reminder in the details.
-3. iPhone.
+1. "Repeats" and the reminder in the details.
+2. iPhone.
 
 ### Google allows it, the app not yet
 The rule is: whatever Google allows an account to do with an event, the app lets its owner do. Small (S), medium (M) and large (L) say how much work is left.
@@ -53,10 +52,10 @@ The rule is: whatever Google allows an account to do with an event, the app lets
 - When an answer from Google gets lost, there is no Undo for that change.
 - Quitting with a half-typed event loses its text.
 - Notes with formatting can only be changed in Google Calendar. The field for notes shows six lines. Longer notes scroll with the cursor, not with the wheel, because Blood cannot do that yet.
-- An event moves only to another calendar of the same account, from the right-click menu, not in the form. Events with guests, repeated events, and events with blocked time stay. Google does not document that it checks the version for a move, but it does, and `scripts/try-google` tests it.
+- An event moves to another calendar only from the right-click menu, not in the form. Events with guests, repeated events, and events with blocked time stay. Google does not document that it checks the version for a move, but it does, and `scripts/try-google` tests it.
 - The form changes the reminders that show a message on the Mac. An own reminder by email always stays, and can only be removed in Google Calendar. Choosing an own reminder ends the usual ones of the calendar, also one by email.
 - "No reminder" on whole days comes back as the usual reminder when the event gets a time again in a later edit. Google's answer does not show the difference. The form shows what will be saved.
-- A copy of whole days gets the usual reminder of its calendar, because Google does not say if the original had one.
+- A copy of whole days, and whole days that go to another account, get the usual reminder of their calendar, because Google does not say if the original had one.
 - Google never says that a whole-day event has a usual reminder, so the form says "No reminder" for it.
 - An event that is marked as free still counts for "40 min free" and for the next event.
 - A copied event keeps its title, time, place, notes, its reminder, and if it is private or free. Bold text in its notes becomes plain.
@@ -85,6 +84,8 @@ The rule is: whatever Google allows an account to do with an event, the app lets
 - When a change of "this and all following" is cut off while the app writes the dates that were changed alone, or in the middle of its Undo, the app cannot know who wrote last. Then it deletes nothing: both parts stay, and the line says so.
 - When the answer to the first request is lost, the app knows its new series only by Google's times and the reminders. Google gives the time of creation in whole seconds. So if somebody else changes that series less than two seconds after it was made, the app can take that change for its own, and Undo then deletes it.
 - When the answer to the first request is lost and the change also adds a call, the app can say "not clear", because Google fills in the call later by itself.
+- When a move to another account was cut off and the new calendar is no longer shared with you at the next start, the app takes the new event for deleted and does not ask. Nothing is deleted.
+- Some seconds after Google makes a Meet link, it gives the event a new version by itself. When a move is cut off in that time, the app cannot tell this from a real change. Then it offers only the button that is still safe, or deletes nothing and says that it cannot tell.
 - When the power fails while `unfinished.json` is written, the app does not ask at the next start, and the later dates can be there twice.
 - When somebody deletes the old series during a change that was cut off, the line says that it is changed, and the new series stays.
 - Undo of "this and all following" writes the old rule back and then each later date that was changed alone, because Google forgets those. In an endless series the app knows only the dates that Google lists, so an own change far in the future can be lost.

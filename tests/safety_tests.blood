@@ -234,7 +234,7 @@ test "after an account is removed, nothing more is written to it" {
             d.undo_key()
             d.save()
             sent("no undo", [])
-            assert !cancelled("5eed1") && d.s.edit.last is .None
+            assert !cancelled("5eed1") && d.s.edit.last() is .None
         } }
     }
 }
@@ -292,7 +292,7 @@ test "C and Command-Z do nothing while Settings is open" {
             d.undo_key()
             d.save()
             sent("nothing", [])
-            assert d.s.edit.draft is .None && d.s.edit.last is .Some(_)
+            assert d.s.edit.draft is .None && d.s.edit.last() is .Some(_)
         } }
     }
 }
@@ -310,7 +310,7 @@ test "C and Command-Z do nothing while search is open" {
             d.undo_key()
             d.save()
             sent("nothing", [])
-            assert d.s.search is .Some(_) && d.s.edit.draft is .None && d.s.edit.last is .Some(_) && !cancelled("5eed1")
+            assert d.s.search is .Some(_) && d.s.edit.draft is .None && d.s.edit.last() is .Some(_) && !cancelled("5eed1")
         } }
     }
 }

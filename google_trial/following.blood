@@ -95,9 +95,9 @@ priv fn change_following_steps(client: Client, a: TestAccount, calendar: str, be
         let current = near_dates(calendar, old, value, day)?
         if current.len() <= chosen { return tell("the app: the dates of ${kind} are there for the next step", false) }
         let s = asked_by_app(a, calendar, current[chosen], .Update, days, minutes, .Following, "${seed}${n}") ?? return tell("the app: asks before it changes ${kind}", false)
-        let id = if s.edit.now is .Some(c) && c.split is .Some(x) { x.id.clone() } else { "" }
+        let id = if s.edit.now is .Some(c) && c.run.split is .Some(x) { x.id.clone() } else { "" }
         if n != "1" {
-            while !(s.edit.now is .Some(c) && c.split is .Some(x) && x.step == 3) { google_answered(mut s, write(client, next_job(mut s) ?? break, mut token)) }
+            while !(s.edit.now is .Some(c) && c.run.split is .Some(x) && x.step == 3) { google_answered(mut s, write(client, next_job(mut s) ?? break, mut token)) }
             let _ = next_job(mut s)
             s = State { cut: Cut { record: s.cut.record.clone() }, accounts: s.accounts.clone(), place: s.place.clone(), today: s.today }
             s.edit.now_s = now_s()
