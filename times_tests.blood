@@ -76,14 +76,17 @@ test "the half of the day survives a change from Google, a pasted time and a dra
             assert d.s.edit.draft is .Some(y) && y.title == "New title" && y.start == 900 && y.end == 960
             d.replace("Start", "09:30")
             assert d.s.edit.draft is .Some(y) && y.start == 570
-            d.edits(1200, 1260)
-            d.replace("End", "7")
-            assert d.s.edit.draft is .Some(y) && y.end == 1440 + 420
-            on(mut d.s, .Edit(.Stretch { top: true, kind: .Start, by: -660 }), mut ui.Cmds.new<Msg>())
-            d.settle()
-            assert d.s.edit.draft is .Some(y) && y.start == 540 && y.nights == 1
-            d.replace("End", "8")
-            assert d.s.edit.draft is .Some(y) && y.end == 1440 + 480
+            let e = start()
+            defer e.r.close()
+            e.s = twelve(e.s.clone())
+            e.edits(1200, 1260)
+            e.replace("End", "7")
+            assert e.s.edit.draft is .Some(y) && y.end == 1440 + 420
+            on(mut e.s, .Edit(.Stretch { top: true, kind: .Start, by: -840 }), mut ui.Cmds.new<Msg>())
+            e.settle()
+            assert e.s.edit.draft is .Some(y) && y.start == 360 && y.nights == 1
+            e.replace("End", "8")
+            assert e.s.edit.draft is .Some(y) && y.end == 1440 + 480
         } }
     }
 }
