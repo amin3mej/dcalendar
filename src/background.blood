@@ -44,6 +44,8 @@ pub service Mac {
     fn to_front()
     fn leaves_full_screen() -> bool
     fn stay_awake(on: bool)
+    fn choose_file()
+    fn take_files(on: bool)
 }
 
 extern service Native {
@@ -63,6 +65,8 @@ extern service Native {
     fn to_front() = "dcalendar_mac_to_front"
     fn leaves_full_screen() -> i32 = "dcalendar_mac_leaves_full_screen"
     fn stay_awake(on: i32) = "dcalendar_mac_stay_awake"
+    fn choose_file() = "dcalendar_mac_choose_file"
+    fn take_files(on: i32) = "dcalendar_mac_take_files"
     fn read_bar(mut out: [u8]) -> u64 = "dcalendar_bar_read"
     fn pick_row(title: [u8]) = "dcalendar_bar_pick"
 }
@@ -92,6 +96,8 @@ pub layer RealMac: Mac needs { Native } {
     fn to_front() { Native.to_front() }
     fn leaves_full_screen() -> bool { Native.leaves_full_screen() == 1 }
     fn stay_awake(on: bool) { Native.stay_awake(yes(on)) }
+    fn choose_file() { Native.choose_file() }
+    fn take_files(on: bool) { Native.take_files(yes(on)) }
 }
 
 pub fn start_background(mut s: State, file: str, choices: str) needs { Mac, std.sys.Fs, std.sys.Clock } {
@@ -178,6 +184,7 @@ pub fn hear_the_mac(mut r: ui.app.Runner<ui.app.Main, Msg>, mut s: State, now_s:
         match p.before {
             "open" => s.back.todo.push(.Front)
             "woke" => woke(mut s)
+            "file" => heard.push(.TakeFile { path: p.after })
             "failed" => s.back.sent.retain({ o => o.id != p.after })
             "read" | "join" => { s.back.clicked = what.clone(); s.back.clicked_s = now_s; if p.before == "read" { s.back.todo.push(.Front) } }
             "row" => if s.back.acts.get_cloned(std.num.parse_u64(p.after) ?? 1000) is .Some(act) {
