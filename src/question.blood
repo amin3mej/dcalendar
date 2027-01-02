@@ -11,7 +11,7 @@ pub fn must_ask(mut s: State, c: Change) -> bool {
     let scope_open = c.event.series != "" && c.scope is .Unasked
     let mail_open = has_guests(c) && c.mail is .Unasked
     if !scope_open && !mail_open { return false }
-    if !(s.edit.said is .Some(said) && said.offer is .Text { .. }) { s.edit.said = .None }
+    s.edit.clear_line()
     s.ask(c)
     true
 }
