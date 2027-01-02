@@ -125,8 +125,8 @@ pub fn menu_step(mut s: State, move step: MenuStep, mut cmds: ui.Cmds<Msg>) {
     match move step {
         .Show(m) => { leave_draft(mut s); s.event_menu = .Some(move m) }
         .Close => ()
-        .Do(act) => if was is .Some(m) { if act is .Move { s.event_menu = .Some(EventMenu { homes: true, home: 0, at: move_row(s, m), ..m.clone() }) } else { do_with(mut s, act, m, mut cmds) } }
-        .Homes(open) => if was is .Some(m) { s.event_menu = .Some(if open && !m.homes && m.at >= 0 && m.at == move_row(s, m) { EventMenu { homes: true, home: 0, ..m.clone() } } else { EventMenu { homes: m.homes && open, ..m.clone() } }) }
+        .Do(act) => if was is .Some(m) { if act is .Move { s.event_menu = .Some(EventMenu { homes: true, home: 0, moved: true, at: move_row(s, m), ..m.clone() }) } else { do_with(mut s, act, m, mut cmds) } }
+        .Homes(open) => if was is .Some(m) { s.event_menu = .Some(if open && !m.homes && m.at >= 0 && m.at == move_row(s, m) { EventMenu { homes: true, home: 0, moved: true, ..m.clone() } } else { EventMenu { homes: m.homes && open, ..m.clone() } }) }
         .Into(to) => if was is .Some(m) { move_into(mut s, m, to) }
         .Move(by) => if was is .Some(m) && m.homes {
             let n = homes_now(s, m).0.len().to_i64()
@@ -145,7 +145,7 @@ pub fn menu_step(mut s: State, move step: MenuStep, mut cmds: ui.Cmds<Msg>) {
             if m.home >= 0 && m.home < homes.len().to_i64() { move_into(mut s, m, homes[m.home.to_u64()].id) }
         } else if was is .Some(m) {
             let i: i64 = 0
-            for g in menu_rows(s, m) { for (act, _, _) in g { if i == std.num.max(m.at, 0) { if act is .Move { s.event_menu = .Some(EventMenu { homes: true, home: 0, at: i, ..m.clone() }); return }; do_with(mut s, act, m, mut cmds); return }; i += 1 } }
+            for g in menu_rows(s, m) { for (act, _, _) in g { if i == std.num.max(m.at, 0) { if act is .Move { s.event_menu = .Some(EventMenu { homes: true, home: 0, moved: true, at: i, ..m.clone() }); return }; do_with(mut s, act, m, mut cmds); return }; i += 1 } }
         }
     }
 }

@@ -761,6 +761,10 @@ test "a refused version is judged again on a look by hand, and never called the 
         a.tell("Check for Updates…")
         a.sees("Dcalendar 0.10.0 is ready.")
         a.must(a.read("replaced") == "", "nothing is installed without a click")
+        a.write("refuses", "always")
+        a.tell("Check for Updates…")
+        a.sees("Dcalendar 0.10.0 is there, but it does not work on this Mac.")
+        a.must(!a.shows("is ready") && !a.shows("Restart"), "a version that is refused later is no longer offered")
         a.done()
     }
 }

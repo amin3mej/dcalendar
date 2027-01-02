@@ -346,6 +346,20 @@ test "a long list of calendars scrolls, and the keys always show the chosen one"
             d.type_key(ui.engine.HOST_KEY_UP)
             let end = d.all("Calendar 40, its calendar now")
             std.test.assert_eq("Up goes to the end", end.len() == 1 && end[0].y + end[0].h <= 844.0, true)
+            for how in ["click", "arrow", "Return", "click again"] {
+                if how != "click again" {
+                    d.type_key(ui.engine.HOST_KEY_ESCAPE)
+                    d.type_key(ui.engine.HOST_KEY_ESCAPE)
+                    d.menu_of("Gym, 18:00–19:00")
+                }
+                if how is "click" | "click again" { d.click("Move to") } else {
+                    for _ in 0..5 { d.type_key(ui.engine.HOST_KEY_DOWN) }
+                    d.type_key(if how == "arrow" { ui.engine.HOST_KEY_RIGHT } else { ui.engine.HOST_KEY_ENTER })
+                }
+                let first = d.all("Move to Me")
+                std.test.assert_eq("opened by ${how}, the first one is in the window", first.len() == 1 && first[0].y >= 8.0 && d.s.event_menu is .Some(m) && m.home == 0, true)
+                d.type_key(ui.engine.HOST_KEY_UP)
+            }
         } }
     }
 }

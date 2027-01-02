@@ -98,7 +98,7 @@ pub fn take_update(mut s: State, ready: std.sync.Channel<str>, now_ns: u64) need
     }
     if now_ns - s.checked_ns >= CHECKED_NS { s.checked_ns = 0 }
     while ready.try_recv() is .Ok(v) {
-        if v == "" || v == UNREACHED || v.starts_with(REFUSED) { s.checking = false; s.checked_ns = now_ns; s.unreached = v == UNREACHED; s.refused = std.text.strip_prefix(v, REFUSED) ?? "" } else { s.update = .Ready { version: v.clone() } }
+        if v == "" || v == UNREACHED || v.starts_with(REFUSED) { s.checking = false; s.checked_ns = now_ns; s.unreached = v == UNREACHED; s.refused = std.text.strip_prefix(v, REFUSED) ?? ""; if s.refused != "" && s.update is .Ready { s.update = .No } } else { s.update = .Ready { version: v.clone() } }
     }
 }
 
@@ -180,6 +180,7 @@ priv fn replace(h: Home, chosen: str) -> Outcome needs { std.tasks.Tasks, std.sy
     let spare = "${h.updates}/spare"
     let reserve = "${h.updates}/reserve"
     let attempt = "${h.updates}/attempt"
+    if version(h.app) != h.version { return .Old }
     let token = one_time() ?? return .Old
     let _ = (try std.sys.Fs.remove_tree(spare)).is_ok()
     if std.sys.Fs.exists(spare) ?? true { return .Old }

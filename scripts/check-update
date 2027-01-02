@@ -363,6 +363,7 @@ run_case() {
                 wait_for grep -q "did not take the update 0.10.0" "$dir/second"
                 look
                 wait_for grep -q "Dcalendar 0.10.0 is ready" "$dir/second"
+                expect is_version 0.10.0
                 expect [ -e "$updates/attempt" ]
                 for pid in $(pgrep -f "^$second/$program"); do kill -9 "$pid"; done
             fi

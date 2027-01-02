@@ -365,13 +365,15 @@ priv fn scroll(mut r: ui.app.Runner<ui.app.Main, Msg>, mut s: State) {
             let _ = win.session.scene.set_host_scroll(grid_id(), top, .Settled, now)
         }
         if s.search is .Some(q) && moved && win.session.scene.rect_of(search_list_id()) is .Some(list) { let _ = win.session.scene.set_host_scroll(search_list_id(), chosen_top(q, list.h), .Settled, now) }
-        if s.event_menu is .Some(m) && chosen && win.session.scene.rect_of(homes_id()) is .Some(list) { let _ = win.session.scene.set_host_scroll(homes_id(), home_top(m, list.h), .Settled, now) }
+        if s.event_menu is .Some(m) && chosen && win.session.scene.rect_of(homes_id()) is .Some(list) {
+            let _ = win.session.scene.set_host_scroll(homes_id(), home_top(m, list.h), .Settled, now)
+            s.event_menu = .Some(EventMenu { moved: false, ..m.clone() })
+        }
         r.restore_slot(ix, move win)
     }
     s.to_morning = false
     s.from_minute = .None
     if s.search is .Some(q) { s.search = .Some(Search { moved: false, ..q.clone() }) }
-    if s.event_menu is .Some(m) { s.event_menu = .Some(EventMenu { moved: false, ..m.clone() }) }
 }
 
 priv fn follow(mut r: ui.app.Runner<ui.app.Main, Msg>, mut s: State) needs { ui.WindowHost } {
