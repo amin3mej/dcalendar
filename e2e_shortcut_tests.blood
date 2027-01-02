@@ -127,7 +127,7 @@ priv fn App.keeps_still(mut a: App, keys: Vec<str>, event: str, signs: Vec<str>)
         for (open, sign) in [("type /", "Close search"), ("Settings", "Close settings"), ("Dcalendar 0.9.0", "New in 0.9.0"), (event.clone(), "Copy link")] {
             if key == "type /" && open == "type /" { continue }
             let news = open == "Dcalendar 0.9.0"
-            if news { a.tell("Settings") }
+            if news { a.tell("Settings"); a.tell("General") }
             a.tell(open)
             a.sees(sign)
             a.tell(key)
