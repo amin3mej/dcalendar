@@ -144,7 +144,7 @@ Pictures: `03-event-details`, `events-invitation-dark`, `events-invitation-light
 - **View-only events** say why, with a lock, at the end: who can change it, that you can only read the calendar, that Google made it from an email, or that birthdays change in Google Contacts or in your Google Account. When you can change the event in another of your own calendars, the line names that calendar. For everything else it names Google Calendar. An event that can change has no such line.
 
 ## Event form
-Pictures: `04-quick-create`, `events-form-dark`, `events-form-light`, `events-form-small`, `events-form-lists`, `events-guests-and-call`.
+Pictures: `04-quick-create`, `events-form-dark`, `events-form-light`, `events-form-small`, `events-form-lists`, `events-guests-and-call`, `events-guests-accounts-dark`, `events-guests-accounts-light`.
 
 - **Size:** a popover that points to its event, 335 wide, padding 18, at most 560 high. At 1180x480 it is 464 high. Title and buttons stay in place, only the middle scrolls.
 - **Small form:** "More options" opens the rest, and "Fewer options" closes it. Edit opens everything when the event has guests, a call, a place, notes or a repeat.
@@ -153,7 +153,7 @@ Pictures: `04-quick-create`, `events-form-dark`, `events-form-light`, `events-fo
 - **Lists** open inside the form, below their chip. Only one is open. The middle scrolls so that the list and its chip are in view.
 - **Days:** an event of a day or longer has a row "Ends Fri, Jan 8". An end at 00:00 belongs to the day that starts then. A new start does not move the chosen last day. All day keeps every day, in both directions. In 12-hour time the calendar icon goes away, so that the day and both times fit.
 - **Repeat:** seven choices, and "Until", with no end as the first choice. Other repeats from Google are shown in words and cannot be changed here. "Every weekday" is not there on a Saturday or Sunday. On the 29th to 31st, a monthly repeat says "Months without a 31st are skipped.", and a yearly one on February 29 says the same of years. Another repeat for an event that repeats already: see [repeated events](#repeated-events).
-- **Guests:** at most 5 suggestions by name and address. Up, Down, Return. More than 6 guests become one line with the count, the answers and "Show all".
+- **Guests:** at most 5 suggestions by name and address. Up, Down, Return. People from the account of the chosen calendar come first, and only a full address that matches stands above them. People known only from another account come after, in paler and thinner text and without the gray circle, so that you see the difference at a glance. Under the mouse or the keys such a line is as sharp as the others, and VoiceOver says which account it is from. More than 6 guests become one line with the count, the answers and "Show all".
 - **Google Meet:** when the link is not there yet, "No call yet" with Try again. Removing shows a line through it, with Keep, until Save. Calls of other services stay, and only Google Calendar can remove them.
 - **Notes** grow from 1 to 6 lines, then they scroll. Return makes a new line there, Command-Return saves. With guests, Command-Return does nothing.
 - **Reminder:** No reminder, at the start, 5, 10 and 30 minutes, 1 hour, 1 day. A new event shows the usual reminder of its calendar. For whole days: the day before at 17:00 or 09:00, or 7 days before. The choice of a time does not go along to whole days.

@@ -313,7 +313,7 @@ pub fn Draft.changed(move d: Draft, step: EditStep) -> Draft {
         .Often(often) => d.changed_repeat(often)
         .Endless => Draft { repeat: Repeat { often: d.repeat.often }, drop: .None, why: "", ..d }
         .Drop(drop) => Draft { drop: if d.drop == drop { .None } else { drop }, ..d }
-        .Pick { email, calendar } => Draft { email: email.clone(), calendar: calendar.clone(), drop: .None, guests: d.guests.filter({ g => g.key() != std.text.lower(email) }), ..d }
+        .Pick { email, calendar } => Draft { email: email.clone(), calendar: calendar.clone(), drop: .None, at: 0, guests: d.guests.filter({ g => g.key() != std.text.lower(email) }), ..d }
         .From(text) => match minute_from(text) {
             .Some(at) => {
                 let open = d.half && is_open(text, at) && !text.trim().starts_with("0")

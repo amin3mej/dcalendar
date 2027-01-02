@@ -240,3 +240,37 @@ test "a wrong screen name stops with a message instead of showing the normal wee
         assert out.stderr.trim() == "There is no sample screen called detials."
     }
 }
+
+priv fn Desk.strongest(mut d: Desk, name: str) -> f32 needs { ui.WindowHost } {
+    let .Some(spot) = d.spots().find({ p => p.name.starts_with("Add ${name}") }) else { return -1.0 }
+    let (px, grid) = d.pixels()
+    let most: f32 = 0.0
+    for y in ((spot.y + 4.0) * grid.px_per_pt).to_u64()..((spot.y + 20.0) * grid.px_per_pt).to_u64() {
+        for x in ((spot.x + 37.0) * grid.px_per_pt).to_u64()..((spot.x + 110.0) * grid.px_per_pt).to_u64() {
+            let level = px[(y * grid.width.to_u64() + x) * 4 + 1].to_f32()
+            most = std.num.max(most, if d.s.light { 255.0 - level } else { level })
+        }
+    }
+    most
+}
+
+test "people from another account look paler, until the mouse or a key points at them" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for light in [true, false] {
+            let s = scene("create-names")?
+            s.light = light
+            let d = desk(move s, false)
+            defer d.r.close()
+            let (own, other) = (d.strongest("Maya Patel"), d.strongest("Lena Maas"))
+            std.test.assert_eq("paler: ${own}, ${other}", other > 0.0 && own - other > 40.0, true)
+            let .Some(spot) = d.spots().find({ p => p.name.starts_with("Add Lena Maas") }) else { std.test.fail_msg("no Lena"); return }
+            let _ = ui.WindowHost.post_event(d.r.window_handle(ui.app.MAIN), ui.engine.EV_MOVE.to_u64(), 0, ((spot.x + 20.0) * 16.0).to_i64(), ((spot.y + 20.0) * 16.0).to_i64())
+            d.settle()
+            std.test.assert_eq("sharp under the mouse", std.f32.abs(d.strongest("Lena Maas") - own) < 12.0, true)
+            std.test.assert_eq("only that one", own - d.strongest("Malik Jansen") > 40.0, true)
+            d.click("Add guests")
+            for _ in 0..4 { d.type_key(ui.engine.HOST_KEY_DOWN) }
+            std.test.assert_eq("sharp after the keys", std.f32.abs(d.strongest("Malik Jansen") - own) < 12.0, true)
+        }
+    }
+}
