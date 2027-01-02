@@ -77,7 +77,8 @@ pub fn follow_event(scene: ui.Scene<Msg>, mut s: State) -> bool {
 
 priv fn anchored(mut s: State, d: Details, anchor: ui.Rect, crowded: bool, scene: ui.Scene<Msg>) -> bool {
     let foot = if scene.rect_of(details_id().child("sheet").child("foot")) is .Some(r) { r.h } else { 0.0 }
-    let content_h = if scene.rect_of(content_id()) is .Some(r) { r.h + foot } else { 0.0 }
+    let head = if scene.rect_of(details_id().child("sheet").child("head")) is .Some(r) { r.h } else { 0.0 }
+    let content_h = if scene.rect_of(content_id()) is .Some(r) { r.h + head + foot } else { 0.0 }
     if anchor == d.anchor && content_h == d.content_h { return false }
     s.details = .Some(Details { anchor, content_h, crowded, ..d.clone() })
     true
@@ -131,8 +132,12 @@ pub fn details(s: State, mut v: ui.View<Msg>) {
             v.stack("panel", ui.Box { w: fixed(wide), h: fixed(h), style: back }) { mut v =>
                 v.describe_dialog()
                 v.describe_label(e.title)
-                v.col("sheet", ui.Box { h: .Fill }) { mut v => v.scroll("scroll", ui.Box { h: .Fill }) { mut v =>
-                    v.col("content", ui.Box { pad: ui.Insets { bottom: if d.id == DRAFT { 5.0 } else { PAD }, ..ui.Insets.all(PAD) } }) { mut v => if d.id == DRAFT { form(s, mut v) } else { content(d.monday(s), e, calendar, c, d.copied == e.link, mine, shown_guests(s, d.id, e), invite_of(s, d), mut v) } }
+                let fixed_head = d.id == DRAFT && !(s.edit.draft is .Some(f) && f.drop is .Calendars)
+                let edges = ui.Insets { left: PAD, top: PAD, right: PAD, bottom: if d.id == DRAFT { 5.0 } else { PAD } }
+                v.col("sheet", ui.Box { h: .Fill }) { mut v =>
+                    if fixed_head { v.col("head", ui.Box { h: .Hug, pad: ui.Insets { bottom: 11.0, ..edges } }) { mut v => form_head(s, mut v) } }
+                    v.scroll("scroll", ui.Box { h: .Fill }) { mut v =>
+                    v.col("content", ui.Box { pad: if fixed_head { ui.Insets { top: 0.0, ..edges } } else { edges } }) { mut v => if d.id == DRAFT { if !fixed_head { form_head(s, mut v); v.spacer("g2", fixed(1.0), fixed(11.0)) }; form(s, mut v) } else { content(d.monday(s), e, calendar, c, d.copied == e.link, mine, shown_guests(s, d.id, e), invite_of(s, d), mut v) } }
                 }
                 if d.id == DRAFT { v.col("foot", ui.Box { h: .Hug, pad: ui.Insets { left: PAD, top: 0.0, right: PAD, bottom: PAD } }) { mut v => form_end(s, mut v) } } }
                 corner(d, mine, mut v)

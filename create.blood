@@ -125,7 +125,7 @@ priv fn Draft.at(move d: Draft, day: i64, start: i64, end: i64) -> Draft {
     Draft { day, start, end, real: (start, end), from: clock(start), to: clock(end), ..d }
 }
 
-priv fn title_id() -> ui.Id { details_id().child("sheet").child("scroll").child("content").child("title") }
+priv fn title_id() -> ui.Id { details_id().child("sheet").child("head").child("title") }
 
 priv fn show_draft(mut s: State, before: Option<Details>) {
     let .Some(d) = s.edit.draft else { return }
@@ -312,15 +312,13 @@ priv fn option_row(ix: u64, name: str, color: Option<u32>, chosen: bool, move ms
     }
 }
 
-pub fn form(s: State, mut v: ui.View<Msg>) {
+pub fn form_head(s: State, mut v: ui.View<Msg>) {
     let .Some(d) = s.edit.draft else { return }
     let words = v.style(font(13.5, ui.FACE_MEDIUM, TEXT))
-    let quiet = v.style(font(13.0, ui.FACE_REGULAR, TEXT_2))
     let all = choices(s)
     let name = d.calendar.clone()
     let color = PLAIN
     for (email, c) in all { if email == d.email && c.id == d.calendar { name = c.name.clone(); color = c.color } }
-    v.key(.Enter, ui.Mods {}, step(.Save))
     v.row("calendar", ui.Box { h: fixed(24.0), align: .Center }) { mut v =>
         v.row("pick", ui.Box { w: .Hug, h: .Fill, align: .Center, gap: 7.0 }) { mut v =>
             if d.old is .None { v.on_click(step(.Drop(.Calendars))) }
@@ -341,7 +339,13 @@ pub fn form(s: State, mut v: ui.View<Msg>) {
     v.spacer("g1", fixed(1.0), fixed(9.0))
     let big = v.style(ui.Style { radius: 9.0, bg: .Some(rgb(GRID)), border_w: 2.0, border: .Some(rgb(LINK)), color: .Some(rgb(TEXT)), pad: ui.Insets.xy(8.0, 0.0) })
     v.field("title", "Title", d.title, ui.FieldSpec { h: fixed(39.0), font: .Some(ui.Font.sized(19.0, ui.FACE_SEMIBOLD)), style: big }, { move t => step(.Title(t)) })
-    v.spacer("g2", fixed(1.0), fixed(11.0))
+}
+
+pub fn form(s: State, mut v: ui.View<Msg>) {
+    let .Some(d) = s.edit.draft else { return }
+    let words = v.style(font(13.5, ui.FACE_MEDIUM, TEXT))
+    let quiet = v.style(font(13.0, ui.FACE_REGULAR, TEXT_2))
+    v.key(.Enter, ui.Mods {}, step(.Save))
     let date = std.time.civil_from_days(d.day)
     v.row("when", ui.Box { h: fixed(26.0), align: .Center }) { mut v =>
         symbol(mut v, "i", "calendar", 18.0, 14.0, TEXT_2)
