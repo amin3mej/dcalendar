@@ -272,7 +272,7 @@ priv fn judged_page(move got: Result<http.ClientResponse, http.ClientError>) -> 
     for i in 0..page.items.len() {
         let known = raw.len() == page.items.len() && is_simple(raw[i])
         simple.push(known)
-        texts.push(if (known || google_allows(page.items[i])) && page.items[i].attendees.len() > 0 { raw[i].encode() } else { "" })
+        texts.push(if (known || google_allows(page.items[i])) && (page.items[i].attendees.len() > 0 || !page.items[i].conference_data.is_null()) { raw[i].encode() } else { "" })
     }
     (page, simple, texts)
 }
