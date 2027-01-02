@@ -92,7 +92,7 @@ pub fn visible_in(s: State, first: i64, ahead: bool = false) -> Vec<Event> {
         let .Some(events) = (if ahead { a.soon } else { a.weeks }).get_view(first) else { continue }
         for e in events {
             let c = a.calendars[e.cal]
-            if c.shown && s.allows(e) { out.push(Event { color: .Some(e.color ?? c.color), id: event_key(a, c, e), simple: may_write_to(c, e) && !belongs(s, e), ..e.clone() }) }
+            if c.shown && s.allows(e) { out.push(Event { color: .Some(e.color ?? c.color), id: event_key(a, c, e), simple: may_write_to(c, e) && e.limit is .Free && !belongs(s, e), ..e.clone() }) }
         }
     }
     merge_blocks(mut out, moving_series(s))
@@ -428,7 +428,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Week(n) => s.step(n)
         .View(view) => s.look_at(view)
         .Day(day) => {
-            if s.edit.draft is .Some(d) && d.old is .Some(_) && d.drop is .None { leave_draft(mut s) }
+            if s.edit.draft is .Some(d) && d.old is .Some(_) && (d.drop is .None || !(limit(d) is .Free)) { leave_draft(mut s) }
             s.jump(day)
             s.reveal(day)
             move_draft(mut s, day, before)

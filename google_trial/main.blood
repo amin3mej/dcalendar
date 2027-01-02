@@ -17,7 +17,7 @@ pub fn main() -> u8 {
 }
 
 priv fn guarded(root: str, client_file: str, args: Vec<str>) -> u8 needs { ui.WindowHost, ui.desktop.Host, dcalendar.Look, dcalendar.Native, http.Client, std.tasks.Tasks, std.sys.Net, std.sys.Random, std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } {
-    provide { dcalendar.Guarded(root), dcalendar.TrialSafe("${root}/${dcalendar.trial_account(args)}") } {
+    provide { dcalendar.Guarded(root, dcalendar.with_emails(args)), dcalendar.TrialSafe("${root}/${dcalendar.trial_account(args)}") } {
         if args.get_cloned(0) == .Some("app") && args.len() > 1 { window(args[1], args) } else { dcalendar.trial(root, client_file, args) }
     }
 }

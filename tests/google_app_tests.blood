@@ -113,7 +113,7 @@ test "the whole app creates, drags, edits, finds, deletes and brings back an eve
         let (code, said) = a.runs()
         a.must(code.contains("0"), "the test calendars are made: ${said}")
         a.uses_the_window("Window")
-        a.must(!a.asked.any({ k => k.contains("/mine?") }) && a.asked_times("sendUpdates=all") == 0, "no other event is changed, and nobody gets a message")
+        a.must(!a.asked.any({ k => k.contains("/mine?") }) && a.can_mail().len() == 0, "no other event is changed, and nobody gets a message")
         a.kill()
         let (code, said) = a.runs()
         a.must(code.contains("0") && a.kept("events") == "", "the next run cleans up after the window: ${said}")

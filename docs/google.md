@@ -12,7 +12,8 @@ Tried on 2027-01-02, with a test calendar that one test account shared with the 
 - An attachment, `source` and the fields of other apps stay as they are when a `PATCH` names only another field.
 - A guest can write a new title, time or place, but only into the own copy, also with `guestsCanModify`. The organizer does not get it. A guest who invites somebody does reach the organizer. With `guestsCanInviteOthers` off, Google says yes and does nothing.
 - When a guest deletes an invitation, the organizer sees "declined". `status` alone does not bring it back, the own answer in the same request does.
-- A birthday that was made by hand takes a new title, day and reminder, and no place or notes.
+- A birthday that was made by hand takes a new title, day and reminder, and no place or notes. Only all its dates together: every change to one date gets 400 `eventTypeRestriction`, also a delete. Busy or free and another repeat get the same.
+- An event from Gmail takes its color, reminders, visibility, busy or free, status, guests and extended properties ([event types](https://developers.google.com/workspace/calendar/api/guides/event-types)). Not tried.
 
 ## Emails to guests
 What Google writes, read on 2027-01-01:
