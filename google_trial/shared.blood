@@ -1,0 +1,73 @@
+namespace dcalendar
+
+@derive(std.Json) @std.Json(rename_all: "camelCase")
+priv struct RolePage { access_role: str = "" }
+
+priv fn share(owner: TestAccount, other: TestAccount, calendar: str, role: str) -> bool needs { http.Client, std.sys.Clock } fails { Problem } {
+    let _ = plain_call(.Post, "/calendars/${part(calendar)}/acl?sendNotifications=false", owner.token.value, share_body(role, std.text.lower(other.login.email)))?
+    let start = std.sys.Clock.now()
+    while std.sys.Clock.now() - start < 30_000_000_000 {
+        let got = try plain_call(.Get, "/calendars/${part(calendar)}/events?maxResults=1", other.token.value, "")
+        let now = if got is .Ok(r) { (std.json.decode_bytes<RolePage>(r.bytes()) ?? RolePage {}).access_role } else { "none" }
+        if now == role { return true }
+        std.time.sleep(std.time.millis(1000))
+    }
+    false
+}
+
+priv fn steady(a: TestAccount, job: Job, want: bool) -> bool needs { http.Client, std.sys.Clock } fails { Problem } {
+    let start = std.sys.Clock.now()
+    let row: u64 = 0
+    while row < 4 && std.sys.Clock.now() - start < 60_000_000_000 {
+        let seen = request(.Get, job, a.token.value, "", "")?
+        let done = seen is .Ok { item, .. } && request(.Patch, job, a.token.value, item.etag, r#"{"colorId":"5"}"#)? is .Ok { .. }
+        row = if done == want { row + 1 } else { 0 }
+        if row < 4 { std.time.sleep(std.time.millis(500)) }
+    }
+    row == 4
+}
+
+pub fn shared_steps(client: Client, main: TestAccount, guest: TestAccount, calendar: str, seed: str) -> bool needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Problem } {
+    let day = now_s() / 86400 + 1
+    let (open, closed) = ("${seed}k1", "${seed}k2")
+    for (id, more) in [(open.clone(), ""), (closed.clone(), "\"visibility\":\"private\",")] {
+        let _ = plain_call(.Post, "/calendars/${part(calendar)}/events?sendUpdates=none", main.token.value, "{\"id\":\"${id}\",\"summary\":\"Made by the first\",${more}${at_body(day, 10, 11)}}")?
+    }
+    let done = try shared_changes(client, main, guest, calendar, [open, closed], day)
+    let ended = tell("end the sharing of the test calendar", share(main, guest, calendar, "none")?)
+    done? && ended
+}
+
+priv fn shared_changes(client: Client, main: TestAccount, guest: TestAccount, calendar: str, ids: [str; 2], day: i64) -> bool needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Problem } {
+    let token = Option.Some(guest.token.clone())
+    let job = Job { act: .Update, login: guest.login.clone(), calendar: calendar.clone(), id: ids[0].clone() }
+    let hidden = Job { id: ids[1].clone(), ..job.clone() }
+    let good = tell("share a test calendar with the second account, with changes to events", share(main, guest, calendar, "writer")? && steady(guest, job, true)?)
+    let .Ok { item, simple } = request(.Get, job, guest.token.value, "", "")? else { return tell("the second account reads the event", false) }
+    let old = absolute(item, simple) ?? return tell("the second account reads the event", false)
+    let team = Calendar { id: calendar.clone(), name: "Team", color: PLAIN, writable: true }
+    let s = State { today: std.time.civil_from_days(day), place: "/zoneinfo/Europe/Amsterdam", accounts: [Account { id: 1, login: guest.login.clone(), calendars: [team.clone()] }] }
+    let held = Change { act: .Update, email: guest.login.email.clone(), calendar: calendar.clone(), event: old.clone() }
+    good = tell("the app: may change what somebody else made", old.creator != guest.login.email && may_write_to(team, old)) && good
+    save_change(mut s, Change { event: Event { title: "Changed by the second", start: old.start + 60, end: old.end + 60, began: "", ended: "", ..old.clone() }, old: .Some(old.clone()), ..held.clone() })
+    let _ = finish_app(client, mut s, mut token)
+    let now = read_item(calendar, ids[0], main.token.value)?
+    good = tell("the app: a new title and time of an event that somebody else made", now.summary == "Changed by the second" && hour_at(now.start.date_time) == hour_at(item.start.date_time) + 1 && now.creator.email == item.creator.email) && good
+    undo_change(mut s)
+    let _ = finish_app(client, mut s, mut token)
+    let back = read_item(calendar, ids[0], guest.token.value)?
+    good = tell("the app: Undo brings it back", trial_facts(back) == trial_facts(item)) && good
+    save_change(mut s, Change { act: .Delete, event: Event { etag: back.etag.clone(), ..old.clone() }, ..held.clone() })
+    good = tell("the app: a delete first says who made it", s.edit.question is .Some(c) && question_words(s, c).contains("made it, in “Team”") && read_item(calendar, ids[0], guest.token.value)?.status == "confirmed") && good
+    decide(mut s, .One)
+    let _ = finish_app(client, mut s, mut token)
+    good = tell("the app: then the event is deleted", read_item(calendar, ids[0], guest.token.value)?.status == "cancelled") && good
+    undo_change(mut s)
+    let _ = finish_app(client, mut s, mut token)
+    good = tell("the app: and Undo brings it back", trial_facts(read_item(calendar, ids[0], guest.token.value)?) == trial_facts(item)) && good
+
+    good = tell("share it without its private events", share(main, guest, calendar, "writerWithoutPrivateAccess")? && steady(guest, hidden, false)? && steady(guest, job, true)?) && good
+    let .Ok { item: closed, simple: known } = request(.Get, hidden, guest.token.value, "", "")? else { return tell("a private event shows as busy", false) }
+    let busy = absolute(closed, known) ?? return tell("a private event shows as busy", false)
+    tell("the app: may not change a private event there", busy.creator == "" && busy.visibility == "private" && !may_write_to(team, busy)) && good
+}

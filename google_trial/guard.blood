@@ -63,6 +63,7 @@ priv fn forbidden(req: http.ClientRequest, calendars: Vec<str>, people: Vec<str>
     let body = match req.body { .Json { data } => data.clone(), .Empty => "{}", _ => "" }
     let doc = std.json.Value.parse(body) ?? return "its content is unreadable"
     if req.method is .Post && req.url == "${API}/calendars" { return if TEST_NAMES.to_vec().any({ n => body == new_calendar(n) }) { "" } else { "it makes a calendar that is not for tests" } }
+    if req.method is .Post && calendars.any({ c => c.ends_with("@group.calendar.google.com") && req.url == "${API}/calendars/${part(c)}/acl?sendNotifications=false" }) { return if ROLES.to_vec().any({ r => people.any({ p => body == share_body(r, p) }) }) { "" } else { "it shares a calendar with somebody who is not a test account" } }
     let halves = req.url.replace("${API}/", "").split("?")
     let parts = halves[0].split("/")
     let moves = req.method is .Post && parts.len() == 5 && parts[4] == "move"
@@ -78,6 +79,10 @@ priv fn forbidden(req: http.ClientRequest, calendars: Vec<str>, people: Vec<str>
     if !(req.method is .Patch | .Delete) || !made_here(parts[3].split("_")[0], events) { return "it changes an event that the test did not make" }
     ""
 }
+
+priv const ROLES: [str; 6] = ["none", "freeBusyReader", "reader", "writerWithoutPrivateAccess", "writer", "owner"]
+
+pub fn share_body(role: str, person: str) -> str { "{\"role\":\"${role}\",\"scope\":{\"type\":\"user\",\"value\":\"${person}\"}}" }
 
 priv fn new_calendar(name: str) -> str { "{\"summary\":\"${name}\"}" }
 

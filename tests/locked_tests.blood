@@ -22,8 +22,9 @@ test "the details say why an event cannot change, and say nothing when it can" {
             (ME, plan("\"eventType\":\"birthday\",\"birthdayProperties\":{\"contact\":\"people/c1\",\"type\":\"anniversary\"},${OWN}"), "Change this date in Google Contacts.")
             (ME, plan(r#""eventType":"default","creator":{"email":"kim@example.com"},"organizer":{"email":"kim@example.com"}"#), "Only kim@example.com can change this event.")
             (ME, plan(r#""eventType":"default","creator":{"email":"nora@example.com"},"organizer":{"email":"c_1@group.calendar.google.com","displayName":"Product team"}"#), "Only people with access to its calendar can change this event.")
-            (ME, plan(r#""eventType":"default","creator":{"email":"nora@example.com"},"organizer":{"email":"shared-1"}"#), "Change this event in Google Calendar.")
-            ("shared-1", plan(r#""eventType":"default","organizer":{"self":true},"creator":{"email":"nora@example.com"}"#), "Change this event in Google Calendar.")
+            (ME, plan(r#""eventType":"default","creator":{"email":"nora@example.com"},"organizer":{"email":"shared-1"}"#), "Change this event in the calendar “Team”.")
+            ("shared-1", plan(r#""eventType":"default","organizer":{"self":true},"creator":{"email":"nora@example.com"}"#), "")
+            ("shared-1", plan(r#""visibility":"private""#).replace("\"summary\":\"Plan\",", ""), "This event is private, and “Team” is shared with you without its private events.")
             ("days-1", plan("\"eventType\":\"default\",${THEIRS}"), "You can only read the calendar “Holidays”.")
         ] {
             provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
@@ -31,7 +32,7 @@ test "the details say why an event cannot change, and say nothing when it can" {
                 Fake.add(calendar, doc)
                 let d = start()
                 defer d.r.close()
-                d.click("Plan, 12:00–13:00")
+                d.click(if doc.contains("summary") { "Plan, 12:00–13:00" } else { "Busy, 12:00–13:00" })
                 std.test.assert_eq("${want} in ${std.text.join(d.spots().map({ x => x.name.clone() }), " / ")}", if want == "" { d.shows("Edit") && why_locked(d.s, d.s.details ?? Details { id: "", day: 0 }) == "" } else { d.shows(want) && !d.shows("Edit") }, true)
                 let sent = Fake.sent()
                 std.test.assert_eq("nothing is sent", sent.len(), 0)

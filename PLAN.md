@@ -7,6 +7,19 @@ The Mac week view works, light or dark as the Mac is or as the owner chooses, wi
 1. "Repeats" and the reminder in the details.
 2. iPhone.
 
+### Google allows it, the app not yet
+The rule is: whatever Google allows an account to do with an event, the app lets its owner do. Small (S), medium (M) and large (L) say how much work is left.
+- Events with details that the app does not know, birthdays, events from Gmail, focus time, tentative events: M
+- Invitations: your own reminder, busy or free, delete with Undo, inviting others, and a change that only your calendar gets: M
+- The color of an event, in the form and in the right-click menu: S
+- "Move to" for events that somebody else made: S, not tried at the real Google yet
+- "Move to" for repeated events, for events with guests, and for events with blocked time: M each
+- "This and all following" for events with guests: L, and for events with details that the app does not know: M
+- Changing notes with formatting: L
+- Blocking the time of a repeated event: L
+- All dates to whole days or back, and a monthly or yearly event to another day: M each
+- All dates of an event with different guests on some dates: L
+
 ## Known limits
 - Blocked time follows only changes made in Dcalendar. After a move in Google Calendar or on a phone, the event and its block show as two events with two times.
 - An event that repeats cannot block time in another calendar yet.
@@ -29,8 +42,8 @@ The Mac week view works, light or dark as the Mac is or as the owner chooses, wi
 - An empty week names the next event from weeks that were loaded in the last 20 minutes, and from the coming weeks that the reminders load. That is four weeks after this one.
 - In the month, nothing says that all calendars are hidden or that a month is empty.
 - Undo is for the last change only, for 10 seconds.
-- Only simple events can be changed for now: confirmed, made by you, and with no detail that the app does not know. Everything else is read-only.
-- The line that says why an event cannot change does not name your second account when that one can change it. When two of your accounts write to the same shared calendar, it can name Google Calendar and not that calendar. For an old event without a known organizer it speaks of a calendar that is not there.
+- Only simple events can be changed for now: confirmed, in a calendar where you may change events, not an invitation, and with no detail that the app does not know. Everything else is read-only.
+- The line that says why an event cannot change does not name your second account when that one can change it. For an old event without a known organizer it speaks of a calendar that is not there.
 - When you set a question aside, the event can still arrive at Google later. For one hour the app knows it, and the same event typed again is not doubled. After a restart it has forgotten the question: then the same event typed again can be there twice.
 - The app saves one change at a time. While it is not clear if a change arrived, it writes nothing else until you try again or set it aside.
 - When an answer from Google gets lost, there is no Undo for that change.

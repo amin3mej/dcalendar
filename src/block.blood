@@ -202,7 +202,7 @@ pub fn block_step(mut s: State, step: BlockStep, before: Option<Details>) {
             if s.edit.now is .Some(_) { s.edit.refuse(); return }
             if holds_up(mut s) { return }
             let c = blocking_event(s, d) ?? return
-            let changes = match step { .Go => blocked(mut s, c, d.block ?? return, changeable(s, d.id, d.monday(s)) is .None), .Match => matched(s, c) ?? return, _ => unblocked(s, c) ?? return }
+            let changes = match step { .Go => blocked(mut s, c, d.block ?? return, !own_event(s, d.id, d.monday(s))), .Match => matched(s, c) ?? return, _ => unblocked(s, c) ?? return }
             s.details = .Some(Details { block: .None, content_h: 0.0, ..d.clone() })
             if chain(changes) is .Some(first) { begin_change(mut s, first) }
         }
