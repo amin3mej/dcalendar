@@ -1,0 +1,42 @@
+namespace dcalendar
+
+@derive(Copy, Eq, std.Json) pub enum Theme { Auto, Light, Dark }
+
+@derive(Copy, Eq, std.Json) pub struct Choices { declined: bool = true, week_numbers: bool = false, months: i64 = 1, theme: Theme = .Auto, reminders: bool = false, menu_bar: bool = true }
+
+pub fn read_choices(file: str) -> Choices needs { std.sys.Fs } {
+    let c = std.json.decode<Choices>(std.sys.Fs.read_text(file) ?? "") catch { std.json.Bad { .. } => return Choices {} }
+    Choices { months: std.num.clamp(c.months, 0, 3), ..c }
+}
+
+pub fn is_damaged(file: str) -> bool needs { std.sys.Fs } {
+    let text = std.sys.Fs.read_text(file) ?? ""
+    let read: Option<Choices> = try std.json.decode<Choices>(text)
+    text != "" && read is .None
+}
+
+pub fn save_choices(file: str, c: Choices) -> bool needs { std.sys.Fs } { (try std.sys.Fs.write(file, std.bytes.of_str(std.json.encode(c)))).is_ok() }
+
+pub fn told(e: Event, text: str) -> str { if e.declined { "${text}, declined" } else { text.clone() } }
+
+pub fn name_of(e: Event, key: str, text: str, pt: f32, face: u8, hex: Paint, mut v: ui.View<Msg>) {
+    if !e.declined { v.text(key, text, v.style(font(pt, face, hex))); return }
+    v.stack(key, ui.Box { w: fixed(v.measure_text(text, ui.Font.sized(pt, ui.FACE_MEDIUM))), h: .Hug }) { mut v =>
+        v.text("t", text, v.style(font(pt, ui.FACE_MEDIUM, hex)))
+        v.col("middle", ui.Box { h: .Fill, justify: .Center }) { mut v => v.rect("strike", ui.Box { h: fixed(1.0), style: v.style(ui.Style { bg: .Some(rgb(hex)) }) }) }
+    }
+}
+
+pub fn ink_of(e: Event, past: bool, page: Paint) -> Ink {
+    let c = ink(e.color ?? PLAIN, past || e.declined)
+    if e.declined { Ink { fill: page, title: HOUR, time: HOUR, ..c } } else { c }
+}
+
+pub fn whole_day_style(e: Event, c: Ink, pad: f32, mut v: ui.View<Msg>) -> ui.StyleId {
+    let plain = ui.Style { radius: 6.0, pad: ui.Insets { left: if e.declined { 3.5 } else { pad }, top: 0.0, right: pad, bottom: 0.0 }, clip_children: true }
+    v.style(if e.declined { plain } else { ui.Style { bg: .Some(rgb(c.fill)), ..plain } })
+}
+
+pub fn declined_bar(e: Event, c: Ink, mut v: ui.View<Msg>) { if e.declined { v.rect("bar", ui.Box { w: fixed(3.0), h: fixed(14.0), style: v.style(ui.Style { radius: 1.5, bg: .Some(rgb(c.bar)) }) }) } }
+
+pub fn State.allows(s: State, e: Event) -> bool { s.choices.declined || !e.declined }

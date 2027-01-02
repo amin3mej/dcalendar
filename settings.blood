@@ -1,25 +1,43 @@
 namespace dcalendar
 
 pub const SHEET: f32 = 480.0
+priv const SETTINGS_W: f32 = 760.0
+priv const SETTINGS_H: f32 = 480.0
+priv const SIDE_W: f32 = 232.0
+priv const PAGE_W: f32 = SETTINGS_W - SIDE_W - 56.0
+priv const ROW: f32 = 42.0
 
-priv fn status(a: Account) -> str {
-    match a.problem {
-        .SignedOut => "Signed out by Google"
-        .Offline => "No connection to Google"
-        .Google { why } => why.clone()
-        .None => if a.calendars.len() == 0 { "Loading…" } else if a.nameless { "Sign in again to see names of guests" } else if a.calendars.len() == 1 { "1 calendar" } else { "${a.calendars.len()} calendars" }
+@derive(Eq) pub enum Page { View, General, Reminders, Account { email: str }, Add }
+
+pub fn State.page(s: State) -> Page {
+    match s.turned {
+        .Account { email } => if s.accounts.any({ a => a.login.email == email }) { s.turned.clone() } else if s.accounts.len() == 0 { .Add } else if s.removed.any({ r => r.1.login.email == email }) { s.turned.clone() } else { .View }
+        .Add => if s.accounts.len() > 0 { .View } else { .Add }
+        .View | .General | .Reminders => s.turned.clone()
     }
 }
 
-priv fn button(key: str, text: str, label: str, move msg: Msg, mut v: ui.View<Msg>) {
-    let words = v.style(font(12.5, ui.FACE_MEDIUM, TEXT))
-    let back = v.style(ui.Style { corners: .Capsule, bg: .Some(rgb(CONTROL)), hover_bg: .Some(rgb(SELECTED)), pressed_bg: .Some(rgb(SELECTED)) })
-    v.row(key, ui.Box { w: .Hug, h: fixed(28.0), align: .Center, pad: ui.Insets.xy(13.0, 0.0), style: back }) { mut v =>
+priv fn status(a: Account) -> str {
+    match a.problem {
+        .Offline => "No connection to Google"
+        .Google { why } => why.clone()
+        .SignedOut | .None => if a.calendars.len() == 0 { if a.problem is .None { "Loading…" } else { "No calendars loaded" } } else if a.calendars.len() == 1 { "1 calendar" } else { "${a.calendars.len()} calendars" }
+    }
+}
+
+priv fn button(key: str, text: str, label: str, move msg: Msg, mut v: ui.View<Msg>) { colored_button(key, text, label, TEXT, CONTROL, SELECTED, move msg, mut v) }
+
+priv fn colored_button(key: str, text: str, label: str, ink: Paint, back: Paint, near: Paint, move msg: Msg, mut v: ui.View<Msg>) {
+    let words = v.style(font(12.5, ui.FACE_MEDIUM, ink))
+    let fill = v.style(ui.Style { corners: .Capsule, bg: .Some(rgb(back)), hover_bg: .Some(rgb(near)), pressed_bg: .Some(rgb(near)) })
+    v.row(key, ui.Box { w: .Hug, h: fixed(28.0), align: .Center, pad: ui.Insets.xy(13.0, 0.0), style: fill }) { mut v =>
         v.on_click(move msg)
         v.describe_label(label)
         v.text("t", text, words)
     }
 }
+
+priv fn big_button(key: str, text: str, label: str, mut v: ui.View<Msg>) { colored_button(key, text, label, ON_ACTION, ACTION, ACTION, .SignIn, mut v) }
 
 priv fn copy_sign_in(s: State, key: str, mut v: ui.View<Msg>) {
     let tap = v.style(ui.Style { corners: .Circle, hover_bg: .Some(rgb(SELECTED)), pressed_bg: .Some(rgb(SELECTED)) })
@@ -31,27 +49,170 @@ priv fn copy_sign_in(s: State, key: str, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn account(s: State, i: u64, mut v: ui.View<Msg>) {
-    let a = s.accounts[i]
-    let card = v.style(ui.Style { radius: 10.0, bg: .Some(rgb(GRID)), pad: ui.Insets { left: 6.0, top: 10.0, right: 12.0, bottom: 8.0 } })
-    let email = v.style(font(13.5, ui.FACE_SEMIBOLD, TEXT))
-    let small = v.style(font(12.0, ui.FACE_REGULAR, if a.problem is .None { HOUR } else { TEXT }))
-    v.col_ix(i, ui.Box { h: .Hug, gap: 4.0, style: card }) { mut v =>
-        v.row("head", ui.Box { h: fixed(38.0), align: .Center, gap: 8.0, pad: ui.Insets { left: 10.0, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
-            v.col("who", ui.Box { h: .Hug, gap: 2.0 }) { mut v =>
-                v.text("email", fitted(a.login.email, 13.5, ui.FACE_SEMIBOLD, SHEET - 240.0, mut v), email)
-                v.text("status", fitted(status(a), 12.0, ui.FACE_REGULAR, SHEET - 240.0, mut v), small)
-            }
-            if a.problem is .SignedOut || a.nameless { button("again", "Sign in", "Sign in to ${a.login.email}", .SignIn, mut v) }
-            button("remove", "Remove", "Remove ${a.login.email}", .Remove(i), mut v)
+priv fn google_sign(light: bool, mut v: ui.View<Msg>) {
+    let middle = ui.canvas.Pt { x: 8.0, y: 8.0 }
+    v.canvas_static("i", ui.Size { w: 16.0, h: 16.0 }) { mut c =>
+        for (from, to, paint) in [(0.0f32, 0.9f32, GOOGLE_BLUE), (0.85, 2.65, GOOGLE_GREEN), (2.6, 3.65, GOOGLE_YELLOW), (3.6, 5.5, GOOGLE_RED)] {
+            c.arc(middle, 5.7, from, to, ui.canvas.StrokeStyle { width: 2.9, ink: in_mode(rgb(paint), light) })
         }
-        calendars(s, i, SHEET - 120.0, mut v)
+        c.line(ui.canvas.Pt { x: 8.2, y: 8.0 }, ui.canvas.Pt { x: 15.1, y: 8.0 }, ui.canvas.StrokeStyle { width: 2.9, ink: in_mode(rgb(GOOGLE_BLUE), light) })
+    }
+}
+
+priv fn side_row(key: str, name: str, label: str, chosen: bool, trouble: bool, w: f32, move msg: Msg, mut v: ui.View<Msg>, icon: (mut ui.View<Msg>, Paint) -> ()) {
+    let back = v.style(ui.Style { radius: 8.0, bg: if chosen { .Some(rgb(SIDE_WEEK)) } else { .None }, hover_bg: .Some(rgb(if chosen { SIDE_WEEK } else { HOVER })), pressed_bg: .Some(rgb(HOVER)) })
+    let paint = if chosen { TEXT } else { TEXT_2 }
+    v.row(key, ui.Box { w: fixed(w), h: fixed(30.0), align: .Center, gap: 10.0, pad: ui.Insets { left: 11.0, top: 0.0, right: if trouble { 6.0 } else { 4.0 }, bottom: 0.0 }, style: back }) { mut v =>
+        v.on_click(move msg)
+        v.describe_radio(chosen)
+        v.describe_label(label)
+        icon(mut v, paint)
+        v.text("t", fitted(name, 13.5, ui.FACE_MEDIUM, w - 41.0 - if trouble { 39.0 } else { 0.0 }, mut v), v.style(font(13.5, ui.FACE_MEDIUM, paint)))
+        if trouble { v.space(); symbol(mut v, "trouble", "exclamationmark.circle", 16.0, 15.5, TEXT) }
+    }
+}
+
+priv fn side(s: State, page: Page, low: bool, mut v: ui.View<Msg>) {
+    let back = v.style(ui.Style { bg: .Some(rgb(SIDE)) })
+    let wide = SIDE_W - 20.0
+    v.scroll("side", ui.Box { w: fixed(SIDE_W), h: .Fill, style: back }) { mut v =>
+        v.col("all", ui.Box { h: .Hug, gap: 2.0, pad: ui.Insets { left: 10.0, top: if low { 14.0 } else { 18.0 }, right: 10.0, bottom: 14.0 } }) { mut v =>
+            v.row("title", ui.Box { h: fixed(if low { 34.0 } else { 39.0 }), pad: ui.Insets { left: 11.0, top: 5.0, right: 0.0, bottom: 0.0 } }) { mut v => v.text("t", "Settings", v.style(font(17.0, ui.FACE_SEMIBOLD, TEXT))) }
+            for (key, name, icon, to) in [("view", "Calendar view", "calendar", Page.View), ("general", "General", "slider.horizontal.3", Page.General), ("reminders", "Reminders", "bell", Page.Reminders)] {
+                side_row(key, name, name, page == to, false, wide, .Turn(to.clone()), mut v) { mut v, paint => symbol(mut v, "i", icon, 16.0, 15.5, paint) }
+            }
+            v.row("head", ui.Box { h: fixed(if low { 34.0 } else { 40.0 }), align: .End, pad: ui.Insets { left: 11.0, top: 0.0, right: 0.0, bottom: 5.0 } }) { mut v => v.text("t", "Calendar accounts", v.style(font(12.0, ui.FACE_REGULAR, HOUR))) }
+            for i in 0..s.accounts.len() {
+                let email = s.accounts[i].login.email.clone()
+                side_row("account${i}", email, "Account ${email}", page == .Account { email: email.clone() }, s.accounts[i].problem is .SignedOut, wide, .Turn(.Account { email: email.clone() }), mut v) { mut v, _ => google_sign(s.light, mut v) }
+            }
+            v.row("more", ui.Box { h: fixed(30.0), align: .Center }) { mut v =>
+                side_row("add", "Add calendar account", "Add a Google account", page is .Add, false, wide - 27.0, .SignIn, mut v) { mut v, paint => symbol(mut v, "i", "plus", 16.0, 15.0, paint) }
+                copy_sign_in(s, "copy", mut v)
+            }
+        }
+    }
+}
+
+priv fn rule(key: str, mut v: ui.View<Msg>) { v.row(key, ui.Box { pad: ui.Insets.xy(12.0, 0.0) }) { mut v => v.rect("line", ui.Box { h: fixed(1.0), style: v.style(ui.Style { bg: .Some(rgb(LINE)) }) }) } }
+
+pub fn switch_row(key: str, name: str, on: bool, move msg: Msg, mut v: ui.View<Msg>, more: str = "") {
+    let back = v.style(ui.Style { radius: 8.0, hover_bg: .Some(rgb(TRACK)), pressed_bg: .Some(rgb(TRACK)) })
+    let track = v.style(ui.Style { corners: .Capsule, bg: .Some(rgb(if on { ACTION } else { SWITCH_OFF })) })
+    v.row(key, ui.Box { h: fixed(if more == "" { ROW } else { 62.0 }), align: .Center, pad: ui.Insets.xy(12.0, 0.0), style: back }) { mut v =>
+        v.on_click(move msg)
+        v.describe_switch(on)
+        v.describe_label(name)
+        v.col("words", ui.Box { h: .Hug, gap: 3.0 }) { mut v =>
+            v.text("t", name, v.style(font(13.5, ui.FACE_MEDIUM, TEXT)))
+            if more != "" { v.text("more", more, v.style(font(12.0, ui.FACE_REGULAR, HOUR))) }
+        }
+        v.row("switch", ui.Box { w: fixed(34.0), h: fixed(20.0), align: .Center, justify: if on { .End } else { .Start }, pad: ui.Insets.xy(2.0, 0.0), style: track }) { mut v =>
+            v.rect("knob", ui.Box { w: fixed(16.0), h: fixed(16.0), style: v.style(ui.Style { corners: .Circle, bg: .Some(rgb(ON_ACTION)) }) })
+        }
+    }
+}
+
+pub fn parts_row(key: str, name: str, parts: Vec<(str, bool, Msg)>, mut v: ui.View<Msg>) {
+    let track = v.style(ui.Style { corners: .Capsule, bg: .Some(rgb(TRACK)), pad: ui.Insets.all(2.0) })
+    let chosen = v.style(ui.Style { corners: .Capsule, bg: .Some(rgb(CHOSEN)) })
+    v.row(key, ui.Box { h: fixed(ROW), align: .Center, pad: ui.Insets.xy(12.0, 0.0) }) { mut v =>
+        v.text("t", name, v.style(font(13.5, ui.FACE_MEDIUM, TEXT)))
+        v.space()
+        v.row("parts", ui.Box { w: .Hug, h: fixed(28.0), align: .Center, style: track }) { mut v =>
+            for i in 0..parts.len() {
+                let (text, on, msg) = parts[i].clone()
+                v.row_ix(i, ui.Box { w: fixed(std.num.max(word_width(text, mut v) + 25.0, 40.0)), h: .Fill, align: .Center, justify: .Center, style: if on { chosen } else { ui.StyleId.none() } }) { mut v =>
+                    v.on_click(move msg)
+                    v.describe_radio(on)
+                    v.describe_label("${name}: ${text}")
+                    v.text("t", text, v.style(font(13.5, ui.FACE_MEDIUM, if on { TEXT } else { TEXT_2 })))
+                }
+            }
+        }
+    }
+}
+
+priv fn view_page(c: Choices, mut v: ui.View<Msg>) {
+    switch_row("declined", "Declined events", c.declined, .Choose(Choices { declined: !c.declined, ..c }), mut v)
+    rule("l1", mut v)
+    switch_row("numbers", "Week numbers", c.week_numbers, .Choose(Choices { week_numbers: !c.week_numbers, ..c }), mut v)
+    v.spacer("g1", fixed(1.0), fixed(16.0))
+    let parts: Vec<(str, bool, Msg)> = []
+    for months in 0..4i64 { parts.push((if months == 0 { "None" } else { "${months}" }, c.months == months, .Choose(Choices { months, ..c }))) }
+    parts_row("months", "Months in the left panel", parts, mut v)
+}
+
+priv fn general_page(s: State, mut v: ui.View<Msg>) {
+    let c = s.choices
+    let parts: Vec<(str, bool, Msg)> = []
+    for (name, theme) in [("Auto", Theme.Auto), ("Light", Theme.Light), ("Dark", Theme.Dark)] { parts.push((name.clone(), c.theme == theme, .Choose(Choices { theme, ..c }))) }
+    parts_row("theme", "Theme", parts, mut v)
+    rule("l1", mut v)
+    login_row(s, mut v)
+    v.spacer("g1", fixed(1.0), fixed(16.0))
+    v.row("version", ui.Box { h: fixed(ROW), align: .Center, pad: ui.Insets.xy(12.0, 0.0) }) { mut v =>
+        let words = v.style(font(13.5, ui.FACE_MEDIUM, TEXT))
+        if s.version == "" || news_since(s, ALL_NEWS).len() == 0 { v.text("t", if s.version == "" { "Local build" } else { "Dcalendar ${s.version}" }, words) }
+        else {
+            v.row("news", ui.Box { w: .Hug, h: fixed(28.0), align: .Center, gap: 10.0 }) { mut v =>
+                v.on_click(.WhatsNew)
+                v.text("t", "Dcalendar ${s.version}", words)
+                v.text("news", "What’s new", v.style(font(13.0, ui.FACE_MEDIUM, LINK)))
+            }
+        }
+        v.space()
+        button("check", "Check for updates", "Check for updates", .CheckUpdates, mut v)
+    }
+}
+
+priv fn account_page(s: State, i: u64, mut v: ui.View<Msg>) {
+    let a = s.accounts[i]
+    v.row("head", ui.Box { h: fixed(28.0), align: .Center, pad: ui.Insets.xy(12.0, 0.0) }) { mut v =>
+        v.text("status", fitted(status(a), 13.0, ui.FACE_REGULAR, PAGE_W - 100.0, mut v), v.style(font(13.0, ui.FACE_REGULAR, if a.problem is .Offline | .Google { .. } { TEXT } else { HOUR })))
+        v.space()
+        button("remove", "Remove", "Remove ${a.login.email}", .Remove(i), mut v)
+    }
+    let out = a.problem is .SignedOut
+    if out || a.nameless {
+        let card = v.style(ui.Style { radius: 10.0, bg: .Some(rgb(TRACK)) })
+        v.spacer("g1", fixed(1.0), fixed(13.0))
+        v.row("trouble", ui.Box { pad: ui.Insets.xy(12.0, 0.0) }) { mut v =>
+            v.row("card", ui.Box { h: fixed(62.0), align: .Center, gap: 7.0, pad: ui.Insets { left: 16.0, top: 0.0, right: 11.0, bottom: 0.0 }, style: card }) { mut v =>
+                v.col("words", ui.Box { h: .Hug, gap: 2.0 }) { mut v =>
+                    v.text("t", if out { "Google signed you out" } else { "Sign in again to see names of guests" }, v.style(font(13.5, ui.FACE_MEDIUM, TEXT)))
+                    if out { v.text("more", "New events don’t show until you sign in again.", v.style(font(12.0, ui.FACE_REGULAR, HOUR))) }
+                }
+                big_button("again", "Sign in again", "Sign in to ${a.login.email}", mut v)
+                copy_sign_in(s, "copy", mut v)
+            }
+        }
+        v.spacer("g2", fixed(1.0), fixed(13.0))
+    } else {
+        v.spacer("g1", fixed(1.0), fixed(9.0))
+        rule("l1", mut v)
+    }
+    v.scroll("calendars", ui.Box { h: .Fill }) { mut v =>
+        v.col("all", ui.Box { h: .Hug, pad: ui.Insets { left: 12.0, top: if out || a.nameless { 0.0 } else { 8.0 }, right: 12.0, bottom: 14.0 } }) { mut v => calendars(s, i, true, PAGE_W - 26.0, mut v) }
+    }
+}
+
+priv fn first_page(mut v: ui.View<Msg>) {
+    let quiet = v.style(font(13.5, ui.FACE_REGULAR, TEXT_2))
+    v.col("first", ui.Box { h: .Fill, align: .Center, justify: .Center, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 59.0 } }) { mut v =>
+        v.text("t", "Add your first calendar account", v.style(font(18.0, ui.FACE_SEMIBOLD, TEXT)))
+        v.spacer("g1", fixed(1.0), fixed(10.0))
+        v.text("a", "Google opens in your browser. After you sign", quiet)
+        v.spacer("g2", fixed(1.0), fixed(4.0))
+        v.text("b", "in, your calendars show up here.", quiet)
+        v.spacer("g3", fixed(1.0), fixed(18.0))
+        big_button("start", "Add calendar account", "Add your first Google account", mut v)
     }
 }
 
 pub fn sheet_style(bg: Paint) -> ui.Style { ui.Style { overlay: true, blocks_input: true, radius: 16.0, bg: .Some(rgb(bg)), border_w: 1.0, border: .Some(rgb(EDGE)) } }
 
-pub fn in_the_middle(s: State, key: str, label: str, close: Msg, at: ui.Box, mut v: ui.View<Msg>, body: (mut ui.View<Msg>) -> ()) {
+pub fn in_the_middle(s: State, key: str, label: str, close: Msg, low: f32, at: ui.Box, mut v: ui.View<Msg>, body: (mut ui.View<Msg>) -> ()) {
     let shade = v.style(ui.Style { overlay: true, blocks_input: true, bg: .Some(rgb(SHADE).with_alpha(0.45)) })
     let clear = v.style(ui.Style { bg: .Some(ui.Color.clear()) })
     v.stack(key, ui.Box { h: .Fill, style: shade }) { mut v =>
@@ -59,7 +220,7 @@ pub fn in_the_middle(s: State, key: str, label: str, close: Msg, at: ui.Box, mut
         v.rect("outside", ui.Box { h: .Fill, style: clear })
         v.on_click(close.clone())
         v.decorative()
-        v.col("center", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
+        v.col("center", ui.Box { h: .Fill, align: .Center, justify: .Center, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: low } }) { mut v =>
             v.col("sheet", at) { mut v =>
                 v.describe_dialog()
                 v.describe_label(label)
@@ -71,45 +232,35 @@ pub fn in_the_middle(s: State, key: str, label: str, close: Msg, at: ui.Box, mut
 }
 
 pub fn settings(s: State, mut v: ui.View<Msg>) {
-    let title = v.style(font(17.0, ui.FACE_SEMIBOLD, TEXT))
-    let head = v.style(font(13.0, ui.FACE_SEMIBOLD, TEXT_2))
-    let quiet = v.style(font(12.0, ui.FACE_REGULAR, HOUR))
     let tap = v.style(ui.Style { corners: .Circle, hover_bg: .Some(rgb(SELECTED)), pressed_bg: .Some(rgb(SELECTED)) })
-    let tall: f32 = 0.0
-    for a in s.accounts { tall += 66.0 + a.calendars.len().to_f32() * 32.0 }
-    let back = v.style(ui.Style { pad: ui.Insets.all(20.0), ..sheet_style(TRACK) })
-    in_the_middle(s, "settings", "Settings", .Settings, ui.Box { w: fixed(SHEET), h: .Hug, gap: 12.0, style: back }, mut v) { mut v =>
+    let tall = std.num.min(SETTINGS_H, v.height() - 90.0)
+    let low = tall < SETTINGS_H
+    let page = s.page()
+    let back = v.style(ui.Style { clip_children: true, shadow_blur: 50.0, shadow_dy: 18.0, shadow_alpha: if s.light { 0.18 } else { 0.4 }, ..sheet_style(GRID) })
+    in_the_middle(s, "settings", "Settings", .Settings, std.num.max(tall + 148.0 - v.height(), 0.0), ui.Box { w: fixed(SETTINGS_W), h: fixed(tall), style: back }, mut v) { mut v =>
         v.key(ui.KeyIn.Char { ch: ',' }, ui.Mods { cmd: true }, .Settings)
-        v.row("top", ui.Box { h: fixed(26.0), align: .Center }) { mut v =>
-            v.text("t", "Settings", title)
-            v.space()
-            v.row("close", ui.Box { w: fixed(26.0), h: fixed(26.0), align: .Center, justify: .Center, style: tap }) { mut v =>
-                v.on_click(.Settings)
-                v.describe_label("Close settings")
-                symbol(mut v, "i", "xmark", 14.0, 12.0, TEXT_2)
-            }
-        }
-        v.row("accounts", ui.Box { h: fixed(28.0), align: .Center }) { mut v =>
-            v.text("t", "Google accounts", head)
-            v.space()
-            button("add", "Add account", "Add a Google account", .SignIn, mut v)
-            v.spacer("g", fixed(6.0), fixed(1.0))
-            copy_sign_in(s, "copy", mut v)
-        }
-        if s.accounts.len() == 0 { v.text("none", "No account yet. Add one to see your calendars.", v.style(font(13.0, ui.FACE_REGULAR, HOUR))) }
-        else {
-            v.scroll("list", ui.Box { h: fixed(std.num.min(tall - 10.0, v.height() - 288.0)) }) { mut v =>
-                v.col("all", ui.Box { h: .Hug, gap: 10.0 }) { mut v =>
-                    for i in 0..s.accounts.len() { account(s, i, mut v) }
+        v.row("both", ui.Box { h: .Fill }) { mut v =>
+            side(s, page, low, mut v)
+            v.rect("edge", ui.Box { w: fixed(1.0), h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(LINE)) }) })
+            v.col("page", ui.Box { h: .Fill, pad: ui.Insets { left: 16.0, top: if low { 14.0 } else { 18.0 }, right: 16.0, bottom: 0.0 } }) { mut v =>
+                v.row("top", ui.Box { h: fixed(30.0), align: .Center, pad: ui.Insets { left: 12.0, top: 0.0, right: 6.0, bottom: 0.0 } }) { mut v =>
+                    let name = match page { .View => "Calendar view", .General => "General", .Reminders => "Reminders", .Account { email } => email.clone(), .Add => "" }
+                    v.text("t", fitted(name, 20.0, ui.FACE_SEMIBOLD, PAGE_W - 40.0, mut v), v.style(font(20.0, ui.FACE_SEMIBOLD, TEXT)))
+                    v.space()
+                    v.row("close", ui.Box { w: fixed(26.0), h: fixed(26.0), align: .Center, justify: .Center, style: tap }) { mut v =>
+                        v.on_click(.Settings)
+                        v.describe_label("Close settings")
+                        symbol(mut v, "i", "xmark", 14.0, 12.0, TEXT_2)
+                    }
                 }
-            }
-        }
-        if s.version == "" || news_since(s, ALL_NEWS).len() == 0 { v.text("version", if s.version == "" { "Local build" } else { "Dcalendar ${s.version}" }, quiet) }
-        else {
-            v.row("version", ui.Box { w: .Hug, h: .Hug, align: .Center, gap: 8.0 }) { mut v =>
-                v.on_click(.WhatsNew)
-                v.text("t", "Dcalendar ${s.version}", quiet)
-                v.text("news", "What’s new", v.style(font(12.0, ui.FACE_MEDIUM, LINK)))
+                v.spacer("g", fixed(1.0), fixed(if low { 10.0 } else { 11.0 }))
+                match page {
+                    .View => view_page(s.choices, mut v)
+                    .General => general_page(s, mut v)
+                    .Reminders => reminders_page(s, mut v)
+                    .Account { email } => if s.accounts.find_index({ a => a.login.email == email }) is .Some(i) { account_page(s, i, mut v) } else { v.row("gone", ui.Box { h: fixed(28.0), align: .Center, pad: ui.Insets.xy(12.0, 0.0) }) { mut v => v.text("t", "Removed", v.style(font(13.0, ui.FACE_REGULAR, HOUR))) } }
+                    .Add => first_page(mut v)
+                }
             }
         }
     }

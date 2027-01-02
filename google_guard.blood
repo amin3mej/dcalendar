@@ -1,0 +1,126 @@
+namespace dcalendar
+
+priv const SILENT: str = "sendUpdates=none"
+pub const ACCOUNTS: [str; 2] = ["test", "guest"]
+priv const TEST_NAMES: [str; 2] = ["Dcalendar test 1", "Dcalendar test 2"]
+priv const ONLY_OWNER: u32 = 384
+
+priv fn write_private(path: str, bytes: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let file = std.sys.AtomicFile.create(path, ONLY_OWNER)?
+    let written = try std.sys.AtomicFile.write_all(file, bytes)
+    if written is .Err(e) {
+        file.abort()
+        fail e.clone()
+    }
+    file.commit_durable(.Ordered)?
+}
+
+pub layer TrialSafe(folder: str): Safe needs { std.sys.Fs } {
+    fn get(mut out: [u8], mut len: u64) -> i32 {
+        if !(std.sys.Fs.exists("${folder}/logins") ?? true) { return NOT_FOUND }
+        let text = std.sys.Fs.read_text("${folder}/logins") ?? return -2
+        len = text.len()
+        if len > out.len() { return -2 }
+        for i in 0..len { out[i] = text.byte(i) }
+        0
+    }
+    fn set(secret: [u8]) -> i32 { if (try write_private("${folder}/logins", secret)).is_err() { -2 } else { 0 } }
+}
+
+pub fn saved_login(folder: str) -> Option<Login> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    if !std.sys.Fs.exists("${folder}/logins")? { return .None }
+    let text = std.sys.Fs.read_text("${folder}/logins")?
+    let all = std.json.decode<Vec<Login>>(text) catch { std.json.Bad { .. } => fail std.Malformed { at: 0 } }
+    if all.len() == 1 { .Some(all[0].clone()) } else { .None }
+}
+
+pub fn notes(folder: str, name: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    if !std.sys.Fs.exists("${folder}/${name}")? { return [] }
+    std.sys.Fs.read_text("${folder}/${name}")?.lines().filter({ line => line != "" })
+}
+
+pub fn note(folder: str, name: str, lines: Vec<str>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    write_private("${folder}/${name}", std.bytes.of_str(std.text.join(lines, "\n")))?
+}
+
+pub fn own_calendars(folder: str, login: Login) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let own = notes(folder, "calendars")?.filter({ c => c.ends_with("@group.calendar.google.com") })
+    own.push(login.email.clone())
+    own
+}
+
+priv fn is_test_id(id: str) -> bool { id.len() > 32 && id.len() < 64 && (std.enc.hex_decode_vec(id[0..32]) ?? []).len() == 16 && !id.contains("_") }
+
+priv fn forbidden(req: http.ClientRequest, calendars: Vec<str>, people: Vec<str>, events: Vec<str>) -> str {
+    if !req.url.starts_with("${API}/") { return "it goes to another address" }
+    let body = match req.body { .Json { data } => data.clone(), .Empty => "{}", _ => "" }
+    let doc = std.json.Value.parse(body) ?? return "its content is unreadable"
+    if req.method is .Post && req.url == "${API}/calendars" { return if TEST_NAMES.to_vec().any({ n => body == new_calendar(n) }) { "" } else { "it makes a calendar that is not for tests" } }
+    let halves = req.url.replace("${API}/", "").split("?")
+    let parts = halves[0].split("/")
+    if parts.len() < 3 || parts.len() > 4 || parts[0] != "calendars" || parts[2] != "events" { return "it changes something else than an event" }
+    if !calendars.any({ c => part(c) == parts[1] }) { return "it changes a calendar that is not for tests" }
+    if halves.len() != 2 || !(halves[1].replace("conferenceDataVersion=1&", "") is "sendUpdates=none" | "sendUpdates=all" | "sendUpdates=externalOnly") { return "it does not say who gets a message" }
+    if doc.get_view("attendees") is .Some(guests) {
+        let .List { items } = guests else { return "its guests are unreadable" }
+        for i in 0..items.len() { if !people.contains(std.text.lower(text_in(items[i], "email"))) { return "it has a guest who is not a test account" } }
+    }
+    if parts.len() == 3 { return if req.method is .Post && is_test_id(text_in(doc, "id")) { "" } else { "it makes an event without a number of the tests" } }
+    if !(req.method is .Patch | .Delete) || !is_test_id(parts[3].split("_")[0]) || !events.any({ e => e.ends_with(" ${parts[3].split("_")[0]}") }) { return "it changes an event that the test did not make" }
+    ""
+}
+
+priv fn new_calendar(name: str) -> str { "{\"summary\":\"${name}\"}" }
+
+priv fn judged(root: str, req: http.ClientRequest) -> str needs { std.sys.Fs } {
+    if req.method is .Post && req.url == TOKEN_URL || req.method is .Get && req.url.starts_with("${API}/") { return "" }
+    try {
+        let calendars: Vec<str> = []
+        let people: Vec<str> = []
+        let events: Vec<str> = []
+        let home = ""
+        let calendar = (req.url.replace("${API}/calendars/", "").split("/"))[0].clone()
+        for name in ACCOUNTS {
+            let .Some(login) = saved_login("${root}/${name}")? else { continue }
+            people.push(std.text.lower(login.email))
+            let own = own_calendars("${root}/${name}", login)?
+            if own.any({ c => part(c) == calendar }) { home = "${root}/${name}" }
+            for c in own { calendars.push(c.clone()) }
+            for e in notes("${root}/${name}", "events")? { events.push(e.clone()) }
+        }
+        let why = forbidden(req, calendars, people, events)
+        if why == "" && req.method is .Post && req.url.contains("/events?") {
+            let id = match req.body { .Json { data } => text_in(std.json.Value.parse(data) ?? std.json.Value.Null, "id"), _ => "" }
+            let line = "${calendar} ${part(id)}"
+            if !events.contains(line) {
+                let mine = notes(home, "events")?
+                mine.push(line)
+                note(home, "events", mine)?
+            }
+        }
+        why
+    } catch { std.sys.IoError { .. } | std.Malformed { .. } => "the notes of the test cannot be read or written" }
+}
+
+pub layer Guarded(root: str): http.Client needs { http.Client, std.sys.Fs, std.sys.Stdio } {
+    fn open(req: http.ClientRequest) -> http.OpenedResponse fails { http.ClientError } {
+        let why = judged(root, req)
+        if why != "" {
+            std.sys.Stdio.eprintln("The guard stopped a request: ${why}.")
+            fail .Request { method: req.method, url: "", kind: .InvalidUrl { detail: why } }
+        }
+        http.Client.open(req)?
+    }
+    fn execute_all(reqs: [http.ClientRequest], max_in_flight: u64) -> Vec<Result<http.ClientResponse, http.ClientError>> {
+        for req in reqs {
+            let why = if req.method is .Get { judged(root, req) } else { "only reading can happen together" }
+            if why == "" { continue }
+            std.sys.Stdio.eprintln("The guard stopped a request: ${why}.")
+            let none: Vec<Result<http.ClientResponse, http.ClientError>> = []
+            for r in reqs { none.push(.Err(.Request { method: r.method, url: "", kind: .InvalidUrl { detail: why.clone() } })) }
+            return none
+        }
+        http.Client.execute_all(reqs, max_in_flight)
+    }
+    ..
+}

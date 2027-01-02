@@ -4,4 +4,10 @@ cd "$(dirname "$0")/.."
 PATH="$HOME/.blood/bin:$PATH"
 mkdir -p .build
 blood build dcalendar.google_trial.main -o .build/try-google
-.build/try-google "$@"
+symbols=$(nm -u .build/try-google)
+if LC_ALL=C grep -aq google-logins .build/try-google || echo "$symbols" | grep -q SecItem; then
+    rm -f .build/try-google
+    echo "The test program could reach the real logins." >&2
+    exit 1
+fi
+[ "${1:-}" = build ] || exec .build/try-google "$@"

@@ -1,7 +1,7 @@
 namespace dcalendar
 
 @derive(Eq) pub enum Msg {
-    Today, Week(i64), Show { account: u64, cal: u64 }, Panel, Settings, SignIn, CopySignIn, SignInPlain, Cancel, Reload, Keys, Remove(u64), Undo, Join { link: str }, JoinOnce { link: str }, Restart, KeepOld, WhatsNew
+    Today, Week(i64), Show { account: u64, cal: u64 }, Panel, Settings, SignIn, CopySignIn, SignInPlain, Cancel, Reload, Keys, Remove(u64), Undo, Join { link: str }, JoinOnce { link: str }, Restart, KeepOld, WhatsNew, Choose(Choices), Turn(Page), CheckUpdates, Back(BackMsg)
     View(View), Day(i64), WeekOf(i64), Mini(i64)
     Details { id: str, day: u64 }, CloseDetails, Copy { link: str }, Edit(EditStep)
     Search, Type(str), Look(u64), Step(i64), Pick(u64)
@@ -11,7 +11,7 @@ namespace dcalendar
 
 @derive(Copy, Eq) pub enum View { Week, Month }
 
-@derive(Eq) pub enum Ask { SignIn { attempt: u64, names: bool }, Cancel, ReadKeys, SaveKeys, Open { link: str }, Copy { link: str }, Find }
+@derive(Eq) pub enum Ask { SignIn { attempt: u64, names: bool }, Cancel, ReadKeys, SaveKeys, SaveChoices, CheckUpdates, Open { link: str }, Copy { link: str }, Find }
 
 @derive(Eq) pub enum SignIn { Idle, Waiting, Finishing, Failed { why: str } }
 
@@ -33,6 +33,7 @@ pub struct Account {
     problem: Problem = .None
     asked: i64 = 0, asked_s: i64 = 0, asked_weeks: i64 = 1
     names: Map<str, Known> = Map.new(), nameless: bool = false, reads_only: bool = false, names_due_s: i64 = 0
+    soon: Map<i64, Vec<Event>> = Map.new(), today_s: i64 = 0, whole_s: i64 = 0, answered_s: i64 = 0, asking_today: bool = false, failures: i64 = 0
 }
 
 pub struct State {
@@ -47,9 +48,10 @@ pub struct State {
     month: i64 = 0, mini: i64 = 0
     accounts: Vec<Account> = []
     panel: bool = false
+    choices: Choices = Choices {}
     details: Option<Details> = .None
     search: Option<Search> = .None
-    settings: bool = false
+    settings: bool = false, turned: Page = .View
     removed: Vec<(u64, Account)> = []
     sign_in: SignIn = .Idle
     plain: bool = false, stopped: bool = false
@@ -64,6 +66,7 @@ pub struct State {
     checking: bool = false, checked_ns: u64 = 0, unreached: bool = false
     version: str = ""
     news: Vec<Note> = [], updated_from: str = "", whats_new: Option<str> = .None, long_news: bool = false
+    back: Background = Background {}
     saving: u64 = 0
     ids: u64 = 0
     attempt: u64 = 0
@@ -91,15 +94,16 @@ pub fn Event.past(e: Event, now: i64) -> bool { e.day * 1440 + e.end <= now }
 
 pub fn visible(s: State) -> Vec<Event> { visible_in(s, s.first()) }
 
-pub fn visible_in(s: State, first: i64) -> Vec<Event> {
+pub fn visible_in(s: State, first: i64, ahead: bool = false) -> Vec<Event> {
     let out: Vec<Event> = []
     for a in s.accounts {
-        let .Some(events) = a.weeks.get_view(first) else { continue }
+        let .Some(events) = (if ahead { a.soon } else { a.weeks }).get_view(first) else { continue }
         for e in events {
             let c = a.calendars[e.cal]
-            if c.shown { out.push(Event { color: .Some(e.color ?? c.color), id: event_key(a, c, e), simple: may_change(a, c, e), ..e.clone() }) }
+            if c.shown && s.allows(e) { out.push(Event { color: .Some(e.color ?? c.color), id: event_key(a, c, e), simple: may_change(a, c, e), ..e.clone() }) }
         }
     }
+    if ahead { return out }
     hands_on(s, mut out, first)
     in_doubt(s, mut out, first)
     if draft_in(s, first) is .Some(e) { out.push(e.clone()) }
@@ -124,7 +128,7 @@ pub fn free_min(s: State, events: Vec<Event>) -> Option<i64> {
     let next: Option<i64> = .None
     for e in events {
         let left = e.day * 1440 + e.start - now
-        if e.id == DRAFT || e.id == GHOST || e.id == HELD || e.all_day || e.past(now) || left + s.now_min >= 1440 { continue }
+        if e.id == DRAFT || e.id == GHOST || e.id == HELD || e.all_day || e.declined || e.past(now) || left + s.now_min >= 1440 { continue }
         if left <= 0 { return .None }
         if next is .Some(n) && n <= left { continue }
         next = .Some(left)
@@ -159,7 +163,7 @@ pub fn lanes(spans: Vec<(i64, i64)>) -> Vec<(u64, u64)> {
 
 pub fn due(a: Account, first: i64, now_s: i64, weeks: i64 = 1) -> bool {
     if a.problem is .SignedOut { return false }
-    !asked_for(a, first, weeks) || now_s - a.asked_s >= (if a.problem is .None { 900 } else { 60 })
+    !asked_for(a, first, weeks) || now_s - a.asked_s >= pause_s(a)
 }
 
 pub fn next_load(s: State, now_s: i64) -> Option<u64> {
@@ -200,6 +204,7 @@ pub fn signed_in(mut s: State, attempt: u64, move got: Result<Login, Problem>) {
     match move got {
         .Ok(login) => {
             s.sign_in = .Idle
+            s.turned = .Account { email: login.email.clone() }
             let id = new_id(mut s)
             s.removed.retain({ r => r.1.login.email != login.email })
             may_change_now(mut s, login.email)
@@ -225,11 +230,16 @@ pub fn arrived(mut s: State, id: u64, first: i64, now_s: i64, move got: Result<L
     let .Some(i) = s.accounts.find_index({ a => a.id == id }) else { return }
     if stale || s.edit.hold is .Some(_) { s.accounts[i].asked_s = 0; return }
     s.accounts[i].asked_s = now_s
+    if s.accounts[i].asking_today { s.accounts[i].answered_s = now_s }
+    s.back.checked_ns = 0
     let unloaded = s.accounts[i].calendars.len() == 0 && s.accounts[i].weeks.len() == 0
     match move got {
-        .Err(p) => s.accounts[i].problem = move p
+        .Err(p) => {
+            if p is .Google { .. } { s.accounts[i].failures += 1 }
+            s.accounts[i].problem = move p
+        }
         .Ok(loaded) => {
-            let Loaded { calendars, events, failed, later, writes } = move loaded
+            let Loaded { calendars, events, failed, later, ahead, writes } = move loaded
             s.accounts[i].reads_only = !writes
             later.insert(0, move events) catch { std.NotFound {} => return }
             let old = std.mem.take(mut s.accounts[i].calendars)
@@ -239,6 +249,15 @@ pub fn arrived(mut s: State, id: u64, first: i64, now_s: i64, move got: Result<L
                 if s.accounts[i].login.picks.find_index({ p => p.id == calendars[j].id }) is .Some(at) { calendars[j].shown = s.accounts[i].login.picks[at].shown }
                 if k != .Some(j) { same = false }
             }
+            let today = s.this_monday()
+            for w in 0..later.len() { ahead.push((first + w.to_i64() * 7, later[w].clone())) }
+            renew_soon(mut s.accounts[i], old, calendars, ahead, failed, today)
+            if first <= today && today < first + later.len().to_i64() * 7 {
+                s.accounts[i].today_s = now_s
+                s.accounts[i].answered_s = now_s
+                if failed.len() == 0 { s.accounts[i].whole_s = now_s }
+            }
+            s.accounts[i].failures = if failed.len() > 0 { s.accounts[i].failures + 1 } else { 0 }
             for w in 0..later.len() {
                 let .Some(before) = s.accounts[i].weeks.get_view(first + w.to_i64() * 7) else { continue }
                 for e in before {
@@ -292,6 +311,7 @@ priv fn forget_weeks(mut a: Account, id: u64) {
     a.weeks.clear()
     a.partial.clear()
     a.asked_s = 0
+    a.today_s = 0
 }
 
 pub fn sign_in_line(s: State) -> Option<(str, str, Msg)> {
@@ -342,7 +362,7 @@ pub fn notice(s: State) -> Option<(str, str, Msg)> {
     }
     if loading { return .Some(("Loading this ${word}…", "", .Tick)) }
     if s.checking && s.update is .No { return .Some(("Looking for a new version…", "", .Tick)) }
-    if s.checked_ns > 0 && s.update is .No { .Some((if s.unreached { "Dcalendar could not look for a new version. Try again later." } else { "Dcalendar ${s.version} is the newest version." }, "", .Tick)) } else { .None }
+    if s.checked_ns > 0 && s.update is .No { .Some((if s.unreached { "Dcalendar could not look for a new version. Try again later." } else { "Dcalendar ${s.version} is the newest version." }, "", .Tick)) } else { reminder_line(s) }
 }
 
 priv fn update_notice(s: State) -> Option<(str, str, Msg)> {
@@ -369,7 +389,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     if !(msg is .Tick | .Edit(.Hold { .. } | .Drag { .. })) { s.edit.hold = .None }
     let search = if msg == .Tick { Option<Search>.None } else { s.search.take() }
     if search is .Some(q) && q.waiting.len() > 0 { s.asks.push(.Find) }
-    if !again && !(msg is .Tick | .Undo | .Settings | .Cancel | .Keys | .Remove(_) | .WhatsNew) { s.removed.clear() }
+    if !again && !(msg is .Tick | .Undo | .Settings | .Cancel | .Keys | .Remove(_) | .WhatsNew | .Choose(_) | .Turn(_) | .CheckUpdates | .Back(_)) { s.removed.clear() }
     if !(msg is .Tick | .Edit(_) | .Day(_) | .Mini(_)) { leave_draft(mut s) }
     let way: Way = if msg is .CopySignIn || (msg is .SignInPlain && !(s.way is .Browser)) { .Copying } else { .Browser }
     match move msg {
@@ -382,13 +402,16 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             move_draft(mut s, day, before)
         }
         .WeekOf(day) => { s.look_at(.Week); s.jump(day) }
+        .Choose(c) => { s.choices = c; s.keep_mini(); s.asks.push(.SaveChoices) }
         .Mini(n) => { s.mini += n; if s.edit.draft is .Some(_) { s.details = before } }
         .Edit(step) => edit_step(mut s, step, before, mut cmds)
         .Show { account, cal } => {
             choose(mut s.accounts[account], cal, !s.accounts[account].calendars[cal].shown)
             s.asks.push(.SaveKeys)
         }
-        .Settings => { s.settings = s.whats_new is .Some(_) || !s.settings; s.whats_new = .None }
+        .Turn(page) => s.turned = page.clone()
+        .CheckUpdates => s.asks.push(.CheckUpdates)
+        .Settings => { if !s.settings { s.turned = if s.accounts.len() == 0 { .Add } else { .View } }; s.settings = s.whats_new is .Some(_) || !s.settings; s.whats_new = .None }
         .Panel => { s.panel = !s.panel; if s.panel { s.mini = s.shown_month() } }
         .SignIn | .CopySignIn | .SignInPlain => {
             if again { s.asks.push(.Cancel) }
@@ -398,7 +421,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             s.asks.push(.SignIn { attempt: s.attempt, names: !s.plain })
         }
         .Cancel => { s.stopped = s.sign_in is .Waiting && !s.plain; s.sign_in = .Idle; s.attempt = 0; s.asks.push(.Cancel) }
-        .Reload => for a in mut s.accounts { a.asked_s = 0 }
+        .Reload => for a in mut s.accounts { a.asked_s = 0; a.answered_s = 0; a.failures = 0 }
         .Keys => match s.keys {
             .Unsaved => { s.keys = .Ready; s.asks.push(.SaveKeys) }
             .Refused => { s.keys = .Reading; s.asks.push(.ReadKeys) }
@@ -421,6 +444,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Join { link } => s.asks.push(.Open { link })
         .Restart => if s.update is .Ready { version } { s.chosen = version.clone(); cmds.quit() }
         .KeepOld => s.update = .No
+        .Back(back) => background(mut s, move back)
         .WhatsNew => s.whats_new = if s.whats_new is .None { .Some(ALL_NEWS) } else { .None }
         .Details { id, day } => s.details = open_details(before, id, day)
         .CloseDetails | .JoinOnce { .. } => ()
