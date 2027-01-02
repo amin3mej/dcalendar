@@ -20,19 +20,6 @@ The rule is: whatever Google allows an account to do with an event, the app lets
 - All dates to whole days or back, and a monthly or yearly event to another day: M each
 - All dates of an event with different guests on some dates: L
 
-### Google allows it, the app not yet
-The rule is: whatever Google allows an account to do with an event, the app lets its owner do. Small (S), medium (M) and large (L) say how much work is left.
-- Events with details that the app does not know, birthdays, events from Gmail, focus time, tentative events: M
-- Invitations: your own reminder, busy or free, delete with Undo, inviting others, and a change that only your calendar gets: M
-- The color of an event, in the form and in the right-click menu: S
-- "Move to" for events that somebody else made: S, not tried at the real Google yet
-- "Move to" for repeated events, for events with guests, and for events with blocked time: M each
-- "This and all following" for events with guests: L, and for events with details that the app does not know: M
-- Changing notes with formatting: L
-- Blocking the time of a repeated event: L
-- All dates to whole days or back, and a monthly or yearly event to another day: M each
-- All dates of an event with different guests on some dates: L
-
 ## Known limits
 - When you change "this and all following" of a repeated event that somebody else made, the later dates are a new event that you made. A later delete of them no longer names the other person, and their own reminders on those dates can be lost.
 - When somebody invites you and also shares their calendar with you, and you block time from the copy in their calendar, the block belongs to your invitation. It does not follow when you change that copy.
