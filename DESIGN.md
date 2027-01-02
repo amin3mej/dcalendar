@@ -175,8 +175,9 @@ What Google says, read on 2027-01-01:
 What the real Google did, tried on 2027-01-01 and 2027-01-02 with a second test account that has Google Calendar:
 1. With `none`, the guest sees a new time, a new guest list, a removal and a delete after 1 to 2 seconds. A new event with `none` arrived too, but Google warns about it, so the app never makes one.
 2. A guest with another calendar: not tried, because there is no such test account.
-3. Undo after No email: the old time comes back for the guest, and a removed guest gets the event back. But **a new time resets the answer of every guest**, and no Undo brings the answers back.
+3. Undo after No email: the old time comes back for the guest, and a removed guest gets the event back, with the old answer. But **a new time resets the answer of every guest**, and no Undo brings the answers back.
 4. Dates of a repeated event that were changed alone: see "What the real Google does with All" above.
+5. Deleting all dates with Send takes them out of the calendar of the guest too.
 
 How the app sends:
 - `sendUpdates=all` comes only from a click on Send. The click gives the change one permit, and the request that writes takes it away. `src/write.blood` stops every such request without a permit, before it leaves the Mac. A change to an event with guests that nobody decided about is never written, whatever part of the app starts it. Undo never sends.
