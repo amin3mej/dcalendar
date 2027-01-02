@@ -89,7 +89,7 @@ priv fn menu_rows(s: State, m: EventMenu) -> Vec<Vec<(Deed, str, str)>> {
 priv fn copy_of(mut s: State, c: Copied, day: i64, start: i64) -> Draft {
     let e = c.event
     let long = e.end - e.start
-    let place = if e.place.starts_with("https://") && !e.place.contains(" ") { "" } else if e.link == "" { e.place.clone() } else { e.place.replace(e.link, "").trim() }
+    let place = if is_call(e.place) { "" } else if e.link == "" { e.place.clone() } else { e.place.replace(e.link, "").trim() }
     let (from, to) = if e.whole { (540i64, 570i64) } else { (start, start + long) }
     let can = s.accounts.any({ a => a.login.email == c.email && a.calendars.any({ k => k.id == c.calendar && k.shown && k.writable }) })
     let (email, calendar) = if can { (c.email.clone(), c.calendar.clone()) } else { usual_calendar(s) ?? ("", "") }
