@@ -417,3 +417,17 @@ test "what the other dates already have is never called changed, and Change all 
         } }
     }
 }
+
+test "a long reminder is said in hours and minutes" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.calendars(TEN.replace(":10}", ":785}"))
+            Fake.add(ME, GYM)
+            let d = start()
+            defer d.r.close()
+            d.edit("Gym, 18:00–19:00")
+            if d.shows("More options") { d.click("More options") }
+            d.picks("Reminder: No reminder", "13 h 5 min before")
+        } }
+    }
+}

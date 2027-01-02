@@ -114,9 +114,22 @@ test "a tricky address never gets Join in the week, the details, the menu bar or
     }
 }
 
+test "the details offer no new call when the event has a link that the app refuses" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.calendars(MEETS)
+            Fake.add(ME, GYM.replace("\"summary\":\"Gym\"", "\"summary\":\"Gym\",\"conferenceData\":{\"conferenceId\":\"a\",\"entryPoints\":[{\"entryPointType\":\"video\",\"uri\":\"${TRICKY}\"}]}"))
+            let d = start()
+            defer d.r.close()
+            d.click("Gym, 18:00–19:00")
+            assert d.shows("Edit") && d.shows("No call yet") && !d.shows("Try again to make a call")
+        } }
+    }
+}
+
 test "the right-click menu and the form make no call of a tricky address" {
     provide { std.sys.Host, ui.WindowHost } {
-        for (place, joins) in [(TRICKY, false), ("https://meet.example.com/a", true)] {
+        for (place, joins) in [(TRICKY, false), ("https://meet.example.com/a", true), ("https://meet.example.com/a\\n", true)] {
             provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
                 Fake.add(ME, GYM.replace("\"summary\":\"Gym\"", "\"summary\":\"Gym\",\"location\":\"${place}\"").replace("2027-01-05", "2027-01-07"))
                 let d = start()

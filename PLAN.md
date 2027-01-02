@@ -35,6 +35,7 @@ The Mac week view works, light or dark as the Mac is or as the owner chooses, wi
 - The line that says why an event cannot change does not name your second account when that one can change it. When two of your accounts write to the same shared calendar, it can name Google Calendar and not that calendar. For an old event without a known organizer it speaks of a calendar that is not there.
 - When you set a question aside, the event can still arrive at Google later. For one hour the app knows it, and the same event typed again is not doubled. After a restart it has forgotten the question: then the same event typed again can be there twice.
 - The app saves one change at a time. While it is not clear if a change arrived, it writes nothing else until you try again or set it aside.
+- When a call has only a link that the app refuses, such as one with a user name in it, the details say that Google made no link.
 - When an answer from Google gets lost, there is no Undo for that change.
 - Quitting with a half-typed event loses its text.
 - Notes with formatting can only be changed in Google Calendar. The field for notes shows six lines. Longer notes scroll with the cursor, not with the wheel, because Blood cannot do that yet.

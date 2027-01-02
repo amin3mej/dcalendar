@@ -116,6 +116,8 @@ pub fn heading(first: std.time.Date) -> (str, str) {
     (move months, "${last.year}")
 }
 
+priv const MOST_FREE: i64 = 300
+
 pub fn free_min(s: State, events: Vec<Event>) -> Option<i64> {
     for a in s.accounts { if !(a.problem is .None) || !a.weeks.contains(s.first()) || a.partial.contains(s.first()) { return .None } }
     let now = s.now()
@@ -127,7 +129,7 @@ pub fn free_min(s: State, events: Vec<Event>) -> Option<i64> {
         if next is .Some(n) && n <= left { continue }
         next = .Some(left)
     }
-    next
+    if next is .Some(n) && n > MOST_FREE { .None } else { next }
 }
 
 pub fn lanes(spans: Vec<(i64, i64)>) -> Vec<(u64, u64)> {
@@ -281,8 +283,8 @@ pub fn in_place(mut s: State, place: str) needs { std.sys.Clock } {
     let started = s.place == ""
     s.place = place.clone()
     if started { return }
-    let undone = s.edit.last.take() is .Some(_)
-    if s.edit.again.take() is .Some(_) || undone { s.edit.said = .None }
+    if s.edit.last.take() is .Some(_) && s.edit.said.clone() is .Some(said) { s.edit.said = .Some(Said { offer: .Warning, ..said }) }
+    if s.edit.again.take() is .Some(_) { s.edit.said = .None }
     s.edit.hold = .None
     if s.edit.question is .Some(_) { end_question(mut s); s.edit.say("The time zone of this Mac changed, so nothing was changed in your calendar.") }
     renew_drafts(mut s, { old => .Some(in_zone(old.event)) })

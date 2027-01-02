@@ -85,7 +85,7 @@ Red is only for now and today. Never use it as a button color.
 ## 5. Words and formats, the same in both apps
 - The week starts on Monday, Sunday or Saturday, as the owner chooses in Settings. Times are as the Mac shows them, or as the owner chooses in Settings: 24-hour with two digits, `09:30`, or 12-hour, `9:30 AM`. See section 10.
 - A time that is typed can have either form: `16:30`, `4:30 PM`, `430p`. In 12-hour time, a start without AM or PM stays in the half of the day that it had, `12:30` is noon, and an end is the next such time after the start. When the event goes over days, the end stays in its half too. The form leaves out the calendar icon in 12-hour time, so that the day and both times fit. The iPhone hour scale may use `9`.
-- Free time before the next event: **40 min free**. The Mac image says "Next in 40 min", so this is a change.
+- Free time before the next event: **40 min free**. The Mac image says "Next in 40 min", so this is a change. From one hour it is written as "1 h free" or "2 h 30 min free", and with more than 5 hours nothing shows, also no arrow. No place shows 60 minutes or more as a number of minutes.
 - Names: Day, Week, Month, Today, Join, Create, Undo.
 - Month title: month in bold, year in regular.
 
@@ -130,6 +130,8 @@ Red is only for now and today. Never use it as a button color.
 
 ## 9. Not designed yet
 Ask the owner before inventing these: Mac Day view, and "This and all following" for repeated events beyond its place in the line at the bottom.
+
+The app draws events that overlap next to each other. This was never designed on its own.
 
 ## 10. Accepted designs for the Mac
 The owner accepted these pictures on 2027-01-01. They are all built, except two things: "Move to" a calendar of another account, and "This and all following" for a change. Where this section and an older one disagree, this section wins. All sizes are in pt, and the pictures have 2 pixels for 1 pt. Colors are names from `theme.blood`. macOS draws the real menus and messages, so those can look a little different from the pictures.

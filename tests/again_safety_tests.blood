@@ -153,7 +153,7 @@ test "after a new time zone during the save there is no Try again, so no other m
 }
 
 test "after a new time zone no Undo stays that does nothing, and the Undo of a deleted text still works" {
-    provide { std.sys.Host, ui.WindowHost } { for throws in [false, true] { provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+    provide { std.sys.Host, ui.WindowHost } { for (throws, fails) in [(false, false), (true, false), (false, true)] { provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
         Fake.add(ME, GYM)
         let d = start()
         defer d.r.close()
@@ -169,9 +169,17 @@ test "after a new time zone no Undo stays that does nothing, and the Undo of a d
             d.settle()
             d.click("Discard")
         }
+        if fails {
+            Fake.trouble([.NoConnection])
+            d.click("Undo")
+            d.save()
+            Fake.trouble([])
+            assert d.says("is not changed. No connection to Google.") && d.shows("Undo")
+        }
         provide { NewYork } { in_place(mut d.s, "/var/db/timezone/zoneinfo/America/New_York") }
         d.settle()
         std.test.assert_eq("Undo with a deleted text ${throws}: ${d.line()}", d.shows("Undo"), throws)
+        if fails { assert d.says("is not changed. No connection to Google.") }
     } } } }
 }
 

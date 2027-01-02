@@ -331,5 +331,6 @@ priv fn call_link(item: EventItem) -> str {
     for e in (std.json.decode<Conference>(item.conference_data.encode()) ?? Conference {}).entry_points {
         if e.entry_point_type == "video" && is_call(e.uri) { return e.uri.clone() }
     }
-    if is_call(item.location) { item.location.clone() } else { "" }
+    let place = item.location.trim()
+    if is_call(place) { place } else { "" }
 }
