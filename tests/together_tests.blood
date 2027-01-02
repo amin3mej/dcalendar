@@ -209,3 +209,106 @@ test "a list that opens low in the form scrolls into view, with its chip, also i
         }
     }
 }
+
+priv const TWO_HOMES: str = r##"{"id":"me@example.com","summary":"Me","selected":true,"accessRole":"owner"},{"id":"family","summary":"Family","backgroundColor":"#ffad5c","selected":true,"accessRole":"writer"}"##
+
+test "the person of a shared calendar is no guest, and all dates can change there" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for own in ["", ",\"self\":true"] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                Fake.calendars(TWO_HOMES)
+                Fake.add("family", lunch_series(DAILY, ",\"attendees\":[{\"email\":\"family\"${own},\"responseStatus\":\"accepted\"},{\"email\":\"nora@example.com\",\"responseStatus\":\"accepted\"}]"))
+                let d = start()
+                defer d.r.close()
+                let at = d.carry("Lunch, 13:00–14:00", 0, 60)
+                d.drop(at)
+                d.click("All")
+                d.click("No email")
+                d.save()
+                d.load()
+                std.test.assert_eq("own ${own}: ${d.line()}", d.lunches(), ["0 14:00–15:00 Lunch", "1 14:00–15:00 Lunch", "2 14:00–15:00 Lunch"])
+            } }
+        }
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.calendars(TWO_HOMES)
+            Fake.add("family", PARTY.replace("me@example.com\",\"self\":true,\"responseStatus", "family\",\"self\":true,\"responseStatus"))
+            let d = start()
+            defer d.r.close()
+            d.open_party()
+            d.replace("Title", "Big party")
+            std.test.assert_eq(std.text.join(d.spots().map({ p => p.name.clone() }).filter({ n => n.contains("Send") || n.contains("amily") }), " / "), d.shows("Send to 2 guests") && !d.shows("Remove family"), true)
+        } }
+    }
+}
+
+test "after a lost answer for the block there is no Undo that pulls the two apart" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = quiet_desk()
+            defer d.r.close()
+            let at = d.carry("Dentist, 16:00–17:00", 0, 60)
+            d.drop(at)
+            let _ = d.save_one()
+            Fake.trouble([Trouble.LostAnswer])
+            d.save()
+            d.load()
+            std.test.assert_eq("${d.line()}", !d.shows("Undo") && d.shown() == ["Dentist 3 17:00–18:00, two bars"], true)
+        } }
+    }
+}
+
+test "a day is not the end of the repeat when its list is hidden" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = start()
+            defer d.r.close()
+            d.new_coffee()
+            d.repeat("Does not repeat", "Every day")
+            d.click("Until: No end")
+            d.click("Fewer options")
+            let (to, open) = (d.s.first() + 4, d.s.details.clone())
+            move_draft(mut d.s, to, open)
+            let f = d.s.edit.draft.clone() ?? return
+            std.test.assert_eq("the day moves, the repeat has no end", (f.day - d.s.first(), f.repeat.until is .None), (4, true))
+        } }
+    }
+}
+
+test "a reminder alone is never called not sent, and a lost answer to a delete names the cancellation" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, lunch_series(DAILY, WITH_NORA))
+            let d = start()
+            defer d.r.close()
+            d.edit("Lunch, 13:00–14:00")
+            let was = d.spots().filter({ p => p.name.starts_with("Reminder: ") })[0].name.clone()
+            d.picks(was, "At the start")
+            d.click("Save")
+            std.test.assert_eq("no email was planned", d.says("not sent"), false)
+        } }
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, PARTY)
+            let d = start()
+            defer d.r.close()
+            d.delete("Party, 13:00–14:00")
+            Fake.trouble([Trouble.LostAnswer])
+            d.click("Send to 2 guests")
+            d.save()
+            std.test.assert_eq("the line", d.line(), "Google says that “Party” is deleted. Its guests may have got a cancellation. Dcalendar cannot undo that. Look in the trash of Google Calendar.")
+        } }
+    }
+}
+
+test "after a click on Save the reason for a wrong time stands next to the buttons" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = start()
+            defer d.r.close()
+            d.new_coffee()
+            d.replace("End", "25:00")
+            d.click("Create")
+            let words = d.all("Write the time like 16:30.")
+            std.test.assert_eq("once, above the button", words.len() == 1 && d.all("Create")[0].y - words[0].y < 60.0, true)
+        } }
+    }
+}

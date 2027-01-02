@@ -9,7 +9,7 @@ pub struct GuestEdit { added: Vec<Guest>, removed: Vec<str>, me: str, before: st
 priv const MOST_SHOWN: u64 = 6
 priv const MOST_NAMES: u64 = 5
 
-pub fn Guest.is_me(g: Guest) -> bool { g.name == "You" && g.address == "" }
+pub fn Guest.is_me(g: Guest) -> bool { g.home || (g.name == "You" && g.address == "") }
 
 pub fn Guest.key(g: Guest) -> str { std.text.lower(if g.address == "" { g.name } else { g.address }) }
 

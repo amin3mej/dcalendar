@@ -159,8 +159,8 @@ pub fn go_on(mut s: State, c: Change, ok: bool, why: str) {
         reapply(mut s)
         return
     }
-    let half = c.task is .Follow && !c.one_way && s.edit.last is .None && done.len() > 0
-    let back = if c.undoes { Option<Change>.None } else if half { Option.Some(Change { task: .Alone, note: if c.act is .Delete { "Its blocked time did not come back." } else { "Its blocked time did not change." }, ..done[0].clone() }) } else if one_way { Option<Change>.None } else { chain(done) }
+    let half = c.task is .Follow && c.act is .Delete && !c.one_way && s.edit.last is .None && done.len() > 0
+    let back = if c.undoes { Option<Change>.None } else if half { Option.Some(Change { task: .Alone, note: "Its blocked time did not come back.", ..done[0].clone() }) } else if one_way { Option<Change>.None } else { chain(done) }
     s.edit.say(if c.task is .Follow { "${told} ${along(c)}" } else { told }, if back is .Some(_) { .Undo } else { .Nothing })
     s.edit.last = back
 }
