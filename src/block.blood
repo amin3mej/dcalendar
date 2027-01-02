@@ -62,6 +62,12 @@ pub fn partner(s: State, id: str, tie: Tie) -> Option<Change> {
 
 pub fn belongs(s: State, e: Event) -> bool { e.tie is .Some(t) && !t.blocks && partner(s, e.id, t) is .Some(_) }
 
+pub fn stands_for_another(s: State, monday: i64, e: Event) -> bool {
+    let .Some(t) = e.tie.clone() else { return false }
+    if t.blocks { return false }
+    s.accounts.any({ a => (a.soon.lookup(monday) ?? []).any({ o => o.id == t.id && a.calendars[o.cal].shown && o.tie is .Some(b) && b.blocks && b.id == e.id && same_times(o, e) }) })
+}
+
 pub fn merge_blocks(mut all: Vec<Event>) {
     let hidden: Vec<str> = []
     for i in 0..all.len() {
@@ -147,13 +153,15 @@ pub fn block_step(mut s: State, step: BlockStep, before: Option<Details>) {
     }
 }
 
+priv fn unseen(c: Change) -> Mail { if has_guests(c) { .Silent } else { c.mail } }
+
 priv fn blocked(mut s: State, c: Change, b: Blocking) -> Vec<Change> {
     let e = c.event
     let id = new_draft_id(mut s)
     let name = calendar_name(s, b.email, b.calendar)
     let busy = Event { day: e.day, start: e.start, end: e.end, whole: e.whole, all_day: e.all_day, began: e.began.clone(), ended: e.ended.clone(), began_zone: e.began_zone.clone(), ended_zone: e.ended_zone.clone(), title: "Busy", cal: 0, id: id.clone(), simple: true, creator: b.email.clone(), uid: "${id}@google.com", tie: .Some(Tie { blocks: false, id: e.id.clone() }) }
     [
-        Change { act: .Update, event: Event { tie: .Some(Tie { blocks: true, calendar: b.calendar.clone(), id }), ..e.clone() }, old: .Some(e.clone()), side: true, named: e.title.clone(), ..c.clone() }
+        Change { act: .Update, event: Event { tie: .Some(Tie { blocks: true, calendar: b.calendar.clone(), id }), ..e.clone() }, old: .Some(e.clone()), side: true, named: e.title.clone(), mail: unseen(c), ..c.clone() }
         Change { act: .Create, email: b.email.clone(), calendar: b.calendar.clone(), event: busy, words: "“${e.title}” blocks time in ${name}.", undo_words: "“${e.title}” no longer blocks time in ${name}." }
     ]
 }
@@ -164,7 +172,7 @@ priv fn unblocked(s: State, c: Change) -> Option<Vec<Change>> {
     let name = calendar_name(s, p.email, p.calendar)
     .Some([
         Change { act: .Delete, words: "“${e.title}” no longer blocks time in ${name}.", undo_words: "“${e.title}” blocks time in ${name} again.", ..p }
-        Change { act: .Update, event: Event { tie: .None, ..e.clone() }, old: .Some(e.clone()), side: true, ..c.clone() }
+        Change { act: .Update, event: Event { tie: .None, ..e.clone() }, old: .Some(e.clone()), side: true, mail: unseen(c), ..c.clone() }
     ])
 }
 

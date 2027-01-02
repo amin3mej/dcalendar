@@ -219,3 +219,45 @@ test "the block can be in another account, and the main calendar of that account
         } }
     }
 }
+
+test "the menu bar and the reminders know the two as one event" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = blocked_desk()
+            defer d.r.close()
+            d.load()
+            let now = d.s.edit.now_s
+            std.test.assert_eq("one", coming(d.s, now).map({ c => c.title.clone() }), ["Dentist"])
+            for c in mut d.s.accounts[0].calendars { if c.id == "home-123" { c.shown = false } }
+            std.test.assert_eq("a hidden calendar leaves Busy", coming(d.s, now).map({ c => c.title.clone() }), ["Busy"])
+        } }
+    }
+}
+
+test "an event with guests can block time, and no guest hears of it" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.calendars(WORK_AND_HOME)
+            Fake.add("home-123", TEETH.replace("\"creator\"", "\"attendees\":[{\"email\":\"maya@example.com\",\"responseStatus\":\"accepted\"}],\"creator\""))
+            let d = start()
+            defer d.r.close()
+            d.block()
+            let first = Fake.sent()
+            std.test.assert_eq("two requests: ${d.line()} ${std.text.join(first, " ;; ")}", first.len() == 2 && first.all({ l => l.contains("sendUpdates=none") }) && !first[1].contains("maya"), true)
+            std.test.assert_eq("one event", d.shown(), ["Dentist 3 16:00–17:00, two bars"])
+            d.step("Undo")
+            d.click("Close")
+            d.block()
+            let _ = Fake.sent()
+            d.click("Close")
+            let at = d.carry("Dentist, 16:00–17:00", 0, 60)
+            d.drop(at)
+            d.click("Send to 1 guest")
+            d.save()
+            let both = Fake.sent()
+            std.test.assert_eq("only the event itself writes to the guest: ${std.text.join(both, " ;; ")}", both.len() == 2 && both[0].contains("sendUpdates=all") && both[1].contains("sendUpdates=none"), true)
+            std.test.assert_eq("both moved", d.shown(), ["Dentist 3 17:00–18:00, two bars"])
+            assert !d.shows("Undo")
+        } }
+    }
+}
