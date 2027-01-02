@@ -162,11 +162,19 @@ What Google says, read on 2027-01-01:
 - "Any future changes made by the organizer to the event are propagated to the attendees", such as the time, title and description. Some guests only get an invitation into their calendar after they answer the email ([guide](https://developers.google.com/workspace/calendar/api/concepts/inviting-attendees-to-events)).
 - So guests with Google Calendar probably see a change without an email, and guests with another calendar probably never hear of it. Google does not say this in one place.
 
-Try with the test calendar and a second test account, before this is built:
-1. A new time, a new guest, a removed guest and a delete with `none`: what does a guest with Google Calendar see, and how soon?
-2. The same for a guest with another calendar.
-3. Undo after No email: does the old time come back for the guest?
-4. What happens to dates of a repeated event that were changed alone, when All gets a new time?
+What the real Google did, tried on 2027-01-01 and 2027-01-02 with a second test account that has Google Calendar:
+1. With `none`, the guest sees a new time, a new guest list, a removal and a delete after 1 to 2 seconds. A new event with `none` arrived too, but Google warns about it, so the app never makes one.
+2. A guest with another calendar: not tried, because there is no such test account.
+3. Undo after No email: the old time comes back for the guest, and a removed guest gets the event back. But **a new time resets the answer of every guest**, and no Undo brings the answers back.
+4. Dates of a repeated event that were changed alone: see "What the real Google does with All" above.
+
+How the app sends:
+- `sendUpdates=all` comes only from a click on Send. A change to an event with guests that nobody decided about is never written, whatever part of the app starts it. Undo never sends.
+- Answers of guests give an event new versions all the time. So the app keeps the whole event as Google sent it, and goes on when nothing differs except these answers, `etag` and `updated`.
+- A new guest list is made from the newest one at Google, with only the changes of the owner. So answers, optional guests and rooms stay.
+- After a lost answer, Check again only looks at Google. It never sends.
+- All dates of a repeated event can change only when every date has the same guests.
+- The owner is a guest of an own new event only in the main calendar. In another calendar Google would make a second copy.
 
 ### Event form
 Pictures: `events-form-dark`, `events-form-light`, `events-form-small`, `events-form-lists`, `events-guests-and-call`.

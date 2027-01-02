@@ -39,10 +39,11 @@ scripts/check-release  # proves `scripts/release` with a local copy of the repos
 - `shortcuts.blood`: every key of the week and the month, when they work, and the labels that show while Command is held
 - `settings.blood`: the Settings panel: add and remove Google accounts, show and hide calendars
 - `google.blood`: reads calendars and events
-- `write.blood`: every request that changes a calendar. It changes only the exact version that the owner saw. One exception: after the app made or changed a call, Google renumbers the event by itself. For five minutes the app then compares the whole event with what Google answered, and goes on only when nothing but the version and the time of the last change differs (`only_renumbered`). After a lost answer it reads, and then repeats only the very same request
+- `write.blood`: every request that changes a calendar. It changes only the exact version that the owner saw. One exception: after the app made or changed a call, Google renumbers the event by itself. For five minutes the app then compares the whole event with what Google answered, and goes on only when nothing but the version and the time of the last change differs (`only_renumbered`). For an event with guests it does the same at any time, and their answers may differ too. After a lost answer it reads, and then repeats only the very same request
 - `change.blood`: the one change on its way to Google, its one Undo, and what the app says. `random_tests.blood` plays it in random orders
 - `answer.blood`: Yes, Maybe and No for an invitation, and the note to the organizer. It sends only the own answer, never the list of guests
 - `question.blood`: the question in the line at the bottom, "Only this one" or "All", and how the event looks until the answer
+- `guests.blood`: guests in the form, the list of names, and the rule that only a click on Send writes to them
 - `meet.blood`: Google Meet in the form and in the details: add, remove, keep, and try again when Google made no link
 - `series.blood`: a change to all dates of a repeated event. It first reads, then sends one request that is never computed twice
 - `create.blood`: the form for a new event, also used to edit one

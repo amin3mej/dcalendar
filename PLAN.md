@@ -1,10 +1,10 @@
 # Plan
 
 ## Where we are
-The Mac week view works, light or dark as the Mac is, with real Google calendars, from more than one account. The month view and the mini month work too. Settings adds and removes accounts and remembers which calendars you show. Search finds events in every account. Keys work in the week and in the month, and holding Command shows them. You can create, move, edit and delete simple and repeated events, with Undo. You can answer invitations, and add a Google Meet call to an event. Day is drawn but does nothing yet.
+The Mac week view works, light or dark as the Mac is, with real Google calendars, from more than one account. The month view and the mini month work too. Settings adds and removes accounts and remembers which calendars you show. Search finds events in every account. Keys work in the week and in the month, and holding Command shows them. You can create, move, edit and delete simple and repeated events, with Undo. You can answer invitations, invite guests, and add a Google Meet call to an event. Day is drawn but does nothing yet.
 
 ## Next
-1. Guests, and "Repeats" and the reminder in the details. Until then events with guests are read-only.
+1. "Repeats" and the reminder in the form and in the details.
 2. iPhone.
 
 ## Known limits
@@ -16,7 +16,7 @@ The Mac week view works, light or dark as the Mac is, with real Google calendars
 - An empty week names the next event only from weeks that were loaded in the last 20 minutes, without a gap. The week view loads one week at a time, so it often says only “Nothing this week.” Use the coming weeks that the menu bar loads, when that is there.
 - In the month, nothing says that all calendars are hidden or that a month is empty.
 - Undo is for the last change only, for 10 seconds.
-- Only simple events can be changed for now: confirmed, without guests, made by you, and with no detail that the app does not know. Everything else is read-only.
+- Only simple events can be changed for now: confirmed, made by you, and with no detail that the app does not know. Everything else is read-only.
 - When you set a question aside, the event can still arrive at Google later. For one hour the app knows it, and the same event typed again is not doubled. After a restart it has forgotten the question: then the same event typed again can be there twice.
 - The app saves one change at a time. While it is not clear if a change arrived, it writes nothing else until you try again or set it aside.
 - When an answer from Google gets lost, there is no Undo for that change.
@@ -25,7 +25,9 @@ The Mac week view works, light or dark as the Mac is, with real Google calendars
 - An event cannot change to another calendar. Google documents no check of the version for that.
 - You can answer only invitations in the main calendar of an account. A calendar that somebody shares with you has no answer buttons, because the answer would be theirs.
 - When all dates of a repeated event get a new time, dates that were changed alone lose that. Google does it. The line says so first, and then there is no Undo.
-- All dates of a repeated event with guests can only be changed in Google Calendar, until Send is built.
+- All dates of a repeated event with guests can change only when every date has the same guests. New guests for all dates need a series without dates that were changed alone, and have no Undo.
+- A new time resets the answers of all guests, also with No email. Google does that, and Undo cannot bring them back.
+- The app cannot tell if an email arrived. It only knows what it asked Google to send.
 - All dates of an event every two weeks can move only inside the week.
 - All dates cannot move onto a day where one date was deleted or changed alone. Google would hide the date that lands there. Another time of the day works.
 - All dates of a monthly or yearly event can change their time, but not their day. Google Calendar can do that.
