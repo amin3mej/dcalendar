@@ -241,7 +241,9 @@ priv fn prepared(c: Change, m: Master, moved_alone: bool, all: Alone) -> Verdict
         return .Ready { etag, body: w.finish(), undo: back.finish(), alone: 0, seen }
     }
     let by = by_of(c)
-    if e.title != old.title || e.untitled != old.untitled { w.field_str("summary", if e.untitled { "" } else { e.title }); back.field_str("summary", m.item.summary) }
+    let title = if e.untitled { "" } else { e.title.clone() }
+    if (title != (if old.untitled { "" } else { old.title }) && title == m.item.summary) || (e.place != old.place && e.place == m.item.location) || (e.notes != old.notes && html_text(e.notes) == m.item.description) { return .Refused { why: HAVE_IT } }
+    if e.title != old.title || e.untitled != old.untitled { w.field_str("summary", title); back.field_str("summary", m.item.summary) }
     if e.place != old.place { w.field_str("location", e.place); back.field_str("location", m.item.location) }
     if e.notes != old.notes { w.field_str("description", html_text(e.notes)); back.field_str("description", m.item.description) }
     if e.call != old.call {

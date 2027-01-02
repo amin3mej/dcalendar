@@ -319,3 +319,28 @@ test "an account that goes away takes its question along, and Undo brings the ac
         } }
     }
 }
+
+test "a title, place or notes that the other dates already have are never called changed for all" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for (field, own, shared) in [("Title", "Long lunch", "Lunch"), ("Place", "The park", "Canteen"), ("Notes", "Bring a coat", "Every week")] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                Fake.add(ME, lunch_series("RRULE:FREQ=WEEKLY;BYDAY=MO,WE,FR", ",\"location\":\"Canteen\",\"description\":\"Every week\""))
+                let d = start()
+                defer d.r.close()
+                for (text, scope) in [(own.clone(), "Only this one"), (shared.clone(), "All")] {
+                    d.click(if field == "Title" && scope == "All" { "Long lunch, 13:00–14:00" } else { "Lunch, 13:00–14:00" })
+                    d.click("Edit")
+                    if d.shows("More options") { d.click("More options") }
+                    d.replace(field, text)
+                    d.click("Save")
+                    let _ = Fake.sent()
+                    d.step(scope)
+                    d.s.edit.now_s += 30
+                    d.settle()
+                }
+                std.test.assert_eq("nothing is sent for ${field}: ${d.line()}", Fake.sent().len(), 0)
+                std.test.assert_eq("the form says why for ${field}", d.says("The other dates already have this.") && d.s.edit.draft is .Some(_), true)
+            } }
+        }
+    }
+}
