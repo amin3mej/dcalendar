@@ -86,7 +86,7 @@ priv struct EventItem {
     reminders: Alerts = Alerts {}, @std.Json(rename: "iCalUID") uid: str = ""
 }
 
-@derive(std.Json) priv struct BirthdayOf { contact: str = "" }
+@derive(std.Json) priv struct BirthdayOf { contact: str = "", @std.Json(rename: "type") kind: str = "" }
 
 @derive(std.Json) priv struct Creator { email: str = "" }
 
