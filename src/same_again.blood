@@ -1,0 +1,169 @@
+namespace dcalendar
+
+priv const MOST_MOVED: u64 = 20
+priv const MOST_TURNS: u64 = 6
+
+pub struct Series { item: EventItem, dates: Vec<EventItem> }
+
+pub struct Shape { start: When, end: When, lines: Vec<str>, moved: Vec<(str, When, When)> }
+
+pub enum Same { Done { writes: u64 }, Refused { why: str }, Unsure { why: str } }
+
+priv enum SeriesThere { There { s: Series }, Away, Hidden { why: str } }
+
+pub fn ending_of(id: str) -> str { let parts = id.split("_"); if parts.len() > 1 { parts[parts.len() - 1].clone() } else { "" } }
+
+priv fn series_at(job: Job, id: str, token: str) -> SeriesThere needs { http.Client, std.sys.Clock } fails { Problem } {
+    let first = match find_it(job, id, token)? { .There { m } => m.item.clone(), .Away => return .Away, .Hidden { why } => return .Hidden { why } }
+    let dates: Vec<EventItem> = []
+    let (item, page) = (first.clone(), "")
+    while true {
+        let url = "${API}/calendars/${part(job.calendar)}/events?iCalUID=${part(if first.uid == "" { "${id}@google.com" } else { first.uid })}&showDeleted=true&maxResults=2500${if first.start.time_zone == "" { "" } else { "&timeZone=${part(first.start.time_zone)}" }}&pageToken=${part(page)}"
+        let got = read<EventPage>(answer(try http.Client.execute(get(url, token)?.with_timeout(WRITE_TIMEOUT)))?.bytes())?
+        for e in got.items { if e.id == id { item = e.clone() } else if e.recurring_event_id == id { dates.push(e.clone()) } }
+        if got.next_page_token == "" { break }
+        page = got.next_page_token.clone()
+    }
+    .There { s: Series { item, dates } }
+}
+
+priv fn is_regular(item: EventItem, d: EventItem) -> bool {
+    instant_of(d.start) == instant_of(d.original_start_time) && (wall_minutes(d.end) ?? 0) - (wall_minutes(d.start) ?? 0) == length_of(item)
+}
+
+priv fn on_time(item: EventItem, d: EventItem) -> bool {
+    std.i64.rem_floor(wall_minutes(d.original_start_time) ?? -1, 1440) == std.i64.rem_floor(wall_minutes(item.start) ?? -2, 1440)
+}
+
+pub fn shape_of(s: Series) -> Option<Shape> {
+    if s.item.recurrence.len() == 0 { return .None }
+    let gone: Vec<i64> = []
+    let moved: Vec<(str, When, When)> = []
+    for d in s.dates {
+        let at = wall_minutes(d.original_start_time)?
+        if d.status == "cancelled" {
+            if on_time(s.item, d) && !s.item.recurrence.any({ line => line.starts_with("EXDATE") && line.contains(stamp(at, s.item.start.date != "")) }) { gone.push(at) }
+        } else if !is_regular(s.item, d) { moved.push((ending_of(d.id), d.start.clone(), d.end.clone())) }
+    }
+    gone.sort()
+    let lines = s.item.recurrence.clone()
+    for line in gone_lines(gone, s.item.start) { lines.push(line.clone()) }
+    .Some(Shape { start: s.item.start.clone(), end: s.item.end.clone(), lines, moved })
+}
+
+priv fn same_rule(want: Shape, have: EventItem) -> bool {
+    instant_of(want.start) == instant_of(have.start) && instant_of(want.end) == instant_of(have.end) && (want.start.date != "") == (have.start.date != "") && want.start.time_zone == have.start.time_zone && in_parts(want.lines) == in_parts(have.recurrence)
+}
+
+priv fn when_at(at: i64, like: When) -> When {
+    let day = std.time.format_date(std.time.civil_from_days(std.i64.div_floor(at, 1440)))
+    if like.date != "" { When { date: day } } else { When { date_time: "${day}T${clock(std.i64.rem_floor(at, 1440), false)}:00", time_zone: like.time_zone.clone() } }
+}
+
+priv fn write_at(mut w: std.json.Writer, key: str, at: When, changes: bool) {
+    w.key(key)
+    w.begin_object()
+    if at.date != "" {
+        w.field_str("date", at.date)
+        if changes { w.field_null("dateTime"); w.field_null("timeZone") }
+    } else {
+        w.field_str("dateTime", at.date_time)
+        if at.time_zone != "" { w.field_str("timeZone", at.time_zone) }
+        if changes { w.field_null("date") }
+    }
+    w.end_object()
+}
+
+priv fn shape_body(id: str, series: str, w: Shape) -> str {
+    let out = std.json.Writer.new()
+    out.begin_object()
+    if id != "" { out.field_str("id", id) }
+    out.field_str("status", "confirmed")
+    out.field_str("summary", "Busy")
+    out.field_str("visibility", "private")
+    out.key("reminders")
+    out.begin_object()
+    out.field_bool("useDefault", false)
+    out.end_object()
+    write_at(mut out, "start", w.start, id == "")
+    write_at(mut out, "end", w.end, id == "")
+    write_lines(mut out, w.lines)
+    write_series_tie(mut out, series)
+    out.end_object()
+    out.finish()
+}
+
+priv fn time_body(start: When, end: When) -> str {
+    let out = std.json.Writer.new()
+    out.begin_object()
+    out.field_str("status", "confirmed")
+    write_at(mut out, "start", start, true)
+    write_at(mut out, "end", end, true)
+    out.end_object()
+    out.finish()
+}
+
+priv fn write_it(job: Job, id: str, etag: str, body: str, token: str) -> Option<Same> needs { http.Client, std.sys.Clock } fails { Problem } {
+    match request(if etag == "" { .Post } else { .Patch }, Job { id: id.clone(), ..job.clone() }, token, etag, body)? {
+        .Ok { .. } | .Lost { .. } => .None
+        .Status { code, reason } => if code is 404 | 409 | 410 | 412 { .None } else { .Some(.Refused { why: why(refused(code)) }) }
+    }
+}
+
+priv fn bring_back(job: Job, body: str, again: str, token: str) -> Option<Same> needs { http.Client, std.sys.Clock } fails { Problem } {
+    match request(.Get, job, token, "", "")? {
+        .Ok { item, .. } => write_it(job, job.id, item.etag, again, token)?
+        .Status { code } => if code == 404 { write_it(job, job.id, "", body, token)? } else { .Some(.Refused { why: why(refused(code)) }) }
+        .Lost { p } => .Some(.Unsure { why: why(p) })
+    }
+}
+
+pub fn make_same(job: Job, t: OtherSide, token: str) -> Same needs { http.Client, std.sys.Clock } fails { Problem } {
+    let there = Job { calendar: t.calendar.clone(), login: t.login.clone(), ..job.clone() }
+    let want: Option<Shape> = match series_at(there, t.event.id, t.token)? {
+        .There { s } => .Some(shape_of(s) ?? return .Refused { why: "It no longer repeats." })
+        .Away => .None
+        .Hidden { why } => return .Unsure { why }
+    }
+    if want is .Some(w) && w.moved.len() > MOST_MOVED { return .Refused { why: "More than ${MOST_MOVED} dates were moved alone." } }
+    let (writes, tried): (u64, Vec<str>) = (0, [])
+    for _ in 0..MOST_TURNS {
+        let found = match series_at(job, job.id, token)? { .There { s } => Option<Series>.Some(s.clone()), .Away => Option<Series>.None, .Hidden { why } => return .Unsure { why } }
+        let .Some(w) = want else {
+            let .Some(b) = found else { return .Done { writes } }
+            if !is_block_for(b.item, t.event.id) { return .Refused { why: "It is not a block of this event." } }
+            writes += 1
+            if write_it(job, job.id, b.item.etag, r#"{"status":"cancelled"}"#, token)? is .Some(no) { return no.clone() }
+            continue
+        }
+        let .Some(b) = found else {
+            writes += 1
+            if bring_back(job, shape_body(job.id, t.event.id, w), shape_body("", t.event.id, w), token)? is .Some(no) { return no.clone() }
+            continue
+        }
+        if !is_block_for(b.item, t.event.id) { return .Refused { why: "It is not a block of this event." } }
+        if !same_rule(w, b.item) {
+            writes += 1
+            if write_it(job, job.id, b.item.etag, shape_body("", t.event.id, w), token)? is .Some(no) { return no.clone() }
+            continue
+        }
+        let wrong: Vec<(str, When, When)> = []
+        for d in b.dates {
+            let end = ending_of(d.id)
+            if w.moved.any({ m => m.0 == end }) || tried.contains(end) || !on_time(b.item, d) || (d.status != "cancelled" && is_regular(b.item, d)) { continue }
+            let at = wall_minutes(d.original_start_time) ?? continue
+            tried.push(end.clone())
+            wrong.push((end, when_at(at, b.item.start), when_at(at + length_of(b.item), b.item.end)))
+        }
+        let late = w.moved.filter({ m => !b.dates.any({ d => ending_of(d.id) == m.0 && d.status != "cancelled" && instant_of(d.start) == instant_of(m.1) && instant_of(d.end) == instant_of(m.2) }) })
+        for m in wrong { late.push(m.clone()) }
+        if late.len() == 0 { return .Done { writes } }
+        for m in late {
+            let id = "${job.id}_${m.0}"
+            let .Ok { item: now, .. } = request(.Get, Job { id: id.clone(), ..job.clone() }, token, "", "")? else { continue }
+            writes += 1
+            if write_it(job, id, now.etag, time_body(m.1, m.2), token)? is .Some(no) { return no.clone() }
+        }
+    }
+    .Unsure { why: "Google did not show all dates of the block yet." }
+}

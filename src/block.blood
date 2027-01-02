@@ -12,15 +12,18 @@ namespace dcalendar
 priv struct Extended { @std.Json(rename: "private") own: Ties = Ties {} }
 
 @derive(std.Json) @std.Json(rename_all: "camelCase")
-priv struct Ties { dcalendar_block: str = "", dcalendar_block_for: str = "" }
+priv struct Ties { dcalendar_block: str = "", dcalendar_block_for: str = "", dcalendar_block_series: str = "" }
 
 pub const BLOCK_IN: str = "Block time in…"
 
-priv const TIE_KEYS: [str; 2] = ["dcalendarBlock", "dcalendarBlockFor"]
+priv const TIE_KEYS: [str; 3] = ["dcalendarBlock", "dcalendarBlockFor", "dcalendarBlockSeries"]
 
 pub fn tie_of(item: EventItem) -> Option<Tie> {
     let own = item.extended_properties.own
-    if own.dcalendar_block_for != "" { return .Some(Tie { blocks: false, id: own.dcalendar_block_for.clone() }) }
+    if own.dcalendar_block_for != "" {
+        let each = item.recurring_event_id != "" && own.dcalendar_block_for == own.dcalendar_block_series
+        return .Some(Tie { blocks: false, id: if each { "${own.dcalendar_block_for}_${ending_of(item.id)}" } else { own.dcalendar_block_for.clone() } })
+    }
     let parts = own.dcalendar_block.split(" ")
     if parts.len() == 2 { .Some(Tie { blocks: true, calendar: parts[0].clone(), id: parts[1].clone() }) } else { .None }
 }
@@ -30,9 +33,22 @@ pub fn only_ties(v: std.json.Value) -> bool {
     for i in 0..keys.len() { if keys[i] != "private" { return false } }
     if keys.len() == 0 { return true }
     let .Object { keys: names, .. } = v.get_view("private") ?? std.json.Value.Null else { return false }
-    for i in 0..names.len() { if names[i] != TIE_KEYS[0] && names[i] != TIE_KEYS[1] { return false } }
+    for i in 0..names.len() { if !TIE_KEYS.to_vec().contains(names[i]) { return false } }
     true
 }
+
+pub fn write_series_tie(mut w: std.json.Writer, series: str) {
+    w.key("extendedProperties")
+    w.begin_object()
+    w.key("private")
+    w.begin_object()
+    w.field_str(TIE_KEYS[1], series)
+    w.field_str(TIE_KEYS[2], series)
+    w.end_object()
+    w.end_object()
+}
+
+pub fn is_block_for(item: EventItem, series: str) -> bool { item.extended_properties.own.dcalendar_block_for == series }
 
 pub fn write_tie(mut w: std.json.Writer, tie: Option<Tie>) {
     w.key("extendedProperties")

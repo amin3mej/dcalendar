@@ -1,0 +1,143 @@
+namespace dcalendar
+
+priv const AT_HOME: str = "home-123"
+priv const MWF: str = "RRULE:FREQ=WEEKLY;BYDAY=MO,WE,FR;COUNT=7"
+
+priv fn same_now() -> str needs { Fake, http.Client, std.sys.Clock } {
+    let login = Login { email: ME, refresh: "r" }
+    let event = Event { cal: 0, day: 0, start: 0, end: 0, title: "", id: "lunch" }
+    let got = make_same(Job { act: .Update, login: login.clone(), calendar: ME, id: "block" }, OtherSide { login, calendar: AT_HOME, event, token: "t" }, "t") catch { p => return "stopped: ${why(p)}" }
+    match got { .Done { writes } => "done ${writes}", .Refused { why } => "refused: ${why}", .Unsure { why } => "unsure: ${why}" }
+}
+
+priv fn times_of(calendar: str, id: str) -> Vec<str> needs { Fake } { Fake.dates_of(calendar, id) }
+
+priv fn both_same() -> bool needs { Fake } { times_of(AT_HOME, "lunch") == times_of(ME, "block") }
+
+priv fn change_it(calendar: str, id: str, body: str) -> bool needs { http.Client, std.sys.Clock } {
+    let job = Job { act: .Update, login: Login { email: ME, refresh: "r" }, calendar: calendar.clone(), id: id.clone() }
+    let .Ok(.Ok { item, .. }) = try request(.Get, job, "t", "", "") else { return false }
+    (try request(.Patch, job, "t", item.etag, body)) is .Ok(.Ok { .. })
+}
+
+priv const OTHER_TIME: str = r#"{"start":{"dateTime":"2027-01-07T09:00:00+01:00"},"end":{"dateTime":"2027-01-07T10:30:00+01:00"}}"#
+priv const GONE_BODY: str = r#"{"status":"cancelled"}"#
+
+test "the block becomes the same as its repeated event after each kind of change, and a second time nothing is written" {
+    provide { std.sys.Host } {
+        for (name, rule) in [("a count", MWF), ("an end", "RRULE:FREQ=DAILY;UNTIL=20270115T225959Z"), ("no end", "RRULE:FREQ=WEEKLY"), ("every two weeks", "RRULE:FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE")] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                Fake.calendars(WORK_AND_HOME)
+                Fake.add(AT_HOME, lunch_series(rule))
+                std.test.assert_eq("${name}, made", (same_now(), both_same(), times_of(ME, "block").len() > 2), ("done 1", true, true))
+                let text = Fake.shows("block")
+                assert text.contains("\"Busy\"") && text.contains("\"private\"") && !text.contains("Lunch")
+                let ends = times_of(AT_HOME, "lunch").map({ d => d.split(" ")[0].clone() })
+                for (what, id, body) in [
+                    ("one date moved", ends[1].clone(), OTHER_TIME)
+                    ("one date deleted", ends[2].clone(), GONE_BODY)
+                    ("longer", "lunch", r#"{"end":{"dateTime":"2027-01-04T15:00:00+01:00"}}"#)
+                    ("another time", "lunch", r#"{"start":{"dateTime":"2027-01-04T10:00:00+01:00"},"end":{"dateTime":"2027-01-04T11:00:00+01:00"}}"#)
+                    ("another repeat", "lunch", r#"{"recurrence":["RRULE:FREQ=DAILY;COUNT=5"]}"#)
+                    ("deleted", "lunch", GONE_BODY)
+                    ("back", "lunch", r#"{"status":"confirmed"}"#)
+                ] {
+                    assert change_it(AT_HOME, id, body)
+                    std.test.assert_eq("${name}, ${what}: ${same_now()} event ${times_of(AT_HOME, "lunch")} block ${times_of(ME, "block")}", both_same(), true)
+                    std.test.assert_eq("${name}, ${what}, again", same_now(), "done 0")
+                }
+            } }
+        }
+    }
+}
+
+test "a block that somebody changed becomes the same again, and something else with its number is never touched" {
+    provide { std.sys.Host } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.calendars(WORK_AND_HOME)
+            Fake.add(AT_HOME, lunch_series(MWF))
+            let _ = same_now()
+            let ends = times_of(ME, "block").map({ d => d.split(" ")[0].replace("lunch", "block") })
+            for (what, id, body) in [("a date moved", ends[1].clone(), OTHER_TIME), ("a date deleted", ends[3].clone(), GONE_BODY), ("the whole block deleted", "block", GONE_BODY), ("another time", "block", r#"{"start":{"dateTime":"2027-01-04T10:00:00+01:00"},"end":{"dateTime":"2027-01-04T11:00:00+01:00"}}"#), ("another end", "block", r#"{"recurrence":["RRULE:FREQ=DAILY;COUNT=9"]}"#)] {
+                assert change_it(ME, id, body)
+                std.test.assert_eq("${what} is seen", both_same(), false)
+                std.test.assert_eq("${what}: ${same_now()} ${times_of(ME, "block")}", (both_same(), same_now()), (true, "done 0"))
+            }
+        } }
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.calendars(WORK_AND_HOME)
+            Fake.add(AT_HOME, lunch_series(MWF))
+            Fake.add(ME, lunch_series(MWF).replace("\"lunch\"", "\"block\"").replace("Lunch", "Real work"))
+            let before = Fake.shows("block")
+            std.test.assert_eq("refused", same_now(), "refused: It is not a block of this event.")
+            assert change_it(AT_HOME, "lunch", GONE_BODY)
+            std.test.assert_eq("also when the event is gone", same_now(), "refused: It is not a block of this event.")
+            std.test.assert_eq("not touched", Fake.shows("block"), before)
+        } }
+    }
+}
+
+test "a lost answer or a lost connection at any request is repaired by the next try, and there is never a second block" {
+    provide { std.sys.Host } {
+        for make in [true, false] {
+            for step in 0..12u64 {
+                for kind in [Trouble.LostAnswer, Trouble.NoConnection] {
+                    provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                        Fake.calendars(WORK_AND_HOME)
+                        Fake.add(AT_HOME, lunch_series(MWF))
+                        if !make { let _ = same_now() }
+                        let end = times_of(AT_HOME, "lunch")[1].split(" ")[0].clone()
+                        assert change_it(AT_HOME, end, OTHER_TIME)
+                        if !make { assert change_it(AT_HOME, "lunch", r#"{"recurrence":["RRULE:FREQ=DAILY;COUNT=5"]}"#) }
+                        let quiet: Vec<Trouble> = []
+                        for _ in 0..step { quiet.push(NO_TROUBLE) }
+                        quiet.push(kind)
+                        Fake.trouble(quiet)
+                        let first = same_now()
+                        Fake.trouble([])
+                        let second = same_now()
+                        std.test.assert_eq("make ${make}, step ${step}: ${first}, then ${second}", (both_same(), Fake.all().filter({ r => r.starts_with("${ME} ") && !r.contains("_") }).len()), (true, 1))
+                    } }
+                }
+            }
+        }
+    }
+}
+
+test "a repeated event of whole days has a block of whole days, and can become one with a time" {
+    provide { std.sys.Host } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.calendars(WORK_AND_HOME)
+            Fake.add(AT_HOME, r#"{"id":"lunch","status":"confirmed","summary":"Trip","eventType":"default","organizer":{"self":true},"creator":{"email":"me@example.com"},"start":{"date":"2027-01-04"},"end":{"date":"2027-01-06"},"recurrence":["RRULE:FREQ=WEEKLY;COUNT=4"]}"#)
+            std.test.assert_eq("made ${same_now()} ${times_of(ME, "block")}", both_same(), true)
+            let end = times_of(AT_HOME, "lunch")[1].split(" ")[0].clone()
+            assert change_it(AT_HOME, end, r#"{"start":{"date":"2027-01-12"},"end":{"date":"2027-01-13"}}"#)
+            std.test.assert_eq("one date ${same_now()} ${times_of(ME, "block")}", both_same(), true)
+            assert change_it(AT_HOME, "lunch", r#"{"start":{"date":null,"dateTime":"2027-01-04T10:00:00+01:00","timeZone":"Europe/Amsterdam"},"end":{"date":null,"dateTime":"2027-01-04T11:00:00+01:00","timeZone":"Europe/Amsterdam"}}"#)
+            std.test.assert_eq("with a time ${same_now()} ${Fake.shows("block")}", both_same(), true)
+        } }
+    }
+}
+
+test "each date of a repeated event shows as one with its block, also a date that was moved, and a change of one date takes its block along" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.calendars(WORK_AND_HOME)
+            Fake.add(AT_HOME, lunch_series(MWF))
+            assert change_it(AT_HOME, times_of(AT_HOME, "lunch")[1].split(" ")[0], r#"{"start":{"dateTime":"2027-01-07T09:00:00+01:00"},"end":{"dateTime":"2027-01-07T10:30:00+01:00"}}"#)
+            let _ = same_now()
+            let d = start()
+            defer d.r.close()
+            std.test.assert_eq("as one", d.shown(), ["Lunch 0 13:00–14:00, two bars", "Lunch 3 09:00–10:30, two bars", "Lunch 4 13:00–14:00, two bars"])
+            let _ = Fake.sent()
+            d.carry_nth("Lunch, 13:00–14:00", 0, 0, 120)
+            d.click("Only this one")
+            d.save()
+            d.load()
+            let asks = Fake.sent()
+            std.test.assert_eq("both moved: ${d.line()} ${std.text.join(asks, " ;; ")} ${d.shown()}", (both_same(), asks.len()), (true, 2))
+            d.step("Undo")
+            std.test.assert_eq("both back: ${d.line()} ${d.shown()}", both_same() && d.shown()[0] == "Lunch 0 13:00–14:00, two bars", true)
+        } }
+    }
+}
