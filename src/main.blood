@@ -323,7 +323,7 @@ priv fn key_worker(keys: std.sync.Channel<KeyJob>, news: std.sync.Channel<News>)
 @derive(std.Json) priv struct ClientKeys { client_id: str, client_secret: str }
 
 pub const NO_CLIENT: str = "This copy has no Google client. Choose the file google-client.json from your own Google project."
-pub const BAD_CLIENT: str = "This is not the file of a Google client for a desktop app. Choose another one."
+pub const BAD_CLIENT: str = "The Google file is damaged or not for a desktop app. Choose another one."
 priv const CLIENT_MAX: u64 = 65536
 priv const SHARED: str = "/Applications/Dcalendar.app/Contents/Resources/shared-google-client.json"
 
