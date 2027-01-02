@@ -32,7 +32,7 @@ priv fn write_when(mut w: std.json.Writer, key: str, at: i64, like: When) {
     w.begin_object()
     let day = std.time.format_date(std.time.civil_from_days(std.i64.div_floor(at, 1440)))
     if like.date != "" { w.field_str("date", day) } else {
-        w.field_str("dateTime", "${day}T${clock(std.i64.rem_floor(at, 1440))}:00")
+        w.field_str("dateTime", "${day}T${clock(std.i64.rem_floor(at, 1440), false)}:00")
         w.field_str("timeZone", like.time_zone)
     }
     w.end_object()
@@ -47,7 +47,7 @@ priv fn write_lines(mut w: std.json.Writer, lines: Vec<str>) {
 
 priv fn stamp(at: i64, whole: bool) -> str {
     let day = std.time.format_date(std.time.civil_from_days(std.i64.div_floor(at, 1440))).replace("-", "")
-    if whole { day } else { "${day}T${clock(std.i64.rem_floor(at, 1440)).replace(":", "")}00" }
+    if whole { day } else { "${day}T${clock(std.i64.rem_floor(at, 1440), false).replace(":", "")}00" }
 }
 
 priv fn gone_lines(gone: Vec<i64>, like: When) -> Vec<str> {

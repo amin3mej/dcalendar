@@ -21,6 +21,8 @@ int32_t dcalendar_look_return(void) { return CGEventSourceKeyState(kCGEventSourc
 
 int32_t dcalendar_look_command(void) { return (NSEvent.modifierFlags & NSEventModifierFlagCommand) != 0; }
 
+int32_t dcalendar_look_twelve(void) { return [[NSDateFormatter dateFormatFromTemplate:@"j" options:0 locale:NSLocale.autoupdatingCurrentLocale] containsString:@"a"]; }
+
 void dcalendar_look_watch(uint64_t window) {
     static DcalendarLook *look;
     if (!look) {

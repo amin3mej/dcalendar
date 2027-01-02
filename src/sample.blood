@@ -61,11 +61,11 @@ pub fn scene(name: str) -> State {
         "create" | "create-more" | "create-month" | "create-calendars" | "create-days" | "create-failed" | "create-clock" | "create-old-login" => { s.accounts[0].reads_only = name == "create-old-login"; draft_scene(mut s, name); return s }
         "edit-month" => if changeable(s, id_of(s, "Dinner with parents"), s.first()) is .Some(c) {
             s.look_at(.Month)
-            s.edit.draft = .Some(draft_of(c))
+            s.edit.draft = .Some(draft_of(c, s.half()))
             move_draft(mut s, c.event.day + 7, .None)
             return s
         }
-        "edit" => if changeable(s, id_of(s, "Dinner with parents"), s.first()) is .Some(c) { s.edit.draft = .Some(draft_of(c)); show_draft(mut s, .None); return s }
+        "edit" => if changeable(s, id_of(s, "Dinner with parents"), s.first()) is .Some(c) { s.edit.draft = .Some(draft_of(c, s.half())); show_draft(mut s, .None); return s }
         "move" => {
             hold(mut s, id_of(s, "Focus time"), 2, .All, .None)
             drag(mut s, .Move, 2, -195)
@@ -176,7 +176,7 @@ priv fn lunch(mut s: State, name: str) {
     match name {
         "question-delete" => save_change(mut s, c)
         "question-alone" => s.edit.question = .Some(Change { act: .Update, event: Event { start: 960, end: 1020, ..e.clone() }, old: .Some(e.clone()), scope: .All, alone: 2, ..c })
-        "question-edit" => save_change(mut s, Change { act: .Update, event: Event { title: "Long lunch", ..e.clone() }, old: .Some(e.clone()), draft: .Some(draft_of(c)), ..c })
+        "question-edit" => save_change(mut s, Change { act: .Update, event: Event { title: "Long lunch", ..e.clone() }, old: .Some(e.clone()), draft: .Some(draft_of(c, s.half())), ..c })
         "question-length" => save_change(mut s, Change { act: .Update, event: Event { end: 870, ..e.clone() }, old: .Some(e.clone()), ..c })
         _ => save_change(mut s, Change { act: .Update, event: Event { start: 960, end: 1020, ..e.clone() }, old: .Some(e.clone()), ..c })
     }
@@ -195,7 +195,7 @@ priv fn calls(mut s: State, name: str) {
         return
     }
     let c = changeable(s, id_of(s, "Demo"), s.first()) ?? return
-    s.edit.draft = .Some(Draft { call: if name == "edit-meet-gone" { "" } else { c.event.call.clone() }, ..draft_of(c) })
+    s.edit.draft = .Some(Draft { call: if name == "edit-meet-gone" { "" } else { c.event.call.clone() }, ..draft_of(c, s.half()) })
     show_draft(mut s, .None)
 }
 
@@ -247,7 +247,7 @@ priv fn draft_scene(mut s: State, name: str) {
     if name == "create-month" { s.look_at(.Month) }
     let day = s.first() + 3
     s.edit.draft = .Some(Draft {
-        id: "sample", day, start: 960, end: 990, from: "16:00", to: "16:30", email: "sample@example.com", calendar: "personal", title: "Coffee with Sam"
+        id: "sample", day, start: 960, end: 990, sure: (960, 990), from: "16:00", to: "16:30", email: "sample@example.com", calendar: "personal", title: "Coffee with Sam"
         more: name == "create-more", place: if name == "create-more" { "Corner café" } else { "" }
         real: if name == "create-clock" { (1020, 1050) } else { (960, 990) }, drop: match name { "create-calendars" => .Calendars, "create-days" => .Days, _ => .None }
         why: if name == "create-failed" { "Not saved. No connection to Google." } else { "" }

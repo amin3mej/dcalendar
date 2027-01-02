@@ -4,7 +4,7 @@ priv fn lunch_series(rule: str, more: str = "") -> str {
     "{\"id\":\"lunch\",\"status\":\"confirmed\",\"summary\":\"Lunch\",\"eventType\":\"default\",\"organizer\":{\"self\":true},\"creator\":{\"email\":\"me@example.com\"},\"start\":{\"dateTime\":\"2027-01-04T13:00:00+01:00\",\"timeZone\":\"Europe/Amsterdam\"},\"end\":{\"dateTime\":\"2027-01-04T14:00:00+01:00\",\"timeZone\":\"Europe/Amsterdam\"},\"recurrence\":[\"${rule}\"]${more}}"
 }
 
-pub fn Desk.lunches(d: Desk) -> Vec<str> { visible(d.s).filter({ e => e.series == "lunch" }).map({ e => "${e.day} ${clock(e.start)}–${clock(e.end)} ${e.title}" }) }
+pub fn Desk.lunches(d: Desk) -> Vec<str> { visible(d.s).filter({ e => e.series == "lunch" }).map({ e => "${e.day} ${clock(e.start, false)}–${clock(e.end, false)} ${e.title}" }) }
 
 pub fn Desk.answer_with_return(mut d: Desk) needs { ui.WindowHost } {
     d.s.edit.armed = true
@@ -241,6 +241,23 @@ test "a repeated event that ends on a plain day keeps its last date when all mov
             d.drop(at)
             d.step("All")
             std.test.assert_eq("three dates", d.lunches(), ["0 12:00–13:00 Lunch", "1 12:00–13:00 Lunch", "2 12:00–13:00 Lunch"])
+        } }
+    }
+}
+
+test "the question about a repeated event writes times as the owner chose" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, lunch_series("RRULE:FREQ=WEEKLY;BYDAY=MO,WE,FR"))
+            let d = start()
+            defer d.r.close()
+            d.s.choices.hours = .Twelve
+            d.settle()
+            let at = d.carry("Lunch, 1:00–2:00 PM", 0, 180)
+            d.drop(at)
+            assert d.shows("Move “Lunch” to Mon, 4:00 PM?") && d.shows("Lunch, 4:00–5:00 PM, not saved")
+            d.step("Only this one")
+            std.test.assert_eq("Google gets the same time", d.lunches()[0], "0 16:00–17:00 Lunch")
         } }
     }
 }

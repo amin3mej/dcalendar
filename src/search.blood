@@ -204,7 +204,7 @@ priv fn hit_row(s: State, q: Search, i: u64, mut v: ui.View<Msg>) {
     let quiet = v.style(font(12.0, ui.FACE_REGULAR, SOFT))
     let date = std.time.civil_from_days(h.day)
     let year = if date.year == s.today.year { "" } else { ", ${date.year}" }
-    let (_, hours) = when(h.day - h.event.day, h.event)
+    let (_, hours) = when(h.day - h.event.day, Event { half: s.half(), ..h.event.clone() })
     let line = "${short_day(date)}${year} · ${hours}${if h.event.declined() { " · Declined" } else { "" }} · ${h.calendar}"
     let room = SEARCH_W - 62.0 - if h.event.series != "" { 22.0 } else { 0.0 }
     v.row_ix(i, ui.Box { h: fixed(SEARCH_ROW), align: .Center, gap: 10.0, pad: ui.Insets.xy(10.0, 0.0), style: back }) { mut v =>
