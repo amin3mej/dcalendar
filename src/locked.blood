@@ -1,10 +1,12 @@
 namespace dcalendar
 
-@derive(Copy, Eq) pub enum Origin { Plain, Mail, Contact, Shared }
+@derive(Copy, Eq) pub enum Origin { Plain, Mail, Birthday, Date, Profile, Shared }
 
 pub fn origin_of(item: EventItem) -> Origin {
     if item.event_type == "fromGmail" { return .Mail }
-    if item.birthday_properties.contact != "" { return .Contact }
+    let day = item.birthday_properties
+    if day.kind == "self" { return .Profile }
+    if day.contact != "" { return if day.kind is "" | "birthday" { .Birthday } else { .Date } }
     if item.guests_can_modify { .Shared } else { .Plain }
 }
 
@@ -17,14 +19,17 @@ pub fn why_locked(s: State, d: Details) -> str {
         for e in events {
             let c = a.calendars[e.cal]
             if event_key(a, c, e) != d.id { continue }
-            if may_change(a, c, e) || (e.series == "" && !(e.repeat.often is .Never)) { return "" }
+            if may_change(a, c, e) || belongs(s, e) || (e.series == "" && !(e.repeat.often is .Never)) { return "" }
             if !c.writable { return "You can only read the calendar “${c.name}”." }
             if e.origin is .Mail { return "Google made this event from an email." }
-            if e.origin is .Contact { return "Change birthdays in Google Contacts." }
+            if e.origin is .Birthday { return "Change birthdays in Google Contacts." }
+            if e.origin is .Date { return "Change this date in Google Contacts." }
+            if e.origin is .Profile { return "Change your birthday in your Google Account." }
             if e.host is .Some(host) && !(e.origin is .Shared) {
-                for other in s.accounts { for k in other.calendars { if std.text.lower(k.id) == std.text.lower(host.address) { return "Change this event in the calendar “${k.name}”." } } }
+                for other in s.accounts { for k in other.calendars { if k.writable && std.text.lower(k.id) == std.text.lower(host.address) { return if e.creator == other.login.email { "Change this event in the calendar “${k.name}”." } else { ELSEWHERE_ONLY } } } }
+                if host.address.ends_with("calendar.google.com") { return "Only people with access to its calendar can change this event." }
                 let who = shown_guest(s, i, host)
-                return "Only ${if who.sure || who.address == "" { who.name } else { who.address }} can change this event."
+                return "Only ${if who.sure { who.name } else { who.address }} can change this event."
             }
             return if e.creator == a.login.email { "It has details that Dcalendar does not know. ${ELSEWHERE_ONLY}" } else { ELSEWHERE_ONLY }
         }

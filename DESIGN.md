@@ -233,7 +233,7 @@ Pictures: `events-answers`, `events-answers-week-dark`, `events-answers-week-lig
 - Where Blood cannot strike text through, draw a 1 high rect as wide as the measured title.
 - Details: Yes, Maybe, No below the calendar, 30 high. A click answers at once. A note is written first and goes with the answer to the organizer.
 - An answer changes only the own answer, with `attendeesOmitted`. Tried at the real Google on 2027-01-01: the organizer sees the answer and the note, every other answer stays, and Undo brings back "Not answered". When the time changed since the owner saw it, no answer goes out and the new time shows.
-- View-only events say why, with a lock, at the end of the details: who can change it, that you can only read the calendar, that Google made it from an email, or that birthdays change in Google Contacts. When another of your own calendars holds the event, the line names that calendar. For everything else it names Google Calendar. An event that can change has no such line.
+- View-only events say why, with a lock, at the end of the details: who can change it, that you can only read the calendar, that Google made it from an email, or that birthdays change in Google Contacts or in your Google Account. When you can change the event in another of your own calendars, the line names that calendar. For everything else it names Google Calendar. An event that can change has no such line.
 
 ### Menus, moving and blocking time
 Pictures: `events-menu-dark`, `events-menu-light`, `events-menus-and-links`, `events-length-dark`, `events-block-dark`, `events-blocked-dark`, `events-blocked-light`.
