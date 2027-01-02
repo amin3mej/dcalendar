@@ -15,7 +15,7 @@ scripts/check          # types, lint, tests, build, and a picture of the real ap
 scripts/check-lock     # proves that a build outside /Applications never asks for the real logins
 scripts/try-google     # tests the real Google with the two saved test accounts. No question and no browser needed
 scripts/app            # build .build/Dcalendar.app, with the icon and the number in the Dock
-gh workflow run release.yml -f bump=patch -f publish=true  # build, check, sign and publish the newest `main` on GitHub; `minor` for a new feature, and without `publish=true` nothing is published
+gh workflow run release.yml -f bump=patch -f publish=true  # build, check, sign and publish the `main` of this moment on GitHub; `minor` for a new feature, and without `publish=true` nothing is published
 scripts/release patch  # only in an emergency: the same on this Mac, offered to the installed app
 scripts/check-update   # proves the updater with test copies and sample data, needs scripts/app first
 scripts/check-release  # proves `scripts/release` with a local copy of the repository, needs scripts/app first
@@ -98,7 +98,7 @@ Tests are in `tests/`: every file that ends with `_tests.blood`. The rest of the
 - The version number lives only in the git tags (`v0.2.0`). `scripts/release` raises it, so never write it in a file or a pull request.
 - Every pull request text has a line of its own that starts with `What's new: ` and says in simple English what the owner can now see or do. Use more such lines for more news, and `What's new: nothing` when the owner can't notice the change. `scripts/release` stops without it, and the app shows the lines after the update.
 - A pull request with a big new feature may bring a picture for its news: a function in `news_pictures.blood`, found by the exact text of the line. Nobody has to. When the text does not match, or a newer version has other news, the app shows no picture.
-- Releases come from GitHub, with `.github/workflows/release.yml`, and one agent starts them. Pull requests with news that are merged within about an hour go out together. The app finds a new version within an hour. Nobody copies an app into /Applications by hand.
+- Releases come from GitHub, with `.github/workflows/release.yml`, and one agent starts them. Pull requests with news that are merged within about an hour go out together. The app finds a new version within an hour. Merges can go on while a release runs, only a change in `.github/workflows` waits until it is done. Nobody copies an app into /Applications by hand.
 - Before a release starts, `scripts/try-google` runs on the newest `main`. 0 is good. 1 stops the release and goes to the chief of staff. 3 means that it could not run: try again later. After an hour of 3, release anyway if nothing in the release talks to Google in a new way.
 - `scripts/release` on the owner's Mac is only for an emergency. Once the owner's app is a version from GitHub, it refuses versions signed on a Mac, and the script stops before it makes a tag.
 - The app restarts only after a click on Restart, and that button hides while something is being saved or can be undone. Work that saves in a new way must raise `saving` in `state.blood`, like the logins do.

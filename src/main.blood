@@ -97,6 +97,7 @@ priv fn live(args: Vec<str>, fakes: bool) -> u8 needs { ui.WindowHost, ui.deskto
         while r.next(mut s, shell, |_, s, mut v| { draw(s, mut v) }, on) {
             look(r, mut s)
             s.mac_half = MacHours.twelve()
+            tell_time(mut s, mut zone)
             while outside.step is .Idle && news.try_recv() is .Ok(item) {
                 match move item {
                     .Visit { attempt, url } => if fakes { provide { FileClipboard } { visit(mut s, attempt, url, signs) } } else {
