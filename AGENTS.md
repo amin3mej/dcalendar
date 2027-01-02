@@ -11,7 +11,7 @@ A simple calendar for one person, written in [Blood](https://github.com/anomalyc
 ```sh
 export PATH="$HOME/.blood/bin:$PATH"
 scripts/check          # types, lint, tests, build, and a picture of the real app
-.build/dcalendar       # the sample week; `--sample NAME` shows another screen, the names are in `SCENES` of `look_tests.blood`. It follows the Mac; `--headless-render FILE` makes a dark picture, and a light one with `--light`
+.build/dcalendar       # the sample week; `--sample NAME` shows another screen, the names are in `SCENES` of `look_tests.blood`. Only `create-time` is missing there, because its button is pale on purpose. It follows the Mac; `--headless-render FILE` makes a dark picture, and a light one with `--light`
 scripts/check-lock     # proves that a build outside /Applications never asks for the real logins
 scripts/try-google     # tests the real Google with the two saved test accounts. No question and no browser needed
 scripts/app            # build .build/Dcalendar.app, with the icon and the number in the Dock
@@ -38,20 +38,35 @@ Tests are in `tests/`: every file that ends with `_tests.blood`. The rest of the
 - `news_pictures.blood`: small pictures for big news, drawn with the parts of the app
 - `whats-new.txt`: what was new up to 0.5.0. Never add to it: `scripts/release` takes newer lines from the pull requests
 - `shortcuts.blood`: every key of the week and the month, when they work, and the labels that show while Command is held
-- `settings.blood`: the Settings panel: the list at the left, the page of each Google account, Calendar view, General and Reminders. A new page is a `Page` with a line in `side`; a new line on a page is a `switch_row` or a `parts_row`
+- `settings.blood`: the Settings panel: the list at the left, the page of each Google account, Calendar view, General and Reminders. A new page is a `Page` with a line in `side`; a new line on a page is a `switch_row`, a `parts_row` or a `menu_row` with its choices in `menu_of`
 - `choices.blood`: what the owner can choose about the look, the file `settings.json` that keeps it, and how a declined event looks. A new choice is a field with a first value in `Choices`
 - `background.blood`: what Dcalendar does while its window is closed: the closed window itself, a start at login, its switches in Settings, and everything that goes to macOS or comes from it. `background.m` is the macOS side
 - `reminders.blood`: which reminder is due, and how today stays fresh. `menubar.blood`: the next event and the rest of today in the menu bar
+- `days.blood`: which day a week starts on, which days show, what a hidden weekend says, and the number of a week. Only this file knows the days of a week
+- `times.blood`: every time that is shown or typed, in 12 or 24 hours
 - `google.blood`: reads calendars and events
-- `write.blood`: every request that changes a calendar. It changes only the exact version that the owner saw. After a lost answer it reads, and then repeats only the very same request
+- `write.blood`: every request that changes a calendar. It changes only the exact version that the owner saw. One exception: after the app made or changed a call or a repeat, Google renumbers the event by itself. For five minutes the app then compares the whole event with what Google answered, and goes on only when nothing but the version and the time of the last change differs (`only_renumbered`). For an event with guests it does the same at any time, and their answers may differ too. After a lost answer it reads, and then repeats only the very same request. Google answers a move to another calendar with the old, cancelled copy, so the app reads the new place for the version
 - `change.blood`: the one change on its way to Google, its one Undo, and what the app says. `random_tests.blood` plays it in random orders
 - `answer.blood`: Yes, Maybe and No for an invitation, and the note to the organizer. It sends only the own answer, never the list of guests
+- `question.blood`: the question in the line at the bottom, "Only this one", "This and all following" or "All", and how the event looks until the answer
+- `guests.blood`: guests in the form, the list of names, and the rule that only a click on Send writes to them. `tests/guests_safety_tests.blood` also plays it in random orders
+- `meet.blood`: Google Meet in the form and in the details: add, remove, keep, and try again when Google made no link
+- `following.blood`: "This and all following": ends the rule of a series before a date, and for Undo writes the rule and every own date back
+- `series.blood`: a change to all dates of a repeated event. It first reads, then sends one request that is never computed twice
+- `block.blood`: blocks the time of an event in another calendar: the panel, the pair of events, and one change that the other follows, with one Undo
+- `lone_block.blood`: blocked time for an event that you may only read, such as an invitation. Only the block knows its event. The link back (`Tie.lone`) is made in memory after every load and change, and never goes to Google
+- `repeat.blood`: how an event repeats: the choices and “Until” in the form, the rule for Google, and the words for rules that the app cannot make
 - `create.blood`: the form for a new event, also used to edit one
+- `event_menu.blood`: the right-click menu of an event and of an empty time: copy, paste, duplicate, and move to another calendar of the same account
+- `form_reminder.blood`: the row with the reminder and busy or free in the form, and how they go to Google. Google drops the usual reminder when an event becomes whole days, so that change always names the reminder
+- `notes.blood`: turns the HTML of notes into text, and finds the web addresses that may be opened
+- `notes_field.blood`: the field for notes with several lines
+- `answers.blood`: how your own answer shows at an event: yes, maybe, not answered or declined
 - `move.blood`: dragging an event to another time or length
-- `google_trial/`, with its steps in `google_trial/steps.blood`: the test program for the real Google. Only its `sign-in` opens the browser, so ask the owner first. `google_trial/guard.blood` stops every request that is not for the tests, and keeps the test logins in a file outside the repository
-- `google_trial/guests.blood`: the steps of that program with both test accounts: one invites, the other answers. `fake_guest_tests.blood` is the same for the fake Google
+- `google_trial/`, with its steps in `google_trial/steps.blood`: the test program for the real Google. Only its `sign-in` opens the browser, so ask the owner first. `google_trial/guard.blood` stops every request that is not for the tests, and keeps the test logins in a file outside the repository. `google_app_tests.blood` uses the whole app, without a window, in the same program: once with the fake Google, and in `scripts/try-google` with the real one
+- The other files in `google_trial/` are steps of that program: `guests`, `meet`, `block`, `lone_block`, `repeat`, `series` and `following`. `guests` and `lone_block` use both test accounts: one invites, the other answers. `fake_guest_tests.blood` and `fake_series_tests.blood` make the fake Google treat guests and repeated events as the real one does
 - `signin.blood`: Google sign-in in the browser. `keychain.blood`: the saved logins
-- `update.blood`: takes a new version, and goes back to the old one when it does not start
+- `update.blood`: takes a new version, and goes back to the old one when it does not start. The file `attempt` notes a version that did not start, and its disappearance proves that a new one runs. So only the updater itself may delete it: a look by hand looks past it
 - `trial/`: the small program that `scripts/check-update` updates. It has no Keychain code
 - `theme.blood`: every color, dark and light, and how a Google color becomes one of ours
 - `look.m`: tells whether the Mac is light or dark, and wakes the window when that changes. It also tells whether Command is held

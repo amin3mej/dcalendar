@@ -4,7 +4,7 @@ priv const WORDS: f64 = 4.5
 priv const ICONS: f64 = 3.0
 priv const GOOGLE: u64 = 60
 
-pub const COLORS: [(str, dcalendar.Paint); 35] = [
+pub const COLORS: [(str, dcalendar.Paint); 36] = [
     ("GRID", dcalendar.GRID)
     ("WEEKEND", dcalendar.WEEKEND)
     ("PAST_WEEKEND", dcalendar.PAST_WEEKEND)
@@ -22,6 +22,7 @@ pub const COLORS: [(str, dcalendar.Paint); 35] = [
     ("OPEN_ICON", dcalendar.OPEN_ICON)
     ("TRACK", dcalendar.TRACK)
     ("SELECTED", dcalendar.SELECTED)
+    ("POINTED", dcalendar.POINTED)
     ("HOVER", dcalendar.HOVER)
     ("CHOSEN", dcalendar.CHOSEN)
     ("EDGE", dcalendar.EDGE)
@@ -42,7 +43,7 @@ pub const COLORS: [(str, dcalendar.Paint); 35] = [
     ("GOOGLE_RED", dcalendar.GOOGLE_RED)
 ]
 
-pub const WORDS_ON: [(str, str); 17] = [
+pub const WORDS_ON: [(str, str); 18] = [
     ("GRID", "TEXT TEXT_2 HOUR SOFT NOW_TEXT LINK")
     ("WEEKEND", "TEXT TEXT_2 HOUR SOFT NOW_TEXT")
     ("PAST_WEEKEND", "TEXT HOUR SOFT")
@@ -54,16 +55,18 @@ pub const WORDS_ON: [(str, str); 17] = [
     ("OPEN", "OPEN_ICON")
     ("TRACK", "TEXT TEXT_2 HOUR LINK")
     ("SELECTED", "TEXT")
+    ("POINTED", "TEXT TEXT_2")
     ("HOVER", "TEXT TEXT_2 SOFT")
     ("CHOSEN", "TEXT")
     ("SIDE", "TEXT TEXT_2 HOUR SOFT LINK")
-    ("SIDE_WEEK", "TEXT SOFT")
+    ("SIDE_WEEK", "TEXT TEXT_2 SOFT")
     ("ACTION", "ON_ACTION")
     ("POPOVER", "TEXT TEXT_2 HOUR SOFT LINK ACCEPTED")
 ]
 
-pub const ICONS_ON: [(str, str); 4] = [
+pub const ICONS_ON: [(str, str); 5] = [
     ("SELECTED", "TEXT TEXT_2 OPEN_ICON LINK")
+    ("POINTED", "TEXT TEXT_2")
     ("LINK", "GRID")
     ("GRID", "NOW")
     ("WEEKEND", "NOW")

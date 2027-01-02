@@ -7,16 +7,18 @@ priv const NUMBERS: u64 = 9
 pub const JOIN_KEY: str = "⌘J"
 priv const ONCE_NS: u64 = 2_000_000_000
 
-pub fn State.free(s: State) -> bool { s.details is .None && s.search is .None && !s.settings && s.edit.draft is .None && s.whats_new is .None }
+pub fn State.free(s: State) -> bool { s.details is .None && s.search is .None && !s.settings && s.edit.draft is .None && s.whats_new is .None && !menu_open(s) }
 
 pub fn State.shows_keys(s: State) -> bool { s.command && s.free() }
 
 pub fn shortcuts(s: State, mut v: ui.View<Msg>) {
     let command = ui.Mods { cmd: true }
     v.key(ui.KeyIn.Char { ch: ',' }, command, .Settings)
+    menu_keys(s, mut v)
     if s.edit.hold is .Some(_) { v.key(.Escape, ui.Mods {}, .Edit(.Drag { kind: .Cancel, days: 0, minutes: 0 })) }
     else if s.edit.draft is .Some(d) && d.pulling { v.key(.Escape, ui.Mods {}, .Edit(.Unpull)) }
     if !s.free() { return }
+    if s.edit.question is .Some(c) { if c.alone == 0 { v.key(ui.KeyIn.Enter, ui.Mods {}, .Decide(.Return)) }; v.key(ui.KeyIn.Escape, ui.Mods {}, .Decide(.Cancel)) }
     v.key(ui.KeyIn.Char { ch: 'z' }, command, if s.removed.len() > 0 { .Undo } else { .Edit(.Undo) })
     let letters: [(u32, Msg); 4] = [('g', .Panel), ('t', .Today), ('w', .View(.Week)), ('m', .View(.Month))]
     for (letter, msg) in letters { for ch in [letter, letter - 32] { v.key(ui.KeyIn.Char { ch }, ui.Mods {}, msg.clone()) } }

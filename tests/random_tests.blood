@@ -71,7 +71,7 @@ pub fn Player.delete(mut p: Player) needs { ui.WindowHost, std.test.Asserts } {
     let all = visible(p.d.s)
     if all.len() == 0 || p.d.s.edit.now is .Some(_) { return }
     let e = all[p.roll(all.len())]
-    p.d.click("${e.title}, ${clock(e.start)}–${clock(e.end)}")
+    p.d.click("${e.title}, ${clock_range(e.start, e.end, false)}")
     if p.d.shows("More") {
         p.told("delete-${e.title}")
         p.d.click("More")
@@ -87,7 +87,13 @@ pub fn Player.change(mut p: Player) needs { ui.WindowHost, http.Client, std.sys.
     let name = event_name(e)
     let open = p.d.s.edit.now is .Some(_)
     let before = p.d.titles()
-    if p.roll(3) == 0 {
+    if p.roll(5) == 0 {
+        p.told("${if open { "late-" } else { "" }}move-${e.title}")
+        p.d.menu_of(name)
+        p.click("Move to")
+        p.click(if p.d.shows("Move to Family") { "Move to Family" } else { "Move to Me" })
+        if open { std.test.assert_eq("${p.story}: the line says why it does not move", p.d.s.edit.nudged(), true) }
+    } else if p.roll(3) == 0 {
         p.told("${if open { "late-" } else { "" }}edit-${e.title}")
         p.click(name)
         p.click("Edit")
@@ -125,7 +131,7 @@ pub fn Player.times_are_true(mut p: Player) needs { Fake, std.sys.Clock, std.tes
         for (key, minute) in [("start", e.start), ("end", e.end)] {
             let when = doc.get_view(key) ?? std.json.Value.Null
             let there = minute_of(field_of(when, "dateTime"), p.d.s.first() + e.day) ?? continue
-            std.test.assert_eq("${p.story}: the ${key} of ${e.title} on the screen is the one at Google", clock(minute), clock(there))
+            std.test.assert_eq("${p.story}: the ${key} of ${e.title} on the screen is the one at Google", clock(minute, false), clock(there, false))
             std.test.assert_eq("${p.story}: the ${key} of ${e.title} is on the right day", minute, there)
         }
     }
@@ -161,7 +167,7 @@ pub fn Player.words_are_true(mut p: Player) needs { Fake, std.test.Asserts } {
         let title = "E${i}."
         if !text.contains("“${title}”") || p.twice.contains(title) { continue }
         let live = rows.any({ r => r.contains(" confirmed ") && r.ends_with(" ${title}") })
-        let want: Option<bool> = if text == "Created “${title}”." || text == "“${title}” is back." || text.starts_with("“${title}” is saved.") || text.contains("changed in Google, so it was not deleted") || text.contains("is in your calendar") || text.contains("is now on") || text == "Changed “${title}”." || text == "“${title}” is changed." || text == "“${title}” is as it was." { .Some(true) }
+        let want: Option<bool> = if text == "Created “${title}”." || text == "“${title}” is back." || text.starts_with("“${title}” is saved.") || text.contains("changed in Google, so it was not deleted") || text.contains("is in your calendar") || text.contains("is now on") || text.contains("is now in ") || text.contains("so it was not moved. You see") || text == "Changed “${title}”." || text == "“${title}” is changed." || text == "“${title}” is as it was." { .Some(true) }
             else if text == "Deleted “${title}”." || text.starts_with("Google says that “${title}” is deleted") || text.starts_with("“${title}” is not back, because") { .Some(false) }
             else { .None }
         if want is .Some(w) { std.test.assert_eq("${p.story}: the words “${text}” are true", live, w) }
@@ -225,7 +231,7 @@ pub fn Player.question(mut p: Player) needs { ui.WindowHost } {
 
 pub fn Player.check(mut p: Player) needs { Fake, std.sys.Clock, std.test.Asserts } {
     for line in Fake.sent() {
-        let safe = line.contains("sendUpdates=none") && (line.starts_with("POST ") || (line.starts_with("PATCH ") && !line.contains("[no version]") && (line.contains("{\"status\":") || line.contains("{\"start\":") || line.contains("{\"location\":"))))
+        let safe = line.contains("sendUpdates=none") && !(line.contains("/move?") && line.contains("[no version]")) && (line.starts_with("POST ") || (line.starts_with("PATCH ") && !line.contains("[no version]") && (line.contains("{\"status\":") || line.contains("{\"start\":") || line.contains("{\"location\":"))))
         std.test.assert_eq("${p.story}: ${line}", safe, true)
     }
     p.times_are_true()

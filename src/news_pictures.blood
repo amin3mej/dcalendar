@@ -86,7 +86,7 @@ priv fn create_picture(mut v: ui.View<Msg>) {
     let top = 26.0 - y_of(30)
     for h in 1..4i64 {
         spot("line${h}", 62.0, top + y_of(h * 60), SHEET - 62.0, 1.0, LINE, mut v)
-        v.col("hour${h}", ui.Box { pad: ui.Insets { left: 21.0, top: top + y_of(h * 60) - 8.0, right: 0.0, bottom: 0.0 } }) { mut v => v.text("t", clock(780 + h * 60), hour) }
+        v.col("hour${h}", ui.Box { pad: ui.Insets { left: 21.0, top: top + y_of(h * 60) - 8.0, right: 0.0, bottom: 0.0 } }) { mut v => v.text("t", clock(780 + h * 60, false), hour) }
     }
     for (key, x) in [("left", 62.0f32), ("right", 236.0f32)] { spot(key, x, 0.0, 1.0, PICTURE_H, LINE, mut v) }
     v.col("new", ui.Box { pad: ui.Insets { left: 66.0, top: 27.0, right: 0.0, bottom: 0.0 } }) { mut v =>

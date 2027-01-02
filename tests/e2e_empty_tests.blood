@@ -31,7 +31,10 @@ test "first start: the card leads through the sign-in, and other messages keep t
         a.must(!a.shows("is ready"), "a waiting sign-in hides the new version")
         a.loses("Copied")
         a.tell("Cancel")
-        a.sees(CONNECT)
+        a.sees("Sign-in stopped")
+        a.sees("Dcalendar 0.10.0 is ready.")
+        let (offer, below) = (a.box("Sign in without names"), a.box("Dcalendar 0.10.0 is ready."))
+        a.must(offer.y + offer.h + 24.0 < below.y, "the offer after Cancel does not cover the line either: ${offer.y} ${offer.h} ${below.y}")
         a.write("browser", "broken")
         a.tell("Sign in with Google")
         a.sees("Could not open your browser. Nothing was saved.")
@@ -70,11 +73,12 @@ test "an empty week says so only when everything is loaded, and leads to the nex
     provide { std.sys.Host } {
         let a = App.new("2027-01-06T09:20:00Z")?
         a.signed_in_as(["ana", "ben"])
-        for name in ["ana", "ben"] { a.account(name, WORK) }
+        a.account("ana", in_main(WORK))
+        a.account("ben", WORK)
         a.on("ben /work/ timeMin=2027-01-03", 503, "")
         let no = ",\"id\":\"no\",\"attendees\":[{\"self\":true,\"responseStatus\":\"declined\"}]"
-        a.events("ana /work/ timeMin=2027-01-17", [item("Sales call", "2027-01-18T12:00:00+01:00", "2027-01-18T13:00:00+01:00", no), item("Team lunch", "2027-01-19T12:00:00+01:00", "2027-01-19T13:00:00+01:00", "")])
-        a.hold = "ana /work/ timeMin=2027-01-03"
+        a.events("ana /ana%40example.com/ timeMin=2027-01-17", [item("Sales call", "2027-01-18T12:00:00+01:00", "2027-01-18T13:00:00+01:00", no), item("Team lunch", "2027-01-19T12:00:00+01:00", "2027-01-19T13:00:00+01:00", "")])
+        a.hold = "ana /ana%40example.com/ timeMin=2027-01-03"
         a.start()
         a.holds()
         a.settle()
@@ -263,7 +267,7 @@ test "without a connection the line says when an account has nothing loaded" {
     }
 }
 
-priv fn moment(minute: i64) -> str { "2027-01-06T${clock(minute - 60)}:00Z" }
+priv fn moment(minute: i64) -> str { "2027-01-06T${clock(minute - 60, false)}:00Z" }
 
 test "an answer that comes while the clock jumps counts as new" {
     provide { std.sys.Host } {
@@ -280,7 +284,7 @@ test "an answer that comes while the clock jumps counts as new" {
             minute += 46
             a.release()
             a.write("now", moment(minute))
-            a.sees(clock(minute))
+            a.sees(clock(minute, false))
             a.sees("Nothing this week.")
         }
         a.done()

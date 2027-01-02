@@ -1,13 +1,19 @@
 # Plan
 
 ## Where we are
-The Mac week view works, light or dark as the Mac is or as the owner chooses, with real Google calendars, from more than one account. The month view and the mini month work too. Settings adds and removes accounts and remembers which calendars you show. Reminders, the next event in the menu bar and opening at login work while the window is closed. Search finds events in every account. Keys work in the week and in the month, and holding Command shows them. You can create, move, edit and delete simple events, with Undo. You can answer invitations. Day is drawn but does nothing yet.
+The Mac week view works, light or dark as the Mac is or as the owner chooses, with real Google calendars, from more than one account. The month view and the mini month work too. Settings adds and removes accounts and remembers which calendars you show. Reminders, the next event in the menu bar and opening at login work while the window is closed. Search finds events in every account. Keys work in the week and in the month, and holding Command shows them. You can create, move, edit and delete simple and repeated events, with Undo, and choose how an event repeats. You can answer invitations, invite guests, add a Google Meet call to an event, and block its time in another calendar. Day is drawn but does nothing yet.
 
 ## Next
-1. Guests and repeated events, and "Repeats" and the reminder in the details. Until then these events are read-only.
+1. "Repeats" and the reminder in the details.
 2. iPhone.
 
 ## Known limits
+- Blocked time follows only changes made in Dcalendar. After a move in Google Calendar or on a phone, the event and its block show as two events with two times.
+- An event that repeats cannot block time in another calendar yet.
+- The app looks for an older block of an invitation only in the chosen calendar, and only for blocks of the account that makes the new one. So two of your own accounts that share a calendar can make two blocks, when the first one is not loaded.
+- When the account of the blocked time was removed from Dcalendar, the block stays at Google as it is. Sign in to that account again to change it.
+- A new time zone of the Mac in the second between the two requests can give the block another time than its event. Both then show.
+- An event from another time zone gets no repeat when its first date is on another day there. The app looks only at the first date, so summer time can still move later dates to another day.
 - One account loads at a time. Give each its own worker if several accounts make a week feel slow.
 - Every all-day row is shown. Fold them if weeks with many all-day events get in the way.
 - A month day with more events than fit shows how many are left out. A click opens that week. Add a list of the day if that is too slow.
@@ -23,28 +29,48 @@ The Mac week view works, light or dark as the Mac is or as the owner chooses, wi
 - An empty week names the next event from weeks that were loaded in the last 20 minutes, and from the coming weeks that the reminders load. That is four weeks after this one.
 - In the month, nothing says that all calendars are hidden or that a month is empty.
 - Undo is for the last change only, for 10 seconds.
-- Only simple events can be changed for now: one time, confirmed, without guests and without a call, made by you, and with no detail that the app does not know. Everything else is read-only.
+- Only simple events can be changed for now: confirmed, made by you, and with no detail that the app does not know. Everything else is read-only.
 - When you set a question aside, the event can still arrive at Google later. For one hour the app knows it, and the same event typed again is not doubled. After a restart it has forgotten the question: then the same event typed again can be there twice.
 - The app saves one change at a time. While it is not clear if a change arrived, it writes nothing else until you try again or set it aside.
 - When an answer from Google gets lost, there is no Undo for that change.
 - Quitting with a half-typed event loses its text.
-- Notes are one line in the form. Notes with more lines or with formatting can only be changed in Google Calendar.
-- An event cannot change to another calendar. Google documents no check of the version for that.
+- Notes with formatting can only be changed in Google Calendar. The field for notes shows six lines. Longer notes scroll with the cursor, not with the wheel, because Blood cannot do that yet.
+- An event moves only to another calendar of the same account, from the right-click menu, not in the form. Events with guests, repeated events, and events with blocked time stay. Google does not document that it checks the version for a move, but it does, and `scripts/try-google` tests it.
+- The form changes the reminders that show a message on the Mac. An own reminder by email always stays, and can only be removed in Google Calendar. Choosing an own reminder ends the usual ones of the calendar, also one by email.
+- "No reminder" on whole days comes back as the usual reminder when the event gets a time again in a later edit. Google's answer does not show the difference. The form shows what will be saved.
+- A copy of whole days gets the usual reminder of its calendar, because Google does not say if the original had one.
+- Google never says that a whole-day event has a usual reminder, so the form says "No reminder" for it.
+- An event that is marked as free still counts for "40 min free" and for the next event.
+- A copied event keeps its title, time, place, notes, its reminder, and if it is private or free. Bold text in its notes becomes plain.
+- When the account of a copied event is removed, a paste goes to your usual calendar, which can be in another account.
 - You can answer only invitations in the main calendar of an account. A calendar that somebody shares with you has no answer buttons, because the answer would be theirs.
-- An answer to a repeated event counts for the open date only.
+- An event shows an answer only in the main calendar of an account, because in every other calendar Google names the answer of that calendar's person. So an event that your partner declined looks like any other event in their calendar. It counts for "40 min free", and has Join and a line in the menu bar.
+- When you say No to an event that also stands in a shown calendar of your partner, the menu bar still lists that copy.
+- Search shows a repeated event once. When two accounts share calendars, that row can be the copy without your answer.
+- Undo of a new time and a call together for all dates is not possible once Google gave the event a new version. The line says so, and nothing is lost.
+- When all dates of a repeated event get a new time, dates that were changed alone lose that. Google does it. The line says so first, and then there is no Undo.
+- All dates of a repeated event with guests can change only when every date has the same guests. New guests for all dates need a series without dates that were changed alone, and have no Undo.
+- A new time resets the answers of all guests, also with No email. Google does that, and Undo cannot bring them back.
+- A group address counts as one guest, because Google does not tell apps how many people are behind it.
+- The app cannot tell if an email arrived. It only knows what it asked Google to send.
+- All dates of an event every two weeks can move only inside the week.
+- All dates cannot move onto a day where one date was deleted or changed alone. Google would hide the date that lands there. Another time of the day works.
+- All dates of a monthly or yearly event can change their time, but not their day. Google Calendar can do that.
+- All dates cannot change to whole days or back.
 - A note that was not sent yet stays with its event until the app quits.
 - Google does not document who gets an email after an answer with `externalOnly`. Other guests with another calendar could get one.
 - Dragging works in the week, not in the month. For another week, use Edit.
-- For an event of a day or longer, the form does not show the last day, and a new end time stays on that last day. To make it shorter than a day, use Google Calendar.
 - While you drag in the grid, it does not scroll by itself.
-- Changing "this and all following" events of a repeated event is left out. Google needs two separate changes for it.
+- When the app is closed in the middle of Undo of "this and all following", later dates that were changed alone can stay plain. Nothing is deleted.
+- "This and all following" only deletes for now. Google needs two separate changes to move or edit that way.
+- Undo of "this and all following" writes the old rule back and then each later date that was changed alone, because Google forgets those. In an endless series the app knows only the dates that Google lists, so an own change far in the future can be lost.
 - Tinted and clear Dock icons show as light or dark. Draw them when the owner uses that style.
 - The names of guests stay in memory and load again every hour and after each start. Nothing of them is saved.
 - The app reads at most 10,000 people from each list: your contacts, other contacts and the directory. In a larger company some names are missing. Ask Google for single addresses then.
 - An account that refused the contacts keeps a quiet "Sign in again to see names of guests" in Settings.
 - Search asks Google for the addresses of people whose name matches, if they are five or fewer. With more, it finds them by name only in loaded weeks.
 - Search asks every account for people from the contacts of all accounts, because the owner wants that. So the address of a private contact also goes to Google with the logins of the other accounts.
-- When an admin blocks the contacts, Google refuses the whole sign-in on its own page and tells the app nothing. After Cancel, the line offers a sign-in without names.
+- When an admin blocks the contacts, Google refuses the whole sign-in on its own page and tells the app nothing. After Cancel, the line, or the card of the first start, offers a sign-in without names.
 - Search looks two years back and one year ahead. It asks Google once for each shown calendar after a pause of 0.3 seconds in typing.
 - Google does not document how it matches parts of words. Parts of words are only sure to match in weeks that are already loaded. Try it with a real calendar before changing this.
 - Search shows at most 50 coming and 50 past events.
@@ -60,6 +86,7 @@ The Mac week view works, light or dark as the Mac is or as the owner chooses, wi
 - Single letters do not work as keys with a keyboard layout without these letters. Add the other letters in `shortcuts.blood` if that gets in the way.
 - Only the first nine calendars, in the order of the panel, have a key.
 - A key that is held down repeats, because Blood does not tell the app about it. Only Command-J waits: two seconds without a press for the same call.
+- In the menu for the calendar of new events, the arrow keys can move to a line that is out of sight when there are more calendars than fit. Scroll to it, as search does, if that gets in the way.
 - When macOS does not save `settings.json`, a choice works until the app quits and nobody is told. Say so in the line at the bottom if it ever happens.
 - Undo after removing an account ends at the next action. Give it more time if that is too short.
 - If the Mac turns off between the swap to a new version and its first window, and that version is broken too, an agent has to put the old one back. It is in `~/Library/Application Support/Dcalendar/Update/spare`.

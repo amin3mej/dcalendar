@@ -16,7 +16,7 @@ priv fn with_google(w: f32, h: f32, events: str) -> Screen needs { std.test.Asse
         http.ClientStubCtrl.on_get("/calendar/v3/users/me/calendarList", 200, r##"{"items":[{"id":"me@example.com","summary":"My work","backgroundColor":"#9fe1e7","selected":true}]}"##)
         http.ClientStubCtrl.on_get("/calendar/v3/calendars/me%40example.com/events", 200, "{\"items\":[${events}]}")
         let first = s.first()
-        arrived(mut s, 1, first, 0, try load_week("t", first))
+        arrived(mut s, 1, first, 0, try load_week("t", "me@example.com", first))
     }
     let assert .None = notice(s)
     let scene = ui.Scene.open<Msg>(256, w, h)
@@ -71,7 +71,7 @@ priv fn timed_card(day: u64, ix: u64) -> ui.Id { grid_id().child("day").child("e
 
 priv fn all_day_card(ix: u64) -> ui.Id { ui.key("root").child("app").child("body").child("week").child("all-day").index(ix).child("event") }
 
-priv fn inside(id: str) -> ui.Id { details_id().child("scroll").child("content").child(id) }
+priv fn inside(id: str) -> ui.Id { details_id().child("sheet").child("scroll").child("content").child(id) }
 
 priv fn google_event(id: str, from: str, to: str, more: str) -> str {
     "{\"id\":\"${id}\",\"summary\":\"Title ${id}\",\"start\":{\"dateTime\":\"${from}:00Z\"},\"end\":{\"dateTime\":\"${to}:00Z\"}${more}}"
@@ -96,7 +96,7 @@ test "a click on an event shows everything Google sent, as plain text" {
     for text in ["Title full", "My work", "Thursday, January 7", "11:00–12:00", "Example Hall", "Google Meet", "5 guests", "You", "Accepted", "Maya Patel", "Declined", "jo@example.com", "Maybe", "Nora", "Not answered", "Unnamed guest"] {
         assert it.says(text)
     }
-    assert it.says("Bring snacks & water\n\n• One\n• Plan (https://example.com/plan)\n• Trap\nAsk <maya@example.com> or a < b <i")
+    assert it.says("Bring snacks & water\n\n• One\n• Plan") && it.says("Open https://example.com/plan") && it.says("• Trap\nAsk <maya@example.com> or a < b <i")
     assert !it.says("alert") && !it.says("Room 4")
     assert it.s.asks.len() == 0
     it.click_on(inside("call").child("join"))

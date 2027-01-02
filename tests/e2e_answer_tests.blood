@@ -12,7 +12,7 @@ priv fn invited_app() -> App needs { std.sys.Host } fails { std.sys.IoError } {
     a.signed_in_as(["me"])
     a.start()
     a.sees("Planning, 12:00–13:00")
-    a.tell("Planning, 12:00–13:00")
+    a.tell("Planning, 12:00–13:00, not answered")
     a.sees("Invited by nora@example.com")
     a
 }
@@ -73,7 +73,7 @@ test "an answer never overwrites what others changed, and a new time is shown be
         a.sees("is taken back")
         a.tell("escape")
         a.sees("Planning, 12:00–13:00")
-        a.tell("Planning, 12:00–13:00")
+        a.tell("Planning, 12:00–13:00, not answered")
         a.sees("Answer Yes")
         a.changes_plan(r#"{"start":{"dateTime":"2027-01-06T15:00:00+01:00"},"end":{"dateTime":"2027-01-06T16:00:00+01:00"}}"#)
         let before = a.patches().len()
@@ -125,7 +125,7 @@ test "the calendar of somebody else has no answer buttons" {
         a.tell("escape")
         a.tell("Not mine, 12:00–13:00")
         a.sees("3 guests")
-        a.must(!a.shows("Answer Yes") && !a.shows("Invited by"), "you cannot answer for your partner")
+        a.must(!a.shows("Answer Yes") && !a.shows("Invited by") && !a.shows("You"), "you cannot answer for your partner")
         a.done()
     }
 }
@@ -138,7 +138,7 @@ test "a note stays with its event until it is sent: after a refusal, after Set a
         a.sees("Now click an answer.")
         a.tell("escape")
         a.loses("Now click an answer.")
-        a.tell("Planning, 12:00–13:00")
+        a.tell("Planning, 12:00–13:00, not answered")
         a.sees("Now click an answer.")
         a.on("PATCH /events/plan", 403, "{}")
         a.hold = "PATCH /events/plan"
@@ -147,7 +147,7 @@ test "a note stays with its event until it is sent: after a refusal, after Set a
         a.tell("escape")
         a.release()
         a.sees("“Planning” is not answered.")
-        a.tell("Planning, 12:00–13:00")
+        a.tell("Planning, 12:00–13:00, not answered")
         a.sees("Now click an answer.")
         a.routes.clear()
         a.on("PATCH /events/plan", 503, "{}")
@@ -158,7 +158,7 @@ test "a note stays with its event until it is sent: after a refusal, after Set a
         a.sees("Your answer to “Planning” may be sent or not.")
         a.tell("escape")
         a.sees("Planning, 12:00–13:00")
-        a.tell("Planning, 12:00–13:00")
+        a.tell("Planning, 12:00–13:00, not answered")
         a.sees("Now click an answer.")
         a.routes.clear()
         a.tell("Answer Yes")
@@ -185,7 +185,7 @@ test "after No the event shows as declined, and is gone at once when the owner h
         a.tell("Declined events")
         a.tell("escape")
         a.loses("Close settings")
-        a.tell("Planning, 12:00–13:00")
+        a.tell("Planning, 12:00–13:00, not answered")
         a.sees("Answer No")
         a.tell("Answer No")
         a.sees("You answered No to “Planning”.")
@@ -201,10 +201,13 @@ test "after No the event shows as declined, and is gone at once when the owner h
 test "one date of a repeated invitation is answered alone, and the line names the day" {
     provide { std.sys.Host } {
         let a = invited_app()?
-        a.changes_plan(r#"{"recurringEventId":"weekly"}"#)
+        a.changes_plan(r#"{"recurringEventId":"weekly","location":"Room 4"}"#)
         a.write("now", "2027-01-06T09:40:00Z")
-        a.settle()
+        a.sees("Room 4")
         a.tell("Answer Yes")
+        a.sees("Say yes to “Planning”?")
+        a.must(a.patches().len() == 0, "nothing is sent before the answer to the question")
+        a.tell("Only this one")
         a.sees("You answered Yes to “Planning”, only on Wed, Jan 6.")
         a.must(a.patches().all({ k => k.contains("/events/plan?") }) && a.patches().len() == 1, "only this date is answered")
         a.done()

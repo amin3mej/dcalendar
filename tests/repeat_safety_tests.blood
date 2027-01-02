@@ -1,0 +1,150 @@
+namespace dcalendar
+
+test "a repeat that was not saved is never called saved" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, DENTIST)
+            let d = start()
+            defer d.r.close()
+            d.edit("Dentist, 16:00–16:30")
+            d.click("More options")
+            d.repeat("Does not repeat", "Every day")
+            Fake.change("dentist", r#"{"colorId":"5"}"#)
+            d.click("Save")
+            d.save()
+            std.test.assert_eq("one event: ${d.line()}", d.says("so your change was not saved"), true)
+            std.test.assert_eq("the form is there again with the repeat", d.s.edit.draft is .Some(x) && x.repeat.often is .Day && x.why != "", true)
+        } }
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, lunch_series("RRULE:FREQ=WEEKLY"))
+            let d = start()
+            defer d.r.close()
+            d.edit("Lunch, 13:00–14:00")
+            d.repeat("Every week", "Every day")
+            d.click("Save")
+            Fake.change("lunch", r#"{"location":"Main Street"}"#)
+            d.click("Change all")
+            d.save()
+            std.test.assert_eq("all dates: ${d.line()}", d.says("so your change was not saved"), true)
+        } }
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = start()
+            defer d.r.close()
+            Fake.trouble([Trouble.LostAnswer, .NoConnection])
+            d.coffee()
+            d.save()
+            d.click("Set aside")
+            d.new_coffee()
+            d.repeat("Does not repeat", "Every week")
+            d.click("Create")
+            d.save()
+            std.test.assert_eq("made again: ${d.line()}", d.line(), "“Coffee with Sam” is saved. Google has other details than you typed. You see the ones from Google.")
+        } }
+    }
+}
+
+test "after Only this one the date can still be edited" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, lunch_series("RRULE:FREQ=WEEKLY"))
+            let d = start()
+            defer d.r.close()
+            d.edit("Lunch, 13:00–14:00")
+            d.replace("Title", "Long lunch")
+            d.click("Save")
+            d.click("Only this one")
+            d.save()
+            d.click("Long lunch, 13:00–14:00")
+            assert d.shows("Edit")
+        } }
+    }
+}
+
+test "an event whose own time zone has another day gets no repeat here" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for (hour, goes) in [("17:00", false), ("10:00", true)] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                let end = hour.replace(":00", ":30")
+                Fake.add(ME, DENTIST.replace("16:00", hour).replace("16:30", end).replace("Europe/Amsterdam", "Asia/Tokyo"))
+                let d = start()
+                defer d.r.close()
+                d.edit("Dentist, ${hour}–${end}")
+                d.click("More options")
+                d.repeat("Does not repeat", "Every weekday")
+                let _ = Fake.sent()
+                d.click("Save")
+                d.save()
+                std.test.assert_eq("${hour}: ${d.line()}", Fake.sent().len() == 1, goes)
+                if !goes { std.test.assert_eq("says why", d.says("This event has another time zone, and there it is on another day."), true) }
+            } }
+        }
+    }
+}
+
+test "with guests the line also says that past dates change, and a single answer of a guest stops another repeat" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for alone in [false, true] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                Fake.add(ME, lunch_series("RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR", WITH_NORA))
+                if alone { Fake.add(ME, own_date("06", WITH_NORA.replace(r#""nora@example.com","responseStatus":"accepted""#, r#""nora@example.com","responseStatus":"declined""#))) }
+                let d = start()
+                defer d.r.close()
+                d.edit("Lunch, 13:00–14:00")
+                d.repeat("Every weekday", "Every day")
+                let _ = Fake.sent()
+                d.click("Save")
+                assert d.says("All dates change, also the past ones.") && !d.shows("Only this one")
+                d.click("No email")
+                d.save()
+                std.test.assert_eq("alone ${alone}: ${d.line()}", Fake.sent().len(), if alone { 0 } else { 1 })
+                if alone { assert d.says("Some guests answered only some of its dates.") }
+            } }
+        }
+    }
+}
+
+test "after somebody else changed the repeat the form takes the new one, keeps the text, and Save works" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, lunch_series("RRULE:FREQ=WEEKLY"))
+            let d = start()
+            defer d.r.close()
+            d.edit("Lunch, 13:00–14:00")
+            d.replace("Title", "Long lunch")
+            d.repeat("Every week", "Every 2 weeks")
+            d.click("Save")
+            Fake.change("lunch", r#"{"recurrence":["RRULE:FREQ=DAILY"]}"#)
+            d.click("Change all")
+            d.save()
+            d.load()
+            d.s.edit.now_s += 20
+            d.settle()
+            if d.shows("Open") { d.click("Open") }
+            d.save()
+            assert d.shows("Repeat: Every day")
+            d.repeat("Every day", "Every 2 weeks")
+            d.click("Save")
+            d.click("Change all")
+            d.save()
+            let now = Fake.shows("lunch")
+            std.test.assert_eq("${d.line()} ${now}", now.contains("INTERVAL=2") && now.contains("Long lunch"), true)
+        } }
+    }
+}
+
+test "a single event keeps its chosen repeat when the save did not work" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, DENTIST)
+            let d = start()
+            defer d.r.close()
+            d.edit("Dentist, 16:00–16:30")
+            d.click("More options")
+            d.repeat("Does not repeat", "Every day")
+            d.click("Save")
+            Fake.trouble([Trouble.NewVersion, .NoConnection])
+            d.save()
+            std.test.assert_eq("${d.line()}", d.s.edit.draft is .Some(x) && x.repeat.often is .Day && x.why == "Not saved. This event changed in Google.", true)
+        } }
+    }
+}

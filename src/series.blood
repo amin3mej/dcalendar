@@ -1,0 +1,382 @@
+namespace dcalendar
+
+priv const MOST_TRIES: u64 = 3
+priv const ELSEWHERE: str = "Only Google Calendar can change all dates of this one that way."
+priv const DAY_NAMES: [str; 7] = ["MO", "TU", "WE", "TH", "FR", "SA", "SU"]
+
+priv struct Master { item: EventItem, raw: std.json.Value }
+
+priv fn read_master(c: Change, token: str, zone: str) -> Master needs { http.Client } fails { Problem } {
+    let url = "${API}/calendars/${part(c.calendar)}/events/${part(c.event.series)}${if zone == "" { "" } else { "?timeZone=${part(zone)}" }}"
+    let reply = answer(try http.Client.execute(get(url, token)?.with_timeout(WRITE_TIMEOUT)))?
+    Master { item: read<EventItem>(reply.bytes())?, raw: read<std.json.Value>(reply.bytes())? }
+}
+
+priv fn zoned_master(c: Change, token: str) -> Master needs { http.Client } fails { Problem } {
+    let first = read_master(c, token, "")?
+    if first.item.start.date != "" { return first }
+    read_master(c, token, first.item.start.time_zone)?
+}
+
+priv fn wall_minutes(w: When) -> Option<i64> {
+    let text = if w.date != "" { w.date.clone() } else { w.date_time.clone() }
+    if text.len() < 10 { return .None }
+    let day = std.time.days_from_civil(std.time.parse_date(text[0..10]) ?? return .None)
+    if w.date != "" { return .Some(day * 1440) }
+    if text.len() < 16 { return .None }
+    .Some(day * 1440 + minute_from(text[11..16])?)
+}
+
+priv fn write_when(mut w: std.json.Writer, key: str, at: i64, like: When) {
+    w.key(key)
+    w.begin_object()
+    let day = std.time.format_date(std.time.civil_from_days(std.i64.div_floor(at, 1440)))
+    if like.date != "" { w.field_str("date", day) } else {
+        w.field_str("dateTime", "${day}T${clock(std.i64.rem_floor(at, 1440), false)}:00")
+        w.field_str("timeZone", like.time_zone)
+    }
+    w.end_object()
+}
+
+priv fn write_lines(mut w: std.json.Writer, lines: Vec<str>) {
+    w.key("recurrence")
+    w.begin_array()
+    for line in lines { w.str(line) }
+    w.end_array()
+}
+
+priv fn stamp(at: i64, whole: bool) -> str {
+    let day = std.time.format_date(std.time.civil_from_days(std.i64.div_floor(at, 1440))).replace("-", "")
+    if whole { day } else { "${day}T${clock(std.i64.rem_floor(at, 1440), false).replace(":", "")}00" }
+}
+
+priv fn gone_lines(gone: Vec<i64>, like: When) -> Vec<str> {
+    if gone.len() == 0 { return [] }
+    ["EXDATE;${if like.date != "" { "VALUE=DATE" } else { "TZID=${like.time_zone}" }}:${std.text.join(gone.map({ at => stamp(at, like.date != "") }), ",")}"]
+}
+
+priv struct Alone { starts: Vec<i64> = [], own: Vec<i64> = [], gone: Vec<i64> = [], lost: u64 = 0, last: i64 = 0, seen: str = "", guests: bool = false, mixed: bool = false, answers: bool = false, changed: bool = false, strange: bool = false, dates: Vec<Later> = [] }
+
+priv const ITS_OWN: str = " kind etag id htmlLink created updated sequence iCalUID recurringEventId originalStartTime recurrence start end creator organizer status attendees attendeesOmitted "
+
+priv fn length_of(item: EventItem) -> i64 { (wall_minutes(item.end) ?? 0) - (wall_minutes(item.start) ?? 0) }
+
+priv fn own_details(date: std.json.Value, series: std.json.Value) -> Vec<str> {
+    let out: Vec<str> = []
+    for (a, b) in [(date.clone(), series.clone()), (series.clone(), date.clone())] {
+        let .Object { keys, values } = a else { continue }
+        for i in 0..keys.len() {
+            let same = if b.get_view(keys[i]) is .Some(v) { v.encode() == values[i].encode() } else { false }
+            if !same && !ITS_OWN.contains(" ${keys[i]} ") && !out.contains(keys[i]) { out.push(keys[i].clone()) }
+        }
+    }
+    out
+}
+
+priv fn own_answer(item: EventItem) -> str { if item.attendees.find_index({ a => a.me }) is .Some(i) { "${item.attendees[i].response_status} ${item.attendees[i].comment}" } else { "" } }
+
+priv fn loses(c: Change, details: Vec<str>, timed: bool, sized: bool, answered: bool) -> bool {
+    if c.act is .Answer { return answered }
+    if !(c.act is .Update) { return false }
+    let old = c.old ?? c.event
+    let e = c.event
+    let texts = [("summary", e.title != old.title || e.untitled != old.untitled), ("location", e.place != old.place), ("description", e.notes != old.notes), ("conferenceData", e.call != old.call), ("reminders", !same_alerts(e, old)), ("transparency", is_free(e) != is_free(old))]
+    if texts.any({ t => t.1 && details.contains(t.0) }) { return true }
+    if same_times(e, old) { return false }
+    if e.day != old.day || e.start != old.start { timed || sized || details.len() > 0 } else { sized }
+}
+
+priv fn said_by(item: EventItem) -> Vec<str> {
+    let out = item.attendees.map({ a => "${std.text.lower(a.email)} ${a.response_status} ${a.comment}" })
+    out.sort()
+    out
+}
+
+priv fn same_addresses(a: Vec<Attendee>, b: Vec<Attendee>) -> bool { a.len() == b.len() && a.all({ x => b.any({ y => std.text.lower(x.email) == std.text.lower(y.email) }) }) }
+
+priv fn changed_alone(c: Change, m: Master, token: str) -> Option<Alone> needs { http.Client } fails { Problem } {
+    let out = Alone { guests: m.item.attendees.len() > 0, strange: !is_simple(m.raw, " recurrence ") }
+    for line in m.item.recurrence {
+        if line.starts_with("EXDATE") { for d in line.split(":")[1].split(",") { if stamp_minutes(d) is .Some(at) { out.own.push(at) } } }
+    }
+    let long = length_of(m.item)
+    let usual = own_answer(m.item)
+    let zone = part(if m.item.start.time_zone == "" { "UTC" } else { m.item.start.time_zone })
+    let next = ""
+    for _ in 0..4u64 {
+        let reply = answer(try http.Client.execute(get("${API}/calendars/${part(c.calendar)}/events/${part(c.event.series)}/instances?showDeleted=true&maxResults=2500&timeZone=${zone}&pageToken=${part(next)}", token)?.with_timeout(WRITE_TIMEOUT)))?
+        let page = read<EventPage>(reply.bytes())?
+        let raw = read<RawPage>(reply.bytes())?.items
+        if raw.len() != page.items.len() { return .None }
+        for i in 0..raw.len() {
+            let e = page.items[i]
+            let was = wall_minutes(e.original_start_time)?
+            out.starts.push(was)
+            let at = instant_of(e.original_start_time)?
+            out.last = std.num.max(out.last, (std.time.parse_rfc3339(e.original_start_time.date_time) ?? std.time.Timestamp { ns: 0 }).ns / 60_000_000_000)
+            if e.status == "cancelled" { out.dates.push(Later { id: e.id.clone(), at, was, gone: true }); out.gone.push(was); out.own.push(was); out.seen.push("${was} "); continue }
+            let (from, to) = (wall_minutes(e.start)?, wall_minutes(e.end)?)
+            let details = own_details(raw[i], m.raw)
+            let answered = own_answer(e) != usual
+            if e.attendees.len() > 0 { out.guests = true }
+            if !same_addresses(e.attendees, m.item.attendees) { out.mixed = true; details.push("attendees") }
+            if !is_simple(raw[i]) { out.strange = true }
+            if said_by(e) != said_by(m.item) { out.answers = true }
+            let plain = from == was && to - from == long && details.len() == 0
+            out.dates.push(Later { id: e.id.clone(), at, was, gone: false, body: if plain { "" } else { own_body(raw[i], details, m.item.start.date != "") } })
+            if plain && !(c.act is .Answer && answered) { continue }
+            out.own.push(was)
+            out.changed = true
+            out.seen.push(if c.act is .Answer { "${was} ${own_answer(e)}\n" } else { "${was} ${from} ${to} ${std.text.join(details.map({ k => "${k}=${if raw[i].get_view(k) is .Some(v) { v.encode() } else { "" }}" }), " ")}\n" })
+            if loses(c, details, from != was, to - from != long, answered) { out.lost += 1 }
+        }
+        next = page.next_page_token.clone()
+        if next == "" { return .Some(out) }
+    }
+    .None
+}
+
+priv fn later_dates(line: str, by: i64) -> Option<str> {
+    let halves = line.split(":")
+    if halves.len() != 2 { return .None }
+    let out: Vec<str> = []
+    for d in halves[1].split(",") { out.push(later_until(d, by)?) }
+    .Some("${halves[0]}:${std.text.join(out, ",")}")
+}
+
+priv fn stamp_minutes(text: str) -> Option<i64> {
+    if text.len() < 8 { return .None }
+    let day = std.time.days_from_civil(std.time.parse_date("${text[0..4]}-${text[4..6]}-${text[6..8]}") ?? return .None) * 1440
+    if text.len() == 8 { return .Some(day) }
+    if text.len() < 15 { return .None }
+    .Some(day + minute_from("${text[9..11]}:${text[11..13]}")?)
+}
+
+priv fn later_until(text: str, by: i64) -> Option<str> {
+    let at = stamp_minutes(text)? + by
+    .Some("${stamp(at, text.len() == 8)[0..if text.len() == 8 { 8u64 } else { 13 }]}${if text.len() == 8 { "" } else { text[13..text.len()].clone() }}")
+}
+
+priv fn later_end(text: str, by: i64, days: i64, last: i64) -> Option<str> {
+    if text.len() == 8 { return later_until(text, days * 1440) }
+    if !text.ends_with("Z") { return later_until(text, by) }
+    let far = stamp_minutes(text)? - last
+    let over = std.i64.rem_floor(far, 1440)
+    later_until(text, by + if far <= 60 { 60 } else if over <= 60 || over >= 1380 { -60 } else { 0 })
+}
+
+priv fn later_days(list: str, days: i64, first: i64, whole_week: bool) -> Option<str> {
+    let names: Vec<str> = []
+    for d in list.split(",") {
+        let at = DAY_NAMES.to_vec().find_index({ n => n == d })?.to_i64()
+        let place = std.i64.rem_floor(at - first, 7) + days
+        if !whole_week && (place < 0 || place > 6) { return .None }
+        names.push(DAY_NAMES[std.i64.rem_floor(at + days, 7).to_u64()].clone())
+    }
+    .Some(std.text.join(names, ","))
+}
+
+pub fn later_rules(lines: Vec<str>, by: i64, days: i64, last: i64, zone: str) -> Option<Vec<str>> {
+    let out: Vec<str> = []
+    for line in lines {
+        if line.starts_with("EXDATE") {
+            if by != 0 && !(line.starts_with("EXDATE;VALUE=DATE:") || line.starts_with("EXDATE;TZID=${zone}:")) { return .None }
+            out.push(later_dates(line, by)?)
+            continue
+        }
+        if !line.starts_with("RRULE:") { return .None }
+        let parts = line[6..line.len()].clone().split(";")
+        let every = parts.find_index({ p => p.starts_with("INTERVAL=") && p != "INTERVAL=1" })
+        let weekly = parts.contains("FREQ=WEEKLY")
+        if days != 0 && !weekly && !parts.contains("FREQ=DAILY") { return .None }
+        let begins = if parts.find_index({ p => p.starts_with("WKST=") }) is .Some(i) { DAY_NAMES.to_vec().find_index({ n => "WKST=${n}" == parts[i] })?.to_i64() } else { 0i64 }
+        let next: Vec<str> = []
+        for p in parts {
+            let pair = p.split("=")
+            if pair.len() != 2 { return .None }
+            match pair[0] {
+                "FREQ" | "INTERVAL" | "COUNT" | "WKST" => next.push(p.clone())
+                "UNTIL" => next.push("UNTIL=${later_end(pair[1], by, days, last)?}")
+                "BYDAY" if days != 0 => {
+                    if every is .Some(_) && !weekly { return .None }
+                    next.push("BYDAY=${later_days(pair[1], days, begins, every is .None)?}")
+                }
+                _ => if days != 0 { return .None } else { next.push(p.clone()) }
+            }
+        }
+        out.push("RRULE:${std.text.join(next, ";")}")
+    }
+    .Some(out)
+}
+
+priv fn have_it(what: str) -> Verdict { .Refused { why: "The other dates already have this ${what}. Save it again, and click “Only this one”." } }
+
+priv fn by_of(c: Change) -> i64 { let old = c.old ?? c.event; (c.event.day - old.day) * 1440 + c.event.start - old.start }
+
+priv fn prepared(c: Change, m: Master, moved_alone: bool, all: Alone, chosen: Option<When>) -> Verdict needs { std.sys.Clock } {
+    let seen = "dates: ${all.seen}"
+    let etag = m.item.etag.clone()
+    let old = c.old ?? c.event
+    let e = c.event
+    if c.act is .Answer {
+        let i = m.item.attendees.find_index({ a => a.me }) ?? return .Stale
+        let me = m.item.attendees[i]
+        return .Ready { etag, body: answer_json(me, e), undo: if all.lost > 0 { "" } else { answer_json(me, old.with_answer(guest_of(me).answer, me.comment.trim())) }, alone: all.lost, seen }
+    }
+    if c.scope is .Following && cut(m, all, chosen, seen) is .Some(v) { return v.clone() }
+    if all.guests && c.mail is .Unasked { return .Refused { why: "It has guests. Change all dates in Google Calendar." } }
+    if !same_people(old.guests, m.item.attendees.filter({ a => !a.resource }).map({ a => guest_of(a) })) { return .Stale }
+    if all.mixed { return .Refused { why: "Some of its dates have other guests. Change all dates in Google Calendar." } }
+    let edit = guest_edit(c)
+    if edit is .Some(_) && all.answers { return .Refused { why: "Some guests answered only some of its dates. Change the guests of all dates in Google Calendar." } }
+    if edit is .Some(_) && all.changed { return .Refused { why: "Some of its dates were changed alone. Change the guests of all dates in Google Calendar." } }
+    if all.strange { return .Refused { why: "One of its dates has details that Dcalendar does not know. Change all dates in Google Calendar." } }
+    let rules = m.item.recurrence.clone()
+    for line in gone_lines(all.gone, m.item.start) { rules.push(line.clone()) }
+    let (w, back) = (std.json.Writer.new(), std.json.Writer.new())
+    w.begin_object()
+    back.begin_object()
+    if c.act is .Delete {
+        w.field_str("status", "cancelled")
+        back.field_str("status", "confirmed")
+        if all.gone.len() > 0 { write_lines(mut back, rules) }
+        w.end_object()
+        back.end_object()
+        return .Ready { etag, body: w.finish(), undo: back.finish(), alone: 0, seen }
+    }
+    let by = by_of(c)
+    let title = if e.untitled { "" } else { e.title.clone() }
+    if title != (if old.untitled { "" } else { old.title }) && title == m.item.summary { return have_it("title") }
+    if e.place != old.place && e.place == m.item.location { return have_it("place") }
+    if e.notes != old.notes && html_text(e.notes) == m.item.description { return have_it("text in the notes") }
+    if e.title != old.title || e.untitled != old.untitled { w.field_str("summary", title); back.field_str("summary", m.item.summary) }
+    if e.place != old.place { w.field_str("location", e.place); back.field_str("location", m.item.location) }
+    if e.notes != old.notes { w.field_str("description", html_text(e.notes)); back.field_str("description", m.item.description) }
+    if e.call != old.call {
+        write_call(mut w, e.call)
+        write_call(mut back, if m.item.conference_data.is_null() { "" } else { m.item.conference_data.encode() })
+    }
+    let lines = rule_lines(e.repeat, e.whole)
+    if c.repeats() {
+        if all.own.len() > 0 { return .Refused { why: "Some of its dates were changed or deleted alone. Change the repeat in Google Calendar." } }
+        let now = absolute(m.item, false) ?? return .Stale
+        if all.answers { return .Refused { why: "Some guests answered only some of its dates. Change the repeat in Google Calendar." } }
+        if rule_of(rules, now.day).repeat != old.repeat { return .Stale }
+        if m.item.start.date == "" && days_differ(now, m.item.start, by_of(c)) { return .Refused { why: OTHER_DAY } }
+        if same_times(e, old) { write_lines(mut w, lines); write_lines(mut back, rules) }
+    }
+    if is_free(e) != is_free(old) {
+        if (m.item.transparency == "transparent") == is_free(e) { return have_it("choice of busy or free") }
+        w.field_str("transparency", if is_free(e) { "transparent" } else { "opaque" })
+        back.field_str("transparency", if m.item.transparency == "" { "opaque" } else { m.item.transparency })
+    }
+    if !same_alerts(e, old) {
+        let was = Event { default_alerts: m.item.reminders.use_default, alerts: pop_ups(m.item.reminders.overrides), mails: by_mail(m.item.reminders.overrides), ..old.clone() }
+        if e.default_alerts && was.mails.len() > 0 { return .Refused { why: "The other dates have a reminder by email that would be lost. Change the reminder of all dates in Google Calendar." } }
+        if same_alerts(e, was) { return have_it("reminder") }
+        write_alerts(mut w, Event { mails: was.mails.clone(), ..e.clone() }, true)
+        write_alerts(mut back, was, true)
+    }
+    if !same_times(e, old) {
+        if moved_alone { return .Refused { why: "This date got its own time or length before. Change another date to change all." } }
+        if e.whole != old.whole { return .Refused { why: "Only Google Calendar can change all dates to whole days or back." } }
+        let from = wall_minutes(m.item.start) ?? return .Stale
+        let to = wall_minutes(m.item.end) ?? return .Stale
+        if m.item.start.date == "" && m.item.start.time_zone == "" || m.item.start.time_zone != m.item.end.time_zone { return .Refused { why: ELSEWHERE } }
+        if by != 0 && all.own.any({ at => all.starts.contains(at - by) }) { return .Refused { why: "A date that was deleted or changed alone is in the way. Try another time of the day." } }
+        let days = std.i64.div_floor(from + by, 1440) - std.i64.div_floor(from, 1440)
+        write_when(mut w, "start", from + by, m.item.start)
+        write_when(mut w, "end", to + (e.day - old.day) * 1440 + e.end - old.end, m.item.end)
+        write_when(mut back, "start", from, m.item.start)
+        write_when(mut back, "end", to, m.item.end)
+        write_lines(mut w, if c.repeats() { lines.clone() } else if by == 0 { rules.clone() } else { later_rules(rules, by, days, all.last, m.item.start.time_zone) ?? return .Refused { why: ELSEWHERE } })
+        write_lines(mut back, rules)
+    }
+    w.end_object()
+    back.end_object()
+    let body = w.finish()
+    if edit is .Some(x) { body = with_guests(body, m.raw, x) ?? return .Stale }
+    .Ready { etag, body, undo: if all.lost > 0 || edit is .Some(_) { "" } else { back.finish() }, alone: all.lost, seen }
+}
+
+priv fn holds(m: Master, body: str) -> bool {
+    let want = std.json.Value.parse(body) ?? return false
+    let .Object { keys, .. } = want else { return false }
+    for i in 0..keys.len() {
+        let key = keys[i].clone()
+        let v = want.get_view(key) ?? return false
+        let same = match key {
+            "attendeesOmitted" => true
+            "attendees" if !body.contains("\"attendeesOmitted\"") => { let sent = std.json.decode<Vec<Attendee>>(v.encode()) ?? []; same_addresses(sent, m.item.attendees) }
+            "attendees" => m.item.attendees.any({ a => a.me && body.contains("\"responseStatus\":\"${a.response_status}\"") })
+            "conferenceData" => has_call(if v.is_null() { "" } else { wanted_call(v.encode()) }, if m.item.conference_data.is_null() { "" } else { m.item.conference_data.encode() })
+            "start" | "end" => {
+                let when = std.json.decode<When>(v.encode()) ?? When {}
+                wall_minutes(when) == wall_minutes(if key == "start" { m.item.start } else { m.item.end })
+            }
+            "transparency" => text_in(m.raw, key).replace("opaque", "") == (v.as_str() ?? "").replace("opaque", "")
+            "reminders" => {
+                let (want, now) = (std.json.decode<Alerts>(v.encode()) ?? return false, m.item.reminders.clone())
+                want.use_default == now.use_default && pop_ups(want.overrides) == pop_ups(now.overrides) && by_mail(want.overrides) == by_mail(now.overrides)
+            }
+            "recurrence" => m.item.recurrence.all({ line => body.contains("\"${line}\"") })
+            _ => text_in(m.raw, key) == (v.as_str() ?? "")
+        }
+        if !same { return false }
+    }
+    true
+}
+
+priv fn only_call(body: str) -> bool { (std.json.Value.parse(body) ?? std.json.Value.Null) is .Object { keys, .. } && keys.len() == 1 && (keys[0] == "conferenceData" || keys[0] == "recurrence") }
+
+pub fn look_all(c: Change, token: str) -> Verdict needs { http.Client } {
+    if c.body == "" { return .NotSent }
+    let m = match try zoned_master(c, token) { .Ok(m) => m.clone(), .Err(p) => return .Unsure { why: why(p) } }
+    if m.item.etag == c.series_etag { return .NotSent }
+    if holds(m, c.body) { .Saved { etag: m.item.etag.clone() } } else { .Stale }
+}
+
+pub fn send_all(job: Job, c: Change, token: str) -> Verdict needs { http.Client, std.sys.Clock } fails { Problem } {
+    if c.body == "" {
+        let got: Result<Verdict, Problem> = try {
+            let (item, simple) = match request(.Get, job, token, "", "")? {
+                .Ok { item, simple } => (item.clone(), simple)
+                .Status { code } => return if code is 404 | 410 { .Gone } else { .Refused { why: why(refused(code)) } }
+                .Lost { p } => return .Refused { why: why(p) }
+            }
+            if item.status == "cancelled" { return .Gone }
+            let now = absolute(item, simple) ?? return .Stale
+            if item.etag != c.event.etag && (!same_event(now, c.old ?? c.event) || ((c.old ?? c.event).call != c.event.call && !has_call((c.old ?? c.event).call, now.call)) || !same_people(now.guests, (c.old ?? c.event).guests)) { return .Now { event: now } }
+            let m = zoned_master(c, token)?
+            let moved_alone = item.original_start_time.date != item.start.date || item.original_start_time.date_time != item.start.date_time || length_of(item) != length_of(m.item)
+            .Ok(prepared(c, m, moved_alone, changed_alone(c, m, token)? ?? return .Refused { why: ELSEWHERE }, if item.original_start_time.date == item.start.date && instant_of(item.original_start_time) == instant_of(item.start) { .Some(item.original_start_time.clone()) } else { .None }))
+        } catch { p => .Err(p) }
+        return match got { .Ok(v) => v.clone(), .Err(p) => if p is .SignedOut { fail .SignedOut } else { .Refused { why: why(p) } } }
+    }
+    let series = Job { id: c.event.series.clone(), ..job.clone() }
+    let removes = c.act is .Delete && c.mail is .Send
+    let problem = match request(if removes { .Delete } else { .Patch }, series, token, c.series_etag, if removes { "" } else { c.body.clone() })? {
+        .Ok { item, raw, .. } => return .Saved { etag: item.etag.clone(), raw: raw.encode() }
+        .Status { code } => if code == 412 || code == 409 || code == 410 { "" } else { return .Refused { why: why(refused(code)) } }
+        .Lost { p } => why(p)
+    }
+    let m = match try zoned_master(c, token) { .Ok(m) => m.clone(), .Err(p) => return .Unsure { why: if problem == "" { why(p) } else { problem } } }
+    if m.item.etag != c.series_etag && holds(m, c.body) { return .Saved { etag: m.item.etag.clone() } }
+    if problem != "" { return .Unsure { why: problem } }
+    if m.item.etag == c.series_etag || (c.lost && !c.undoes) { return .Stale }
+    if c.undoes {
+        let same = if c.act is .Answer | .Restore { holds(m, c.did) } else { only_call(c.did) && only_renumbered(job.known, read_master(c, token, "")?.raw) }
+        return if same && c.tries < MOST_TRIES { send_all(job, Change { series_etag: m.item.etag.clone(), tries: c.tries + 1, ..c.clone() }, token)? } else { .Stale }
+    }
+    if c.tries >= MOST_TRIES { return .Refused { why: "This event is changing at Google. Try again in a moment." } }
+    send_all(job, Change { body: "", ..c.clone() }, token)?
+}
+
+pub fn forget_other_weeks(mut s: State, email: str) {
+    let (first, weeks) = s.span()
+    for a in mut s.accounts {
+        if a.login.email != email { continue }
+        a.today_s = 0
+        for monday in a.weeks.keys() { if monday < first || monday >= first + weeks * 7 { let _ = a.weeks.remove(monday) } }
+    }
+}

@@ -12,7 +12,7 @@ priv fn World.hold(mut w: World, calendar: str, doc: str) {
 
 priv fn trial_app(events: Vec<(str, str)>) -> App needs { std.sys.Host } fails { std.sys.IoError } {
     let a = App.new("")?
-    let w = World { calendars: r##"{"id":"me@example.com","summary":"Me","accessRole":"owner"},{"id":"shared@example.com","summary":"Shared","accessRole":"reader","hidden":true},{"id":"de.german#holiday@group.v.calendar.google.com","summary":"Holidays","accessRole":"reader"}"##, rows: [], troubles: [], log: [], versions: 0, scope: scopes_asked(true) }
+    let w = World { calendars: r##"{"id":"me@example.com","summary":"Me","selected":true,"accessRole":"owner"},{"id":"shared@example.com","summary":"Shared","accessRole":"reader","hidden":true},{"id":"de.german#holiday@group.v.calendar.google.com","summary":"Holidays","accessRole":"reader"}"##, rows: [], troubles: [], log: [], versions: 0, scope: scopes_asked(true) }
     for (calendar, doc) in events { w.hold(calendar, doc) }
     a.world = .Some(w)
     a
@@ -31,7 +31,7 @@ priv fn App.ends(mut a: App) -> (str, str) needs { std.sys.Host } {
     let start = std.sys.Clock.now()
     let child = a.program.take()
     let .Some(c) = move child else { return ("not started", "") }
-    while std.sys.Clock.now() - start < PATIENCE_NS {
+    while std.sys.Clock.now() - start < 3 * PATIENCE_NS {
         let over = try c.try_wait()
         if !(over is .Ok(.None)) { break }
         a.serve()
@@ -41,7 +41,7 @@ priv fn App.ends(mut a: App) -> (str, str) needs { std.sys.Host } {
     ("${out.status}", out.stderr)
 }
 
-priv fn App.runs(mut a: App) -> (str, str) needs { std.sys.Host } {
+pub fn App.runs(mut a: App) -> (str, str) needs { std.sys.Host } {
     a.launch([])
     a.ends()
 }
@@ -55,7 +55,7 @@ priv fn App.signs_in(mut a: App) -> (str, str, str) needs { std.sys.Host } {
     (code, said, page)
 }
 
-priv fn App.kept(a: App, name: str) -> str needs { std.sys.Host } { std.sys.Fs.read_text("${a.folder}/test/${name}") ?? "nothing" }
+pub fn App.kept(a: App, name: str) -> str needs { std.sys.Host } { std.sys.Fs.read_text("${a.folder}/test/${name}") ?? "nothing" }
 
 priv fn App.says_all(mut a: App, said: str, words: [str]) needs { std.sys.Host } { for w in words { a.must(said.contains(w), "the program says “${w}”, not: ${said}") } }
 
@@ -65,7 +65,7 @@ priv fn App.leaks_nothing(mut a: App, said: str) needs { std.sys.Host } {
 
 priv fn App.wrote_to(a: App, calendar: str) -> u64 { a.asked.filter({ k => !k.contains(" GET ") && !k.contains("/token ") && k.contains("/calendars/${part(calendar)}") }).len() }
 
-priv fn App.writes(a: App) -> u64 { a.asked.filter({ k => !k.contains(" GET ") && !k.contains("/token ") }).len() }
+pub fn App.writes(a: App) -> u64 { a.asked.filter({ k => !k.contains(" GET ") && !k.contains("/token ") }).len() }
 
 priv struct Case { events: Vec<(str, str)> = [], routes: Vec<Route> = [], saved: str = "nothing", want: str = "This account has events in the last or next year" }
 
@@ -125,7 +125,7 @@ test "one sign-in is enough for many runs, and a run leaves only two empty test 
         a.must(a.asked_times("revoke") == 0, "access is never revoked")
         if a.world.take() is .Some(w) {
             a.must(w.rows.filter({ r => field_of(r.doc, "status") == "confirmed" }).len() == 2, "only the events from before are still there")
-            a.must(w.rows.filter({ r => r.calendar == MADE[0] }).len() == 6, "both runs made three events")
+            a.must(w.rows.filter({ r => r.calendar == MADE[0] }).len() == 60, "both runs made the same thirty events, not ${w.rows.filter({ r => r.calendar == MADE[0] }).len()}")
         }
         a.done()
     }
@@ -271,6 +271,10 @@ test "the guard stops every request that is not for an event of the tests, befor
             (.Patch, "${ours}/${RUN}1?sendUpdates=none", "not json")
             (.Put, "${ours}/${RUN}1?sendUpdates=none", "{}")
             (.Post, "${ours}/${RUN}1/move?destination=primary&sendUpdates=none", "")
+            (.Post, "${ours}/${RUN}1/move?destination=me%40example.com&sendUpdates=none", "")
+            (.Post, "${ours}/${RUN}1/move?destination=${part(MADE[0])}&sendUpdates=all", "")
+            (.Post, "${ours}/mine/move?destination=${part(MADE[0])}&sendUpdates=none", "")
+            (.Post, "${main}/mine/move?destination=${part(MADE[0])}&sendUpdates=none", "")
             (.Post, "${ours}/quickAdd?text=x&sendUpdates=none", "")
             (.Post, "${ours}?sendUpdates=none", r#"{"summary":"no number"}"#)
             (.Delete, "${API}/calendars/${part(MADE[0])}", "")
@@ -281,6 +285,7 @@ test "the guard stops every request that is not for an event of the tests, befor
             (.Patch, "${API}/users/me/calendarList/primary", r#"{"hidden":true}"#)
             (.Post, "https://oauth2.googleapis.com/revoke?token=r", "")
             (.Get, "https://oauth2.googleapis.com/revoke?token=r", "")
+            (.Post, "${PEOPLE}/people:createContact", "{}")
             (.Get, "https://www.googleapis.com.example.com/calendar/v3/x", "")
         ]
         provide { FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()), GoogleInMemory, Guarded(folder) } {

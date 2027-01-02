@@ -7,11 +7,11 @@ priv fn weekly(day: i64, answer: str) -> str { item("Weekly call", "2027-02-0${d
 priv fn with_choices(saved: str) -> App needs { std.sys.Host } fails { std.sys.IoError } {
     let a = App.new("2027-01-06T09:20:00Z")?
     a.signed_in_as(["ana"])
-    a.account("ana", WORK)
+    a.account("ana", in_main(WORK))
     let week: Vec<str> = [standup(), item("Same hour", "2027-01-06T11:00:00+01:00", "2027-01-06T12:00:00+01:00", "${NO},\"id\":\"same\""), item("Sales call", "2027-01-06T10:50:00+01:00", "2027-01-06T11:00:00+01:00", "${NO},\"id\":\"sales\""), r#"{"id":"fair","summary":"Trade fair","start":{"date":"2027-01-07"},"end":{"date":"2027-01-08"},"attendees":[{"self":true,"responseStatus":"declined"}]}"#]
-    a.events("ana /work/ timeMin=2027-01-03", week)
-    a.events("ana /work/ timeMin=2026-12-27", week)
-    a.events("ana /work/ q=call", [item("Old call", "2026-11-04T10:00:00+01:00", "2026-11-04T11:00:00+01:00", "${NO},\"id\":\"old\""), item("Spring call", "2027-03-03T10:00:00+01:00", "2027-03-03T11:00:00+01:00", ",\"id\":\"spring\""), weekly(1, NO), weekly(8, "")])
+    a.events("ana /ana%40example.com/ timeMin=2027-01-03", week)
+    a.events("ana /ana%40example.com/ timeMin=2026-12-27", week)
+    a.events("ana /ana%40example.com/ q=call", [item("Old call", "2026-11-04T10:00:00+01:00", "2026-11-04T11:00:00+01:00", "${NO},\"id\":\"old\""), item("Spring call", "2027-03-03T10:00:00+01:00", "2027-03-03T11:00:00+01:00", ",\"id\":\"spring\""), weekly(1, NO), weekly(8, "")])
     if saved != "" { a.write("settings.json", saved) }
     a.start()
     a.sees("Standup, 11:00–12:00")
@@ -135,12 +135,14 @@ test "the first account is added in Settings, and its page shows its calendars" 
         a.start()
         a.sees("Connect your Google Calendar")
         a.tell("Settings")
-        a.tell("Add your first Google account")
+        a.sees("Connect your Google Calendar")
+        a.must(a.shows("Sign in with Google") && !a.shows("not connected yet") && !a.shows("Add calendar account") && a.shows("Copy sign-in link"), "there is one way to sign in")
+        a.tell("Sign in with Google")
         a.gives("visited", "state=")
         let _ = a.browser("code=good", true)
         a.sees("Remove ana@example.com")
-        a.sees("2 calendars")
-        a.must(a.shows("Work") && !a.shows("Add your first"), "the page of the new account is open")
+        a.sees("Work")
+        a.must( !a.shows("Connect your"), "the page of the new account is open")
         a.done()
     }
 }
@@ -179,7 +181,7 @@ test "the left panel shows none, one, two or three months, and keeps the choice"
             a.restart()
             a.sees("Standup, 11:00–12:00")
             a.tell("Mini month and calendars")
-            a.sees("Add a Google account")
+            a.sees("Calendars")
             let days: Vec<str> = ["January 20, 2027", "February 20, 2027", "March 20, 2027", "April 20, 2027"]
             let shown = days.filter({ d => a.shows(d) })
             a.must(shown.len() == months && (months == 0 || shown[months - 1] == last), "${months} months show, not ${shown.len()}")
@@ -213,5 +215,62 @@ test "a broken file of choices, and one from another version, still open the app
             a.must(a.shows("February 20, 2027") == (months > 1) && !a.shows("April 20, 2027"), "${saved} gives ${months} months")
             a.done()
         }
+    }
+}
+
+test "times follow the Mac until the owner chooses, and the menu works with the keys" {
+    provide { std.sys.Host } {
+        let a = App.new("2027-01-06T13:20:00Z")?
+        a.write("hours", "12")
+        a.signed_in_as(["ana"])
+        a.account("ana", WORK)
+        a.events("ana /work/ timeMin=2027-01-03", [item("Visit", "2027-01-06T11:00:00+01:00", "2027-01-06T12:30:00+01:00", ""), item("Dinner", "2027-01-06T19:00:00+01:00", "2027-01-06T21:00:00+01:00", "")])
+        a.start()
+        a.sees("Visit, 11:00 AM–12:30 PM")
+        a.must(a.shows("Dinner, 7:00–9:00 PM") && a.shows("2:20 PM") && a.shows("9 AM"), "the whole week has 12-hour times")
+        a.write("hours", "")
+        a.sees("Visit, 11:00–12:30")
+        a.write("hours", "12")
+        a.sees("Visit, 11:00 AM–12:30 PM")
+        a.tell("Settings")
+        a.tell("General")
+        a.tell("Time format: System")
+        a.sees("Time format: 24-hour")
+        a.tell("escape")
+        a.loses("Time format: 24-hour")
+        a.must(a.shows("Close settings"), "Escape closes the menu first")
+        a.tell("Time format: System")
+        a.sees("Time format: 24-hour")
+        a.tell("down")
+        a.tell("down")
+        a.tell("down")
+        a.tell("return")
+        a.gives("settings.json", "Full")
+        a.must(a.shows("Time format: 24-hour") && !a.shows("Time format: System"), "the menu is closed, and the button shows the choice")
+        a.tell("Close settings")
+        a.sees("Visit, 11:00–12:30")
+        a.restart()
+        a.sees("Dinner, 19:00–21:00")
+        a.done()
+    }
+}
+
+test "the week opens at the chosen hour, at once and after a restart, and the menu fits the smallest window" {
+    provide { std.sys.Host } {
+        let a = with_choices("")?
+        a.tell("smallest window")
+        a.tell("Settings")
+        a.tell("Week opens at: 08:00")
+        a.sees("Week opens at: 12:00")
+        let last = a.box("Week opens at: 12:00")
+        a.must(last.y > 16.0 && last.y + last.h < 406.0, "the last hour is inside the panel")
+        a.tell("Week opens at: 06:00")
+        a.gives("settings.json", "\"opens\":6")
+        a.tell("Close settings")
+        a.must(a.box("06:00").y > 130.0 && a.box("06:00").y < 200.0, "the week stands at six")
+        a.restart()
+        a.sees("Standup, 11:00–12:00")
+        a.must(a.box("06:00").y > 130.0 && a.box("06:00").y < 200.0, "it opens at six again")
+        a.done()
     }
 }

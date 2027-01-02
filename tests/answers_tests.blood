@@ -1,0 +1,60 @@
+namespace dcalendar
+
+priv fn event_with_answer(id: str, title: str, hour: u64, answer: str) -> str {
+    "{\"id\":\"${id}\",\"status\":\"confirmed\",\"summary\":\"${title}\",\"hangoutLink\":\"https://meet.google.com/sample\",\"start\":{\"dateTime\":\"2027-01-06T${hour}:00:00Z\"},\"end\":{\"dateTime\":\"2027-01-06T${hour}:45:00Z\"},\"attendees\":[{\"email\":\"sam@example.com\",\"responseStatus\":\"accepted\"},{\"self\":true,\"email\":\"me@example.com\",\"responseStatus\":\"${answer}\"}]}"
+}
+
+test "your own answer shows in the week, the month and search, and only a declined event has no Join" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            for (id, title, hour, answer) in [("a", "Plan A", 11u64, "accepted"), ("b", "Plan B", 12, "tentative"), ("c", "Plan C", 13, "needsAction"), ("d", "Plan D", 14, "declined")] { Fake.add(ME, event_with_answer(id, title, hour, answer)) }
+            Fake.add(ME, GYM)
+            let d = start()
+            defer d.r.close()
+            let all = ["Plan A, 12:00–12:45", "Plan B, 13:00–13:45, maybe", "Plan C, 14:00–14:45, not answered", "Plan D, 15:00–15:45, declined", "Gym, 18:00–19:00"]
+            for name in all { std.test.assert_eq("the week shows ${name}", d.shows(name), true) }
+            for (title, joins) in [("Plan A", true), ("Plan B", true), ("Plan C", true), ("Plan D", false)] { std.test.assert_eq("${title} has Join", d.shows("Join ${title}"), joins) }
+            d.click("Month")
+            d.load()
+            for name in all { std.test.assert_eq("the month shows ${name}", d.shows(name), true) }
+            d.click("Search")
+            d.write_text("Plan")
+            for line in ["12:00–12:45 · My work", "13:00–13:45 · Maybe · My work", "14:00–14:45 · Not answered · My work", "15:00–15:45 · Declined · My work"] {
+                std.test.assert_eq("search says ${line}", d.says(line), true)
+            }
+        } }
+    }
+}
+
+test "the answer of another person, in their calendar, is never shown as yours" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let me = r#"{"id":"me@example.com","summary":"Me","selected":true,"accessRole":"owner"}"#
+            Fake.calendars("${me},{\"id\":\"partner@example.com\",\"summary\":\"Partner\",\"selected\":true,\"accessRole\":\"writer\"},{\"id\":\"team@group.calendar.google.com\",\"summary\":\"Team\",\"selected\":true,\"accessRole\":\"owner\"}")
+            Fake.add(ME, event_with_answer("a", "Plan A", 11, "tentative"))
+            Fake.add("partner@example.com", event_with_answer("a", "Plan A", 11, "declined"))
+            Fake.add("partner@example.com", event_with_answer("b", "Plan B", 12, "declined"))
+            Fake.add("partner@example.com", event_with_answer("c", "Plan C", 13, "needsAction"))
+            Fake.add("team@group.calendar.google.com", event_with_answer("d", "Plan D", 14, "tentative").replace("2027-01-06T", "2027-01-07T"))
+            let d = start()
+            defer d.r.close()
+            d.s.choices = Choices { declined: false, ..d.s.choices }
+            d.settle()
+            let plain = ["Plan A, 12:00–12:45", "Plan B, 13:00–13:45", "Plan C, 14:00–14:45", "Plan D, 15:00–15:45"]
+            for view in ["Week", "Month"] {
+                d.click(view)
+                d.load()
+                for name in plain { std.test.assert_eq("${view} shows ${name}, with no answer", d.all(name).len(), 1) }
+                std.test.assert_eq("your own answer stays in ${view}", d.all("Plan A, 12:00–12:45, maybe").len(), 1)
+            }
+            d.click("Search")
+            d.write_text("Plan")
+            assert !d.says("Declined") && !d.says("Not answered") && !d.says("Maybe · Partner") && d.says("Maybe · Me")
+            let item = std.json.decode<EventItem>(event_with_answer("b", "Plan B", 12, "declined")) ?? EventItem {}
+            for (calendar, mine) in [(ME, true), ("partner@example.com", false)] {
+                let assert .Some(hit) = hit_of(item, Login { email: ME, refresh: "" }, Calendar { id: calendar.clone(), name: "X", color: PLAIN })
+                std.test.assert_eq("a find at Google in ${calendar}", hit.event.declined(), mine)
+            }
+        } }
+    }
+}

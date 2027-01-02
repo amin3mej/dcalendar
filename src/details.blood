@@ -5,7 +5,7 @@ pub struct Details {
     anchor: ui.Rect = ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
     content_h: f32 = 0.0
     copied: str = "", menu: bool = false, noting: bool = false
-    crowded: bool = false
+    crowded: bool = false, block: Option<Blocking> = .None
 }
 
 pub service Clipboard { fn write(text: str) -> bool }
@@ -32,11 +32,11 @@ priv const TEXT_LEFT: f32 = 30.0
 
 pub fn details_id() -> ui.Id { ui.key("root").child("details").child("place").child("panel") }
 
-priv fn content_id() -> ui.Id { details_id().child("scroll").child("content") }
+priv fn content_id() -> ui.Id { details_id().child("sheet").child("scroll").child("content") }
 
 pub fn Details.monday(d: Details, s: State) -> i64 { s.span().0 + (d.day / 7).to_i64() * 7 }
 
-priv fn Details.width(d: Details) -> f32 { if d.id == DRAFT { FORM_W } else { WIDTH } }
+priv fn Details.width(d: Details) -> f32 { if d.id == DRAFT || d.block is .Some(_) { FORM_W } else { WIDTH } }
 
 priv fn event_id(s: State, e: Event, ix: u64, day: u64) -> ui.Id {
     if s.view is .Month { month_event_id(e, ix, day) }
@@ -76,7 +76,9 @@ pub fn follow_event(scene: ui.Scene<Msg>, mut s: State) -> bool {
 }
 
 priv fn anchored(mut s: State, d: Details, anchor: ui.Rect, crowded: bool, scene: ui.Scene<Msg>) -> bool {
-    let content_h = if scene.rect_of(content_id()) is .Some(r) { r.h } else { 0.0 }
+    let foot = if scene.rect_of(details_id().child("sheet").child("foot")) is .Some(r) { r.h } else { 0.0 }
+    let head = if scene.rect_of(details_id().child("sheet").child("head")) is .Some(r) { r.h } else { 0.0 }
+    let content_h = if scene.rect_of(content_id()) is .Some(r) { r.h + head + foot } else { 0.0 }
     if anchor == d.anchor && content_h == d.content_h { return false }
     s.details = .Some(Details { anchor, content_h, crowded, ..d.clone() })
     true
@@ -87,7 +89,7 @@ priv fn event_of_key(s: State, monday: i64, id: str) -> Option<(Event, Calendar)
         let .Some(events) = a.weeks.get_view(monday) else { continue }
         for e in events {
             let c = a.calendars[e.cal]
-            if c.shown && s.allows(e) && event_key(a, c, e) == id { return .Some((Event { color: .Some(e.color ?? c.color), ..e.clone() }, c.clone())) }
+            if c.shown && s.allows(e) && event_key(a, c, e) == id { return .Some((Event { color: .Some(e.color ?? c.color), half: s.half(), ..e.clone() }, c.clone())) }
         }
     }
     let (e, c) = doubted(s)?
@@ -130,10 +132,15 @@ pub fn details(s: State, mut v: ui.View<Msg>) {
             v.stack("panel", ui.Box { w: fixed(wide), h: fixed(h), style: back }) { mut v =>
                 v.describe_dialog()
                 v.describe_label(e.title)
-                v.scroll("scroll", ui.Box { h: .Fill }) { mut v =>
-                    v.col("content", ui.Box { pad: ui.Insets.all(PAD) }) { mut v => if d.id == DRAFT { form(s, mut v) } else { content(d.monday(s), e, calendar, c, d.copied == e.link, mine, shown_guests(s, d.id, e), invite_of(s, d), mut v) } }
+                let fixed_head = d.id == DRAFT && !(s.edit.draft is .Some(f) && f.drop is .Calendars)
+                let edges = ui.Insets { left: PAD, top: PAD, right: PAD, bottom: if d.id == DRAFT { 5.0 } else { PAD } }
+                v.col("sheet", ui.Box { h: .Fill }) { mut v =>
+                    if fixed_head { v.col("head", ui.Box { h: .Hug, pad: ui.Insets { bottom: 11.0, ..edges } }) { mut v => form_head(s, mut v) } }
+                    v.scroll("scroll", ui.Box { h: .Fill }) { mut v =>
+                    v.col("content", ui.Box { pad: if fixed_head { ui.Insets { top: 0.0, ..edges } } else { edges } }) { mut v => if d.id == DRAFT { if !fixed_head { form_head(s, mut v); v.spacer("g2", fixed(1.0), fixed(11.0)) }; form(s, mut v) } else if d.block is .Some(b) { block_panel(s, d, e, b, mut v) } else { content(s, d.monday(s), e, calendar, c, d.copied == e.link, mine, can_block(s, d), shown_guests(s, d.id, e), invite_of(s, d), mut v); block_rows(s, e, d.monday(s) + e.day, mine, mut v) } }
                 }
-                corner(d, mine, mut v)
+                if d.id == DRAFT { v.col("foot", ui.Box { h: .Hug, pad: ui.Insets { left: PAD, top: 0.0, right: PAD, bottom: PAD } }) { mut v => form_end(s, mut v) } } }
+                corner(d, mine && d.block is .None, can_block(s, d) && d.block is .None, mut v)
             }
         }
         arrow(side, x, y, wide, h, d.anchor, s.light, mut v)
@@ -179,16 +186,17 @@ priv fn handles(at: ui.Rect, c: Ink, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn corner(d: Details, own: bool, mut v: ui.View<Msg>) {
+priv fn corner(d: Details, own: bool, blocks: bool, mut v: ui.View<Msg>) {
     let round = ui.Style { corners: .Circle, bg: .Some(rgb(CONTROL)), hover_bg: .Some(rgb(SELECTED)), pressed_bg: .Some(rgb(SELECTED)) }
     v.row("corner", ui.Box { justify: .End, gap: 10.0, pad: ui.Insets { left: 0.0, top: PAD, right: PAD, bottom: 0.0 } }) { mut v =>
         if own {
-            v.row("edit", ui.Box { w: .Hug, h: fixed(24.0), align: .Center, gap: 5.0 }) { mut v =>
+            v.row("edit", ui.Box { w: fixed(24.0), h: fixed(24.0), align: .Center, justify: .Center, style: v.style(ui.Style { bg: .None, ..round }) }) { mut v =>
                 v.on_click(.Edit(.Edit))
                 v.describe_label("Edit")
-                symbol(mut v, "i", "pencil", 15.0, 13.0, LINK)
-                v.text("t", "Edit", v.style(font(13.5, ui.FACE_MEDIUM, LINK)))
+                symbol(mut v, "i", "pencil", 18.0, 14.0, TEXT_2)
             }
+        }
+        if own || blocks {
             v.row("dots", ui.Box { w: fixed(24.0), h: fixed(24.0), align: .Center, justify: .Center, style: v.style(ui.Style { bg: .None, ..round }) }) { mut v =>
                 v.on_click(.Edit(.Dots))
                 v.describe_label("More")
@@ -201,21 +209,24 @@ priv fn corner(d: Details, own: bool, mut v: ui.View<Msg>) {
             symbol(mut v, "i", "xmark", 14.0, 11.0, TEXT_2)
         }
     }
-    if !d.menu || !own { return }
+    if !d.menu || !(own || blocks) { return }
     let back = v.style(ui.Style { overlay: true, blocks_input: true, radius: 10.0, bg: .Some(rgb(CONTROL)), border_w: 1.0, border: .Some(rgb(SELECTED)), pad: ui.Insets.all(4.0) })
     v.row("menu", ui.Box { justify: .End, pad: ui.Insets { left: 0.0, top: PAD + 28.0, right: PAD, bottom: 0.0 } }) { mut v =>
-        v.col("list", ui.Box { w: fixed(130.0), h: .Hug, style: back }) { mut v => option_row(0, "Delete", .None, false, .Edit(.Delete), mut v) }
+        v.col("list", ui.Box { w: fixed(if blocks { 150.0 } else { 130.0 }), h: .Hug, style: back }) { mut v =>
+            if blocks { option_row(1, BLOCK_IN, .None, false, .Edit(.Block(.Ask)), mut v) }
+            if own { option_row(0, "Delete", .None, false, .Edit(.Delete), mut v) }
+        }
     }
 }
 
-priv fn content(monday: i64, e: Event, calendar: Calendar, c: Ink, copied: bool, mine: bool, people: Vec<Shown>, invite: Option<Invite>, mut v: ui.View<Msg>) {
+priv fn content(s: State, monday: i64, e: Event, calendar: Calendar, c: Ink, copied: bool, mine: bool, blocks: bool, people: Vec<Shown>, invite: Option<Invite>, mut v: ui.View<Msg>) {
     let title = v.style(font(20.0, ui.FACE_BOLD, TEXT))
     let quiet = v.style(font(13.0, ui.FACE_MEDIUM, TEXT_2))
     let words = v.style(font(13.5, ui.FACE_REGULAR, TEXT))
     let paragraph = v.style(ui.Style { font: ui.Font { line_height: 18.0, ..ui.Font.sized(13.5, ui.FACE_REGULAR) }, color: .Some(rgb(TEXT)) })
     let time = v.style(font(13.5, ui.FACE_TABULAR_MONO, TEXT))
     let square = v.style(ui.Style { radius: 3.5, bg: .Some(rgb(ink(calendar.color, false).bar)) })
-    v.col("title", ui.Box { pad: ui.Insets { left: 0.0, top: 0.0, right: if mine { 122.0 } else { 34.0 }, bottom: 0.0 } }) { mut v => v.text("t", e.title, title) }
+    v.col("title", ui.Box { pad: ui.Insets { left: 0.0, top: 0.0, right: if mine { 122.0 } else if blocks { 78.0 } else { 34.0 }, bottom: 0.0 } }) { mut v => v.text("t", e.title, title) }
     v.row("calendar", ui.Box { h: fixed(28.0), align: .Center, gap: 7.0 }) { mut v =>
         v.rect("color", ui.Box { w: fixed(11.5), h: fixed(11.5), style: square })
         let name = fitted(calendar.name, 13.0, ui.FACE_MEDIUM, if invite is .Some(_) { 110.0 } else { 300.0 }, mut v)
@@ -234,16 +245,35 @@ priv fn content(monday: i64, e: Event, calendar: Calendar, c: Ink, copied: bool,
         v.text("hours", hours, time)
     }
     if e.place != "" && e.place != e.link {
-        line("where", "mappin", mut v) { mut v => v.col("t", ui.Box {}) { mut v => v.text("place", e.place, paragraph) } }
+        line("where", "mappin", mut v) { mut v => web(e.place, map_link(s, e.place), mut v) }
     }
-    if e.link != "" { call(e, c, copied, mut v) }
+    if e.link != "" { call(e, c, copied, mut v) } else if e.call != "" { no_call(e, mine, mut v) }
     if e.guests.len() > 0 {
         divider("line-2", mut v)
         guests(people, mut v)
     }
-    if e.notes != "" {
+    if e.notes.trim() != "" {
         divider("line-3", mut v)
-        line("notes", "text.alignleft", mut v) { mut v => v.col("t", ui.Box {}) { mut v => v.text("notes", e.notes, paragraph) } }
+        line("notes", "text.alignleft", mut v) { mut v => v.col("t", ui.Box { h: .Hug, gap: 4.0 }) { mut v => notes_of(e.notes.trim(), paragraph, mut v) } }
+    }
+}
+
+priv fn web(text: str, link: str, mut v: ui.View<Msg>) {
+    let blue = v.style(ui.Style { font: ui.Font { line_height: 18.0, ..ui.Font.sized(13.5, ui.FACE_REGULAR) }, color: .Some(rgb(LINK)) })
+    let wide = std.num.min(v.measure_text(text, ui.Font.sized(13.5, ui.FACE_REGULAR)) + 1.0, WIDTH - 2.0 * PAD - TEXT_LEFT)
+    v.col("web", ui.Box { w: fixed(wide), h: .Hug }) { mut v =>
+        v.on_click(.Web { link: link.clone() })
+        v.describe_label(if text == link { "Open ${link}" } else { "${text}, open the map" })
+        v.text("link", text, blue)
+    }
+}
+
+priv fn notes_of(notes: str, style: ui.StyleId, mut v: ui.View<Msg>) {
+    let all = pieces(notes)
+    for i in 0..all.len() {
+        v.col_ix(i, ui.Box { h: .Hug }) { mut v =>
+            if all[i].1 { web(all[i].0, all[i].0, mut v) } else { v.text("notes", all[i].0, style) }
+        }
     }
 }
 
@@ -268,10 +298,10 @@ priv fn short_day(d: std.time.Date) -> str { "${std.time.weekday_short(std.time.
 
 priv fn when(first: i64, e: Event) -> (str, str) {
     let from = std.time.civil_from_days(first + e.day)
-    let last = std.time.civil_from_days(first + e.day + std.num.max(e.end - 1, e.start) / 1440)
-    let days = if from == last { long_day(from) } else { "${short_day(from)} – ${short_day(last)}" }
     let whole_days = e.all_day && e.start == 0 && e.end % 1440 == 0
-    (days, if whole_days { "All day" } else { "${clock(e.start)}–${clock(e.end)}" })
+    let last = std.time.civil_from_days(first + e.day + (if !whole_days && e.end - e.start >= 1440 { e.end } else { std.num.max(e.end - 1, e.start) }) / 1440)
+    let days = if from == last { long_day(from) } else { "${short_day(from)} – ${short_day(last)}" }
+    (days, if whole_days { "All day" } else if e.end - e.start >= 1440 { "${clock(e.start, e.half)}–${clock(e.end, e.half)}" } else { e.range() })
 }
 
 priv fn fitted_end(host: str, w: f32, mut v: ui.View<Msg>) -> str {
@@ -288,12 +318,12 @@ priv fn fitted_end(host: str, w: f32, mut v: ui.View<Msg>) -> str {
     ""
 }
 
-pub fn copy_button(copied: bool, move msg: Msg, mut v: ui.View<Msg>) {
-    let blue = v.style(font(13.5, ui.FACE_MEDIUM, LINK))
-    v.row("copy", ui.Box { w: .Hug, h: fixed(27.0), align: .Center, gap: 5.0 }) { mut v =>
+pub fn copy_button(key: str, copied: bool, label: str, move msg: Msg, mut v: ui.View<Msg>) {
+    let tap = v.style(ui.Style { corners: .Circle, hover_bg: .Some(rgb(SELECTED)), pressed_bg: .Some(rgb(SELECTED)) })
+    v.row(key, ui.Box { w: fixed(26.0), h: fixed(26.0), align: .Center, justify: .Center, style: tap }) { mut v =>
         v.on_click(move msg)
-        symbol(mut v, "i", if copied { "checkmark" } else { "square.on.square" }, 15.0, 12.0, LINK)
-        v.text("t", if copied { "Copied" } else { "Copy link" }, blue)
+        v.describe_label(if copied { "Copied" } else { label.clone() })
+        symbol(mut v, "i", if copied { "checkmark" } else { "square.on.square" }, 16.0, 14.5, LINK)
     }
 }
 
@@ -306,9 +336,9 @@ priv fn call(e: Event, c: Ink, copied: bool, mut v: ui.View<Msg>) {
     v.row("call", ui.Box { h: fixed(36.0), align: .Center }) { mut v =>
         symbol(mut v, "i", "video.fill", 18.0, 13.0, TEXT_2)
         v.spacer("g", fixed(TEXT_LEFT - 18.0), fixed(1.0))
-        v.text("name", fitted_end(name, 125.0, mut v), words)
+        v.text("name", fitted_end(name, 185.0, mut v), words)
         v.space()
-        copy_button(copied, .Copy { link: e.link.clone() }, mut v)
+        copy_button("copy", copied, "Copy link", .Copy { link: e.link.clone() }, mut v)
         if e.declined() { return }
         v.spacer("g2", fixed(14.0), fixed(1.0))
         v.row("join", ui.Box { w: fixed(60.0), h: fixed(27.0), align: .Center, justify: .Center, style: back }) { mut v =>
