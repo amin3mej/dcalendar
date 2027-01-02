@@ -95,7 +95,10 @@ pub fn send_many(job: Job, c: Change, token: str) -> Verdict needs { http.Client
         let got = send_all(job, c, token)?
         if c.scope is .Following && got is .Saved { etag, raw } && raw != "" {
             let read = try request(.Get, Job { id: c.event.series.clone(), ..job.clone() }, token, "", "")
-            if read is .Ok(.Ok { item, raw: seen, .. }) && item.etag == etag { return .Saved { etag: etag.clone(), raw: seen.encode() } }
+            if read is .Ok(.Ok { item, raw: seen, .. }) {
+                let told = std.json.Value.parse(raw) ?? std.json.Value.Null
+                if item.etag == etag || (holds(Master { item: item.clone(), raw: seen.clone() }, c.body) && same_except(told, seen, " etag updated sequence conferenceData hangoutLink ")) { return .Saved { etag: item.etag.clone(), raw: seen.encode() } }
+            }
         }
         return got
     }
@@ -134,10 +137,10 @@ priv fn rule_back(job: Job, c: Change, token: str) -> Result<Master, Verdict> ne
             .Ok(.Lost { p }) => return .Err(stopped(sent, why(p)))
             .Err(p) => if p is .SignedOut && !sent { fail .SignedOut } else { return .Err(stopped(sent, why(p))) }
         }
-        if same_except(was, now.raw, " etag updated sequence recurrence ") && holds(now, c.body) { return .Ok(now) }
+        if same_except(was, now.raw, " etag updated sequence recurrence ") && now.item.recurrence.len() > 0 && holds(now, c.body) { return .Ok(now) }
         if !same_except(was, now.raw, " etag updated ") { return .Err(if sent { stopped(true, "It changed in Google.") } else { .Stale }) }
         match try request(.Patch, series, token, now.item.etag, c.body) {
-            .Ok(.Ok { item, raw, .. }) => return .Ok(Master { item: item.clone(), raw: raw.clone() })
+            .Ok(.Ok { item, .. }) => return .Ok(Master { item: item.clone(), raw: now.raw.clone() })
             .Ok(.Status { code }) => if code != 412 && code != 409 { return .Err(stopped(sent, why(refused(code)))) }
             .Ok(.Lost { .. }) => sent = true
             .Err(p) => if p is .SignedOut && !sent { fail .SignedOut } else { return .Err(stopped(sent, why(p))) }
@@ -167,9 +170,11 @@ priv fn is_own(now: Master, want: std.json.Value) -> bool {
     true
 }
 
+priv fn lasts(item: EventItem) -> i64 { (instant_of(item.end) ?? 0) - (instant_of(item.start) ?? 0) }
+
 priv fn may_become(now: Master, series: Master, want: std.json.Value) -> bool {
     let date = now.item
-    let timed = instant_of(date.start) == instant_of(date.original_start_time) && date.start.date == date.original_start_time.date && length_of(date) == length_of(series.item)
+    let timed = instant_of(date.start) == instant_of(date.original_start_time) && date.start.date == date.original_start_time.date && (length_of(date) == length_of(series.item) || lasts(date) == lasts(series.item))
     for key in ["start", "end"] { if !timed && !has_own(now, key, want.get_view(key) ?? std.json.Value.Null) { return false } }
     own_details(now.raw, series.raw).all({ key => key == "hangoutLink" || (want.get_view(key) is .Some(v) && has_own(now, key, v)) })
 }

@@ -421,3 +421,41 @@ test "a date that somebody deleted during Undo stays deleted" {
         } }
     }
 }
+
+test "a series with a call comes back exactly, also when Google leaves the call out of its answer and gives a new version" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let call = ",\"hangoutLink\":\"https://meet.google.com/abc-defg-hij\",\"conferenceData\":{\"conferenceId\":\"abc-defg-hij\",\"conferenceSolution\":{\"key\":{\"type\":\"hangoutsMeet\"}},\"entryPoints\":[{\"entryPointType\":\"video\",\"uri\":\"https://meet.google.com/abc-defg-hij\"}]}"
+            Fake.mute_calls()
+            Fake.add(ME, lunch_series(WEEK, call))
+            Fake.add(ME, own_date("08", call, "15:00", "Brunch"))
+            let d = start()
+            defer d.r.close()
+            let before = d.lunch_days()
+            d.follows(2)
+            d.save()
+            d.undo_key()
+            d.save()
+            d.load()
+            std.test.assert_eq("the line: ${(edit_line(d.s) ?? ("nothing", "", Msg.Tick)).0}", d.shows("“Lunch” is back, with all its dates."), true)
+            std.test.assert_eq("as before", d.lunch_days(), before)
+            assert visible(d.s).all({ e => e.link != "" })
+        } }
+    }
+}
+
+test "when somebody took the repeat away, Undo never says that all dates are back" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, lunch_series(WEEK))
+            let d = start()
+            defer d.r.close()
+            d.follows(2)
+            d.save()
+            Fake.change("lunch", r#"{"recurrence":[]}"#)
+            d.undo_key()
+            d.save()
+            assert !d.says("is back") && d.says("still deleted")
+        } }
+    }
+}

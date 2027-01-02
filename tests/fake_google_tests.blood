@@ -4,7 +4,7 @@ namespace dcalendar
 
 priv struct Row { calendar: str, id: str, version: u64, doc: std.json.Value, left: bool = false }
 
-priv struct World { calendars: str, rows: Vec<Row>, troubles: Vec<Trouble>, log: Vec<str>, versions: u64, scope: str, links: str = "success", touches: bool = false, made: u64 = 0, late: Vec<http.ClientRequest> = [], reminded: Vec<(str, std.json.Value)> = [] }
+priv struct World { calendars: str, rows: Vec<Row>, troubles: Vec<Trouble>, log: Vec<str>, versions: u64, scope: str, links: str = "success", touches: bool = false, mute: bool = false, made: u64 = 0, late: Vec<http.ClientRequest> = [], reminded: Vec<(str, std.json.Value)> = [] }
 
 priv shareable service Fake {
     fn add(calendar: str, doc: str)
@@ -19,6 +19,7 @@ priv shareable service Fake {
     fn forget(id: str)
     fn no_links(none: bool)
     fn slow_links()
+    fn mute_calls()
     fn touch_after_calls()
     fn shows(id: str) -> str
     fn sent() -> Vec<str>
@@ -172,7 +173,8 @@ pub fn World.answer(mut w: World, req: http.ClientRequest) -> (u16, str) {
     if doc.get_view("conferenceData") is .Some(_) { w.share_call(calendar, id) }
     w.drop_lost_dates(calendar, id)
     w.tell_guests(calendar, id, doc.get_view("start") is .Some(_))
-    let told = w.rows[i].text()
+    let told = if w.mute && !req.url.contains("conferenceDataVersion=1") { Row { doc: without(w.rows[i].doc, ["conferenceData", "hangoutLink"]), ..w.rows[i].clone() }.text() } else { w.rows[i].text() }
+    if w.mute && doc.get_view("recurrence") is .Some(_) { w.versions += 1; w.rows[i].version = w.versions }
     if w.touches && doc.get_view("conferenceData") is .Some(_) { w.versions += 1; w.rows[i].version = w.versions }
     (200, told)
 }
@@ -223,6 +225,7 @@ priv layer FakeWorld: Fake {
         })
     }
     fn forget(id: str) { std.sync.Shared.with_mutex<World, ()>(world, |mut w: World| { w.rows.retain({ r => r.id != id }) }) }
+    fn mute_calls() { std.sync.Shared.with_mutex<World, ()>(world, |mut w: World| { w.mute = true }) }
     fn touch_after_calls() { std.sync.Shared.with_mutex<World, ()>(world, |mut w: World| { w.touches = true }) }
     fn no_links(none: bool) { std.sync.Shared.with_mutex<World, ()>(world, |mut w: World| { w.links = if none { "failure" } else { "success" } }) }
     fn slow_links() { std.sync.Shared.with_mutex<World, ()>(world, |mut w: World| { w.links = "pending" }) }
