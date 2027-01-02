@@ -1,6 +1,6 @@
 namespace dcalendar
 
-priv const SCENES: [str; 82] = [
+priv const SCENES: [str; 85] = [
     "week", "busy", "panel", "settings", "settings-empty", "settings-many", "settings-copied", "settings-nameless", "settings-removed", "settings-refused", "settings-reminders", "ask-reminders", "reminders-blocked", "start", "waiting", "offline", "unloaded", "unreadable", "signed-out", "mini"
     "details", "details-long", "details-guests", "details-links", "details-all-day", "month", "month-full", "month-details", "month-long", "month-long-offline", "month-panel", "month-part", "month-loading", "month-offline", "month-signed-out"
     "search", "search-month", "search-many", "search-open", "search-none", "search-part", "search-offline",
@@ -8,7 +8,8 @@ priv const SCENES: [str; 82] = [
     "keys", "keys-month", "keys-panel",
     "empty", "empty-alone", "hidden", "start-copied", "start-failed", "offline-week", "signed-out-panel",
     "whats-new", "whats-new-many", "whats-new-one", "whats-new-bar", "whats-new-create", "settings-version", "create-old-login", "create-more", "create-notes", "unsaved", "menu", "menu-empty", "menu-move"
-    "declined", "answers", "month-answers", "search-answers", "month-declined", "numbers", "month-numbers", "months-none", "months-two", "months-three", "settings-general", "settings-account", "settings-again", "settings-calendars"
+    "declined", "answers", "month-answers", "search-answers", "month-declined", "numbers", "month-numbers", "months-none", "months-two", "months-three", "settings-general", "settings-account", "settings-again", "settings-calendars",
+    "invitation", "invitation-note", "invitation-answered"
 ]
 
 priv fn Desk.turn(mut d: Desk) needs { ui.WindowHost, Look } {
