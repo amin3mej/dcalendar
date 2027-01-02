@@ -4,6 +4,16 @@ Read this before you change a request in `write.blood`, `series.blood`, `followi
 
 "Tried" means that the real Google did it with the test accounts, on 2027-01-01 and 2027-01-02.
 
+## Who may change an event
+Tried on 2027-01-02, with a test calendar that one test account shared with the other:
+- "Make changes to events" (`writer`) and more allow every change to an event, whoever made it. The answer of Google names the person in `creator`, and the calendar is `organizer.self`.
+- "Make changes" without private events (`writerWithoutPrivateAccess`): a private event comes without its title, `creator` and `organizer`, and every change to it gets 403.
+- Right after a calendar is shared, Google says yes and no by turns for some seconds.
+- An attachment, `source` and the fields of other apps stay as they are when a `PATCH` names only another field.
+- A guest can write a new title, time or place, but only into the own copy, also with `guestsCanModify`. The organizer does not get it. A guest who invites somebody does reach the organizer. With `guestsCanInviteOthers` off, Google says yes and does nothing.
+- When a guest deletes an invitation, the organizer sees "declined". `status` alone does not bring it back, the own answer in the same request does.
+- A birthday that was made by hand takes a new title, day and reminder, and no place or notes.
+
 ## Emails to guests
 What Google writes, read on 2027-01-01:
 - `none` means "No notifications are sent." For a new event there is a warning: "significant adverse effects, including events not syncing to external calendars or events being lost altogether for some users" ([insert](https://developers.google.com/workspace/calendar/api/v3/reference/events/insert)). The pages for [patch](https://developers.google.com/workspace/calendar/api/v3/reference/events/patch) and [delete](https://developers.google.com/workspace/calendar/api/v3/reference/events/delete) do not have this warning.
