@@ -35,10 +35,20 @@ pub fn reply_step(mut s: State, move step: ReplyStep, before: Option<Details>, m
             if s.edit.now is .Some(_) || s.edit.question is .Some(_) { s.edit.refuse(); return }
             s.details = .Some(Details { noting: false, ..d.clone() })
             drop_note(mut s, d.id)
-            if c.event.mine == .Some(answer) && note == c.event.note { return }
-            save_change(mut s, Change { event: c.event.with_answer(answer, note), old: .Some(c.event.clone()), ..c.clone() })
+            send_reply(mut s, c, answer, note)
         }
     }
+}
+
+priv fn send_reply(mut s: State, c: Change, answer: Answer, note: str) {
+    if c.event.mine == .Some(answer) && note == c.event.note { return }
+    save_change(mut s, Change { event: c.event.with_answer(answer, note), old: .Some(c.event.clone()), ..c.clone() })
+}
+
+pub fn answer_from_menu(mut s: State, d: Details, answer: Answer) {
+    let .Some(c) = answerable(s, d) else { return }
+    if s.edit.now is .Some(_) || s.edit.question is .Some(_) { s.edit.refuse(); return }
+    send_reply(mut s, c, answer, c.event.note)
 }
 
 priv fn unsent_note(s: State, key: str) -> Option<str> {

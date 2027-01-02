@@ -209,7 +209,7 @@ pub fn later_rules(lines: Vec<str>, by: i64, days: i64, last: i64, zone: str) ->
     .Some(out)
 }
 
-priv const HAVE_IT: str = "The other dates already have this. Save it again, and click “Only this one”."
+priv fn have_it(what: str) -> Verdict { .Refused { why: "The other dates already have this ${what}. Save it again, and click “Only this one”." } }
 
 priv fn by_of(c: Change) -> i64 { let old = c.old ?? c.event; (c.event.day - old.day) * 1440 + c.event.start - old.start }
 
@@ -245,7 +245,11 @@ priv fn prepared(c: Change, m: Master, moved_alone: bool, all: Alone, chosen: Op
         return .Ready { etag, body: w.finish(), undo: back.finish(), alone: 0, seen }
     }
     let by = by_of(c)
-    if e.title != old.title || e.untitled != old.untitled { w.field_str("summary", if e.untitled { "" } else { e.title }); back.field_str("summary", m.item.summary) }
+    let title = if e.untitled { "" } else { e.title.clone() }
+    if title != (if old.untitled { "" } else { old.title }) && title == m.item.summary { return have_it("title") }
+    if e.place != old.place && e.place == m.item.location { return have_it("place") }
+    if e.notes != old.notes && html_text(e.notes) == m.item.description { return have_it("text in the notes") }
+    if e.title != old.title || e.untitled != old.untitled { w.field_str("summary", title); back.field_str("summary", m.item.summary) }
     if e.place != old.place { w.field_str("location", e.place); back.field_str("location", m.item.location) }
     if e.notes != old.notes { w.field_str("description", html_text(e.notes)); back.field_str("description", m.item.description) }
     if e.call != old.call {
@@ -262,14 +266,14 @@ priv fn prepared(c: Change, m: Master, moved_alone: bool, all: Alone, chosen: Op
         if same_times(e, old) { write_lines(mut w, lines); write_lines(mut back, rules) }
     }
     if is_free(e) != is_free(old) {
-        if (m.item.transparency == "transparent") == is_free(e) { return .Refused { why: HAVE_IT } }
+        if (m.item.transparency == "transparent") == is_free(e) { return have_it("choice of busy or free") }
         w.field_str("transparency", if is_free(e) { "transparent" } else { "opaque" })
         back.field_str("transparency", if m.item.transparency == "" { "opaque" } else { m.item.transparency })
     }
     if !same_alerts(e, old) {
         let was = Event { default_alerts: m.item.reminders.use_default, alerts: pop_ups(m.item.reminders.overrides), mails: by_mail(m.item.reminders.overrides), ..old.clone() }
         if e.default_alerts && was.mails.len() > 0 { return .Refused { why: "The other dates have a reminder by email that would be lost. Change the reminder of all dates in Google Calendar." } }
-        if same_alerts(e, was) { return .Refused { why: HAVE_IT } }
+        if same_alerts(e, was) { return have_it("reminder") }
         write_alerts(mut w, Event { mails: was.mails.clone(), ..e.clone() }, true)
         write_alerts(mut back, was, true)
     }

@@ -326,7 +326,8 @@ test "other people's events and read-only calendars cannot be deleted yet" {
             defer d.r.close()
             for name in ["Theirs", "Mail", "Holiday"] {
                 d.click("${name}, 18:00–19:00")
-                std.test.assert_eq(name, d.shows("Close") && !d.shows("More"), true)
+                if d.shows("More") { d.click("More") }
+                std.test.assert_eq(name, d.shows("Close") && !d.shows("Edit") && !d.shows("Delete") && d.shows(BLOCK_IN) == (name == "Holiday"), true)
                 d.type_key(ui.engine.HOST_KEY_ESCAPE)
             }
             d.click("Mine, 18:00–19:00")

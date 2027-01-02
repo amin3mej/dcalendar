@@ -105,7 +105,8 @@ pub fn World.answer(mut w: World, req: http.ClientRequest) -> (u16, str) {
     }
     if parts.len() == 5 { return if req.method is .Get && w.calendars.contains("\"id\":\"${calendar}\"") { (200, "{\"id\":\"${calendar}\"}") } else { (404, "{}") } }
     if req.method is .Get && id == "" {
-        let items = w.listed(calendar).filter({ r => field_of(r.doc, "status") != "cancelled" }).map({ r => r.text() })
+        let key = (std.url.query_param(address.query ?? "", "privateExtendedProperty") ?? "").replace("dcalendarBlockFor=", "")
+        let items = w.listed(calendar).filter({ r => field_of(r.doc, "status") != "cancelled" }).filter({ r => key == "" || field_of(object_of(object_of(r.doc, "extendedProperties"), "private"), "dcalendarBlockFor") == key }).map({ r => r.text() })
         return (200, "{\"items\":[${std.text.join(items, ",")}]}")
     }
     if req.method is .Post && req.url.contains("/move?") {

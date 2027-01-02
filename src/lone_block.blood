@@ -1,0 +1,109 @@
+namespace dcalendar
+
+@derive(Copy) priv struct Twin { account: u64, cal: u64, mine: bool, declined: bool }
+
+pub fn lasting(tie: Option<Tie>) -> Option<Tie> { if tie is .Some(t) && !t.lone { .Some(t.clone()) } else { .None } }
+
+pub fn is_lone(e: Event) -> bool { e.tie is .Some(t) && t.lone }
+
+priv fn lone_blocks(s: State) -> (Vec<(str, str, str)>, bool) {
+    let out: Vec<(str, str, str)> = []
+    let linked = false
+    for a in s.accounts {
+        for ahead in [false, true] {
+            for monday in (if ahead { a.soon } else { a.weeks }).keys() {
+                let .Some(events) = (if ahead { a.soon } else { a.weeks }).get_view(monday) else { continue }
+                for e in events {
+                    let .Some(t) = e.tie else { continue }
+                    if t.lone { linked = true }
+                    let c = a.calendars[e.cal]
+                    if t.blocks || !may_change(a, c, e) || out.any({ b => b.1 == c.id && b.2 == e.id }) { continue }
+                    out.push((t.id.clone(), c.id.clone(), e.id.clone()))
+                }
+            }
+        }
+    }
+    (out, linked)
+}
+
+priv fn blocked_copy(s: State, event: str, calendar: str, block: str) -> Option<Twin> {
+    let all: Vec<Twin> = []
+    for i in 0..s.accounts.len() {
+        let a = s.accounts[i]
+        for ahead in [false, true] {
+            for monday in (if ahead { a.soon } else { a.weeks }).keys() {
+                let .Some(events) = (if ahead { a.soon } else { a.weeks }).get_view(monday) else { continue }
+                for e in events {
+                    if e.id != event || e.series != "" { continue }
+                    let c = a.calendars[e.cal]
+                    if c.id == calendar { continue }
+                    if e.tie is .Some(t) { if t.id == block { return .None }; continue }
+                    if may_change(a, c, e) { continue }
+                    all.push(Twin { account: i, cal: e.cal, mine: e.mine is .Some(_), declined: e.declined() })
+                }
+            }
+        }
+    }
+    let own = all.any({ c => c.mine })
+    let at = all.find_index({ c => c.mine == own && !c.declined })?
+    .Some(all[at])
+}
+
+priv fn tie_up(mut weeks: Map<i64, Vec<Event>>, change: (Event) -> Option<Tie>) {
+    weeks.for_each_mut({ _, mut events => for i in 0..events.len() { events[i].tie = change(events[i]) } })
+}
+
+pub fn link_blocks(mut s: State) {
+    let (blocks, linked) = lone_blocks(s)
+    if linked { for a in mut s.accounts { tie_up(mut a.weeks, { e => lasting(e.tie) }); tie_up(mut a.soon, { e => lasting(e.tie) }) } }
+    for (event, calendar, block) in blocks {
+        let .Some(c) = blocked_copy(s, event, calendar, block) else { continue }
+        let tie = Tie { blocks: true, calendar: calendar.clone(), id: block.clone(), lone: true }
+        tie_up(mut s.accounts[c.account].weeks, { e => if e.id == event && e.cal == c.cal { .Some(tie.clone()) } else { e.tie.clone() } })
+        tie_up(mut s.accounts[c.account].soon, { e => if e.id == event && e.cal == c.cal { .Some(tie.clone()) } else { e.tie.clone() } })
+    }
+}
+
+pub fn blocking_event(s: State, d: Details) -> Option<Change> {
+    if changeable(s, d.id, d.monday(s)) is .Some(c) { return .Some(c) }
+    let c = change_of(s, d.id, d.monday(s), .Delete, { _, _, _ => true })?
+    if c.event.series != "" || c.event.declined() { return .None }
+    if c.event.tie is .Some(t) && !t.lone { .None } else { .Some(c) }
+}
+
+pub const SAID_NO: str = "You declined its event. You can delete it."
+
+pub fn lonely(s: State, e: Event) -> str {
+    let .Some(t) = e.tie else { return "" }
+    let there = false
+    for a in s.accounts {
+        for ahead in [false, true] {
+            for monday in (if ahead { a.soon } else { a.weeks }).keys() {
+                let .Some(events) = (if ahead { a.soon } else { a.weeks }).get_view(monday) else { continue }
+                for o in events {
+                    if o.id != t.id { continue }
+                    if o.declined() { return SAID_NO }
+                    there = true
+                }
+            }
+        }
+    }
+    if there { "" } else { "Its event is not in your loaded calendars." }
+}
+
+pub fn blocked_before(job: Job, token: str) -> Option<Verdict> needs { http.Client, std.sys.Clock } fails { Problem } {
+    if job.blocks == "" || job.lost { return .None }
+    let page = ""
+    while true {
+        let url = "${API}/calendars/${part(job.calendar)}/events?maxResults=250&privateExtendedProperty=${part("${TIE_KEYS[1]}=${job.blocks}")}&pageToken=${part(page)}"
+        let got = read<EventPage>(answer(try http.Client.execute(get(url, token)?))?.bytes())?
+        for e in got.items {
+            if e.status == "cancelled" || e.id == job.id || std.text.lower(e.creator.email) != std.text.lower(job.login.email) { continue }
+            let on = if absolute(e, true) is .Some(x) { ", on ${short_day(std.time.civil_from_days(x.day))}" } else { "" }
+            return .Some(.Refused { why: "There already is a block for it${on}." })
+        }
+        if got.next_page_token == "" { return .None }
+        page = got.next_page_token.clone()
+    }
+    .None
+}
