@@ -55,7 +55,7 @@ pub fn Desk.save(mut d: Desk) needs { ui.WindowHost, http.Client, std.sys.Clock,
 priv fn start() -> Desk needs { ui.WindowHost, http.Client, std.sys.Clock, std.sys.Fs } { start_on(owner().today) }
 
 priv fn start_on(today: std.time.Date) -> Desk needs { ui.WindowHost, http.Client, std.sys.Clock, std.sys.Fs } {
-    let _ = try std.sys.write_text("client", r#"{"installed":{"client_id":"c","client_secret":"s"}}"#)
+    let _ = try std.sys.write_text("client", r#"{"installed":{"client_id":"c.apps.googleusercontent.com","client_secret":"s"}}"#)
     let d = desk(State { today, ..owner() }, false)
     d.load()
     d

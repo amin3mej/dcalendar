@@ -20,6 +20,7 @@ pub fn State.page(s: State) -> Page {
 priv fn status(a: Account) -> str {
     match a.problem {
         .Offline => "No connection to Google"
+        .NoClient { .. } => "No Google client"
         .Google { why } => why.clone()
         .SignedOut | .None => if a.calendars.len() > 0 { "" } else if a.problem is .None { "Loading…" } else { "No calendars loaded" }
     }

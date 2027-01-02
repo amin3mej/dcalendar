@@ -190,7 +190,7 @@ test "a list that opens low in the form scrolls into view, with its chip, also i
     provide { std.sys.Host, ui.WindowHost } {
         for small in [false, true] {
             provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
-                let _ = try std.sys.write_text("client", r#"{"installed":{"client_id":"c","client_secret":"s"}}"#)
+                let _ = try std.sys.write_text("client", r#"{"installed":{"client_id":"c.apps.googleusercontent.com","client_secret":"s"}}"#)
                 let d = desk(owner(), small)
                 defer d.r.close()
                 d.load()

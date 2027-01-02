@@ -129,6 +129,8 @@ pub fn live(args: Vec<str>, fakes: bool) -> u8 needs { ui.WindowHost, ui.desktop
                     .ReadKeys => keys.send(.Read).is_ok()
                     .SaveKeys => { s.saving += 1; keys.send(.Save { logins: s.accounts.map({ a => a.login.clone() }) }).is_ok() }
                     .SaveChoices => save_choices(choices, s.choices)
+                    .ChooseFile => { Mac.choose_file(); true }
+                    .TakeFile { path } => { take_file(mut s, path, file); true }
                     .CheckUpdates => { if !s.checking { s.checking = true; let _ = checks.send(true) }; true }
                     .Find => queries.send(question(s)).is_ok()
                     .Copy { link } => if fakes { provide { FileClipboard } { copy_link(mut s, link, std.sys.Clock.now()) } } else {
@@ -151,6 +153,7 @@ pub fn live(args: Vec<str>, fakes: bool) -> u8 needs { ui.WindowHost, ui.desktop
             let job = next_job(mut s)
             if !keep_unfinished(halfway, s.cut, mut noted) && job is .Some(_) && s.cut.fate is .Busy { google_answered(mut s, .Refused { why: "Dcalendar could not write a file on this Mac." }) } else if job is .Some(j) { s.saving += 1; let _ = saves.send(j.clone()) }
             tell_the_mac(mut r, mut s, kept)
+            Mac.take_files(wants_file(s))
             if s.edit.hold is .None && next_ask(s, now_s()) is .Some(w) {
                 s.loading = true
                 let i = w.account
@@ -319,10 +322,52 @@ priv fn key_worker(keys: std.sync.Channel<KeyJob>, news: std.sync.Channel<News>)
 @derive(std.Json) priv struct ClientFile { installed: ClientKeys }
 @derive(std.Json) priv struct ClientKeys { client_id: str, client_secret: str }
 
+pub const NO_CLIENT: str = "This copy has no Google client. Choose the file google-client.json from your own Google project."
+pub const BAD_CLIENT: str = "The Google file is damaged or not for a desktop app. Choose another one."
+priv const CLIENT_MAX: u64 = 65536
+priv const SHARED: str = "/Applications/Dcalendar.app/Contents/Resources/shared-google-client.json"
+
+priv fn client_from(text: str) -> Client fails { Problem } {
+    let keys = std.json.decode<ClientFile>(text) catch { std.json.Bad { .. } => fail .NoClient { why: BAD_CLIENT } }
+    let (id, secret) = (keys.installed.client_id.clone(), keys.installed.client_secret.clone())
+    if !id.ends_with(".apps.googleusercontent.com") || secret == "" { fail .NoClient { why: BAD_CLIENT } }
+    Client { id, secret }
+}
+
+pub fn client_in(file: str) -> Option<Client> needs { std.sys.Fs } fails { Problem } {
+    let text = std.sys.Fs.read_text(file) catch {
+        std.sys.IoError { kind: .NotFound, .. } => return .None
+        _ => fail .NoClient { why: BAD_CLIENT }
+    }
+    .Some(client_from(text)?)
+}
+
 pub fn read_client(file: str) -> Client needs { std.sys.Fs } fails { Problem } {
-    let text = std.sys.Fs.read_text(file) catch { _ => fail .Google { why: "This Mac has no google-client.json. Copy it from your other Mac into Library/Application Support/Dcalendar." } }
-    let keys = std.json.decode<ClientFile>(text) catch { std.json.Bad { .. } => fail .Google { why: "The file google-client.json is damaged. Copy it again into Library/Application Support/Dcalendar." } }
-    Client { id: keys.installed.client_id.clone(), secret: keys.installed.client_secret.clone() }
+    if client_in(file)? is .Some(own) { return own }
+    client_in(SHARED)? ?? fail .NoClient { why: NO_CLIENT }
+}
+
+priv fn keep_client(path: str, file: str) -> bool needs { std.sys.Fs } {
+    let old: Result<Option<Client>, Problem> = try client_in(file)
+    if old is .Ok(.Some(_)) { return true }
+    if !((try std.sys.Fs.stat(path)) is .Ok(f) && f.len <= CLIENT_MAX) { return false }
+    let text = std.sys.Fs.read_text(path) ?? return false
+    let good: Result<Client, Problem> = try client_from(text)
+    if good.is_err() { return false }
+    let _ = (try std.sys.Fs.make_dir_all(std.text.strip_suffix(file, "/google-client.json") ?? file)).is_ok()
+    (try std.sys.Fs.write("${file}.new", std.bytes.of_str(text))).is_ok() && (try std.sys.Fs.rename("${file}.new", file)).is_ok()
+}
+
+priv fn take_file(mut s: State, path: str, file: str) needs { std.sys.Fs } {
+    if !wants_file(s) { return }
+    let good = keep_client(path, file)
+    for a in mut s.accounts { if a.problem is .NoClient { a.problem = if good { .None } else { .NoClient { why: BAD_CLIENT } }; if good { a.asked_s = 0 } } }
+    if !(s.sign_in is .NoClient) { return }
+    if !good { s.sign_in = .NoClient { why: BAD_CLIENT }; return }
+    s.way = .Browser
+    s.attempt = new_id(mut s)
+    s.sign_in = .Waiting
+    s.asks.push(.SignIn { attempt: s.attempt, names: !s.plain })
 }
 
 priv fn tell_time(mut s: State, mut zone: Option<(str, i64)>) needs { std.sys.Clock, std.sys.Process, std.sys.Fs } {

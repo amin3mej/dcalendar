@@ -332,7 +332,7 @@ test "Settings without an account offers to add one" {
     assert o.s.sign_in is .Waiting
 }
 
-priv const CLIENT: str = r#"{"installed":{"client_id":"this-app","client_secret":"hush"}}"#
+priv const CLIENT: str = r#"{"installed":{"client_id":"this-app.apps.googleusercontent.com","client_secret":"hush"}}"#
 
 priv const WAITING: str = "Waiting for your sign-in with the link, in a browser on this Mac. The link works for 5 minutes."
 
