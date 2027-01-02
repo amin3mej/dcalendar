@@ -4,10 +4,9 @@
 The Mac week view works, light or dark as the Mac is or as the owner chooses, with real Google calendars, from more than one account. The month view and the mini month work too. Settings adds and removes accounts and remembers which calendars you show. Reminders, the next event in the menu bar and opening at login work while the window is closed. Search finds events in every account. Keys work in the week and in the month, and holding Command shows them. You can create, move, edit and delete simple and repeated events, with Undo, and choose how an event repeats. You can answer invitations, invite guests, add a Google Meet call to an event, and block its time in another calendar. Day is drawn but does nothing yet.
 
 ## Next
-1. "This and all following" for a change. Today it only deletes.
-2. "Move to" a calendar of another account.
-3. "Repeats" and the reminder in the details.
-4. iPhone.
+1. "Move to" a calendar of another account.
+2. "Repeats" and the reminder in the details.
+3. iPhone.
 
 ### Google allows it, the app not yet
 The rule is: whatever Google allows an account to do with an event, the app lets its owner do. Small (S), medium (M) and large (L) say how much work is left.
@@ -133,11 +132,26 @@ The rule is: whatever Google allows an account to do with an event, the app lets
 - The sign-in for a test account refuses every account with events in the last or next year. It cannot know an unused account of the owner, so its page shows the address.
 - When the answer to making a test calendar gets lost, an empty calendar "Dcalendar test" stays in the test account, and the next run makes another one.
 
+## Faster checks on GitHub
+The whole check takes 12.5 minutes with 557 tests on two Macs (2027-01-02, one run; 19 minutes before #65 and #66). Go on when it takes more than 15 minutes again. The next ideas, together a guess of 1 to 3 minutes less:
+- **Let more tests share a window.** Opening one is slow on GitHub's Macs. One window for all sample screens (`Desk.swap` in `look_tests.blood`) took the tests with their build from 914 to 703 seconds there, and saved almost nothing on a faster Mac. First count which tests can do it safely.
+- **No fixed pauses with the fake Google.** `google_trial/block.blood` and `google_trial/repeat.blood` sleep about 15 seconds in one run. Only the real Google needs that. The test "one sign-in is enough for many runs" plays the program twice, so about 30 of its seconds are pauses.
+
+Measured, and not worth it:
+- More tests at once on one Mac of GitHub: Blood runs at most as many as the Mac has cores, which are three. Three test runs side by side were not faster, and two tests ran out of their 120 seconds.
+- Keeping built parts between runs: about 13% of the building time, measured on another Mac, for up to 1 GB to load each time.
+- Tests on Linux: only about 2% of the test time needs neither the app nor a window.
+- A third Mac: each Mac first builds the programs for 3 to 4 minutes, so it would help less than the second one.
+
 ## Google
-- The Google client file is never in the repository. Google forbids it for public code, and nobody needs it to build the app.
+- The Google client file is never in the repository, because Google forbids it for public code. The release puts the client of a second Google project into the app, which is only for the public app. It comes from the secret `GOOGLE_CLIENT` of the environment `production`, as `shared-google-client.json`. Everybody can read it there. Google expects that from a desktop app, and nobody can open a calendar with it alone.
+- A `google-client.json` in `~/Library/Application Support/Dcalendar` wins over the one in the app. A login belongs to one client. With another client in the secret, everybody must sign in again.
+- Until Google verifies the app, 100 accounts can sign in, over the whole life of the project. Then Google refuses new accounts. A verification needs the full privacy text on our domain, proof of the domain, a reason for each permission, and a video.
+- All users share the limits of one Google project: 10,000 requests in a minute.
 - Google only allows "In production" with a public home page, a privacy page and their domain on the Branding page. Ours are https://calendar.djawadi.dev/ and https://calendar.djawadi.dev/privacy. The text of the privacy page is in `PRIVACY.md`. Keep it true when the app changes what it does with Google data. Google wants the privacy page on the same domain as the home page, so its link there stays on our domain, and that page only leads to `PRIVACY.md`. If the app is ever to be verified, the full text must come back to the domain first.
-- At sign-in the app asks for the whole calendar (`auth/calendar`, required) and for three read permissions for names (optional). The whole calendar covers every planned feature, so no new sign-in comes later. It also allows to share and delete calendars. The app never does that: every change goes through `request` in `write.blood`, which only knows the addresses of events, and the end-to-end tests fail on any other one.
-- Logins from 0.7.0 have `calendar.calendarlist.readonly` and `calendar.events`. Ask them for a new sign-in only when a feature needs more, like colors, free times or settings.
+- At sign-in the app asks for two permissions that it needs, `calendar.calendarlist.readonly` (the list of calendars) and `calendar.events` (events in all calendars), and for three read permissions for names (optional). Google wants the smallest permissions that are enough. Logins from 0.7.1 to 0.13.1 have the whole calendar (`auth/calendar`) and go on without a question. Every change goes through `request` in `write.blood`, which only knows the addresses of events, and the end-to-end tests fail on any other one.
+- `scripts/try-google` also asks for `calendar.calendars`, because it makes its own test calendars. That one gives no access to events, so the test still proves that the two permissions of the app are enough.
+- Ask for a new sign-in only when a feature needs more, like colors, free times or settings.
 - Google has no field for the order of calendars. The app has to keep an own order on the Mac.
 - Names of guests come from the People API, with `contacts.readonly` (own contacts), `contacts.other.readonly` (people the owner wrote with) and `directory.readonly` (the company of a work account). No single permission gives all three, and none of them can write.
 - A company's admin decides if other apps may read the directory. When it is off, names come from the contacts only.

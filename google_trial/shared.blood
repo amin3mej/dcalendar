@@ -28,7 +28,7 @@ priv fn steady(a: TestAccount, job: Job, want: bool) -> bool needs { http.Client
 }
 
 pub fn shared_steps(client: Client, main: TestAccount, guest: TestAccount, calendar: str, seed: str) -> bool needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Problem } {
-    if !main.token.given.contains(SCOPE_CALENDAR) {
+    if !main.token.given.contains(SCOPE_CALENDAR) && !main.token.given.contains(SCOPE_TEST_SHARING) {
         std.sys.Stdio.eprintln("NOT TRIED: events of somebody else on a shared calendar, because this login may not share a calendar.")
         return true
     }

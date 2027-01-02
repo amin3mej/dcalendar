@@ -106,13 +106,20 @@ pub fn blocks_in(s: State, e: Event) -> Option<Calendar> {
 
 priv fn without_link(s: State, c: Change) -> Change {
     let t = (c.old ?? c.event).tie.clone() ?? return c.clone()
-    if c.undoes || !(c.act is .Update) || !(c.task is .Alone) || !t.blocks || t.lone || partner(s, c.event.id, t) is .None { return c.clone() }
+    if c.undoes || !(c.act is .Update) || !(c.task is .Alone) || !t.blocks || t.lone || !(partner(s, c.event.id, t) is .Some(p) && p.event.creator == p.email) { return c.clone() }
     Change { event: Event { tie: .Some(Tie { lone: true, ..t }), ..c.event.clone() }, ..c.clone() }
+}
+
+priv fn known_tie(s: State, c: Change) -> Option<Tie> {
+    let old = c.old ?? c.event
+    if old.tie is .Some(_) { return old.tie.clone() }
+    let now = change_of(s, key_of(c), s.week_of(old.day), .Update, { _, _, _ => true })?
+    if is_lone(now.event) { now.event.tie.clone() } else { .None }
 }
 
 pub fn with_block(s: State, whole: Change) -> Change {
     let c = without_link(s, whole)
-    let old = c.old ?? c.event
+    let old = Event { tie: known_tie(s, c), ..(c.old ?? c.event).clone() }
     let .Some(t) = old.tie.clone() else { return c.clone() }
     if c.undoes || !(c.task is .Alone) || !(c.act is .Update | .Delete) || (c.act is .Update && same_times(old, c.event)) { return c.clone() }
     if !t.blocks { return if lonely(s, old) == SAID_NO { c.clone() } else { Change { note: "It blocks the time of an event that is not loaded, so that event did not change.", ..c.clone() } } }

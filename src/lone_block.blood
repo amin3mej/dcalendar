@@ -44,7 +44,7 @@ priv fn blocked_copy(s: State, event: str, calendar: str, block: str) -> Option<
         }
     }
     let (made, own) = (all.any({ c => c.made }), all.any({ c => c.mine }))
-    let fits = all.filter({ c => (made || c.mine == own) && !c.declined })
+    let fits = all.filter({ c => (made || c.mine == own) && (c.made || !c.declined) })
     let seen = fits.filter({ c => s.accounts[c.account].calendars[c.cal].shown })
     if seen.len() > 0 { fits = seen }
     let at = fits.find_index({ c => c.made }) ?? 0

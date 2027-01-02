@@ -8,6 +8,9 @@ pub struct TestAccount { folder: str, login: Login, token: Token }
 @derive(std.Json) @std.Json(rename_all: "camelCase")
 priv struct FullPage { items: Vec<EventItem>, next_page_token: str = "" }
 
+pub const SCOPE_TEST_CALENDARS: str = "https://www.googleapis.com/auth/calendar.calendars"
+pub const SCOPE_TEST_SHARING: str = "https://www.googleapis.com/auth/calendar.acls"
+
 pub fn tell(name: str, ok: bool) -> bool needs { std.sys.Stdio } {
     std.sys.Stdio.eprintln("${if ok { "ok    " } else { "FAILED" }} ${name}")
     ok
@@ -269,7 +272,7 @@ priv fn save_test_login(folder: str, client: Client, code: str, attempt: Attempt
 }
 
 priv fn trial_sign_in(folder: str, client: Client) -> u8 needs { ui.desktop.Host, http.Client, std.sys.Net, std.sys.Random, std.sys.Clock, std.sys.Fs, std.sys.Stdio, Safe } {
-    let words = try { allowed(client, scopes_asked(true), { url => if (try ui.desktop.open_url(url)) is .Err(_) { std.sys.Stdio.eprintln("The browser did not open.") } }, { => false }, { code, attempt => save_test_login(folder, client, code, attempt) }, HOUR_NS)?.2 } catch { p => "Nothing was saved. ${why(p)}" }
+    let words = try { allowed(client, "${scopes_asked(true)} ${SCOPE_TEST_CALENDARS} ${SCOPE_TEST_SHARING}", { url => if (try ui.desktop.open_url(url)) is .Err(_) { std.sys.Stdio.eprintln("The browser did not open.") } }, { => false }, { code, attempt => save_test_login(folder, client, code, attempt) }, HOUR_NS)?.2 } catch { p => "Nothing was saved. ${why(p)}" }
     std.sys.Stdio.eprintln(words.split("\n")[0])
     if words.starts_with("Done.") { 0 } else { 1 }
 }
@@ -362,7 +365,8 @@ pub fn trial(root: str, client_file: str, args: Vec<str>) -> u8 needs { ui.deskt
         std.sys.Stdio.eprintln("scripts/try-google runs every step with the saved test login. For a new login of a test account, which opens the browser, ask the owner, then run: scripts/try-google sign-in --the-owner-said-yes, or for the guest: scripts/try-google sign-in guest --the-owner-said-yes")
         return 2
     }
-    let client = read_client(client_file) catch { p => { std.sys.Stdio.eprintln("Could not run: ${why(p)}"); return 3 } }
+    let own: Result<Option<Client>, Problem> = try client_in(client_file)
+    let .Ok(.Some(client)) = own else { std.sys.Stdio.eprintln("Could not run: there is no Google client in ${client_file}."); return 3 }
     let folder = "${root}/${trial_account(args)}"
     try {
         for place in [root.clone(), folder.clone()] { if !std.sys.Fs.exists(place)? { std.sys.Fs.create_dir_mode(place, 448)? } }

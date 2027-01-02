@@ -1,6 +1,7 @@
 namespace dcalendar
 
 pub const SCOPE_CALENDAR: str = "https://www.googleapis.com/auth/calendar"
+pub const SCOPE_CALENDARS: str = "https://www.googleapis.com/auth/calendar.calendarlist.readonly"
 pub const SCOPE_EVENTS: str = "https://www.googleapis.com/auth/calendar.events"
 priv const API: str = "https://www.googleapis.com/calendar/v3"
 priv const TOKEN_URL: str = "https://oauth2.googleapis.com/token"
@@ -15,6 +16,7 @@ pub struct Client { id: str, secret: str }
     None
     SignedOut
     Offline
+    NoClient { why: str }
     Google { why: str }
 }
 
@@ -142,7 +144,7 @@ priv fn trade(client: Client, form: str) -> TokenReply needs { http.Client } fai
     let reply = http.Client.execute(request) catch { _ => fail .Offline }
     if !reply.is_ok() {
         let said = std.json.decode_bytes<ErrorReply>(reply.bytes()) ?? ErrorReply {}
-        if said.error == "invalid_grant" { fail .SignedOut }
+        if said.error == "invalid_grant" || said.error == "unauthorized_client" { fail .SignedOut }
         if said.error == "invalid_client" || said.error == "deleted_client" { fail .Google { why: "Google does not know this app's client file." } }
         fail refused(if reply.status == 401 { 400 } else { reply.status })
     }
@@ -154,7 +156,7 @@ pub fn part(text: str) -> str { std.enc.percent_encode(text, .Component) }
 pub fn sign_in(client: Client, code: str, verifier: str, redirect: str) -> Login needs { http.Client } fails { Problem } {
     let reply = trade(client, "grant_type=authorization_code&code=${part(code)}&code_verifier=${part(verifier)}&redirect_uri=${part(redirect)}")?
     let given = reply.scope.split(" ")
-    if !given.contains(SCOPE_CALENDAR) { fail .Google { why: "Dcalendar needs the calendar box ticked at Google." } }
+    if !given.contains(SCOPE_CALENDAR) && !(given.contains(SCOPE_CALENDARS) && given.contains(SCOPE_EVENTS)) { fail .Google { why: "Dcalendar needs both calendar boxes ticked at Google." } }
     if reply.refresh_token == "" { fail .Google { why: UNREADABLE } }
     let main = answer(try http.Client.execute(get("${API}/users/me/calendarList/primary", reply.access_token)?))?
     Login { email: read<CalendarItem>(main.bytes())?.id, refresh: reply.refresh_token }
