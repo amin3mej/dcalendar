@@ -13,7 +13,7 @@ pub struct Draft {
     from: str = "", to: str = ""
     more: bool = false, drop: Drop = .None, pulling: bool = false, base: i64 = 0
     why: str = "", real: (i64, i64)
-    old: Option<Change> = .None, days: i64 = 1, nights: i64 = 0
+    old: Option<Change> = .None, days: i64 = 1, nights: i64 = 0, timed: Option<(i64, i64, i64)> = .None
 }
 
 @derive(Eq) pub enum EditStep {
@@ -81,6 +81,7 @@ pub fn draft_of(c: Change) -> Draft {
 pub fn draft_in(s: State, monday: i64) -> Option<Event> {
     let .Some(d) = s.edit.draft else { return .None }
     let e = d.event()
+    if e.end <= e.start { e.end = e.start + 15 }
     if !touches(e, monday) { return .None }
     let color = PLAIN
     for a in s.accounts { for c in a.calendars { if a.login.email == d.email && c.id == d.calendar { color = c.color } } }
@@ -163,11 +164,21 @@ pub fn move_draft(mut s: State, day: i64, before: Option<Details>) {
     show_draft(mut s, before)
 }
 
+priv fn discard(mut s: State) {
+    let d = s.edit.unsaved.pop() ?? return
+    s.edit.last = .None
+    s.edit.say("Your text for “${d.name()}” is deleted.", .Undo)
+    s.edit.thrown = .Some(d)
+}
+
 pub fn leave_draft(mut s: State) {
     let .Some(d) = s.edit.draft.clone() else { return }
     s.edit.draft = .None
     if s.details is .Some(open) && open.id == DRAFT { s.details = .None }
-    if if d.old is .Some(_) { d.edits() is .Some(_) } else { "${d.title}${d.place}${d.notes}".trim() != "" } { s.edit.unsaved.push(Draft { pulling: false, drop: .None, ..d }) }
+    if if d.old is .Some(_) { d.edits() is .Some(_) } else { "${d.title}${d.place}${d.notes}".trim() != "" } {
+        if s.edit.thrown.take() is .Some(_) { s.edit.said = .None }
+        s.edit.unsaved.push(Draft { pulling: false, drop: .None, ..d })
+    }
 }
 
 pub fn reopen(mut s: State) {
@@ -238,7 +249,7 @@ pub fn edit_step(mut s: State, move step: EditStep, move before: Option<Details>
             }
         }
         .Close => leave_draft(mut s)
-        .Discard => { s.details = before; let _ = s.edit.unsaved.pop() catch { std.NotFound {} => return } }
+        .Discard => { s.details = before; discard(mut s) }
         .Unpull => { s.edit.draft = std.mem.replace(mut s.edit.unpulled, .None); show_draft(mut s, .None) }
         .Open => if s.edit.draft is .None { reopen(mut s) } else { s.details = before }
         .Undo => { s.details = before; undo_change(mut s) }
@@ -266,9 +277,14 @@ priv fn Draft.changed(move d: Draft, step: EditStep) -> Draft {
         .Place(place) => Draft { place: place.clone(), ..d }
         .More => Draft { more: !d.more, ..d }
         .Whole => if d.whole {
-            let end = if d.days > 1 { (d.days - 1) * 1440 + d.end % 1440 } else { d.end }
-            Draft { whole: false, nights: d.days - 1, end, real: (d.start, end), ..d }
-        } else { Draft { whole: true, days: if d.nights > 0 { (d.end - 1) / 1440 + 1 } else { d.days }, ..d } }
+            let (end, nights) = if d.timed is .Some((end, nights, days)) && days == d.days { (end, nights) }
+                else if d.days == 1 { ((d.end - 1) % 1440 + 1, 0i64) }
+                else { ((d.days - 1) * 1440 + d.end % 1440, d.days - 1) }
+            Draft { whole: false, nights, end, real: (d.start, end), ..d }
+        } else {
+            let days = if d.nights > 0 { (d.end - 1) / 1440 + 1 } else { 1 }
+            Draft { whole: true, days, timed: .Some((d.end, d.nights, days)), ..d }
+        }
         .Drop(drop) => Draft { drop: if d.drop == drop { .None } else { drop }, ..d }
         .Pick { email, calendar } => Draft { email: email.clone(), calendar: calendar.clone(), drop: .None, ..d }
         .From(text) => match minute_from(text) {

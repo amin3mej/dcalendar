@@ -203,11 +203,105 @@ test "Escape and a click outside keep what was typed, Open brings it back, and D
                 assert d.s.edit.draft is .Some(x) && x.notes == "Bring the contract"
                 d.click("Close")
                 d.click("Discard")
-                assert d.s.edit.unsaved.len() == 0 && !d.says("is not saved")
+                assert d.s.edit.unsaved.len() == 0 && d.shows("Your text for “New event” is deleted.")
+                if way == "escape" { d.click("Undo") } else { d.undo_key() }
+                assert d.shows("Open") && d.s.edit.unsaved.len() == 1 && d.s.edit.unsaved[0].notes == "Bring the contract"
+                d.click("Discard")
+                d.s.edit.now_s += 10
+                let_undo_end(mut d.s)
+                d.settle()
+                d.undo_key()
+                assert d.s.edit.unsaved.len() == 0 && !d.says("is not saved") && !d.says("is deleted")
             }
             d.pull(3, 700, 700)
             d.type_key(ui.engine.HOST_KEY_ESCAPE)
             assert d.s.edit.unsaved.len() == 0 && !d.says("is not saved")
+        } }
+    }
+}
+
+test "a last day that cannot be keeps the form open with its reason, also after Open" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, gym("2027-01-05T17:00:00Z", "2027-01-07T16:00:00Z"))
+            let d = start()
+            defer d.r.close()
+            for end in ["17:00", "00:00"] {
+                d.click("Gym")
+                d.click("Edit")
+                d.replace("Title", "Swim")
+                d.replace("End", end)
+                d.click("Last day: Thu, Jan 7")
+                d.click("January 5, 2027")
+                assert d.shows("The event has to end after it starts.") && d.shows("Save") && d.s.edit.draft is .Some(x) && x.title == "Swim"
+                d.click("Month")
+                d.load()
+                d.click("Week")
+                d.click("Open")
+                assert d.shows("The event has to end after it starts.") && d.shows("Save") && d.s.edit.draft is .Some(y) && y.title == "Swim"
+                d.click("Save")
+                assert d.s.edit.now is .None
+                d.click("Close")
+                d.click("Discard")
+            }
+        } }
+    }
+}
+
+test "All day on and off gives back the same end, and a changed last day counts in both directions" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, gym("2027-01-05T17:00:00Z", "2027-01-06T23:00:00Z"))
+            let d = start()
+            defer d.r.close()
+            d.click("Gym")
+            d.click("Edit")
+            d.click("More options")
+            d.click("All day")
+            d.click("All day")
+            assert d.shows("Last day: Thu, Jan 7") && d.s.edit.draft is .Some(x) && x.end == 2880
+            d.click("Save")
+            d.save()
+            sent("nothing changed", [])
+            Fake.forget("gym")
+            Fake.add(ME, gym("2027-01-05T17:00:00Z", "2027-01-07T16:00:00Z"))
+            d.load()
+            d.click("Gym")
+            d.click("Edit")
+            d.click("More options")
+            d.click("All day")
+            d.click("Last day: Thu, Jan 7")
+            d.click("January 5, 2027")
+            d.click("All day")
+            assert !d.says("Last day") && d.s.edit.draft is .Some(y) && y.end == 1020 && d.shows("The event has to end after it starts.")
+            d.replace("End", "20:00")
+            d.click("All day")
+            assert d.shows("Last day: Tue, Jan 5")
+            d.click("Close")
+            d.click("Discard")
+            Fake.forget("gym")
+            Fake.add(ME, GYM.replace("\"dateTime\":\"2027-01-05T17:00:00Z\"", "\"date\":\"2027-01-05\"").replace("\"dateTime\":\"2027-01-05T18:00:00Z\"", "\"date\":\"2027-01-08\""))
+            d.load()
+            d.click("Gym")
+            d.click("Edit")
+            d.click("All day")
+            assert d.shows("Last day: Thu, Jan 7") && d.s.edit.draft is .Some(z) && z.nights == 2
+            d.click("Last day: Thu, Jan 7")
+            d.click("January 5, 2027")
+            d.click("All day")
+            assert d.shows("Last day: Tue, Jan 5") && !d.shows("Last day: Thu, Jan 7")
+        } }
+    }
+}
+
+test "the details name the same last day as the form for an end at midnight" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, gym("2027-01-05T17:00:00Z", "2027-01-06T23:00:00Z"))
+            let d = start()
+            defer d.r.close()
+            d.click("Gym")
+            assert d.says("Jan 7") && !d.says("Jan 6")
         } }
     }
 }

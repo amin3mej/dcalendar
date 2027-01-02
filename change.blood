@@ -16,7 +16,7 @@ pub struct Edits {
     now: Option<Change> = .None
     last: Option<Change> = .None
     said: Option<Said> = .None
-    hold: Option<Hold> = .None, unpulled: Option<Draft> = .None, page: Option<Sheet> = .None, pages: u64 = 0, window: u64 = 1, aside: Vec<(Change, i64)> = []
+    hold: Option<Hold> = .None, unpulled: Option<Draft> = .None, thrown: Option<Draft> = .None, page: Option<Sheet> = .None, pages: u64 = 0, window: u64 = 1, aside: Vec<(Change, i64)> = []
     stale: bool = false
     last_email: str = "", last_calendar: str = ""
     seed: str = "", drafts: u64 = 0, now_s: i64 = 0
@@ -79,19 +79,21 @@ priv fn back(c: Change) -> Change {
 priv fn begin_change(mut s: State, move c: Change) {
     s.edit.last = .None
     s.edit.said = .None
+    s.edit.thrown = .None
     s.edit.now = .Some(move c)
     reapply(mut s)
 }
 
 pub fn Edits.say(mut e: Edits, move text: str, offer: Offer = .Nothing) {
     if !(offer is .Undo) { e.last = .None }
+    e.thrown = .None
     let until = e.now_s + if offer is .Undo || text.len() < 60 { 10 } else { 20 }
     e.said = .Some(Said { text, offer, until })
 }
 
 pub fn let_undo_end(mut s: State) {
     let .Some(said) = s.edit.said else { s.edit.last = .None; return }
-    if s.edit.now_s >= said.until { s.edit.said = .None; s.edit.last = .None }
+    if s.edit.now_s >= said.until { s.edit.said = .None; s.edit.last = .None; s.edit.thrown = .None }
 }
 
 pub fn save_change(mut s: State, move c: Change) { if s.edit.now is .None { begin_change(mut s, move c) } }
@@ -112,6 +114,7 @@ pub fn delete_event(mut s: State, key: str, monday: i64) { if s.edit.now is .Non
 
 pub fn undo_change(mut s: State) {
     let_undo_end(mut s)
+    if s.edit.thrown.take() is .Some(d) { s.edit.unsaved.push(d); s.edit.said = .None; return }
     if s.edit.now is .None && s.edit.last.clone() is .Some(c) { begin_change(mut s, c) }
 }
 
