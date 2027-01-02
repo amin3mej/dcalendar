@@ -1,0 +1,266 @@
+namespace dcalendar
+
+priv const DENTIST: str = r#"{"id":"dentist","status":"confirmed","summary":"Dentist","eventType":"default","organizer":{"self":true},"creator":{"email":"me@example.com"},"start":{"dateTime":"2027-01-07T16:00:00+01:00","timeZone":"Europe/Amsterdam"},"end":{"dateTime":"2027-01-07T16:30:00+01:00","timeZone":"Europe/Amsterdam"}}"#
+
+pub fn Desk.titled(d: Desk, title: str) -> Vec<i64> { visible(d.s).filter({ e => e.title == title }).map({ e => e.day }) }
+
+pub fn Desk.new_coffee(mut d: Desk) needs { ui.WindowHost, std.test.Asserts } {
+    d.pull(3, 965, 965)
+    d.write_text("Coffee with Sam")
+    d.click("More options")
+}
+
+pub fn Desk.repeat(mut d: Desk, was: str, next: str) needs { ui.WindowHost, std.test.Asserts } {
+    d.click("Repeat: ${was}")
+    d.click(next)
+}
+
+pub fn Desk.edit(mut d: Desk, event: str) needs { ui.WindowHost, http.Client, std.sys.Clock, std.sys.Fs, std.test.Asserts } {
+    d.click(event)
+    d.click("Edit")
+    d.save()
+}
+
+priv fn rules_sent() -> Vec<str> needs { Fake } {
+    Fake.sent().map({ line => if line.contains("\"recurrence\":[") { line.split("\"recurrence\":[")[1].split("]")[0].clone() } else { "none" } })
+}
+
+test "a new event repeats until the day that the owner chose, shows in every week, and Undo takes all its dates away" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = start()
+            defer d.r.close()
+            d.new_coffee()
+            assert d.shows("Repeat: Does not repeat") && !d.says("Until: ")
+            d.repeat("Does not repeat", "Every week")
+            d.click("Until: No end")
+            assert d.shows("No end")
+            d.click("January 21, 2027")
+            assert d.shows("Until: Thu, Jan 21") && d.shows("Day: Thu, Jan 7")
+            d.click("Create")
+            d.save()
+            std.test.assert_eq("one rule", rules_sent(), ["\"RRULE:FREQ=WEEKLY;UNTIL=20270121T225900Z\""])
+            d.load()
+            std.test.assert_eq("this week", d.titled("Coffee with Sam"), [3])
+            d.click("Next week")
+            d.load()
+            std.test.assert_eq("the next week", d.titled("Coffee with Sam"), [3])
+            d.step("Undo")
+            std.test.assert_eq("gone", d.titled("Coffee with Sam"), [])
+            d.click("Today")
+            d.load()
+            std.test.assert_eq("gone here too", d.titled("Coffee with Sam"), [])
+            assert cancelled("5eed1")
+        } }
+    }
+}
+
+test "every choice sends its own rule, and the event is no single event until Google answers with its dates" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            for (choice, rule) in [("Every day", "FREQ=DAILY"), ("Every weekday", "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR"), ("Every 2 weeks", "FREQ=WEEKLY;INTERVAL=2"), ("Every month", "FREQ=MONTHLY"), ("Every year", "FREQ=YEARLY")] {
+                let d = start()
+                d.new_coffee()
+                d.repeat("Does not repeat", choice)
+                d.click("Create")
+                d.save()
+                std.test.assert_eq(choice, rules_sent(), ["\"RRULE:${rule}\""])
+                d.click("Coffee with Sam, 16:00–16:30")
+                std.test.assert_eq("${choice}: no Edit for what is a series already", d.shows("Edit"), false)
+                d.load()
+                d.step("Undo")
+                std.test.assert_eq("${choice}: gone", d.titled("Coffee with Sam"), [])
+                let _ = Fake.sent()
+                d.r.close()
+                Fake.forget("5eed1")
+            }
+        } }
+    }
+}
+
+test "a weekend day has no “Every weekday”, and a repeat cannot end before it starts" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = start()
+            defer d.r.close()
+            d.new_coffee()
+            d.repeat("Does not repeat", "Every weekday")
+            d.click("Day: Thu, Jan 7")
+            d.click("January 9, 2027")
+            d.click("Create")
+            assert d.says("Every weekday starts on a day from Monday to Friday.")
+            d.click("Repeat: Every weekday")
+            assert d.all("Every weekday").len() == 1 && d.shows("Every week")
+            d.click("Every week")
+            d.click("Until: No end")
+            d.click("January 8, 2027")
+            d.click("Create")
+            assert d.says("The repeat has to end after it starts.")
+            d.save()
+            sent("nothing wrong goes out", [])
+            d.click("Until: Fri, Jan 8")
+            d.click("No end")
+            d.click("Create")
+            d.save()
+            std.test.assert_eq("without an end", rules_sent(), ["\"RRULE:FREQ=WEEKLY\""])
+        } }
+    }
+}
+
+test "a single event starts to repeat, also when Google renumbers it, and Undo makes it one event again" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, DENTIST)
+            let d = start()
+            defer d.r.close()
+            d.edit("Dentist, 16:00–16:30")
+            d.click("More options")
+            d.repeat("Does not repeat", "Every day")
+            d.click("Save")
+            d.save()
+            assert d.shows("Changed “Dentist”.")
+            d.load()
+            std.test.assert_eq("every day", d.titled("Dentist"), [3, 4, 5, 6])
+            Fake.touch("dentist")
+            d.step("Undo")
+            std.test.assert_eq("one again", d.titled("Dentist"), [3])
+            d.edit("Dentist, 16:00–16:30")
+            d.click("More options")
+            d.repeat("Does not repeat", "Every day")
+            d.click("Save")
+            d.save()
+            Fake.change("dentist", r#"{"location":"Main Street"}"#)
+            d.step("Undo")
+            std.test.assert_eq("somebody else changed it, so it stays", d.titled("Dentist"), [3, 4, 5, 6])
+        } }
+    }
+}
+
+test "an event that repeats shows how, and another repeat changes all dates only after a click on Change all" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, lunch_series("RRULE:FREQ=WEEKLY;WKST=MO;UNTIL=20270305T225959Z;BYDAY=MO"))
+            let d = start()
+            defer d.r.close()
+            d.click("Lunch, 13:00–14:00")
+            d.click("Edit")
+            assert d.shows("Repeat: Repeats")
+            d.save()
+            assert d.shows("Repeat: Every week") && d.shows("Until: Fri, Mar 5")
+            d.click("Repeat: Every week")
+            assert !d.shows("Does not repeat")
+            d.click("Every day")
+            d.click("Save")
+            d.save()
+            assert d.shows("Change the repeat of “Lunch”?") && !d.shows("Only this one")
+            d.answer_with_return()
+            d.save()
+            sent("Return is no answer", [])
+            d.step("Change all")
+            std.test.assert_eq("every day", d.lunches().len(), 7)
+            Fake.touch("lunch")
+            d.step("Undo")
+            std.test.assert_eq("once a week again", d.lunches(), ["0 13:00–14:00 Lunch"])
+            assert Fake.shows("lunch").contains("UNTIL=20270305T225959Z;BYDAY=MO")
+        } }
+    }
+}
+
+test "a repeat stays as it is when a date was changed alone, or when somebody changed it meanwhile" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, lunch_series("RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR"))
+            let d = start()
+            defer d.r.close()
+            d.delete("Lunch, 13:00–14:00")
+            d.step("Only this one")
+            let _ = Fake.sent()
+            d.edit("Lunch, 13:00–14:00")
+            assert d.shows("Repeat: Every weekday")
+            d.repeat("Every weekday", "Every day")
+            d.click("Save")
+            d.step("Change all")
+            sent("the deleted date would come back", [])
+            assert d.says("Some of its dates were changed or deleted alone.")
+            std.test.assert_eq("four dates", d.lunches().len(), 4)
+        } }
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, lunch_series("RRULE:FREQ=WEEKLY"))
+            let d = start()
+            defer d.r.close()
+            d.edit("Lunch, 13:00–14:00")
+            d.repeat("Every week", "Every 2 weeks")
+            d.click("Save")
+            Fake.change("lunch", r#"{"recurrence":["RRULE:FREQ=DAILY"]}"#)
+            let _ = Fake.sent()
+            d.step("Change all")
+            sent("the newer repeat stays", [])
+        } }
+    }
+}
+
+test "a repeat that the app cannot make shows in words, and the rest of the event can still change" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for (rule, words) in [
+            ("RRULE:FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE", "Every 2 weeks on Monday and Wednesday"), ("RRULE:FREQ=MONTHLY;BYDAY=1MO", "Every month on the first Monday")
+            ("RRULE:FREQ=DAILY;COUNT=5", "Every day, 5 times"), ("RRULE:FREQ=WEEKLY;INTERVAL=3;UNTIL=20270305T225959Z", "Every 3 weeks, until Mar 5, 2027"), ("RRULE:FREQ=MONTHLY;BYSETPOS=1;BYDAY=MO", "Repeats in its own way")
+        ] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                Fake.add(ME, lunch_series(rule))
+                let d = start()
+                defer d.r.close()
+                d.edit("Lunch, 13:00–14:00")
+                std.test.assert_eq(rule, d.shows(words) && d.shows("Change this repeat in Google Calendar.") && !d.says("Repeat: "), true)
+                d.replace("Title", "Long lunch")
+                d.click("Save")
+                d.step("All")
+                std.test.assert_eq("${rule}: the title", Fake.shows("lunch").contains("Long lunch") && Fake.shows("lunch").contains(rule), true)
+            } }
+        }
+    }
+}
+
+test "without an answer about the repeat the form still saves the rest" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, lunch_series("RRULE:FREQ=WEEKLY"))
+            let d = start()
+            defer d.r.close()
+            d.click("Lunch, 13:00–14:00")
+            d.click("Edit")
+            Fake.trouble([Trouble.NoConnection])
+            d.save()
+            assert d.shows("Repeat: Repeats") && !d.says("Until: ")
+            d.replace("Title", "Long lunch")
+            d.click("Save")
+            d.step("Only this one")
+            std.test.assert_eq("the title of one date", d.titled("Long lunch"), [0])
+        } }
+    }
+}
+
+test "a repeat that skips months or years says so, and only then" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = start()
+            defer d.r.close()
+            d.new_coffee()
+            d.repeat("Does not repeat", "Every month")
+            assert !d.says("are skipped.")
+            for (was, day, words) in [("Thu, Jan 7", "January 31, 2027", "Months without a 31st are skipped."), ("Sun, Jan 31", "January 29, 2027", "Months without a 29th are skipped."), ("Fri, Jan 29", "January 28, 2027", "")] {
+                d.click("Day: ${was}")
+                d.click(day)
+                std.test.assert_eq(day, if words == "" { !d.says("are skipped.") } else { d.shows(words) }, true)
+            }
+        } }
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = start_on(std.time.Date { year: 2028, month: 2, day: 29 })
+            defer d.r.close()
+            d.pull(1, 965, 965)
+            d.write_text("Coffee with Sam")
+            d.click("More options")
+            d.repeat("Does not repeat", "Every year")
+            assert d.shows("Years without a February 29 are skipped.")
+        } }
+    }
+}

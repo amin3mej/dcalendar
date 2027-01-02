@@ -234,10 +234,12 @@ priv fn event(e: Event, w: f32, drop: f32, len: i64, now: i64, today: bool, tigh
     let from = clock(e.start, e.half)
     let join: f32 = if e.link == "" || e.declined() || !today || past || len < 25 { 0.0 } else if tight { 20.0 } else if short || w < 170.0 { 42.0 } else { 62.0 }
     let below = tight && !short && join > 0.0
-    let room = w - 20.5 - if below { 0.0 } else { join }
+    let more: f32 = if e.second is .Some(_) { 5.0 } else { 0.0 }
+    let room = w - 20.5 - more - if below { 0.0 } else { join }
     v.row("card", ui.Box { h: fixed(h), align: .Center, style: card, pad: ui.Insets { left: 3.5, top: 0.0, right: 8.0, bottom: 0.0 } }) { mut v =>
         v.describe_label(told(e, "${e.title}, ${range}"))
         answer_bar(e, if e.id == DRAFT { c.fill } else { c.bar }, 3.0, h - if short { 5.0 } else { 10.0 }, 1.5, mut v)
+        if e.second is .Some(color) { second_bar(color, past, h - if short { 5.0 } else { 10.0 }, mut v) }
         v.spacer("g", fixed(6.0), fixed(1.0))
         if short {
             let small = ui.Font.sized(11.0, ui.FACE_TABULAR_MONO)
@@ -262,6 +264,11 @@ priv fn event(e: Event, w: f32, drop: f32, len: i64, now: i64, today: bool, tigh
         }
         if join > 0.0 && !below { join_button(e, c, join, std.num.min(h - 6.0, if tight { 20.0 } else { 26.0 }), mut v) }
     }
+}
+
+priv fn second_bar(color: u32, past: bool, h: f32, mut v: ui.View<Msg>) {
+    v.spacer("g-second", fixed(2.0), fixed(1.0))
+    v.rect("second", ui.Box { w: fixed(3.0), h: fixed(h), style: v.style(ui.Style { radius: 1.5, bg: .Some(rgb(ink(color, past).bar)) }) })
 }
 
 priv fn tiny(e: Event, c: Ink, w: f32, drop: f32, len: i64, mut v: ui.View<Msg>) {

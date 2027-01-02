@@ -1,13 +1,18 @@
 # Plan
 
 ## Where we are
-The Mac week view works, light or dark as the Mac is or as the owner chooses, with real Google calendars, from more than one account. The month view and the mini month work too. Settings adds and removes accounts and remembers which calendars you show. Reminders, the next event in the menu bar and opening at login work while the window is closed. Search finds events in every account. Keys work in the week and in the month, and holding Command shows them. You can create, move, edit and delete simple and repeated events, with Undo. You can answer invitations, and add a Google Meet call to an event. Day is drawn but does nothing yet.
+The Mac week view works, light or dark as the Mac is or as the owner chooses, with real Google calendars, from more than one account. The month view and the mini month work too. Settings adds and removes accounts and remembers which calendars you show. Reminders, the next event in the menu bar and opening at login work while the window is closed. Search finds events in every account. Keys work in the week and in the month, and holding Command shows them. You can create, move, edit and delete simple and repeated events, with Undo, and choose how an event repeats. You can answer invitations, invite guests, add a Google Meet call to an event, and block its time in another calendar. Day is drawn but does nothing yet.
 
 ## Next
-1. Guests, and "Repeats" and the reminder in the details. Until then events with guests are read-only.
+1. "Repeats" and the reminder in the details.
 2. iPhone.
 
 ## Known limits
+- Blocked time follows only changes made in Dcalendar. After a move in Google Calendar or on a phone, the event and its block show as two events with two times.
+- An event that repeats cannot block time in another calendar yet.
+- When the account of the blocked time was removed from Dcalendar, the block stays at Google as it is. Sign in to that account again to change it.
+- A new time zone of the Mac in the second between the two requests can give the block another time than its event. Both then show.
+- An event from another time zone gets no repeat when its first date is on another day there. The app looks only at the first date, so summer time can still move later dates to another day.
 - One account loads at a time. Give each its own worker if several accounts make a week feel slow.
 - Every all-day row is shown. Fold them if weeks with many all-day events get in the way.
 - A month day with more events than fit shows how many are left out. A click opens that week. Add a list of the day if that is too slow.
@@ -23,13 +28,13 @@ The Mac week view works, light or dark as the Mac is or as the owner chooses, wi
 - An empty week names the next event from weeks that were loaded in the last 20 minutes, and from the coming weeks that the reminders load. That is four weeks after this one.
 - In the month, nothing says that all calendars are hidden or that a month is empty.
 - Undo is for the last change only, for 10 seconds.
-- Only simple events can be changed for now: confirmed, without guests, made by you, and with no detail that the app does not know. Everything else is read-only.
+- Only simple events can be changed for now: confirmed, made by you, and with no detail that the app does not know. Everything else is read-only.
 - When you set a question aside, the event can still arrive at Google later. For one hour the app knows it, and the same event typed again is not doubled. After a restart it has forgotten the question: then the same event typed again can be there twice.
 - The app saves one change at a time. While it is not clear if a change arrived, it writes nothing else until you try again or set it aside.
 - When an answer from Google gets lost, there is no Undo for that change.
 - Quitting with a half-typed event loses its text.
 - Notes with formatting can only be changed in Google Calendar. The field for notes shows six lines. Longer notes scroll with the cursor, not with the wheel, because Blood cannot do that yet.
-- An event moves only to another calendar of the same account, from the right-click menu, not in the form. Events with guests and repeated events stay. Google does not document that it checks the version for a move, but it does, and `scripts/try-google` tests it.
+- An event moves only to another calendar of the same account, from the right-click menu, not in the form. Events with guests, repeated events, and events with blocked time stay. Google does not document that it checks the version for a move, but it does, and `scripts/try-google` tests it.
 - The list of "Move to" does not scroll. From about 16 calendars of one account in the smallest window, the last ones are only reached with the keys.
 - The form changes the reminders that show a message on the Mac. An own reminder by email always stays, and can only be removed in Google Calendar. Choosing an own reminder ends the usual ones of the calendar, also one by email.
 - "No reminder" on whole days comes back as the usual reminder when the event gets a time again in a later edit. Google's answer does not show the difference. The form shows what will be saved.
@@ -44,7 +49,10 @@ The Mac week view works, light or dark as the Mac is or as the owner chooses, wi
 - Search shows a repeated event once. When two accounts share calendars, that row can be the copy without your answer.
 - Undo of a new time and a call together for all dates is not possible once Google gave the event a new version. The line says so, and nothing is lost.
 - When all dates of a repeated event get a new time, dates that were changed alone lose that. Google does it. The line says so first, and then there is no Undo.
-- All dates of a repeated event with guests can only be changed in Google Calendar, until Send is built.
+- All dates of a repeated event with guests can change only when every date has the same guests. New guests for all dates need a series without dates that were changed alone, and have no Undo.
+- A new time resets the answers of all guests, also with No email. Google does that, and Undo cannot bring them back.
+- A group address counts as one guest, because Google does not tell apps how many people are behind it.
+- The app cannot tell if an email arrived. It only knows what it asked Google to send.
 - All dates of an event every two weeks can move only inside the week.
 - All dates cannot move onto a day where one date was deleted or changed alone. Google would hide the date that lands there. Another time of the day works.
 - All dates of a monthly or yearly event can change their time, but not their day. Google Calendar can do that.
