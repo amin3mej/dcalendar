@@ -164,7 +164,7 @@ pub fn found(mut s: State, number: u64, id: u64, move got: Result<Hits, Problem>
 pub fn open_hit(mut s: State, search: Option<Search>, i: u64) {
     let .Some(q) = search else { return }
     let hit = q.hits[i]
-    let monday = hit.day - std.i64.rem_floor(hit.day + 3, 7)
+    let monday = s.week_of(hit.day)
     for k in 0..s.accounts.len() {
         if !hit.key.starts_with("${s.accounts[k].login.email} ") || !s.accounts[k].weeks.contains(monday) || visible_in(s, monday).any({ e => e.id == hit.key && monday + e.day == hit.day && e.start == hit.event.start && e.end == hit.event.end }) { continue }
         s.accounts[k].weeks.remove(monday)

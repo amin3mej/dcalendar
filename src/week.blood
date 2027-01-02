@@ -152,7 +152,7 @@ priv fn day_names(s: State, mut v: ui.View<Msg>) {
             let date = std.time.civil_from_days(s.first() + d)
             let today = s.week == 0 && d == s.weekday()
             let held = held_event(s) is .Some(e) && e.day == d && !today
-            v.row_ix(d.to_u64(), ui.Box {}) { mut v => day_name(date, today, if held { LINK } else if d > 4 { SOFT } else { TEXT }, mut v) }
+            v.row_ix(d.to_u64(), ui.Box {}) { mut v => day_name(date, today, if held { LINK } else if is_weekend(s.first() + d) { SOFT } else { TEXT }, mut v) }
         }
     }
 }
@@ -335,7 +335,7 @@ priv fn grid(s: State, events: Vec<Event>, mut v: ui.View<Msg>) {
             v.row("columns", ui.Box { h: .Fill }) { mut v =>
                 v.spacer("gutter", fixed(GUTTER), fixed(1.0))
                 for d in 0..7u64 {
-                    v.row_ix(d, ui.Box { h: .Fill, style: if d > 4 { weekend } else { ui.StyleId.none() } }) { mut v =>
+                    v.row_ix(d, ui.Box { h: .Fill, style: if is_weekend(s.first() + d.to_i64()) { weekend } else { ui.StyleId.none() } }) { mut v =>
                         v.rect("edge", ui.Box { w: fixed(1.0), h: .Fill, style: line })
                     }
                 }
@@ -385,7 +385,7 @@ priv fn grid(s: State, events: Vec<Event>, mut v: ui.View<Msg>) {
                                 v.col("lane", ui.Box { w: fixed(card), pad: ui.Insets.xy(0.0, reach) }) { mut v =>
                                     v.on_click(.Details { id: events[which[k]].id.clone(), day: d.to_u64() })
                                     if events[which[k]].simple && events[which[k]].id != DRAFT { grip(events[which[k]].id, d.to_u64(), .All, day_w, mut v) }
-                                    event(events[which[k]], card, at - top, end - start, s.now(), today, count > 1, if d > 4 { WEEKEND } else { GRID }, mut v)
+                                    event(events[which[k]], card, at - top, end - start, s.now(), today, count > 1, if is_weekend(s.first() + d) { WEEKEND } else { GRID }, mut v)
                                 }
                             }
                         }
@@ -414,7 +414,7 @@ priv fn grid(s: State, events: Vec<Event>, mut v: ui.View<Msg>) {
                                     if e.id == GHOST {
                                         grip(GHOST, d.to_u64(), .All, day_w, mut v)
                                         ghost(e, day_w - 9.0, std.num.max(y_of(end - start) - 1.0, 12.0), mut v)
-                                    } else { event(e, day_w - 9.0, 0.0, end - start, std.i64.MIN, false, false, if d > 4 { WEEKEND } else { GRID }, mut v) }
+                                    } else { event(e, day_w - 9.0, 0.0, end - start, std.i64.MIN, false, false, if is_weekend(s.first() + d) { WEEKEND } else { GRID }, mut v) }
                                 }
                             }
                         }

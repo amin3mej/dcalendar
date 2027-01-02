@@ -85,7 +85,7 @@ pub fn bar_of(s: State, all: Vec<Coming>, now_s: i64) -> Bar needs { std.sys.Clo
         for c in timed { whole.push(c.clone()) }
         b.section("Today", whole, now, s.half())
         if whole.len() == 0 {
-            if s.accounts.all({ a => is_current(a, now_s) && a.soon.contains(s.this_monday()) }) { b.quiet("Nothing more today") }
+            if s.accounts.all({ a => is_current(a, now_s) && a.soon.contains(s.this_week()) }) { b.quiet("Nothing more today") }
             else if s.accounts.all({ a => a.problem is .None }) { b.quiet("Loading today…") }
             else {
                 let oldest = std.i64.MAX

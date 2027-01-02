@@ -5,18 +5,7 @@ priv const NOTICE: f32 = 62.0
 
 pub fn month_start(s: State, month: i64) -> std.time.Date { std.time.add_months(std.time.Date { day: 1, ..s.today }, month) }
 
-pub fn month_grid(start: std.time.Date) -> (i64, i64) {
-    let day = std.time.days_from_civil(start)
-    let first = day - std.i64.rem_floor(day + 3, 7)
-    (first, (day + std.time.days_in_month(start.year, start.month).to_i64() - first + 6) / 7)
-}
-
-pub fn week_number(monday: i64) -> i64 {
-    let year = std.time.civil_from_days(monday + 3).year
-    (monday + 3 - std.time.days_from_civil(std.time.Date { year, month: 1, day: 1 })) / 7 + 1
-}
-
-pub fn State.span(s: State) -> (i64, i64) { if s.view is .Month { month_grid(month_start(s, s.month)) } else { (s.first(), 1) } }
+pub fn State.span(s: State) -> (i64, i64) { if s.view is .Month { s.month_grid(month_start(s, s.month)) } else { (s.first(), 1) } }
 
 priv fn month_of(s: State, day: i64) -> i64 {
     let d = std.time.civil_from_days(day)
@@ -24,7 +13,7 @@ priv fn month_of(s: State, day: i64) -> i64 {
 }
 
 pub fn State.shown_month(s: State) -> i64 {
-    let (first, weeks) = month_grid(month_start(s, s.month))
+    let (first, weeks) = s.month_grid(month_start(s, s.month))
     if s.view is .Month || (s.first() >= first && s.first() < first + weeks * 7) { s.month } else if s.week == 0 { 0 } else { month_of(s, s.first() + 3) }
 }
 
@@ -173,7 +162,7 @@ priv fn week_row(s: State, first: i64, row: u64, h: f32, day_w: f32, mut v: ui.V
     v.row("cells", ui.Box { h: .Fill }) { mut v =>
         v.spacer("gutter", fixed(gutter), fixed(1.0))
         for d in 0..7i64 {
-            v.row_ix(d.to_u64(), ui.Box { h: .Fill, style: if d > 4 && first + d < today { over } else if d > 4 || first + d < today { shade } else { ui.StyleId.none() } }) { mut v =>
+            v.row_ix(d.to_u64(), ui.Box { h: .Fill, style: if is_weekend(first + d) && first + d < today { over } else if is_weekend(first + d) || first + d < today { shade } else { ui.StyleId.none() } }) { mut v =>
                 if d > 0 || gutter > 0.0 { v.rect("edge", ui.Box { w: fixed(1.0), h: .Fill, style: edge }) }
             }
         }
@@ -250,7 +239,7 @@ pub fn month(s: State, mut v: ui.View<Msg>) {
             if gutter > 0.0 { v.row("week", ui.Box { w: fixed(gutter), justify: .Center }) { mut v => v.text("t", "Week", v.style(font(12.0, ui.FACE_REGULAR, HOUR))) } }
             for d in 0..7i64 {
                 v.row_ix(d.to_u64(), ui.Box { pad: ui.Insets { left: 16.0, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
-                    v.text("t", std.time.weekday_long(std.time.weekday(std.time.civil_from_days(first + d))), v.style(font(14.0, ui.FACE_MEDIUM, if d > 4 { SOFT } else { TEXT })))
+                    v.text("t", std.time.weekday_long(std.time.weekday(std.time.civil_from_days(first + d))), v.style(font(14.0, ui.FACE_MEDIUM, if is_weekend(first + d) { SOFT } else { TEXT })))
                 }
             }
         }

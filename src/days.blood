@@ -1,0 +1,26 @@
+namespace dcalendar
+
+priv fn since_monday(day: i64) -> i64 { std.i64.rem_floor(day + 3, 7) }
+
+pub fn is_weekend(day: i64) -> bool { since_monday(day) > 4 }
+
+pub fn State.place_of(_s: State, day: i64) -> i64 { since_monday(day) }
+
+pub fn State.week_of(s: State, day: i64) -> i64 { day - s.place_of(day) }
+
+pub fn State.this_week(s: State) -> i64 { s.week_of(std.time.days_from_civil(s.today)) }
+
+pub fn State.first(s: State) -> i64 { s.this_week() + s.week * 7 }
+
+pub fn State.weekday(s: State) -> i64 { s.place_of(std.time.days_from_civil(s.today)) }
+
+pub fn State.month_grid(s: State, start: std.time.Date) -> (i64, i64) {
+    let day = std.time.days_from_civil(start)
+    let first = s.week_of(day)
+    (first, (day + std.time.days_in_month(start.year, start.month).to_i64() - first + 6) / 7)
+}
+
+pub fn week_number(first: i64) -> i64 {
+    let thursday = first + std.i64.rem_floor(0 - first, 7)
+    (thursday - std.time.days_from_civil(std.time.Date { year: std.time.civil_from_days(thursday).year, month: 1, day: 1 })) / 7 + 1
+}

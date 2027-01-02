@@ -77,10 +77,6 @@ pub struct State {
     from_minute: Option<i64> = .None
 }
 
-pub fn State.weekday(s: State) -> i64 { std.i64.rem_floor(std.time.days_from_civil(s.today) + 3, 7) }
-
-pub fn State.first(s: State) -> i64 { std.time.days_from_civil(s.today) - s.weekday() + s.week * 7 }
-
 pub fn State.now(s: State) -> i64 { (s.weekday() - s.week * 7) * 1440 + s.now_min }
 
 pub fn Event.past(e: Event, now: i64) -> bool { e.day * 1440 + e.end <= now }
@@ -243,7 +239,7 @@ pub fn arrived(mut s: State, id: u64, first: i64, now_s: i64, move got: Result<L
                 if s.accounts[i].login.picks.find_index({ p => p.id == calendars[j].id }) is .Some(at) { calendars[j].shown = s.accounts[i].login.picks[at].shown }
                 if k != .Some(j) { same = false }
             }
-            let today = s.this_monday()
+            let today = s.this_week()
             for w in 0..later.len() { ahead.push((first + w.to_i64() * 7, later[w].clone())) }
             renew_soon(mut s.accounts[i], old, calendars, ahead, failed, today)
             if first <= today && today < first + later.len().to_i64() * 7 {
