@@ -67,3 +67,39 @@ priv fn web_link(tag: str) -> str {
     let low = std.text.ascii_lower_str(link)
     if low.starts_with("https://") || low.starts_with("http://") { link } else { "" }
 }
+
+pub fn opens(link: str) -> bool {
+    for c in link.chars() { if c <= ' ' || c == '\\' || c == '"' || c == '<' || c == '>' { return false } }
+    let url = std.url.parse(link) ?? return false
+    (url.scheme == "https" || url.scheme == "http") && std.text.ascii_lower_str(link).starts_with("${url.scheme}://") && url.host != "" && url.userinfo == ""
+}
+
+pub fn map_link(_s: State, place: str) -> str { if opens(place) { place.clone() } else { "https://www.google.com/maps/search/?api=1&query=${part(place)}" } }
+
+pub fn pieces(notes: str) -> Vec<(str, bool)> {
+    let out: Vec<(str, bool)> = []
+    for line in notes.split("\n") {
+        let words = ""
+        for word in line.split(" ") {
+            let bare = word.clone()
+            while bare.starts_with("(") || bare.starts_with("[") { bare = bare[1..bare.len()].clone() }
+            while [")", "]", ".", ",", ";", ":", "!"].any({ x => bare.ends_with(x) }) && !(bare.ends_with(")") && bare.split("(").len() >= bare.split(")").len()) { bare = bare[0..bare.len() - 1].clone() }
+            if opens(bare) {
+                if words.trim() != "" { add_words(mut out, std.text.trim_end(words)) }
+                out.push((bare, true))
+                words = ""
+                continue
+            }
+            if words != "" { words.push(" ") }
+            words.push(word)
+        }
+        if words != "" || out.len() == 0 || !out[out.len() - 1].1 { add_words(mut out, words) }
+    }
+    while out.len() > 0 && !out[out.len() - 1].1 && out[out.len() - 1].0.trim() == "" { let _ = out.pop() catch { std.NotFound {} => break } }
+    out
+}
+
+priv fn add_words(mut out: Vec<(str, bool)>, words: str) {
+    let last = out.len()
+    if last > 0 && !out[last - 1].1 { out[last - 1].0.push("\n"); out[last - 1].0.push(words) } else { out.push((words.clone(), false)) }
+}

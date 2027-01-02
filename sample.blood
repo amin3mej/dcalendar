@@ -86,6 +86,13 @@ pub fn scene(name: str) -> State {
         "keys" => { s.command = true; return s }
         "details-guests" => { strangers(mut s); return s }
         "update-newest" => { s.sample = false; s.version = "0.6.0"; s.checked_ns = 1; return s }
+        "details-links" => {
+            let monday = s.first()
+            let events = (s.accounts[0].weeks.lookup(monday) ?? []).map({ e => if e.title == "Design review" { Event { place: "Studio, 2nd floor", notes: "Read this first: https://example.com/plan.\nThen decide what goes into the demo on Friday.", ..e.clone() } } else { e.clone() } })
+            s.accounts[0].weeks.insert(monday, move events)
+            s.details = .Some(Details { id: id_of(s, "Design review"), day: 1 })
+            return s
+        }
         "details" => { s.details = .Some(Details { id: id_of(s, "Product sync"), day: 2 }); return s }
         "busy" | "details-long" | "details-all-day" | "panel" | "keys-panel" | "start" | "waiting" | "offline" | "unloaded" | "signed-out" | "settings" | "settings-removed" | "settings-empty" | "settings-many" | "settings-copied" | "settings-nameless" | "unreadable" | "update" | "update-failed" => ()
         _ => return s
