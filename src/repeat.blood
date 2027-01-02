@@ -1,0 +1,269 @@
+namespace dcalendar
+
+@derive(Copy, Eq) pub enum Often { Never, Day, Weekday, Week, TwoWeeks, Month, Year, Other }
+
+@derive(Copy, Eq) pub struct Repeat { often: Often = .Never, until: Option<i64> = .None }
+
+@derive(Eq) pub struct Rule { repeat: Repeat = Repeat {}, first: i64 = 0, words: str = "", known: bool = false }
+
+priv const WORKDAYS: str = "MO,TU,WE,TH,FR"
+priv const CHOICES: [Often; 7] = [.Never, .Day, .Weekday, .Week, .TwoWeeks, .Month, .Year]
+
+priv fn often_name(o: Often) -> str {
+    match o {
+        .Never => "Does not repeat"
+        .Day => "Every day"
+        .Weekday => "Every weekday"
+        .Week => "Every week"
+        .TwoWeeks => "Every 2 weeks"
+        .Month => "Every month"
+        .Year => "Every year"
+        .Other => "Repeats"
+    }
+}
+
+priv fn on_which(o: Often, day: i64) -> str {
+    let date = std.time.civil_from_days(day)
+    match o {
+        .Weekday => "Mon–Fri"
+        .Week | .TwoWeeks => "on ${std.time.weekday_long(std.time.weekday(date))}"
+        .Month => "on the ${place_in_list(date.day.to_i64())}"
+        .Year => "on ${std.time.month_long(date.month)} ${day_number(date)}"
+        .Never | .Day | .Other => ""
+    }
+}
+
+priv fn place_in_list(n: i64) -> str {
+    let ending = if n / 10 == 1 { "th" } else { match n % 10 { 1 => "st", 2 => "nd", 3 => "rd", _ => "th" } }
+    "${n}${ending}"
+}
+
+priv fn skipped(o: Often, day: i64) -> str {
+    let date = std.time.civil_from_days(day)
+    if o is .Month && date.day.to_i64() > 28 { "Months without a ${place_in_list(date.day.to_i64())} are skipped." }
+    else if o is .Year && date.month.to_i64() == 2 && date.day.to_i64() == 29 { "Years without a February 29 are skipped." }
+    else { "" }
+}
+
+pub struct Abroad { zone: str, by: i64 }
+
+pub const OTHER_DAY: str = "This event has another time zone, and there it is on another day. Choose its repeat in Google Calendar."
+
+pub fn abroad_of(s: State, c: Change) -> Option<Abroad> {
+    let old = c.old?
+    if c.undoes || !c.new_repeat() || c.event.repeat.often is .Never || old.series != "" || c.event.whole || old.whole || old.began_zone == "" || s.place.ends_with("zoneinfo/${old.began_zone}") { return .None }
+    .Some(Abroad { zone: old.began_zone.clone(), by: (c.event.day - old.day) * 1440 + c.event.start - old.start })
+}
+
+pub fn days_differ(here: Event, there: When, by: i64) -> bool { std.i64.div_floor(here.day * 1440 + here.start + by, 1440) != std.i64.div_floor((wall_minutes(there) ?? 0) + by, 1440) }
+
+pub fn other_day(job: Job, a: Abroad, token: str) -> bool needs { http.Client, std.sys.Clock } fails { Problem } {
+    let url = "${API}/calendars/${part(job.calendar)}/events/${part(job.id)}?timeZone=${part(a.zone)}"
+    let item = read<EventItem>(answer(try http.Client.execute(get(url, token)?.with_timeout(WRITE_TIMEOUT)))?.bytes())?
+    days_differ(absolute(item, false) ?? return true, item.start, a.by)
+}
+
+pub fn Change.repeats(c: Change) -> bool { c.act is .Update && c.old is .Some(old) && old.repeat != c.event.repeat }
+
+pub fn Change.new_repeat(c: Change) -> bool { if c.old is .Some(old) { old.repeat != c.event.repeat } else { !(c.event.repeat.often is .Never) } }
+
+pub fn rule_lines(r: Repeat, whole: bool) -> Vec<str> needs { std.sys.Clock } {
+    let how = match r.often {
+        .Never | .Other => return []
+        .Day => "FREQ=DAILY"
+        .Weekday => "FREQ=WEEKLY;BYDAY=${WORKDAYS}"
+        .Week => "FREQ=WEEKLY"
+        .TwoWeeks => "FREQ=WEEKLY;INTERVAL=2"
+        .Month => "FREQ=MONTHLY"
+        .Year => "FREQ=YEARLY"
+    }
+    let .Some(day) = r.until else { return ["RRULE:${how}"] }
+    ["RRULE:${how};UNTIL=${if whole { stamp(day * 1440, true) } else { "${stamp(std.i64.div_floor(seconds(day + 1, 0), 60) - 1, false)}Z" }}"]
+}
+
+priv fn until_day(text: str) -> Option<i64> needs { std.sys.Clock } {
+    let day = std.i64.div_floor(stamp_minutes(text)?, 1440)
+    if !text.ends_with("Z") || text.len() != 16 { return .Some(day) }
+    let at = (std.time.parse_rfc3339("${text[0..4]}-${text[4..6]}-${text[6..11]}:${text[11..13]}:${text[13..15]}Z") ?? return .None).ns / 1_000_000_000
+    .Some(std.i64.div_floor(at + zone_s(at), 86400))
+}
+
+priv fn in_words(words: Vec<str>) -> str {
+    if words.len() < 2 { return std.text.join(words, "") }
+    "${std.text.join(words.slice(0, words.len() - 1), ", ")} and ${words[words.len() - 1]}"
+}
+
+priv fn weekday_words(list: str) -> Option<str> {
+    let out: Vec<str> = []
+    for d in list.split(",") {
+        if d.len() < 2 { return .None }
+        let at = DAY_NAMES.to_vec().find_index({ n => n == d[d.len() - 2..d.len()] })?
+        let name = std.time.weekday_long(std.time.weekday(std.time.civil_from_days(at.to_i64() + 4)))
+        let which = match d[0..d.len() - 2] { "" => "", "1" => "the first ", "2" => "the second ", "3" => "the third ", "4" => "the fourth ", "-1" => "the last ", _ => return .None }
+        out.push("${which}${name}")
+    }
+    .Some(in_words(out))
+}
+
+pub fn rule_of(lines: Vec<str>, first: i64) -> Rule needs { std.sys.Clock } {
+    let unknown = Rule { repeat: Repeat { often: .Other }, first, words: "Repeats in its own way", known: true }
+    let rules = lines.filter({ l => !l.starts_with("EXDATE") })
+    if rules.len() != 1 || !rules[0].starts_with("RRULE:") { return unknown }
+    let (freq, every, days, dates, count): (str, u64, str, str, str) = ("", 1, "", "", "")
+    let until = Option<i64>.None
+    for p in rules[0][6..rules[0].len()].clone().split(";") {
+        let pair = p.split("=")
+        if pair.len() != 2 { return unknown }
+        let value = pair[1].clone()
+        match pair[0] {
+            "FREQ" => freq = value
+            "INTERVAL" => every = std.num.parse_u64(value) ?? return unknown
+            "BYDAY" => days = value
+            "BYMONTHDAY" => dates = value
+            "COUNT" => count = value
+            "UNTIL" => until = .Some(until_day(value) ?? return unknown)
+            "WKST" => ()
+            _ => return unknown
+        }
+    }
+    let date = std.time.civil_from_days(first)
+    let own_day = days == "" || days == DAY_NAMES[since_monday(first).to_u64()]
+    let own_date = dates == "" || dates == "${day_number(date)}"
+    let sorted = days.split(",")
+    let workdays = sorted.len() == 5 && WORKDAYS.split(",").all({ d => sorted.contains(d) })
+    let often: Often = if count != "" { Often.Other } else { match (freq, every) {
+        ("DAILY", 1) if days == "" && dates == "" => Often.Day
+        ("DAILY" | "WEEKLY", 1) if workdays && dates == "" => .Weekday
+        ("WEEKLY", 1) if own_day && dates == "" => .Week
+        ("WEEKLY", 2) if own_day && dates == "" => .TwoWeeks
+        ("MONTHLY", 1) if days == "" && own_date => .Month
+        ("YEARLY", 1) if days == "" && dates == "" => .Year
+        _ => .Other
+    } }
+    let unit = match freq { "DAILY" => "day", "WEEKLY" => "week", "MONTHLY" => "month", "YEARLY" => "year", _ => return unknown }
+    let when = if days != "" { " on ${weekday_words(days) ?? return unknown}" } else if dates != "" {
+        let all: Vec<str> = []
+        for d in dates.split(",") { all.push("the ${place_in_list((std.num.parse_u64(d) ?? return unknown).to_i64())}") }
+        " on ${in_words(all)}"
+    } else { "" }
+    let end = if count != "" { ", ${count} times" } else if until is .Some(day) { let last = std.time.civil_from_days(day); ", until ${std.time.month_short(last.month)} ${day_number(last)}, ${last.year}" } else { "" }
+    Rule { repeat: Repeat { often, until: if often is .Other { .None } else { until } }, first, words: "${if every == 1 { "Every ${unit}" } else { "Every ${every} ${unit}s" }}${when}${end}", known: true }
+}
+
+pub fn rule_job(mut s: State) -> Option<Job> {
+    let d = s.edit.draft.clone()?
+    let c = d.old.clone()?
+    if c.event.series == "" || d.rule.known || s.edit.rule_asked == c.event.series { return .None }
+    let a = s.accounts.find_index({ a => a.login.email == d.email })?
+    s.edit.rule_asked = c.event.series.clone()
+    .Some(Job { act: .Update, login: s.accounts[a].login.clone(), calendar: d.calendar.clone(), id: c.event.series.clone(), rule: true })
+}
+
+pub fn read_rule(job: Job, token: str) -> Option<Rule> needs { http.Client, std.sys.Clock } fails { Problem } {
+    let .Ok { item } = request(.Get, job, token, "", "")? else { return .None }
+    let e = absolute(item, false)?
+    let there = wall_minutes(item.start)?
+    let rule = rule_of(item.recurrence, e.day)
+    if e.whole || std.i64.div_floor(there, 1440) == e.day { .Some(rule) } else { .Some(Rule { repeat: Repeat { often: .Other }, ..rule }) }
+}
+
+pub fn take_rule(mut s: State, series: str, got: Option<Rule>) {
+    let rule = got ?? return
+    if s.edit.draft.clone() is .Some(d) && d.old is .Some(c) && c.event.series == series { s.edit.draft = .Some(d.with_rule(rule)) }
+}
+
+pub fn Draft.without_rule(d: Draft) -> Draft {
+    let .Some(c) = d.old.clone() else { return d.clone() }
+    Draft { rule: Rule {}, repeat: Repeat {}, old: .Some(Change { event: Event { repeat: Repeat {}, ..c.event.clone() }, ..c }), ..d.clone() }
+}
+
+pub fn Draft.with_rule(d: Draft, rule: Rule) -> Draft {
+    let .Some(c) = d.old.clone() else { return d.clone() }
+    let chosen = if d.rule.known && d.repeat != d.rule.repeat { d.repeat } else { rule.repeat }
+    Draft { rule: rule.clone(), repeat: chosen, old: .Some(Change { event: Event { repeat: rule.repeat, ..c.event.clone() }, ..c }), ..d.clone() }
+}
+
+priv fn Draft.first(d: Draft) -> i64 { if d.rule.known && d.old is .Some(c) { d.rule.first + d.day - c.event.day } else { d.day } }
+
+pub fn Draft.repeat_problem(d: Draft) -> str {
+    if d.old is .Some(c) && c.event.tie is .Some(_) && c.event.repeat != d.repeat { return "This event blocks time in another calendar. Remove that first, then it can repeat." }
+    if d.old is .Some(c) && c.event.repeat == d.repeat && c.event.series != "" { return "" }
+    if d.repeat.often is .Weekday && is_weekend(d.first()) { return "Every weekday starts on a day from Monday to Friday." }
+    if d.repeat.until is .Some(last) && last < d.first() { return "The repeat has to end after it starts." }
+    ""
+}
+
+pub fn Draft.changed_repeat(move d: Draft, often: Often) -> Draft {
+    Draft { repeat: if often is .Never { Repeat {} } else { Repeat { often, ..d.repeat } }, drop: .None, why: "", ..d }
+}
+
+pub fn repeat_chip(d: Draft, mut v: ui.View<Msg>) {
+    let series = d.old is .Some(c) && c.event.series != ""
+    if d.rule.known && d.rule.repeat.often is .Other { return }
+    let words = v.style(font(13.5, ui.FACE_MEDIUM, if series && !d.rule.known { TEXT_2 } else { TEXT }))
+    let name = if series && !d.rule.known { "Repeats" } else { often_name(d.repeat.often) }
+    let open = d.drop is .Repeats
+    let style = ui.Style { bg: .Some(rgb(if open { SELECTED } else { CONTROL })), ..chip(mut v) }
+    v.row("repeat", ui.Box { w: .Hug, h: .Fill, align: .Center, gap: 7.0, pad: ui.Insets.xy(9.0, 0.0), style: v.style(style) }) { mut v =>
+        if !series || d.rule.known { v.on_click(step(.Drop(.Repeats))) }
+        v.describe_label("Repeat: ${name}")
+        symbol(mut v, "r", "repeat", 14.0, 11.5, TEXT_2)
+        v.text("t", name, words)
+        if !series || d.rule.known { symbol(mut v, "i", "chevron.down", 12.0, 9.5, TEXT_2) }
+    }
+}
+
+pub fn repeat_rows(s: State, d: Draft, mut v: ui.View<Msg>) {
+    let quiet = v.style(font(13.0, ui.FACE_REGULAR, TEXT_2))
+    let under = ui.Insets { left: 23.0, top: 0.0, right: 0.0, bottom: 0.0 }
+    if d.rule.known && d.rule.repeat.often is .Other {
+        v.row("own", ui.Box { h: .Hug, gap: 12.0 }) { mut v =>
+            symbol(mut v, "i", "repeat", 18.0, 13.0, TEXT_2)
+            v.col("words", ui.Box { h: .Hug, gap: 2.0 }) { mut v =>
+                v.text("t", d.rule.words, v.style(ui.Style { font: ui.Font { line_height: 18.0, ..ui.Font.sized(13.5, ui.FACE_MEDIUM) }, color: .Some(rgb(TEXT)) }))
+                v.text("how", "Change this repeat in Google Calendar.", quiet)
+            }
+        }
+        return
+    }
+    let series = d.old is .Some(c) && c.event.series != ""
+    if d.drop is .Repeats {
+        v.col("repeats", ui.Box { h: .Hug, pad: under }) { mut v =>
+            for i in 0..7u64 {
+                let o = CHOICES[i]
+                if (series && o is .Never) || (o is .Weekday && is_weekend(d.first())) { continue }
+                let on = d.repeat.often == o
+                let tap = v.style(ui.Style { radius: 7.0, bg: if on { .Some(rgb(HOVER)) } else { .None }, hover_bg: .Some(rgb(HOVER)), pressed_bg: .Some(rgb(HOVER)) })
+                v.row_ix(i, ui.Box { h: fixed(28.0), align: .Center, gap: 7.0, pad: ui.Insets.xy(7.0, 0.0), style: tap }) { mut v =>
+                    v.on_click(step(.Often(o)))
+                    v.describe_radio(on)
+                    v.describe_label(often_name(o))
+                    v.text("t", often_name(o), v.style(font(13.0, ui.FACE_MEDIUM, TEXT)))
+                    v.space()
+                    if on { symbol(mut v, "on", "checkmark", 15.0, 11.0, TEXT) } else { v.text("when", on_which(o, d.first()), v.style(font(13.0, ui.FACE_REGULAR, SOFT))) }
+                }
+            }
+        }
+        return
+    }
+    if d.repeat.often is .Never | .Other { return }
+    let missing = skipped(d.repeat.often, d.first())
+    if missing != "" { v.row("skipped", ui.Box { h: .Hug, pad: ui.Insets { left: 30.0, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v => v.text("t", missing, quiet) } }
+    let last = if d.repeat.until is .Some(day) { let date = std.time.civil_from_days(day); "${short_day(date)}${if date.year == s.today.year { "" } else { ", ${date.year}" }}" } else { "No end" }
+    v.row("until", ui.Box { h: fixed(26.0), align: .Center, pad: ui.Insets { left: 30.0, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+        v.text("t", "Until", v.style(font(13.5, ui.FACE_REGULAR, TEXT_2)))
+        v.space()
+        v.row("last", ui.Box { w: .Hug, h: .Fill, align: .Center, gap: 7.0, pad: ui.Insets.xy(9.0, 0.0), style: v.style(ui.Style { bg: .Some(rgb(if d.drop is .Until { SELECTED } else { CONTROL })), ..chip(mut v) }) }) { mut v =>
+            v.on_click(step(.Drop(.Until)))
+            v.describe_label("Until: ${last}")
+            v.text("t", last, v.style(font(13.5, ui.FACE_MEDIUM, TEXT)))
+            symbol(mut v, "i", "chevron.down", 12.0, 9.5, TEXT_2)
+        }
+    }
+    if d.drop is .Until {
+        v.col("ends", ui.Box { h: .Hug }) { mut v =>
+            v.col("never", ui.Box { h: .Hug, pad: under }) { mut v => option_row(0, "No end", .None, d.repeat.until is .None, step(.Endless), mut v) }
+            mini_month(s, 0, mut v)
+        }
+    }
+}

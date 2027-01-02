@@ -1,0 +1,525 @@
+namespace dcalendar
+
+pub fn Desk.type_into(mut d: Desk, field: str, text: str) needs { ui.WindowHost, std.test.Asserts } { d.click(field); d.write_text(text) }
+
+priv fn pass(n: u64) -> Vec<Trouble> { let out: Vec<Trouble> = []; for _ in 0..n { out.push(.Status { code: 0 }) }; out }
+
+test "after a lost Send to all dates Check again only looks" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, lunch_series(DAILY, WITH_NORA))
+            let d = start()
+            defer d.r.close()
+            d.carry_nth("Lunch, 13:00–14:00", 0, 0, 60)
+            d.click("All")
+            d.click("Send to 1 guest")
+            let t = pass(4)
+            t.push(.Status { code: 503 })
+            t.push(.NoConnection)
+            Fake.trouble(t)
+            d.save()
+            Fake.trouble([])
+            let first = Fake.sent()
+            std.test.assert_eq("unclear: ${d.line()} // ${std.text.join(first, "\n")}", d.shows("Check again"), true)
+            d.click("Check again")
+            d.save()
+            let m = mails(); std.test.assert_eq("FIRST ${std.text.join(first, " ;; ")} SECOND ${std.text.join(m, " ;; ")} LINE ${d.line()}", m.len(), 0)
+        } }
+    }
+}
+
+test "after a delete with Send the line says who gets a cancellation, and a waiting quit goes on" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, PARTY)
+            let d = start()
+            defer d.r.close()
+            d.delete("Party, 13:00–14:00")
+            d.click("Send to 2 guests")
+            d.s.edit.leaving = true
+            d.save()
+            std.test.assert_eq("the quit goes on", d.s.edit.leaving && !d.s.back.troubled, true)
+            d.s.edit.leaving = false
+            std.test.assert_eq("the words", d.line(), "Deleted “Party”. 2 guests get a cancellation.")
+        } }
+    }
+}
+
+test "new guests for all dates are refused when a guest answered one date alone" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, lunch_series(DAILY, WITH_NORA))
+            Fake.add(ME, own_date("06", WITH_NORA.replace(r#""nora@example.com","responseStatus":"accepted""#, r#""nora@example.com","responseStatus":"declined""#)))
+            let d = start()
+            defer d.r.close()
+            d.knows()
+            d.click("Lunch, 13:00–14:00")
+            d.click("Edit")
+            d.type_into("Add guests", "jo")
+            d.type_key(ui.engine.HOST_KEY_ENTER)
+            d.click("Save")
+            d.click("All")
+            d.click("Send to 2 guests")
+            d.save()
+            let m = Fake.sent(); std.test.assert_eq("${std.text.join(m, " ;; ")} LINE ${d.line()}", m.len(), 0)
+        } }
+    }
+}
+
+test "Undo of a removal brings the answer of the guest back" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, PARTY)
+            let d = start()
+            defer d.r.close()
+            d.knows()
+            d.open_party()
+            d.click("Remove Maya Patel")
+            d.click("No email")
+            d.save()
+            d.click("Undo")
+            d.save()
+            let now = Fake.shows("party")
+            std.test.assert_eq("${now}", now.contains("maya@example.com") && now.contains("additionalGuests") && now.split("accepted").len() == 3, true)
+        } }
+    }
+}
+
+test "Return takes the contact that fits, not a half typed address" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = start()
+            defer d.r.close()
+            d.knows()
+            d.pull(3, 965, 965)
+            d.write_text("Coffee")
+            d.click("More options")
+            d.type_into("Add guests", "maya@example.co")
+            d.type_key(ui.engine.HOST_KEY_ENTER)
+            std.test.assert_eq("guest", d.s.edit.draft.clone() is .Some(x) && x.guests.any({ g => g.address == "maya@example.com" }), true)
+        } }
+    }
+}
+
+test "no order of Tab, Return and Space sends" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for key in [13i32, 32, ui.engine.HOST_KEY_ENTER] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                let d = start()
+                defer d.r.close()
+                d.knows()
+                d.pull(3, 965, 965)
+                d.write_text("Coffee")
+                d.click("More options")
+                d.type_into("Add guests", "maya")
+                d.type_key(ui.engine.HOST_KEY_ENTER)
+                assert d.shows("Send to 1 guest")
+                for _ in 0..14 { d.type_key(ui.engine.HOST_KEY_TAB); d.type_key(key); d.save() }
+                std.test.assert_eq("key ${key}", mails(), [])
+            } }
+        }
+    }
+}
+
+test "the reason of a failed Send stands next to the buttons, also in the smallest window" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for many in [false, true] {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let _ = try std.sys.write_text("client", r#"{"installed":{"client_id":"c","client_secret":"s"}}"#)
+            let more = if many { r#",{"email":"a@example.com"},{"email":"b@example.com"},{"email":"c@example.com"},{"email":"d@example.com"}]"# } else { "]" }
+            Fake.add(ME, PARTY.replace(r#""responseStatus":"needsAction"}]"#, "\"responseStatus\":\"needsAction\"}${more}"))
+            let d = desk(owner(), true)
+            defer d.r.close()
+            d.load()
+            d.knows()
+            let word = if many { "Send to 6 guests" } else { "Send to 2 guests" }
+            d.s.edit.draft = .Some(Draft { title: "New", ..draft_of(changeable(d.s, visible(d.s)[0].id, d.s.first()) ?? return, false) })
+            show_draft(mut d.s, .None)
+            d.settle()
+            let send = d.all(word)
+            std.test.assert_eq("Send is inside n=${send.len()} ${if send.len() > 0 { "y=${send[0].y}" } else { "" }}", send.len() == 1 && send[0].y + send[0].h <= 480.0, true)
+            Fake.trouble([.Status { code: 400 }])
+            d.click(word)
+            d.save()
+            d.settle()
+            let foot = d.all(word)
+            let why = d.spots().filter({ p => p.name.contains("Not saved") })
+            std.test.assert_eq("many=${many} n=${why.len()} why=${if why.len() > 0 { why[0].y } else { -1.0 }} send=${if foot.len() > 0 { foot[0].y } else { -1.0 }} draft=${d.s.edit.draft is .Some(_)} LINE ${d.line()}", why.len() > 0 && foot.len() > 0 && why[0].y + why[0].h < foot[0].y, true)
+        } }
+        }
+    }
+}
+
+test "the owner never becomes a guest of their own event" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { Amsterdam } {
+            let d = Draft { id: "x", day: 20640, start: 600, end: 660, real: (600, 660), sure: (600, 660), email: "a@example.com", calendar: "a@example.com", title: "T", guests: [Guest { name: "b@example.com", address: "b@example.com", answer: .Waiting }] }
+            let moved = d.changed(.Pick { email: "b@example.com", calendar: "b@example.com" })
+            std.test.assert_eq("${event_json(moved.event(), .None, "")}", reached(moved.change()), 0)
+        }
+    }
+}
+
+test "a click elsewhere keeps the guests of an event without a title" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = start()
+            defer d.r.close()
+            d.knows()
+            d.pull(3, 965, 965)
+            d.click("More options")
+            d.type_into("Add guests", "maya")
+            d.type_key(ui.engine.HOST_KEY_ENTER)
+            leave_draft(mut d.s)
+            std.test.assert_eq("kept", d.s.edit.unsaved.len(), 1)
+        } }
+    }
+}
+
+test "a Send to all dates never goes to a guest that the owner did not see, and asks again with the new names" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, lunch_series(DAILY, WITH_NORA))
+            let d = start()
+            defer d.r.close()
+            d.carry_nth("Lunch, 13:00–14:00", 0, 0, 60)
+            Fake.change("lunch", lunch_series(DAILY, WITH_NORA.replace("nora@", "zoe@")))
+            d.click("All")
+            d.click("Send to 1 guest")
+            d.save()
+            let m = mails(); std.test.assert_eq("${std.text.join(m, " ;; ")}", m.len(), 0)
+            std.test.assert_eq("asks again: ${std.text.join(d.spots().map({ x => x.name.clone() }).filter({ n => n.contains("uest") }), " / ")}", d.says("Its guests changed in Google. Now: zoe@example.com.") && d.shows("Send to 1 guest"), true)
+            d.click("All")
+            d.click("Send to 1 guest")
+            d.save()
+            let sends = mails()
+            std.test.assert_eq("and now it goes out once: ${d.line()}", sends.len(), 1)
+            std.test.assert_eq("the line", d.line(), "Changed all dates of “Lunch”. 1 guest gets an email.")
+        } }
+    }
+}
+
+test "a delete that Google confirmed is never unclear" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, PARTY)
+            let d = start()
+            defer d.r.close()
+            d.delete("Party, 13:00–14:00")
+            d.click("Send to 2 guests")
+            Fake.trouble([.Status { code: 0 }, .NoConnection])
+            d.save()
+            std.test.assert_eq("LINE ${d.line()}", d.says("It is not clear"), false)
+        } }
+    }
+}
+
+test "a failed Send keeps text and guests, and a later Send goes out once" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for next in [Trouble.Status { code: 400 }, .NoConnection, .LostAnswer, .LateArrival] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                let d = start()
+                defer d.r.close()
+                d.knows()
+                d.pull(3, 965, 965)
+                d.write_text("Coffee")
+                d.click("More options")
+                d.type_into("Add guests", "maya")
+                d.type_key(ui.engine.HOST_KEY_ENTER)
+                d.click("Send to 1 guest")
+                Fake.trouble([next, .NoConnection])
+                d.save()
+                Fake.trouble([])
+                if d.shows("Check again") { d.click("Check again"); d.save() }
+                let line = d.line()
+                if d.shows("Send to 1 guest") { d.click("Send to 1 guest"); Fake.arrive(); d.save() }
+                Fake.arrive()
+                let rows = Fake.all().filter({ r => r.contains("Coffee") && r.starts_with(ME) })
+                std.test.assert_eq("${line} / ${d.line()} / ${std.text.join(rows, " ;; ")}", rows.len(), 1)
+            } }
+        }
+    }
+}
+
+test "the newest guest is visible, also when there are more than six" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = start()
+            defer d.r.close()
+            d.pull(3, 965, 965)
+            d.write_text("Coffee")
+            d.click("More options")
+            d.click("Add guests")
+            for i in 0..7u64 { d.write_text("g${i}@example.org"); d.type_key(ui.engine.HOST_KEY_ENTER) }
+            std.test.assert_eq("sends=${d.shows("Send to 7 guests")}", d.says("g6@example.org"), true)
+        } }
+    }
+}
+
+test "a request that would send needs a click on Send, and one click is good for one change" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, PARTY)
+            let d = start()
+            defer d.r.close()
+            let c = changeable(d.s, visible(d.s)[0].id, d.s.first()) ?? return
+            let moved = Change { act: .Update, event: Event { title: "Other party", ..c.event.clone() }, old: .Some(c.event.clone()), mail: .Send, ..c.clone() }
+            for wish in [moved.clone(), Change { mail: .Send, ..c.clone() }] {
+                save_change(mut d.s, wish.clone())
+                d.save()
+                std.test.assert_eq("nothing goes out: ${d.line()}", mails(), [])
+                assert d.says("nobody clicked Send")
+            }
+            save_change(mut d.s, Change { click: true, sends_to: ["jo@example.com"], ..moved.clone() })
+            d.save()
+            std.test.assert_eq("a click for Jo is no click for Maya and Nora", mails(), [])
+            save_change(mut d.s, Change { click: true, sends_to: named_by(moved), ..moved })
+            let _ = d.save_one()
+            std.test.assert_eq("the click is used up", d.s.edit.now is .Some(n) && n.click, false)
+            std.test.assert_eq("one request", mails().len(), 1)
+        } }
+    }
+}
+
+test "deleting all dates with Send tells the guests, and the line says so" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, lunch_series(DAILY, WITH_NORA))
+            let d = start()
+            defer d.r.close()
+            d.delete("Lunch, 13:00–14:00")
+            d.click("All")
+            d.click("Send to 1 guest")
+            d.save()
+            let sends = mails()
+            std.test.assert_eq("one cancellation: ${std.text.join(sends, " ;; ")}", sends.len() == 1 && sends[0].starts_with("DELETE me%40example.com/events/lunch?sendUpdates=all "), true)
+            std.test.assert_eq("the line", d.line(), "Deleted all dates of “Lunch”. 1 guest gets a cancellation.")
+            d.load()
+            std.test.assert_eq("nothing is left", d.lunches().len(), 0)
+        } }
+    }
+}
+
+test "when dates lose something, Send is asked once more, and only that click sends" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, lunch_series(DAILY, WITH_NORA))
+            Fake.add(ME, own_date("06", WITH_NORA, "15:00"))
+            let d = start()
+            defer d.r.close()
+            d.carry_nth("Lunch, 13:00–14:00", 0, 0, 60)
+            d.click("All")
+            d.click("Send to 1 guest")
+            d.save()
+            std.test.assert_eq("nothing yet: ${d.line()}", mails(), [])
+            assert d.says("One date was changed alone") && d.shows("No email") && !d.shows("Change all")
+            d.click("Send to 1 guest")
+            d.save()
+            std.test.assert_eq("one request", mails().len(), 1)
+        } }
+    }
+}
+
+test "two people with the same name show their addresses" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = start()
+            defer d.r.close()
+            d.knows()
+            d.s.accounts[0].names.insert("maya@example.net", Known { name: "Maya Patel", source: .Own })
+            d.pull(3, 965, 965)
+            d.write_text("Coffee")
+            d.click("More options")
+            d.type_into("Add guests", "maya@example.net")
+            d.type_key(ui.engine.HOST_KEY_ENTER)
+            assert d.shows("maya@example.net")
+        } }
+    }
+}
+
+test "a new event never goes to the guests of an old one that was set aside" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, PARTY)
+            let d = start()
+            defer d.r.close()
+            d.knows()
+            d.delete("Party, 13:00–14:00")
+            d.click("No email")
+            d.save()
+            Fake.trouble([Trouble.LostAnswer, .NoConnection])
+            d.click("Undo")
+            d.save()
+            Fake.trouble([])
+            d.click("Set aside")
+            d.pull(2, 780, 840)
+            d.write_text("Party")
+            d.click("More options")
+            d.type_into("Add guests", "jo@example.com")
+            d.type_key(ui.engine.HOST_KEY_ENTER)
+            let _ = Fake.sent()
+            d.click("Send to 1 guest")
+            d.save()
+            let all = mails()
+            std.test.assert_eq("only Jo: ${d.line()} ${std.text.join(all, " ;; ")}", all.len() == 1 && all[0].starts_with("POST ") && all[0].contains("jo@example.com") && !all[0].contains("maya"), true)
+        } }
+    }
+}
+
+priv fn lost_now() -> Vec<Trouble> { [.Status { code: 503 }, .NoConnection] }
+
+priv fn names_on(mut d: Desk) -> str { std.text.join(d.spots().map({ p => p.name.clone() }).filter({ n => n.contains("guest") || n.contains("Send") || n.contains("only") || n.contains("Only") || n == "All" || n.contains("email") || n.contains("alone") || n.contains("Change") || n.contains("aside") || n.contains("again") }), " / ") }
+
+test "after Check again found other guests, the next Send really sends" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, PARTY)
+            let d = start()
+            defer d.r.close()
+            d.knows()
+            d.carry_nth("Party, 13:00–14:00", 0, 0, 60)
+            std.test.assert_eq("question ${names_on(mut d)} LINE ${d.line()}", d.shows("Send to 2 guests"), true)
+            d.click("Send to 2 guests")
+            Fake.trouble(lost_now())
+            d.save()
+            Fake.trouble([])
+            let _ = Fake.sent()
+            Fake.change("party", PARTY.replace("nora@", "zoe@"))
+            d.click("Check again")
+            d.save()
+            std.test.assert_eq("looking sends nothing", mails(), [])
+            let asked = names_on(mut d)
+            d.click("Send to 2 guests")
+            d.save()
+            let m = mails()
+            std.test.assert_eq("asked: ${asked} MAILS ${std.text.join(m, " ;; ")} LINE ${d.line()}", m.len(), 1)
+        } }
+    }
+}
+
+test "other guests after the question about single dates are named before a Send" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, lunch_series(DAILY, WITH_NORA))
+            Fake.add(ME, own_date("06", WITH_NORA, "15:00"))
+            let d = start()
+            defer d.r.close()
+            d.carry_nth("Lunch, 13:00–14:00", 0, 0, 60)
+            d.click("All")
+            d.click("Send to 1 guest")
+            d.save()
+            assert d.says("One date was changed alone")
+            let zoe = WITH_NORA.replace("nora@", "zoe@")
+            Fake.change("lunch", lunch_series(DAILY, zoe))
+            Fake.change("lunch_20270106T130000Z", own_date("06", zoe, "15:00"))
+            d.click("Send to 1 guest")
+            d.save()
+            std.test.assert_eq("nothing goes to Zoe unseen", mails(), [])
+            std.test.assert_eq("ON SCREEN ${names_on(mut d)} QUESTION ${d.s.edit.question is .Some(_)} LINE ${d.line()}", d.says("Now: zoe@example.com.") && d.shows("Only this one"), true)
+            d.click("Send to 1 guest")
+            d.save()
+            let m = mails()
+            std.test.assert_eq("one date, to the guest that was named: ${std.text.join(m, " ;; ")} LINE ${d.line()}", m.len() == 1 && m[0].contains("/events/lunch_"), true)
+        } }
+    }
+}
+
+test "a guest typed again after set aside is not dropped in silence" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = start()
+            defer d.r.close()
+            d.knows()
+            for who in ["maya", "jo"] {
+                d.pull(3, 960, 1020)
+                d.write_text("Coffee")
+                d.click("More options")
+                d.click("Add guests")
+                d.write_text(who)
+                d.type_key(ui.engine.HOST_KEY_ENTER)
+                d.click("Send to 1 guest")
+                if who == "maya" { Fake.trouble([.LostAnswer, .NoConnection]) }
+                d.save()
+                Fake.trouble([])
+                if who == "maya" { set_aside(mut d.s); d.settle() }
+            }
+            let rows = [Fake.shows("5eed1"), Fake.shows("5eed2")].to_vec()
+            std.test.assert_eq("LINE ${d.line()} DRAFT ${d.s.edit.draft is .Some(_)} GOOGLE ${std.text.join(rows, " ;; ")}", rows.any({ r => r.contains("jo@") }) || d.says("Jo Adams") || d.says("other"), true)
+        } }
+    }
+}
+
+test "a guest who changes for all dates just before the request stops the Send" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, lunch_series(DAILY, WITH_NORA))
+            Fake.add(ME, own_date("04", WITH_NORA))
+            let d = start()
+            defer d.r.close()
+            d.carry_nth("Lunch, 13:00–14:00", 0, 0, 60)
+            Fake.change("lunch", lunch_series(DAILY, WITH_NORA.replace("nora@", "zoe@")))
+            d.click("All")
+            d.click("Send to 1 guest")
+            d.save()
+            std.test.assert_eq("nothing goes to Zoe: ${d.line()}", mails(), [])
+            assert d.says("changed in Google")
+        } }
+    }
+}
+
+priv fn luck(mut dice: u64, sides: u64) -> u64 { dice = (dice * 1103515245 + 12345) % 2147483648; dice / 65536 % sides }
+
+priv fn guest_play(first: u64, games: u64) needs { std.sys.Host, ui.WindowHost, std.test.Asserts } {
+    for seed in first..first + games {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, PARTY)
+            let d = start()
+            defer d.r.close()
+            d.knows()
+            let dice = seed * 7919 + 17
+            let story = "seed ${seed}:"
+            for _ in 0..25 {
+                let kinds: [Trouble; 5] = [.NoConnection, .LostAnswer, .LateArrival, .NewVersion, .Status { code: 503 }]
+                let t: Vec<Trouble> = []
+                for _ in 0..luck(mut dice, 4) { t.push(if luck(mut dice, 2) == 0 { .Status { code: 0 } } else { kinds[luck(mut dice, 5)] }) }
+                let clicked = false
+                let what = luck(mut dice, 9)
+                match what {
+                    0 | 1 => if d.s.edit.draft is .None && d.s.edit.question is .None && d.s.edit.now is .None { if visible(d.s).find_index({ e => e.title.starts_with("Party") && e.simple }) is .Some(i) {
+                        let .Some(c) = changeable(d.s, visible(d.s)[i].id, d.s.first()) else { continue }
+                        let e = c.event
+                        story.push(" move")
+                        let by = if e.start > 900 { -60 } else { 60 }
+                        save_change(mut d.s, Change { act: .Update, event: keep_known(Event { start: e.start + by, end: e.end + by, ..e.clone() }, e), old: .Some(e.clone()), ..c })
+                        d.settle()
+                    } }
+                    2 => if d.s.edit.draft is .None && d.s.edit.question is .None && d.s.edit.now is .None { if visible(d.s).find_index({ e => e.title.starts_with("Party") && e.simple }) is .Some(i) {
+                        let .Some(c) = changeable(d.s, visible(d.s)[i].id, d.s.first()) else { continue }
+                        story.push(" edit")
+                        let dr = draft_of(c, false)
+                        let guests = if luck(mut dice, 2) == 0 && !dr.guests.any({ g => g.address == "jo@example.com" }) { let g = dr.guests.clone(); g.push(Guest { name: "Jo", address: "jo@example.com", answer: .Waiting }); g } else { dr.guests.filter({ g => g.address != "jo@example.com" }) }
+                        d.s.edit.draft = .Some(Draft { title: "Party ${luck(mut dice, 9)}", guests, ..dr })
+                        show_draft(mut d.s, .None)
+                        d.settle()
+                    } }
+                    3 => { story.push(" return"); d.answer_with_return() }
+                    4 => { story.push(" undo"); d.undo_key() }
+                    5 => { story.push(" touch"); Fake.touch("party") }
+                    _ => {
+                        let words = d.spots().filter({ p => p.name.starts_with("Send to ") || p.name is "No email" | "Check again" | "Try again" | "Set aside" | "Open" | "Cancel" | "Undo" })
+                        if words.len() > 0 { let w = words[luck(mut dice, words.len())].name.clone(); story.push(" [${w}]"); clicked = w.starts_with("Send to "); d.click(w) }
+                    }
+                }
+                Fake.trouble(t)
+                d.save()
+                Fake.trouble([])
+                let all = mails()
+                std.test.assert_eq("${story} => ${std.text.join(all, " ;; ")}", all.filter({ l => !l.contains("sendUpdates=all") }).len() == 0 && (clicked || all.len() == 0), true)
+                if luck(mut dice, 4) == 0 { story.push(" load"); Fake.arrive(); d.load() }
+            }
+        } }
+    }
+}
+
+test "in random games only a click on Send writes to guests" { provide { std.sys.Host, ui.WindowHost } { guest_play(1, 6) } }
+test "in other random games only a click on Send writes to guests" { provide { std.sys.Host, ui.WindowHost } { guest_play(101, 6) } }

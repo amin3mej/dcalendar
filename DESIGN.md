@@ -174,11 +174,22 @@ What Google says, read on 2027-01-01:
 - "Any future changes made by the organizer to the event are propagated to the attendees", such as the time, title and description. Some guests only get an invitation into their calendar after they answer the email ([guide](https://developers.google.com/workspace/calendar/api/concepts/inviting-attendees-to-events)).
 - So guests with Google Calendar probably see a change without an email, and guests with another calendar probably never hear of it. Google does not say this in one place.
 
-Try with the test calendar and a second test account, before this is built:
-1. A new time, a new guest, a removed guest and a delete with `none`: what does a guest with Google Calendar see, and how soon?
-2. The same for a guest with another calendar.
-3. Undo after No email: does the old time come back for the guest?
-4. What happens to dates of a repeated event that were changed alone, when All gets a new time?
+What the real Google did, tried on 2027-01-01 and 2027-01-02 with a second test account that has Google Calendar:
+1. With `none`, the guest sees a new time, a new guest list, a removal and a delete after 1 to 2 seconds. A new event with `none` arrived too, but Google warns about it, so the app never makes one.
+2. A guest with another calendar: not tried, because there is no such test account.
+3. Undo after No email: the old time comes back for the guest, and a removed guest gets the event back, with the old answer. But **a new time resets the answer of every guest**, and no Undo brings the answers back.
+4. Dates of a repeated event that were changed alone: see "What the real Google does with All" above.
+5. Deleting all dates with Send takes them out of the calendar of the guest too.
+
+How the app sends:
+- `sendUpdates=all` comes only from a click on Send. The click gives the change one permit for exactly the people that the button named, and the request that writes takes it away. `src/write.blood` stops every such request without a permit, before it leaves the Mac. A change to an event with guests that nobody decided about is never written, whatever part of the app starts it. Undo never sends.
+- Answers of guests give an event new versions all the time. So the app keeps the whole event as Google sent it, and goes on when nothing differs except these answers, `etag` and `updated`.
+- A new guest list is made from the newest one at Google, with only the changes of the owner. So answers, optional guests and rooms stay.
+- After a lost answer, Check again only looks at Google. It never sends, also for all dates.
+- When the guests changed in Google before a Send, nothing goes out. The line names the guests of now and asks again. When dates lose something of their own, it also asks for Send once more.
+- New guests for all dates are refused when a guest answered only some of the dates. Nobody knows yet what Google does with these answers: a trial needs a third test account.
+- All dates of a repeated event can change only when every date has the same guests.
+- The owner is a guest of an own new event only in the main calendar. In another calendar Google would make a second copy.
 
 ### Event form
 Pictures: `events-form-dark`, `events-form-light`, `events-form-small`, `events-form-lists`, `events-guests-and-call`.
@@ -188,14 +199,16 @@ Pictures: `events-form-dark`, `events-form-light`, `events-form-small`, `events-
 - Title and buttons stay in place, only the middle scrolls. At 1180x480 the form is 464 high.
 - Rows are 36 high, guests 30, list rows 28, suggestions 40. Icon 18, then 12. Fields and chips 26 high, radius 7, `CONTROL`. Quiet text on `CONTROL` or `HOVER` is `SOFT`, on `SELECTED` it is `TEXT`.
 - Notes grow from 1 to 6 lines, then they scroll. Return makes a new line there, Command-Return saves. With guests, Command-Return does nothing.
-- A list opens inside the form, below its chip. Only one is open.
+- A list opens inside the form, below its chip. Only one is open. The middle of the form scrolls so that the list and its chip are in view.
 - **Reminder:** No reminder, at the start, 5, 10 and 30 minutes, 1 hour, 1 day. A new event shows the usual reminder of its calendar. For whole days: the day before at 17:00 or 09:00, or 7 days before. The choice of a time does not go along to whole days.
 - **Typed text is never lost without a way back.** Escape, the X and a click outside close the form at once, without a question. When something was typed, the line at the bottom says "Your text for … is not saved." with Open and Discard. Discard has Undo for 10 seconds, also with Command-Z. For an event with guests, Cancel throws it away.
 - **Days:** an event of a day or longer has a row "Ends Fri, Jan 8". An end at 00:00 belongs to the day that starts then. A new start does not move the chosen last day. All day keeps every day, in both directions.
 - **Buttons:** Create or Save without guests. Send to 4 guests for a new event, and No email next to it for a change; then "Fewer options" goes away to make room. "Send to 5 people" when a removed guest also gets an email. The owner is never counted. A repeated event has "Save…", and the line at the bottom asks the rest.
 - **Guests:** at most 5 suggestions by name and address. Up, Down, Return. More than 6 guests become one line with the count, the answers and "Show all".
 - **Google Meet:** needs `conferenceDataVersion=1`. The link can come later: ask again, then show "No call yet" with Try again. Removing shows a line through it, with Keep, until Save. Tried at the real Google on 2027-01-01: the link is there at once, Undo of removing brings back the same link, and a move, a new title, a delete and its Undo leave the call alone. Calls of other services stay, and only Google Calendar can remove them. A few seconds after making a call Google changes `etag` and `updated` of the event by itself, and nothing else. A new call for all dates replaces the own call of a date, so the line asks first.
-- **Repeat:** seven choices, and "Until", with no end as the first choice. Other repeats from Google are shown in words and cannot be changed here.
+- **Repeat:** seven choices, and "Until", with no end as the first choice. Other repeats from Google are shown in words and cannot be changed here. "Every weekday" is not there on a Saturday or Sunday. On the 29th to 31st, a monthly repeat says "Months without a 31st are skipped.", and a yearly one on February 29 says the same of years.
+- A new repeat for an event that repeats already always changes all its dates, also the past ones. So the line has only "Change all" and Cancel, and Return does nothing. "Does not repeat" is not there, because all other dates would go away: choose an end instead. When a date was changed or deleted alone, or a guest answered only some dates, only Google Calendar can change the repeat. The same counts for an event whose own time zone has another day at that time.
+- Tried at the real Google on 2027-01-02: all six repeats make the dates that the form promises, an event of one day can start to repeat and Undo makes it one event again, and another repeat for all dates comes back with Undo.
 
 ### Icons in the event details
 Pictures of the app: `events-details-icons-dark` and `events-details-edit-dark`. Older pictures still show words next to these two icons.
@@ -226,7 +239,7 @@ Pictures: `events-menu-dark`, `events-menu-light`, `events-menus-and-links`, `ev
 - Right-click menu: 224 wide, rows 28, radius 10, padding 4, `CONTROL` in dark and `POPOVER` in light. It stays 8 inside the window. Arrows, Return and Escape work. The right arrow opens the list of "Move to" and the left arrow closes it. What is not possible is not in it, with one exception: for your own event with guests, or a repeated one, a quiet line says that it can't move.
 - Keys for the event with open details: E, Command-C, Command-D, Delete. Command-V pastes. A copy has no guests and no call.
 - **Another calendar:** in the same account at once, with Undo. In another account it is a new event and then a delete, so never lose both. It asks only when a call is lost. With guests it is not possible. Google only moves normal events, no focus time or birthdays ([move](https://developers.google.com/workspace/calendar/api/v3/reference/events/move)).
-- **Blocked time:** an own private event called "Busy", without place, notes, guests or reminder. Both keep the address of the other in `extendedProperties.private`. The week shows one event with two bars, 3 wide and 2 apart. When the private calendar is hidden, the block shows as "Busy". Move, length and delete go to both, with one Undo.
+- **Blocked time:** an own private event called "Busy", without place, notes, guests or reminder. Both know each other through `extendedProperties.private`: the own event keeps the calendar and the id of the block, and the block keeps only the id, so that no address of a private calendar goes into a work calendar. The week shows one event with two bars, 3 wide and 2 apart. When the private calendar is hidden, the block shows as "Busy", and its details say where it can change. Move, length and delete go to both, with one Undo. The private event always goes first, also in Undo, so that it never depends on the block. Only Remove takes the block away first. Every line names the private event and says what happened to both, such as "“Dentist” is changed, but not its blocked time." When the block is not loaded, not there or has another time, the line says that it did not change. Then the details say so too, and there is no second "Block time in…". "Block time in…" is in the menu with the three dots. An event that repeats cannot block time yet.
 - **Links:** a web address in the notes stands on its own line and opens in the browser, only http and https. The place opens a map: Google Maps, or Apple Maps when Settings > Events says so.
 
 ### Settings

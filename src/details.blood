@@ -5,7 +5,7 @@ pub struct Details {
     anchor: ui.Rect = ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
     content_h: f32 = 0.0
     copied: str = "", menu: bool = false, noting: bool = false
-    crowded: bool = false
+    crowded: bool = false, block: Option<Blocking> = .None
 }
 
 pub service Clipboard { fn write(text: str) -> bool }
@@ -32,11 +32,11 @@ priv const TEXT_LEFT: f32 = 30.0
 
 pub fn details_id() -> ui.Id { ui.key("root").child("details").child("place").child("panel") }
 
-priv fn content_id() -> ui.Id { details_id().child("scroll").child("content") }
+priv fn content_id() -> ui.Id { details_id().child("sheet").child("scroll").child("content") }
 
 pub fn Details.monday(d: Details, s: State) -> i64 { s.span().0 + (d.day / 7).to_i64() * 7 }
 
-priv fn Details.width(d: Details) -> f32 { if d.id == DRAFT { FORM_W } else { WIDTH } }
+priv fn Details.width(d: Details) -> f32 { if d.id == DRAFT || d.block is .Some(_) { FORM_W } else { WIDTH } }
 
 priv fn event_id(s: State, e: Event, ix: u64, day: u64) -> ui.Id {
     if s.view is .Month { month_event_id(e, ix, day) }
@@ -76,7 +76,9 @@ pub fn follow_event(scene: ui.Scene<Msg>, mut s: State) -> bool {
 }
 
 priv fn anchored(mut s: State, d: Details, anchor: ui.Rect, crowded: bool, scene: ui.Scene<Msg>) -> bool {
-    let content_h = if scene.rect_of(content_id()) is .Some(r) { r.h } else { 0.0 }
+    let foot = if scene.rect_of(details_id().child("sheet").child("foot")) is .Some(r) { r.h } else { 0.0 }
+    let head = if scene.rect_of(details_id().child("sheet").child("head")) is .Some(r) { r.h } else { 0.0 }
+    let content_h = if scene.rect_of(content_id()) is .Some(r) { r.h + head + foot } else { 0.0 }
     if anchor == d.anchor && content_h == d.content_h { return false }
     s.details = .Some(Details { anchor, content_h, crowded, ..d.clone() })
     true
@@ -130,10 +132,15 @@ pub fn details(s: State, mut v: ui.View<Msg>) {
             v.stack("panel", ui.Box { w: fixed(wide), h: fixed(h), style: back }) { mut v =>
                 v.describe_dialog()
                 v.describe_label(e.title)
-                v.scroll("scroll", ui.Box { h: .Fill }) { mut v =>
-                    v.col("content", ui.Box { pad: ui.Insets.all(PAD) }) { mut v => if d.id == DRAFT { form(s, mut v) } else { content(s, d.monday(s), e, calendar, c, d.copied == e.link, mine, shown_guests(s, d.id, e), invite_of(s, d), mut v) } }
+                let fixed_head = d.id == DRAFT && !(s.edit.draft is .Some(f) && f.drop is .Calendars)
+                let edges = ui.Insets { left: PAD, top: PAD, right: PAD, bottom: if d.id == DRAFT { 5.0 } else { PAD } }
+                v.col("sheet", ui.Box { h: .Fill }) { mut v =>
+                    if fixed_head { v.col("head", ui.Box { h: .Hug, pad: ui.Insets { bottom: 11.0, ..edges } }) { mut v => form_head(s, mut v) } }
+                    v.scroll("scroll", ui.Box { h: .Fill }) { mut v =>
+                    v.col("content", ui.Box { pad: if fixed_head { ui.Insets { top: 0.0, ..edges } } else { edges } }) { mut v => if d.id == DRAFT { if !fixed_head { form_head(s, mut v); v.spacer("g2", fixed(1.0), fixed(11.0)) }; form(s, mut v) } else if d.block is .Some(b) { block_panel(s, d, e, b, mut v) } else { content(s, d.monday(s), e, calendar, c, d.copied == e.link, mine, shown_guests(s, d.id, e), invite_of(s, d), mut v); block_rows(s, e, d.monday(s) + e.day, mine, mut v) } }
                 }
-                corner(d, mine, mut v)
+                if d.id == DRAFT { v.col("foot", ui.Box { h: .Hug, pad: ui.Insets { left: PAD, top: 0.0, right: PAD, bottom: PAD } }) { mut v => form_end(s, mut v) } } }
+                corner(d, mine && d.block is .None, can_block(s, d), mut v)
             }
         }
         arrow(side, x, y, wide, h, d.anchor, s.light, mut v)
@@ -179,7 +186,7 @@ priv fn handles(at: ui.Rect, c: Ink, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn corner(d: Details, own: bool, mut v: ui.View<Msg>) {
+priv fn corner(d: Details, own: bool, blocks: bool, mut v: ui.View<Msg>) {
     let round = ui.Style { corners: .Circle, bg: .Some(rgb(CONTROL)), hover_bg: .Some(rgb(SELECTED)), pressed_bg: .Some(rgb(SELECTED)) }
     v.row("corner", ui.Box { justify: .End, gap: 10.0, pad: ui.Insets { left: 0.0, top: PAD, right: PAD, bottom: 0.0 } }) { mut v =>
         if own {
@@ -203,7 +210,10 @@ priv fn corner(d: Details, own: bool, mut v: ui.View<Msg>) {
     if !d.menu || !own { return }
     let back = v.style(ui.Style { overlay: true, blocks_input: true, radius: 10.0, bg: .Some(rgb(CONTROL)), border_w: 1.0, border: .Some(rgb(SELECTED)), pad: ui.Insets.all(4.0) })
     v.row("menu", ui.Box { justify: .End, pad: ui.Insets { left: 0.0, top: PAD + 28.0, right: PAD, bottom: 0.0 } }) { mut v =>
-        v.col("list", ui.Box { w: fixed(130.0), h: .Hug, style: back }) { mut v => option_row(0, "Delete", .None, false, .Edit(.Delete), mut v) }
+        v.col("list", ui.Box { w: fixed(if blocks { 150.0 } else { 130.0 }), h: .Hug, style: back }) { mut v =>
+            if blocks { option_row(1, BLOCK_IN, .None, false, .Edit(.Block(.Ask)), mut v) }
+            option_row(0, "Delete", .None, false, .Edit(.Delete), mut v)
+        }
     }
 }
 
