@@ -204,7 +204,7 @@ pub fn repeat_rows(s: State, d: Draft, mut v: ui.View<Msg>) {
                 let o = CHOICES[i]
                 if (series && o is .Never) || (o is .Weekday && !is_workday(d.first())) { continue }
                 let on = d.repeat.often == o
-                let tap = v.style(ui.Style { radius: 7.0, bg: if on { .Some(rgb(HOVER)) } else { .None }, hover_bg: .Some(rgb(SELECTED)), pressed_bg: .Some(rgb(SELECTED)) })
+                let tap = v.style(ui.Style { radius: 7.0, bg: if on { .Some(rgb(HOVER)) } else { .None }, hover_bg: .Some(rgb(HOVER)), pressed_bg: .Some(rgb(HOVER)) })
                 v.row_ix(i, ui.Box { h: fixed(28.0), align: .Center, gap: 7.0, pad: ui.Insets.xy(7.0, 0.0), style: tap }) { mut v =>
                     v.on_click(step(.Often(o)))
                     v.describe_radio(on)

@@ -151,6 +151,7 @@ pub fn World.answer(mut w: World, req: http.ClientRequest) -> (u16, str) {
     let doc = if repeats { with_offsets(doc) } else { doc }
     let i = w.rows.find_index({ r => r.calendar == calendar && r.id == id }) ?? return (500, "")
     w.rows[i].doc = merged(w.rows[i].doc, if doc.get_view("attendeesOmitted") is .Some(_) { one_answer(w.rows[i].doc, doc) } else { doc }, req.method is .Put)
+    if doc.get_view("recurrence") is .Some(_) && list_of(doc, "recurrence").len() == 0 { w.rows[i].doc = without(w.rows[i].doc, ["recurrence"]) }
     w.rows[i].doc = with_meet(w.rows[i].doc, doc, req.url, w.no_link)
     if doc.get_view("conferenceData") is .Some(_) { w.share_call(calendar, id) }
     w.drop_lost_dates(calendar, id)
