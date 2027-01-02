@@ -235,11 +235,14 @@ priv fn repeated(mut s: State, name: str) {
     if name.starts_with("create") {
         draft_scene(mut s, "create-more")
         if s.edit.draft.clone() is .Some(d) {
-            let until = if name == "create-until" { .Some(d.day + 77) } else { Option<i64>.None }
+            let until = if name == "create-until" { Option.Some(d.day + 77) } else { Option<i64>.None }
             s.edit.draft = .Some(Draft { repeat: Repeat { often: .Week, until }, drop: match name { "create-repeat" => .Repeats, "create-ends" => .Until, _ => .None }, ..d })
         }
         return
     }
+    let events = s.accounts[0].weeks.lookup(s.first()) ?? []
+    for i in 0..events.len() { if events[i].title == "Weekly planning" { events[i].simple = true } }
+    s.accounts[0].weeks.insert(s.first(), events)
     let c = changeable(s, id_of(s, "Weekly planning"), s.first()) ?? return
     let often: Often = if name == "edit-repeat-own" { .Other } else { .Week }
     let d = draft_of(c).with_rule(Rule { repeat: Repeat { often }, first: c.event.day, words: "Every 2 weeks on Tuesday and Thursday", known: true })
