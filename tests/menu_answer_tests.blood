@@ -98,3 +98,25 @@ test "a block at another time says which, and Match moves only the block, with U
         }
     }
 }
+
+test "while a note to the organizer is being written, no key copies the event and the note stays" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = invited_desk()
+            defer d.r.close()
+            d.click("Planning, 12:00–13:00, not answered")
+            d.command_key(99)
+            assert d.s.copied is .Some(_)
+            d.click("Add a note")
+            d.command_key(118)
+            d.command_key(100)
+            d.save()
+            assert Fake.sent().len() == 0 && d.s.details is .Some(x) && x.noting
+            d.type_key(ui.engine.HOST_KEY_ESCAPE)
+            if d.s.details is .None { d.click("Planning, 12:00–13:00, not answered") }
+            d.command_key(118)
+            d.save()
+            assert Fake.sent().len() == 1
+        } }
+    }
+}
