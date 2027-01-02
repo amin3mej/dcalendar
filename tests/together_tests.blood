@@ -36,7 +36,7 @@ test "an event with guests or a block never moves to another calendar" {
             Fake.add(ME, PARTY)
             let d = quiet_desk()
             defer d.r.close()
-            for (event, words) in [("Dentist, 16:00–17:00", "Events that block time can’t move"), ("Party, 13:00–14:00", "Events with guests can’t move")] {
+            for (event, words) in [("Dentist, 16:00–17:00", "Events with a block can’t move"), ("Party, 13:00–14:00", "Events with guests can’t move")] {
                 d.menu_of(event)
                 std.test.assert_eq(words, d.shows(words) && !d.shows("Move to"), true)
                 let open = d.s.event_menu.clone() ?? return
@@ -181,7 +181,7 @@ test "the right-click menu blocks time by the same rules as the three dots" {
             std.test.assert_eq("one event", d.shown().filter({ e => e.contains("Dentist") }), ["Dentist 3 16:00–17:00, two bars"])
             d.click("Close")
             d.menu_of("Dentist, 16:00–17:00")
-            assert !d.shows("Block time in…") && d.shows("Events that block time can’t move")
+            assert !d.shows("Block time in…") && d.shows("Events with a block can’t move")
         } }
     }
 }

@@ -32,7 +32,7 @@ priv fn homes_of(s: State, c: Copied) -> Vec<Calendar> {
 }
 
 priv fn stays(s: State, h: Copied) -> str {
-    let why = if h.event.series != "" { "Repeated events can’t move" } else if h.event.guests.len() > 0 { "Events with guests can’t move" } else if h.event.tie is .Some(t) { if t.blocks { "Events that block time can’t move" } else { "Blocked time can’t move" } } else { return "" }
+    let why = if h.event.series != "" { "Repeated events can’t move" } else if h.event.guests.len() > 0 { "Events with guests can’t move" } else if h.event.tie is .Some(t) { if t.blocks { "Events with a block can’t move" } else { "Blocked time can’t move" } } else { return "" }
     let homes = homes_of(s, h)
     if h.event.creator == h.email && homes.any({ c => c.id == h.calendar }) && homes.any({ c => c.id != h.calendar }) { why } else { "" }
 }
