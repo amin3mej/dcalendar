@@ -238,3 +238,29 @@ test "without an answer about the repeat the form still saves the rest" {
         } }
     }
 }
+
+test "a repeat that skips months or years says so, and only then" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = start()
+            defer d.r.close()
+            d.new_coffee()
+            d.repeat("Does not repeat", "Every month")
+            assert !d.says("are skipped.")
+            for (was, day, words) in [("Thu, Jan 7", "January 31, 2027", "Months without a 31st are skipped."), ("Sun, Jan 31", "January 29, 2027", "Months without a 29th are skipped."), ("Fri, Jan 29", "January 28, 2027", "")] {
+                d.click("Day: ${was}")
+                d.click(day)
+                std.test.assert_eq(day, if words == "" { !d.says("are skipped.") } else { d.shows(words) }, true)
+            }
+        } }
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = start_on(std.time.Date { year: 2028, month: 2, day: 29 })
+            defer d.r.close()
+            d.pull(1, 965, 965)
+            d.write_text("Coffee with Sam")
+            d.click("More options")
+            d.repeat("Does not repeat", "Every year")
+            assert d.shows("Years without a February 29 are skipped.")
+        } }
+    }
+}

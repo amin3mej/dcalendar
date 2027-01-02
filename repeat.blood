@@ -38,6 +38,13 @@ priv fn place_in_list(n: i64) -> str {
     "${n}${ending}"
 }
 
+priv fn skipped(o: Often, day: i64) -> str {
+    let date = std.time.civil_from_days(day)
+    if o is .Month && date.day.to_i64() > 28 { "Months without a ${place_in_list(date.day.to_i64())} are skipped." }
+    else if o is .Year && date.month.to_i64() == 2 && date.day.to_i64() == 29 { "Years without a February 29 are skipped." }
+    else { "" }
+}
+
 priv fn is_workday(day: i64) -> bool { std.i64.rem_floor(day + 3, 7) < 5 }
 
 pub fn Change.repeats(c: Change) -> bool { c.act is .Update && c.old is .Some(old) && old.repeat != c.event.repeat }
@@ -218,6 +225,8 @@ pub fn repeat_rows(s: State, d: Draft, mut v: ui.View<Msg>) {
         return
     }
     if d.repeat.often is .Never | .Other { return }
+    let missing = skipped(d.repeat.often, d.first())
+    if missing != "" { v.row("skipped", ui.Box { h: .Hug, pad: ui.Insets { left: 30.0, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v => v.text("t", missing, quiet) } }
     let last = if d.repeat.until is .Some(day) { let date = std.time.civil_from_days(day); "${short_day(date)}${if date.year == s.today.year { "" } else { ", ${date.year}" }}" } else { "No end" }
     v.row("until", ui.Box { h: fixed(26.0), align: .Center, pad: ui.Insets { left: 30.0, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
         v.text("t", "Until", v.style(font(13.5, ui.FACE_REGULAR, TEXT_2)))
