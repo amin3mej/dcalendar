@@ -83,7 +83,7 @@ priv fn put_back(mut s: State, c: Change) {
 pub fn reapply(mut s: State) { if s.edit.now.clone() is .Some(c) && !c.hidden { show_result(mut s, c); for n in c.next { show_result(mut s, n) } } }
 
 priv fn back(c: Change) -> Change {
-    let plain = Change { undoes: true, sent: false, draft: .None, body: c.undo.clone(), did: c.body.clone(), tries: 0, lost: false, split: if c.split is .Some(x) { .Some(Split { step: 1, again: false, ..x.clone() }) } else { .None }, next: [], done: [], after: false, told: "", note: "", task: match c.task { .Make => .Remove, .Remove => .Make, other => other }, ..c.clone() }
+    let plain = Change { undoes: true, sent: false, draft: .None, body: c.undo.clone(), did: c.body.clone(), tries: 0, lost: false, split: if c.split is .Some(x) { .Some(Split { step: 1, ..x.clone() }) } else { .None }, next: [], done: [], after: false, told: "", note: "", task: match c.task { .Make => .Remove, .Remove => .Make, other => other }, ..c.clone() }
     match c.act {
         .Create | .Restore => Change { act: .Delete, ..plain }
         .Delete => Change { act: .Restore, ..plain }
@@ -144,7 +144,7 @@ pub fn undo_change(mut s: State) {
     if s.edit.now is .None && s.edit.last.clone() is .Some(c) { begin_change(mut s, c) }
 }
 
-pub fn try_again(mut s: State) { if s.edit.now.clone() is .Some(c) && c.unsure != "" { s.edit.now = .Some(Change { unsure: "", sent: false, look: c.mail is .Send, split: if c.split is .Some(x) { .Some(Split { again: true, ..x.clone() }) } else { .None }, ..c }) } }
+pub fn try_again(mut s: State) { if s.edit.now.clone() is .Some(c) && c.unsure != "" { s.edit.now = .Some(Change { unsure: "", sent: false, look: c.mail is .Send, ..c }) } }
 
 pub fn set_aside(mut s: State) {
     let .Some(c) = s.edit.now.clone() else { return }

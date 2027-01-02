@@ -11,10 +11,10 @@ priv fn Desk.restart(mut d: Desk) -> Desk needs { ui.WindowHost, http.Client, st
     next
 }
 
-priv fn cut_off_games(undoes: bool, steps: u64) needs { std.sys.Host, ui.WindowHost, std.test.Asserts } {
+priv fn cut_off_games(undoes: bool, finishes: bool, steps: u64) needs { std.sys.Host, ui.WindowHost, std.test.Asserts } {
     let (stays, offers): (u64, u64) = (0, 0)
-    for round in 0..steps * 2 {
-        let (step, kind, finishes) = (round % steps, if round % 2 == 0 { Trouble.LostAnswer } else { Trouble.NoConnection }, round >= steps)
+    for step in 0..steps {
+        let kind = if step % 2 == 0 { Trouble.LostAnswer } else { Trouble.NoConnection }
         provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
             add_meals()
             let d = start()
@@ -32,7 +32,11 @@ priv fn cut_off_games(undoes: bool, steps: u64) needs { std.sys.Host, ui.WindowH
             defer d2.r.close()
             let place = "step ${step}, undo ${undoes}, finish ${finishes}: ${d2.line()} / ${d2.meals()}"
             if d2.s.cut.record is .None {
-                if d2.says("there twice") { stays += 1; continue }
+                if d2.says("there twice") {
+                    assert d2.says("Dcalendar cannot tell if it changed in Google since then.") && !cancelled("5eed1") && d2.meals().contains("3 13:00–14:00 Lunch") && d2.meals().contains("3 14:00–15:00 Lunch")
+                    stays += 1
+                    continue
+                }
                 std.test.assert_eq(place, d2.meals() == MEALS || d2.meals() == SHIFTED, true)
                 continue
             }
@@ -46,12 +50,16 @@ priv fn cut_off_games(undoes: bool, steps: u64) needs { std.sys.Host, ui.WindowH
             assert d2.s.cut.record is .None
         } }
     }
-    std.test.assert_eq("it offers often, and never has to leave both: ${offers}, ${stays}", offers > 8 && stays == 0, true)
+    std.test.assert_eq("how often it offers, and leaves both: ${offers}, ${stays}", offers >= 2 && stays >= 2 && stays <= 6, true)
 }
 
-test "after the app was closed in the middle of a change, it offers to finish or to undo, and both end well" { provide { std.sys.Host, ui.WindowHost } { cut_off_games(false, 23) } }
+test "after the app was closed in the middle of a change, Finish ends it well" { provide { std.sys.Host, ui.WindowHost } { cut_off_games(false, true, 23) } }
 
-test "after the app was closed in the middle of Undo, it offers to finish or to undo, and both end well" { provide { std.sys.Host, ui.WindowHost } { cut_off_games(true, 17) } }
+test "after the app was closed in the middle of Undo, Finish ends it well" { provide { std.sys.Host, ui.WindowHost } { cut_off_games(true, true, 17) } }
+
+test "after the app was closed in the middle of a change, Undo ends it well" { provide { std.sys.Host, ui.WindowHost } { cut_off_games(false, false, 23) } }
+
+test "after the app was closed in the middle of Undo, its own Undo ends it well" { provide { std.sys.Host, ui.WindowHost } { cut_off_games(true, false, 17) } }
 
 test "when somebody changed a half in the meantime, nothing is deleted and the line says so" {
     provide { std.sys.Host, ui.WindowHost } {
@@ -238,5 +246,35 @@ test "a client file that cannot be read says why, and the offer comes back" {
             d2.save()
             assert d2.shows("Finish") && d2.shows("Undo")
         } }
+    }
+}
+
+test "when the app was cut off while it wrote, a change by somebody else stays, however fast it came and whatever the Mac's clock says" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for (undoes, ahead, date) in [(false, 0i64, ""), (false, 0, "5eed1_20270107T140000Z"), (true, 0, ""), (true, 1500, ""), (true, 0, "lunch_20270107T130000Z")] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                add_meals()
+                let d = start()
+                defer d.r.close()
+                d.s.edit.now_s = 1_799_227_200 + ahead
+                d.an_hour_on()
+                if undoes { d.save(); d.undo_key() } else { let _ = (d.save_one(), d.save_one()) }
+                let quiet: Vec<Trouble> = []
+                for _ in 0..if undoes { 5u64 } else { 8 } { quiet.push(NO_TROUBLE) }
+                quiet.push(.NoConnection)
+                Fake.trouble(quiet)
+                d.save()
+                Fake.trouble([])
+                assert d.says("It is not clear if")
+                let who = if undoes { "lunch" } else { "5eed1" }
+                let doc = "{\"description\":\"Bring bread\",\"updated\":\"${if ahead > 0 { "2027-01-06T09:40:00.000Z" } else { "2027-01-06T09:20:20.000Z" }}\"}"
+                if date == "" { Fake.change(who, doc) } else { Fake.change_date(who, date, doc) }
+                let _ = Fake.sent()
+                let d2 = d.restart()
+                defer d2.r.close()
+                sent("nothing is written, undo ${undoes}, ${ahead}, ${date}", [])
+                std.test.assert_eq("undo ${undoes}, ${ahead}, ${date}: ${d2.line()}", d2.says("Dcalendar cannot tell if it changed in Google since then. Delete one of them in Google Calendar.") && !d2.shows("Undo") && !d2.shows("Finish"), true)
+            } }
+        }
     }
 }

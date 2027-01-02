@@ -1,6 +1,6 @@
 namespace dcalendar
 
-pub struct Split { id: str, etag: str = "", was: str = "", at: i64 = 0, step: u64 = 0, own: Vec<(i64, str)> = [], dates: Vec<i64> = [], ends: bool = false, short: str = "", again: bool = false }
+pub struct Split { id: str, etag: str = "", was: str = "", at: i64 = 0, step: u64 = 0, own: Vec<(i64, str)> = [], dates: Vec<i64> = [], ends: bool = false, short: str = "" }
 
 priv const CARRIED: [str; 13] = ["summary", "location", "description", "colorId", "eventLabelId", "transparency", "visibility", "reminders", "conferenceData", "anyoneCanAddSelf", "guestsCanInviteOthers", "guestsCanModify", "guestsCanSeeOtherGuests"]
 priv const NOT_THIS_WAY: str = "Only Google Calendar can change this and all following that way."
@@ -159,7 +159,7 @@ priv fn make_new(job: Job, c: Change, x: Split, token: str) -> Verdict needs { h
         .Status { code, reason } => if code == 409 { "Google did not show it." } else { return no(code, reason) }
         .Lost { p } => why(p)
     }
-    match try find_it(job, x.id, token) { .Ok(.There { m }) => if touched_s(m) is .Some(0 | 1) { made(x, m.item.etag, m.raw) } else { .Unsure { why: CHANGED_THERE } }, _ => .Unsure { why: problem } }
+    match try find_it(job, x.id, token) { .Ok(.There { m }) => if is_untouched(m) { made(x, m.item.etag, m.raw) } else { .Unsure { why: CHANGED_THERE } }, _ => .Unsure { why: problem } }
 }
 
 priv fn all_there(want: Vec<i64>, got: Vec<i64>, ends: bool) -> bool {
@@ -229,12 +229,17 @@ priv fn in_parts(lines: Vec<str>) -> Vec<str> {
 
 priv fn is_short(m: Master, short: str) -> bool { in_parts(m.item.recurrence) == in_parts((std.json.decode<EventItem>(short) ?? EventItem {}).recurrence) }
 
+priv fn same_old_dates(c: Change, token: str) -> bool needs { http.Client } fails { Problem } {
+    let all = changed_alone(c, zoned_master(c, token)?, token)? ?? return false
+    "dates: ${all.seen}" == c.seen
+}
+
 priv fn cut_old(job: Job, c: Change, x: Split, token: str) -> Verdict needs { http.Client, std.sys.Clock } fails { Problem } {
     for _ in 0..MOST_TRIES {
         let m = match find_it(job, c.event.series, token)? { .There { m } => m.clone(), .Away => return give_up(job, x, token, "Google says that it is deleted.")?, .Hidden { why } => return .Unsure { why } }
         if m.item.etag != c.series_etag {
             if ended(m.item, x.at) { return .Saved { etag: m.item.etag.clone(), raw: if is_short(m, x.short) { m.raw.encode() } else { "" } } }
-            if !only_renumbered(job.known, m.raw) { return give_up(job, x, token, CHANGED_THERE)? }
+            if !only_renumbered(job.known, m.raw) || !same_old_dates(c, token)? { return give_up(job, x, token, CHANGED_THERE)? }
         }
         match find_it(job, x.id, token)? {
             .There { m } => if !untouched(x, m) { return .Unsure { why: CHANGED_THERE } }

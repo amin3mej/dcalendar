@@ -587,3 +587,24 @@ test "a change by somebody else while the dates are written, or right before Und
         }
     }
 }
+
+test "a date of the old series that somebody changes right before the cut stays, also when Google just renumbered the series" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for changes in [false, true] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                Fake.add(ME, lunch_series(WEEK))
+                let d = start()
+                defer d.r.close()
+                d.s.edit.made.push(("me@example.com me@example.com lunch", "{\"etag\":\"\\\"v1\\\"\",${Fake.shows("lunch")[1..Fake.shows("lunch").len()]}", d.s.edit.now_s + 300))
+                d.an_hour_on()
+                let _ = (d.save_one(), d.save_one(), d.save_one())
+                if changes { Fake.change_date("lunch", "lunch_20270108T130000Z", r#"{"description":"Bring bread"}"#) } else { Fake.touch("lunch") }
+                let _ = Fake.sent()
+                d.save()
+                if !changes { std.test.assert_eq(d.line(), d.shows("Changed “Lunch” from Tue, Jan 5 on."), true); continue }
+                std.test.assert_eq(d.line(), d.says("“Lunch” is not changed. It changed in Google."), true)
+                assert cancelled("5eed1") && !Fake.sent().any({ l => l.contains("/events/lunch") }) && Fake.shows("lunch_20270108T130000Z").contains("Bring bread")
+            } }
+        }
+    }
+}

@@ -1,6 +1,6 @@
 namespace dcalendar
 
-@derive(Eq, std.Json) pub struct CutSide { email: str = "", calendar: str = "", id: str = "", etag: str = "", from: i64 = 0, since: i64 = 0 }
+@derive(Eq, std.Json) pub struct CutSide { email: str = "", calendar: str = "", id: str = "", etag: str = "", from: i64 = 0 }
 
 @derive(Eq, std.Json) pub struct Unfinished { kind: str = "", was: CutSide = CutSide {}, now: CutSide = CutSide {}, ready: bool = false }
 
@@ -11,7 +11,6 @@ pub enum Half { Unseen, There { title: str, same: bool, day: i64 }, Away, Remove
 pub struct Cut { record: Option<Unfinished> = .None, fate: Fate = .Look, was: Half = .Unseen, now: Half = .Unseen, sent: bool = false, removes: bool = false, due_s: i64 = 0, draft: Option<Draft> = .None, seen: bool = false }
 
 priv const WAIT_S: i64 = 60
-priv const OWN_WRITES_S: i64 = 30
 priv const SPLITS: str = "following"
 
 pub fn read_unfinished(file: str) -> Cut needs { std.sys.Fs } {
@@ -30,10 +29,8 @@ pub fn keep_unfinished(file: str, c: Cut, mut noted: str) -> bool needs { std.sy
 pub fn note_split(mut s: State, c: Change) {
     let .Some(x) = c.split else { return }
     if c.body == "" && !c.undoes { return }
-    let since = if x.again { 0 } else { s.edit.now_s }
-    let writes = !c.undoes && x.step == 2 && x.own.len() > 0
-    let old = CutSide { since, email: c.email.clone(), calendar: c.calendar.clone(), id: c.event.series.clone(), etag: if c.undoes && x.step < 2 { "" } else { c.series_etag.clone() }, from: x.at }
-    let new = CutSide { since, email: c.email.clone(), calendar: c.calendar.clone(), id: x.id.clone(), etag: if writes { "" } else { x.etag.clone() } }
+    let old = CutSide { email: c.email.clone(), calendar: c.calendar.clone(), id: c.event.series.clone(), etag: c.series_etag.clone(), from: x.at }
+    let new = CutSide { email: c.email.clone(), calendar: c.calendar.clone(), id: x.id.clone(), etag: x.etag.clone() }
     let ready = if c.undoes { x.step > 1 } else { x.step > 2 }
     s.cut = Cut { record: .Some(if c.undoes { Unfinished { kind: SPLITS, was: new, now: old, ready } } else { Unfinished { kind: SPLITS, was: old, now: new, ready } }), fate: .Busy, draft: c.draft.clone() }
 }
@@ -62,20 +59,15 @@ pub fn half_job(mut s: State) -> Option<Job> {
     .Some(Job { act: .Update, login: s.accounts[a].login.clone(), calendar: side.calendar.clone(), id: side.id.clone(), half: .Some((side, s.cut.removes)) })
 }
 
-pub fn touched_s(m: Master) -> Option<i64> {
-    let (made, last) = (std.time.parse_rfc3339(text_in(m.raw, "created")) ?? return .None, std.time.parse_rfc3339(text_in(m.raw, "updated")) ?? return .None)
-    .Some(last.ns / 1_000_000_000 - made.ns / 1_000_000_000)
-}
-
-priv fn only_ours(m: Master, side: CutSide) -> bool {
-    if side.from != 0 { return (std.time.parse_rfc3339(text_in(m.raw, "updated")) ?? return false).ns / 1_000_000_000 <= side.since + OWN_WRITES_S }
-    (touched_s(m) ?? return false) <= if side.since == 0 { 1 } else { OWN_WRITES_S }
+pub fn is_untouched(m: Master) -> bool {
+    let (made, last) = (std.time.parse_rfc3339(text_in(m.raw, "created")) ?? return false, std.time.parse_rfc3339(text_in(m.raw, "updated")) ?? return false)
+    last.ns / 1_000_000_000 - made.ns / 1_000_000_000 <= 1
 }
 
 pub fn send_half(job: Job, side: CutSide, removes: bool, token: str) -> Half needs { http.Client, std.sys.Clock } fails { Problem } {
     let m = match find_it(job, side.id, token)? { .There { m } => m.clone(), .Away => return .Away, .Hidden { why } => return .Hidden { why } }
     if side.from != 0 && ended(m.item, side.from) { return .Away }
-    let same = if side.etag == "" { only_ours(m, side) } else { m.item.etag == side.etag }
+    let same = if side.etag == "" { side.from == 0 && is_untouched(m) } else { m.item.etag == side.etag }
     if !removes {
         let at = side.from * 60
         return .There { title: if m.item.summary == "" { "No title" } else { m.item.summary.clone() }, same, day: if m.item.start.date != "" { side.from / 1440 } else { std.i64.div_floor(at + zone_s(at), 86400) } }
@@ -147,7 +139,7 @@ pub fn half_answered(mut s: State, got: Half) {
 priv fn refresh(mut s: State, r: Unfinished) { for email in [r.was.email.clone(), r.now.email.clone()] { ask_again(mut s, email); forget_other_weeks(mut s, email) } }
 
 priv fn both_stay(mut s: State, r: Unfinished) {
-    s.edit.say("${cut_name(s)} is there twice from ${cut_day(s)} on${if r.now.etag == "" { ". Dcalendar cannot tell if it changed in Google since then" } else { ", and it changed in Google since then" }}. Delete one of them in Google Calendar.", .Warning)
+    s.edit.say("${cut_name(s)} is there twice from ${cut_day(s)} on${if !r.ready { ". Dcalendar cannot tell if it changed in Google since then" } else { ", and it changed in Google since then" }}. Delete one of them in Google Calendar.", .Warning)
     give_text_back(mut s, "Not saved.")
     s.cut = Cut {}
     refresh(mut s, r)
