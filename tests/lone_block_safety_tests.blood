@@ -82,7 +82,7 @@ test "when the account of the event is removed from the app, nothing says that t
     }
 }
 
-test "an own event whose link is gone never takes a block along" {
+test "an own event without any link still knows its block, and takes it along" {
     provide { std.sys.Host, ui.WindowHost } { provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
         let d = quiet_desk()
         defer d.r.close()
@@ -93,7 +93,7 @@ test "an own event whose link is gone never takes a block along" {
         d.delete("Dentist, 16:00–17:00")
         d.save()
         let asks = Fake.sent()
-        std.test.assert_eq("${start} ### ${d.line()} ### ${std.text.join(asks, " ;; ")}", asks.len(), 1)
+        std.test.assert_eq("${start} ### ${d.line()} ### ${std.text.join(asks, " ;; ")}", (asks.len(), cancelled("teeth"), cancelled("5eed1")), (2, true, true))
     } } }
 }
 
@@ -149,7 +149,7 @@ test "a decline and its Undo join the two again, and no request but the answer g
     } } }
 }
 
-test "an event that you can change never gets the link from memory, also when your other account is its guest" {
+test "when two of your accounts have the event, the block belongs to the one that you made, and goes with it" {
     provide { std.sys.Host, ui.WindowHost } { provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
         let d = kept_desk()
         defer d.r.close()
@@ -168,6 +168,6 @@ test "an event that you can change never gets the link from memory, also when yo
         let key = "nora@example.com nora@example.com plan"
         let .Some(c) = changeable(d.s, key, monday) else { assert false; return }
         let gone = with_block(d.s, c)
-        std.test.assert_eq("linked copy: ${std.text.join(tied, ",")} ### deleting it also does: ${std.text.join(gone.next.map({ n => "${n.act is .Delete} ${n.calendar}/${n.event.id}" }), ",")}", tied, ["me@example.com"])
+        std.test.assert_eq("linked copy: ${std.text.join(tied, ",")} ### deleting it also does: ${std.text.join(gone.next.map({ n => "${n.act is .Delete} ${n.calendar}/${n.event.id}" }), ",")}", (tied, gone.next.len()), (["nora@example.com"], 1))
     } } }
 }

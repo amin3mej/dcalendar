@@ -7,6 +7,12 @@ pub fn quiet_desk() -> Desk needs { ui.WindowHost, http.Client, std.sys.Clock, s
     d
 }
 
+priv fn old_desk() -> Desk needs { ui.WindowHost, http.Client, std.sys.Clock, std.sys.Fs, std.test.Asserts, Fake } {
+    let d = linked_desk()
+    let _ = Fake.sent()
+    d
+}
+
 priv fn Desk.an_hour_later(mut d: Desk) needs { ui.WindowHost, std.test.Asserts } {
     let at = d.carry("Dentist, 16:00–17:00", 0, 60)
     d.drop(at)
@@ -36,7 +42,7 @@ test "a lost answer to a delete counts as done when the event is gone, and Undo 
                     d.step("Undo")
                     d.is("Undo", ["Dentist 3 16:00–17:00"], "“Dentist” is back. Its blocked time did not come back.")
                     d.click("Dentist, 16:00–17:00")
-                    assert d.shows("It was not found at this time.") && d.shows("Remove the blocked time")
+                    assert !d.shows("Blocks time in") && !d.shows("Remove the blocked time")
                 }
             } }
         }
@@ -78,7 +84,7 @@ test "Undo of a delete brings the private event back first, also when an answer 
     }
 }
 
-test "an event that just changed in Google is not blocked, and no loose Busy stays" {
+test "the block of an event that just changed in Google shows at its old time, with Match" {
     provide { std.sys.Host, ui.WindowHost } {
         for (change, now) in [(r#"{"summary":"Doctor"}"#, "Doctor 3 16:00–17:00"), (r#"{"start":{"dateTime":"2027-01-07T09:00:00+01:00"},"end":{"dateTime":"2027-01-07T10:00:00+01:00"}}"#, "Dentist 3 09:00–10:00")] {
             provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
@@ -87,21 +93,20 @@ test "an event that just changed in Google is not blocked, and no loose Busy sta
                 let d = start()
                 defer d.r.close()
                 Fake.change("teeth", change)
-                let _ = Fake.sent()
                 d.block()
-                d.is("the newer one", [now.clone()], "The time of “Dentist” is not blocked. It changed in Google.")
-                std.test.assert_eq("no Busy", Fake.sent().any({ l => l.starts_with("POST ") }), false)
+                std.test.assert_eq("the newer one: ${d.line()} ${std.text.join(d.shown(), " | ")}", d.shown(), if now.starts_with("Doctor") { ["${now}, two bars"] } else { ["Busy 3 16:00–17:00", now.clone()] })
+                if now.starts_with("Dentist") { d.step("Match the blocked time"); std.test.assert_eq("Match", d.shown(), ["${now}, two bars"]) }
             } }
         }
     }
 }
 
-test "a block that is not loaded or not there is never skipped without a word, and never made twice" {
+test "with an older link, a block that is not loaded or not there is never skipped without a word, and never made twice" {
     provide { std.sys.Host, ui.WindowHost } {
         for (loaded, words, starts) in [(false, "is not loaded", Starts.Monday), (true, "was not found", Starts.Monday), (true, "was not found", Starts.Sunday)] {
             for delete in [false, true] {
                 provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
-                    let d = quiet_desk()
+                    let d = old_desk()
                     defer d.r.close()
                     d.s.start_weeks_on(starts)
                     d.load()
@@ -168,10 +173,10 @@ test "every line about the second request names the event that the owner knows" 
     }
 }
 
-test "after the block was deleted elsewhere Remove is there, and then the event can change and repeat" {
+test "with an older link, after the block was deleted elsewhere Remove is there, and then the event can change and repeat" {
     provide { std.sys.Host, ui.WindowHost } {
         provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
-            let d = quiet_desk()
+            let d = old_desk()
             defer d.r.close()
             Fake.change("5eed1", r#"{"status":"cancelled"}"#)
             d.load()
@@ -181,7 +186,7 @@ test "after the block was deleted elsewhere Remove is there, and then the event 
             std.test.assert_eq("the line", d.line(), "Changed “Dentist”. Its blocked time was not found. If it is still in My work, delete it there.")
             d.step("Undo")
             std.test.assert_eq("Undo promises no block", d.line(), "“Dentist” is as it was.")
-            d.step("Remove the blocked time")
+            std.test.assert_eq("and the dead link stays away", d.shows("Remove the blocked time") || Fake.shows("teeth").contains("dcalendarBlock"), false)
             d.click("Close")
             Fake.change("teeth", r#"{"extendedProperties":{}}"#)
             d.load()
@@ -203,7 +208,7 @@ test "the block does not tell the time zone of the private event" {
             let d = start()
             defer d.r.close()
             d.block()
-            let busy = Fake.sent()[1].clone()
+            let busy = Fake.sent()[0].clone()
             std.test.assert_eq(busy, !busy.contains("New_York") && !busy.contains("-05:00") && busy.contains("2027-01-07T15:00:00Z"), true)
             std.test.assert_eq("one event", d.shown(), ["Dentist 3 16:00–17:00, two bars"])
         } }
@@ -220,6 +225,7 @@ test "a Busy event whose private event is not loaded says so when it changes" {
                 let home = d.s.accounts[0].calendars.find_index({ c => c.id == "home-123" }) ?? 0
                 let rest = (d.s.accounts[0].weeks.lookup(monday) ?? []).filter({ e => e.cal != home })
                 d.s.accounts[0].weeks.insert(monday, rest)
+                d.s.accounts[0].soon.clear()
                 d.settle()
                 if delete { d.delete("Busy, 16:00–17:00") } else { let at = d.carry("Busy, 16:00–17:00", 0, 60); d.drop(at) }
                 d.save()
@@ -241,4 +247,102 @@ test "after Set aside of the first request the line also names the block" {
             std.test.assert_eq("the line", d.line(), "“Dentist” may be deleted or not. Look in Google Calendar. Its blocked time did not change.")
         } }
     }
+}
+
+test "Undo takes the block back too when its answer is lost, also after an older link left the event" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for removes in [false, true] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                let d = old_desk()
+                defer d.r.close()
+                if removes { d.click("Dentist, 16:00–17:00"); d.click("Remove the blocked time"); d.save(); d.click("Close") } else { d.an_hour_later(); d.save() }
+                d.undo_key()
+                Fake.trouble([Trouble.LostAnswer])
+                d.save()
+                d.load()
+                std.test.assert_eq("removes ${removes}: ${d.line()}", d.shown(), ["Dentist 3 16:00–17:00, two bars"])
+                std.test.assert_eq("no link", Fake.shows("teeth").contains("dcalendarBlock"), false)
+            } }
+        }
+    }
+}
+
+test "a form that was open before the block was made moves the block too" {
+    provide { std.sys.Host, ui.WindowHost } { provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+        Fake.calendars(WORK_AND_HOME)
+        Fake.add("home-123", TEETH)
+        let d = start()
+        defer d.r.close()
+        d.edit("Dentist, 16:00–17:00")
+        d.replace("End", "17:30")
+        d.type_key(ui.engine.HOST_KEY_ESCAPE)
+        d.block()
+        d.click("Close")
+        d.s.edit.now_s += 30
+        let_undo_end(mut d.s)
+        d.settle()
+        d.click("Open")
+        d.click("Save")
+        d.save()
+        d.load()
+        std.test.assert_eq("both: ${d.line()}", d.shown(), ["Dentist 3 16:00–17:30, two bars"])
+    } } }
+}
+
+test "an own event that you declined keeps its block" {
+    provide { std.sys.Host, ui.WindowHost } { provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+        Fake.calendars(WORK_AND_HOME)
+        Fake.add(ME, TEETH.replace("\"creator\"", "\"attendees\":[{\"email\":\"me@example.com\",\"self\":true,\"responseStatus\":\"declined\"},{\"email\":\"maya@example.com\",\"responseStatus\":\"accepted\"}],\"creator\""))
+        Fake.add("home-123", TEETH.replace("\"teeth\"", "\"5eed1\"").replace("Dentist", "Busy").replace("\"creator\"", "\"extendedProperties\":{\"private\":{\"dcalendarBlockFor\":\"teeth\"}},\"creator\""))
+        let d = start()
+        defer d.r.close()
+        std.test.assert_eq("together", d.shown(), ["Dentist 3 16:00–17:00, two bars"])
+    } } }
+}
+
+priv fn Desk.half_a_minute(mut d: Desk) needs { ui.WindowHost } {
+    d.s.edit.now_s += 30
+    let_undo_end(mut d.s)
+    d.settle()
+}
+
+test "a form that waited knows when its block was removed or made, so the event can repeat or not" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for removed in [true, false] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                Fake.calendars(WORK_AND_HOME)
+                Fake.add("home-123", TEETH)
+                let d = start()
+                defer d.r.close()
+                if removed { d.block(); d.click("Close"); d.half_a_minute() }
+                d.edit("Dentist, 16:00–17:00")
+                d.repeat("Does not repeat", "Every week")
+                d.type_key(ui.engine.HOST_KEY_ESCAPE)
+                if removed { d.click("Dentist, 16:00–17:00"); d.step("Remove the blocked time") } else { d.block() }
+                d.click("Close")
+                d.half_a_minute()
+                d.click("Open")
+                d.click("Save")
+                std.test.assert_eq("removed ${removed}: ${d.line()}", d.says("This event blocks time in another calendar."), !removed)
+                d.save()
+                std.test.assert_eq("repeats, removed ${removed}", Fake.shows("teeth").contains("RRULE"), removed)
+            } }
+        }
+    }
+}
+
+test "an older link stays when somebody made the block who is not in the app any more, and no second block is made" {
+    provide { std.sys.Host, ui.WindowHost } { provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+        let d = old_desk()
+        defer d.r.close()
+        Fake.change("5eed1", r#"{"creator":{"email":"old@example.com"}}"#)
+        d.load()
+        d.edit("Dentist, 16:00–17:00")
+        d.replace("Title", "Teeth")
+        d.click("Save")
+        d.save()
+        d.load()
+        std.test.assert_eq("together", d.shown(), ["Teeth 3 16:00–17:00, two bars"])
+        assert Fake.shows("teeth").contains("dcalendarBlock")
+    } } }
 }

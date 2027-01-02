@@ -71,4 +71,5 @@ Google has no single request for it. Tried on 2027-01-02, without guests:
 - Tried: a changed reminder gives an event a new `etag`. But `updated` stays the same for a single event, so `created` and `updated` alone do not prove that nobody changed it.
 
 ## Blocked time
-- The event and its block know each other through `extendedProperties.private`: the own event keeps the calendar and the id of the block, and the block keeps only the id, so that no address of a private calendar goes into a work calendar.
+- Only the block knows about the two: it keeps the id of the event in `extendedProperties.private`. Nothing goes into the event, because these fields are private to a calendar and not to a person. Tried on 2027-01-02: everybody who may see the details of the events in that calendar gets them too, also with read access only. A guest does not get them, and neither does somebody who sees only free and busy. A private calendar can also be shared later.
+- Older events can still have a link to their block, with the id of the other calendar. The app takes it out with the next change to that event, when it finds the block. Undo does not write it again.

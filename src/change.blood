@@ -119,7 +119,7 @@ priv fn back(c: Change) -> Change {
         .Create | .Restore => Change { act: .Delete, ..plain }
         .Delete => Change { act: .Restore, ..plain }
         .Move => plain.there()
-        .Update | .Answer => Change { event: Event { etag: c.event.etag.clone(), ..(c.old ?? c.event).clone() }, old: .Some(c.event.clone()), ..plain }
+        .Update | .Answer => Change { event: Event { etag: c.event.etag.clone(), tie: if lasting((c.old ?? c.event).tie) is .Some(t) && t.blocks { c.event.tie.clone() } else { (c.old ?? c.event).tie.clone() }, ..(c.old ?? c.event).clone() }, old: .Some(c.event.clone()), ..plain }
     }
 }
 
@@ -289,7 +289,7 @@ pub fn event_json(e: Event, before: Option<Event>, place: str) -> str needs { st
         if is_free(e) != is_free(old) { w.field_str("transparency", if is_free(e) { "transparent" } else { "opaque" }) }
         if !same_alerts(e, old) || e.whole != old.whole { write_alerts(mut w, e, true) }
         if e.call != old.call { write_call(mut w, e.call) }
-        if lasting(e.tie) != lasting(old.tie) { write_tie(mut w, lasting(e.tie)) }
+        if lasting(old.tie) is .Some(t) && t.blocks && lasting(e.tie) is .None { write_tie(mut w, .None) }
     } else {
         if e.tie is .Some(t) && !t.blocks { write_tie(mut w, e.tie) }
         if e.call != "" { write_call(mut w, e.call) }

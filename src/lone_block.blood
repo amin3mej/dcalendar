@@ -1,6 +1,6 @@
 namespace dcalendar
 
-@derive(Copy) priv struct Twin { account: u64, cal: u64, mine: bool, declined: bool }
+@derive(Copy) priv struct Twin { account: u64, cal: u64, made: bool, mine: bool, declined: bool }
 
 pub fn lasting(tie: Option<Tie>) -> Option<Tie> { if tie is .Some(t) && !t.lone { .Some(t.clone()) } else { .None } }
 
@@ -38,14 +38,16 @@ priv fn blocked_copy(s: State, event: str, calendar: str, block: str) -> Option<
     for ahead in [false, true] {
         each_loaded(s, ahead, { i, _, e =>
             if e.id == event && e.series == "" && s.accounts[i].calendars[e.cal].id != calendar {
-                if e.tie is .Some(t) { known = known || t.id == block } else if !may_change(s.accounts[i], s.accounts[i].calendars[e.cal], e) { all.push(Twin { account: i, cal: e.cal, mine: e.mine is .Some(_), declined: e.declined() }) }
+                if e.tie is .Some(t) { known = known || t.id == block } else { all.push(Twin { account: i, cal: e.cal, made: may_change(s.accounts[i], s.accounts[i].calendars[e.cal], e), mine: e.mine is .Some(_), declined: e.declined() }) }
             }
         })
     }
     if known { return .None }
-    let own = all.any({ c => c.mine })
-    let fits = all.filter({ c => c.mine == own && !c.declined })
-    let at = fits.find_index({ c => s.accounts[c.account].calendars[c.cal].shown }) ?? 0
+    let (made, own) = (all.any({ c => c.made }), all.any({ c => c.mine }))
+    let fits = all.filter({ c => (made || c.mine == own) && (c.made || !c.declined) })
+    let seen = fits.filter({ c => s.accounts[c.account].calendars[c.cal].shown })
+    if seen.len() > 0 { fits = seen }
+    let at = fits.find_index({ c => c.made }) ?? 0
     fits.get_cloned(at)
 }
 

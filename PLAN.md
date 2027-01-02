@@ -23,9 +23,13 @@ The rule is: whatever Google allows an account to do with an event, the app lets
 ## Known limits
 - When you change "this and all following" of a repeated event that somebody else made, the later dates are a new event that you made. A later delete of them no longer names the other person, and their own reminders on those dates can be lost.
 - When somebody invites you and also shares their calendar with you, and you block time from the copy in their calendar, the block belongs to your invitation. It does not follow when you change that copy.
+- When the block of an event is not loaded, for example because its account is signed out, a change to the event does not say that the block stays. After the next load both show, with Match.
+- An event whose block is not loaded can move to another account. It is a new event there, so the block does not belong to it any more.
+- When an event changed in Google since the last load, its new block gets the old time. After the next load both show, with Match.
+- An older link to a block stays in a deleted event until Google empties its trash, because a delete changes only the status.
 - Blocked time follows only changes made in Dcalendar. After a move in Google Calendar or on a phone, the event and its block show as two events with two times.
 - An event that repeats cannot block time in another calendar yet.
-- The app looks for an older block of an invitation only in the chosen calendar, and only for blocks of the account that makes the new one. So two of your own accounts that share a calendar can make two blocks, when the first one is not loaded.
+- The app looks for an older block only in the chosen calendar, and only for blocks of the account that makes the new one. So two of your own accounts that share a calendar can make two blocks, when the first one is not loaded.
 - When the account of the blocked time was removed from Dcalendar, the block stays at Google as it is. Sign in to that account again to change it.
 - A new time zone of the Mac in the second between the two requests can give the block another time than its event. Both then show.
 - An event from another time zone gets no repeat when its first date is on another day there. The app looks only at the first date, so summer time can still move later dates to another day.
