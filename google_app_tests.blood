@@ -140,6 +140,21 @@ test "the guard also stops the app itself: an event for another calendar never l
     }
 }
 
+test "the app can read the saved test login, but never change it" {
+    provide { std.sys.Host } {
+        let a = signed_in_trial()?
+        let saved = a.kept("logins")
+        a.opens_window()
+        a.sees("Holidays")
+        a.tell("Settings")
+        a.tell("Remove me@example.com")
+        a.sees("macOS did not save your accounts.")
+        a.settle()
+        a.must(a.kept("logins") == saved, "the test login is still there")
+        a.done()
+    }
+}
+
 @tag("google")
 @timeout(ms: 1800000)
 test "the whole app does the same with the real Google" {

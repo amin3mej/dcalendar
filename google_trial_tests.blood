@@ -18,7 +18,7 @@ priv fn trial_app(events: Vec<(str, str)>) -> App needs { std.sys.Host } fails {
     a
 }
 
-pub fn App.launch(mut a: App, args: [str]) needs { std.sys.Host } {
+priv fn App.launch(mut a: App, args: [str]) needs { std.sys.Host } {
     let command = std.sys.command(".build/try-google")
     command.args = ["fake", a.folder.clone(), "${a.port}"]
     for arg in args { command.args.push(arg.clone()) }
@@ -27,7 +27,7 @@ pub fn App.launch(mut a: App, args: [str]) needs { std.sys.Host } {
     if std.mem.replace(mut a.program, .Some(move child)) is .Some(old) { old.abort() }
 }
 
-pub fn App.ends(mut a: App) -> (str, str) needs { std.sys.Host } {
+priv fn App.ends(mut a: App) -> (str, str) needs { std.sys.Host } {
     let start = std.sys.Clock.now()
     let child = a.program.take()
     let .Some(c) = move child else { return ("not started", "") }
@@ -46,7 +46,7 @@ pub fn App.runs(mut a: App) -> (str, str) needs { std.sys.Host } {
     a.ends()
 }
 
-pub fn App.signs_in(mut a: App) -> (str, str, str) needs { std.sys.Host } {
+priv fn App.signs_in(mut a: App) -> (str, str, str) needs { std.sys.Host } {
     a.write("visited", "")
     a.launch(SIGN_IN)
     a.gives("visited", "code_challenge")
@@ -57,13 +57,13 @@ pub fn App.signs_in(mut a: App) -> (str, str, str) needs { std.sys.Host } {
 
 pub fn App.kept(a: App, name: str) -> str needs { std.sys.Host } { std.sys.Fs.read_text("${a.folder}/test/${name}") ?? "nothing" }
 
-pub fn App.says_all(mut a: App, said: str, words: [str]) needs { std.sys.Host } { for w in words { a.must(said.contains(w), "the program says “${w}”, not: ${said}") } }
+priv fn App.says_all(mut a: App, said: str, words: [str]) needs { std.sys.Host } { for w in words { a.must(said.contains(w), "the program says “${w}”, not: ${said}") } }
 
-pub fn App.leaks_nothing(mut a: App, said: str) needs { std.sys.Host } {
+priv fn App.leaks_nothing(mut a: App, said: str) needs { std.sys.Host } {
     for secret in ["@", "hush", "hidden-code", "made1", "Bearer", "http"] { a.must(!said.contains(secret), "the program never says “${secret}”: ${said}") }
 }
 
-pub fn App.wrote_to(a: App, calendar: str) -> u64 { a.asked.filter({ k => !k.contains(" GET ") && !k.contains("/token ") && k.contains("/calendars/${part(calendar)}") }).len() }
+priv fn App.wrote_to(a: App, calendar: str) -> u64 { a.asked.filter({ k => !k.contains(" GET ") && !k.contains("/token ") && k.contains("/calendars/${part(calendar)}") }).len() }
 
 pub fn App.writes(a: App) -> u64 { a.asked.filter({ k => !k.contains(" GET ") && !k.contains("/token ") }).len() }
 

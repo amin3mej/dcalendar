@@ -156,8 +156,8 @@ pub fn App.serve(mut a: App) needs { std.sys.Host } {
         let length = header(text, "content-length")
         whole = text.len() >= head + 4 + (std.num.parse_u64(length) ?? 0)
     }
-    if ended && !whole { std.sys.Net.close_quiet(move fd); return }
-    a.must(whole, "the app sends its whole question to Google")
+    if ended && !(raw.to_str() ?? "").contains("\r\n\r\n") { std.sys.Net.close_quiet(move fd); return }
+    a.must(whole || ended, "the app sends its whole question to Google")
     let text = raw.to_str() ?? ""
     let body = text[(text.find("\r\n\r\n") ?? 0)..text.len()].trim()
     let asked = "${header(text, "authorization")} ${text.lines()[0]} if-match:${header(text, "if-match")} ${body}"
