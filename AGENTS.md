@@ -62,7 +62,7 @@ Tests are in `tests/`: every file that ends with `_tests.blood`. The rest of the
 - `notes_field.blood`: the field for notes with several lines
 - `answers.blood`: how your own answer shows at an event: yes, maybe, not answered or declined
 - `move.blood`: dragging an event to another time or length
-- `google_trial/`, with its steps in `google_trial/steps.blood`: the test program for the real Google. Only its `sign-in` opens the browser, so ask the owner first. `google_trial/guard.blood` stops every request that is not for the tests, and keeps the test logins in a file outside the repository
+- `google_trial/`, with its steps in `google_trial/steps.blood`: the test program for the real Google. Only its `sign-in` opens the browser, so ask the owner first. `google_trial/guard.blood` stops every request that is not for the tests, and keeps the test logins in a file outside the repository. `google_app_tests.blood` uses the whole app, without a window, in the same program: once with the fake Google, and in `scripts/try-google` with the real one
 - `google_trial/guests.blood`: the steps of that program with both test accounts: one invites, the other answers. `fake_guest_tests.blood` is the same for the fake Google
 - `google_trial/meet.blood`: its steps for Google Meet
 - `google_trial/block.blood`: its steps for blocked time, with both test calendars

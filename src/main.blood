@@ -60,7 +60,7 @@ priv fn show(move s: State, still: bool) -> u8 needs { ui.WindowHost, std.sys.St
     if r.has_open_error(ui.app.MAIN) { 2 } else { 0 }
 }
 
-priv fn live(args: Vec<str>, fakes: bool) -> u8 needs { ui.WindowHost, ui.desktop.Host, Look, CommandKey, MacHours, Safe, http.Client, std.tasks.Tasks, std.sys.Net, std.sys.Random, std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Process, Updates, Mac, Native } {
+pub fn live(args: Vec<str>, fakes: bool) -> u8 needs { ui.WindowHost, ui.desktop.Host, Look, CommandKey, MacHours, Safe, http.Client, std.tasks.Tasks, std.sys.Net, std.sys.Random, std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Process, Updates, Mac, Native } {
     let file = "${std.sys.Env.var("HOME") ?? ""}/Library/Application Support/Dcalendar/google-client.json"
     let s = State { keys: .Reading, asks: [.ReadKeys], update: update_state(args), version: Updates.version() }
     s.edit.seed = std.enc.hex_str(std.sys.Random.bytes(16) ?? return 2)
