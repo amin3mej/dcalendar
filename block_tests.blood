@@ -182,3 +182,40 @@ test "Remove takes the block away and keeps the event, and a block that somebody
         } }
     }
 }
+
+test "the block can be in another account, and the main calendar of that account comes first" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.calendars(WORK_AND_HOME)
+            Fake.add("home-123", TEETH.replace("me@example.com", "ana@example.org"))
+            let d = start()
+            defer d.r.close()
+            let monday = d.s.first()
+            let home = d.s.accounts[0].calendars.find_index({ c => c.id == "home-123" }) ?? 0
+            let at_home = (d.s.accounts[0].weeks.lookup(monday) ?? []).map({ e => Event { cal: 0, ..e.clone() } })
+            let other = Account { id: 2, login: Login { email: "ana@example.org", refresh: "r2" }, calendars: [d.s.accounts[0].calendars[home].clone()] }
+            other.weeks.insert(monday, at_home)
+            d.s.accounts[0].weeks.insert(monday, [])
+            d.s.accounts[0].calendars.retain({ c => c.id != "home-123" })
+            d.s.accounts.push(move other)
+            d.settle()
+            d.click("Dentist, 16:00–17:00")
+            d.click("More")
+            d.click("Block time in…")
+            d.click("Block in My work")
+            d.save()
+            std.test.assert_eq("one event", d.shown(), ["Dentist 3 16:00–17:00, two bars"])
+            std.test.assert_eq("each account has its own", (d.s.accounts[0].weeks.lookup(monday) ?? []).map({ e => e.title.clone() }), ["Busy"])
+            d.click("Close")
+            let _ = Fake.sent()
+            let at = d.carry("Dentist, 16:00–17:00", 1, 0)
+            d.drop(at)
+            d.save()
+            let asks = Fake.sent()
+            std.test.assert_eq("one request for each: ${std.text.join(asks, "\n")}", asks.len() == 2 && asks[0].starts_with("PATCH home-123/events/teeth") && asks[1].starts_with("PATCH me%40example.com/events/5eed1"), true)
+            d.click("Undo")
+            d.save()
+            std.test.assert_eq("both are back", d.shown(), ["Dentist 3 16:00–17:00, two bars"])
+        } }
+    }
+}
