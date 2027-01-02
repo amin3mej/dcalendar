@@ -128,11 +128,11 @@ test "while a note to the organizer is being written, no key copies the event an
     }
 }
 
-test "a copy names a lost label, but no guests when only you and a room are there, and no call when its link is in the notes" {
+test "a copy names no label, because Google gives one to every color, no guests when only you and a room are there, and no call when its link is in the notes" {
     provide { std.sys.Host, ui.WindowHost } {
         for (more, line) in [
             (r#""attendees":[{"email":"me@example.com","self":true,"responseStatus":"accepted"},{"email":"room@example.com","resource":true}],"#, "Created “Planning”. Without the room.")
-            (r#""eventLabelId":"label-1","#, "Created “Planning”. Without the label.")
+            (r#""colorId":"5","eventLabelId":"label-1","#, "Created “Planning”.")
             (r#""hangoutLink":"https://meet.google.com/sample","description":"Join: https://meet.google.com/sample","#, "Created “Planning”.")
             (r#""hangoutLink":"https://meet.google.com/sample","description":"Join us","#, "Created “Planning”. Without the call.")
         ] {
