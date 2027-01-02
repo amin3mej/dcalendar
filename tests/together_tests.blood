@@ -171,7 +171,7 @@ test "the right-click menu blocks time by the same rules as the three dots" {
             let d = start()
             defer d.r.close()
             d.menu_of("Lunch, 13:00–14:00")
-            assert !d.shows("Block time in…")
+            assert d.shows("Block time in…")
             d.type_key(ui.engine.HOST_KEY_ESCAPE)
             d.menu_of("Dentist, 16:00–17:00")
             assert d.shows("Move to")
