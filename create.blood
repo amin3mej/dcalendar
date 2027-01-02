@@ -22,7 +22,7 @@ pub struct Draft {
     Hold { key: str, day: u64, edge: Edge }, Drag { kind: ui.DragKind, days: i64, minutes: i64 }
     Stretch { top: bool, kind: ui.DragKind, by: i64 }
     Call(CallStep), Guest(GuestStep), Send, Silent, Title(str), Place(str), Notes(str), From(str), To(str)
-    Pick { email: str, calendar: str }, Drop(Drop), Often(Often), Endless
+    Pick { email: str, calendar: str }, Drop(Drop), Often(Often), Endless, Block(BlockStep)
 }
 
 pub fn Draft.name(d: Draft) -> str { if d.title.trim() == "" { "New event" } else { d.title.trim() } }
@@ -237,6 +237,7 @@ pub fn edit_step(mut s: State, move step: EditStep, move before: Option<Details>
         .Drag { kind, days, minutes } => drag(mut s, kind, days, minutes)
         .Focus => { s.details = before; s.edit.focus = false; cmds.focus(title_id()) }
         .Guest(on) => guest_step(mut s, on, before, mut cmds)
+        .Block(on) => block_step(mut s, on, before)
         .Save | .Send | .Silent => if s.edit.draft.clone() is .Some(d) {
             if step is .Save && d.sends() { s.details = before; return }
             let problem = save_draft(mut s, without_wrong_call(s, d), if step is .Send { .Send } else if step is .Silent { .Silent } else { .Unasked })

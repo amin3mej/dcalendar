@@ -29,7 +29,7 @@ pub struct Event {
     id: str = "", place: str = "", notes: str = "", guests: Vec<Guest> = [], series: str = ""
     etag: str = "", simple: bool = false, creator: str = ""
     doubt: Doubt = .None, doubt_word: str = "not clear", was_end: Option<i64> = .None, whole: bool = false, untitled: bool = false, formatted: bool = false, raw: str = ""
-    repeat: Repeat = Repeat {}
+    repeat: Repeat = Repeat {}, tie: Option<Tie> = .None, second: Option<u32> = .None
     began: str = "", ended: str = "", began_zone: str = "", ended_zone: str = ""
     call: str = "", text: str = "", mine: Option<Answer> = .None, note: str = "", host: Option<Guest> = .None
     uid: str = "", alerts: Vec<i64> = [], default_alerts: bool = false, at: i64 = 0, until: i64 = 0
@@ -79,6 +79,7 @@ priv struct EventItem {
     id: str = "", description: str = "", etag: str = "", recurring_event_id: str = "", recurrence: Vec<str> = [], creator: Creator = Creator {}, organizer: Organizer = Organizer {}
     status: str = "", summary: str = "", color_id: str = "", event_type: str = "", hangout_link: str = "", location: str = ""
     start: When = When {}, end: When = When {}, original_start_time: When = When {}, attendees: Vec<Attendee> = [], conference_data: std.json.Value = std.json.Value.Null
+    extended_properties: Extended = Extended {}
     reminders: Alerts = Alerts {}, @std.Json(rename: "iCalUID") uid: str = ""
 }
 
@@ -233,7 +234,7 @@ priv fn text_in(v: std.json.Value, key: str) -> str { (v.get_view(key) ?? std.js
 
 pub fn is_simple(raw: std.json.Value, more: str = "") -> bool {
     let .Object { keys, .. } = raw else { return false }
-    for i in 0..keys.len() { if !HARMLESS.contains(" ${keys[i]} ") && !more.contains(" ${keys[i]} ") { return false } }
+    for i in 0..keys.len() { if !(keys[i] == "extendedProperties" && only_ties(raw.get_view("extendedProperties") ?? std.json.Value.Null)) && !HARMLESS.contains(" ${keys[i]} ") && !more.contains(" ${keys[i]} ") { return false } }
     let organizer = raw.get_view("organizer") ?? std.json.Value.Null
     text_in(raw, "status") == "confirmed" && text_in(raw, "eventType") == "default" && text_in(raw, "id") != "" && text_in(raw, "etag") != "" && (organizer.get_view("self") ?? std.json.Value.Null).as_bool() == .Some(true)
 }
@@ -301,7 +302,7 @@ priv fn event_of(item: EventItem, cal: u64, first: i64, simple: bool = false) ->
         simple
         whole, untitled: item.summary == "", formatted: item.description.contains("<"), raw: item.description.clone()
         began: if whole { item.start.date.clone() } else { item.start.date_time.clone() }, ended: if whole { item.end.date.clone() } else { item.end.date_time.clone() }
-        began_zone: item.start.time_zone.clone(), ended_zone: item.end.time_zone.clone()
+        began_zone: item.start.time_zone.clone(), ended_zone: item.end.time_zone.clone(), tie: tie_of(item)
         mine: if me is .Some(i) { .Some(guest_of(item.attendees[i]).answer) } else { .None }, note: if me is .Some(i) { item.attendees[i].comment.trim() } else { "" }
         host: if item.organizer.me || item.organizer.email == "" { .None } else { .Some(guest_of(Attendee { email: item.organizer.email.clone(), display_name: item.organizer.display_name.clone() })) }
         uid: item.uid.clone(), alerts: pop_ups(item.reminders.overrides), default_alerts: item.reminders.use_default, at, until

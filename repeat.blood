@@ -158,6 +158,7 @@ pub fn Draft.with_rule(d: Draft, rule: Rule) -> Draft {
 priv fn Draft.first(d: Draft) -> i64 { if d.rule.known && d.old is .Some(c) { d.rule.first + d.day - c.event.day } else { d.day } }
 
 pub fn Draft.repeat_problem(d: Draft) -> str {
+    if d.old is .Some(c) && c.event.tie is .Some(_) && c.event.repeat != d.repeat { return "This event blocks time in another calendar. Remove that first, then it can repeat." }
     if d.old is .Some(c) && c.event.repeat == d.repeat && c.event.series != "" { return "" }
     if d.repeat.often is .Weekday && !is_workday(d.first()) { return "Every weekday starts on a day from Monday to Friday." }
     if d.repeat.until is .Some(last) && last < d.first() { return "The repeat has to end after it starts." }

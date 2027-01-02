@@ -5,6 +5,7 @@ pub struct Change {
     draft: Option<Draft> = .None, old: Option<Event> = .None
     undoes: bool = false, again: bool = false, sent: bool = false, lost: bool = false, unsure: str = "", body: str = "", hidden: bool = false
     scope: Scope = .Unasked, series_etag: str = "", undo: str = "", alone: u64 = 0, seen: str = "", did: str = "", tries: u64 = 0, mail: Mail = .Unasked, look: bool = false
+    next: Vec<Change> = [], done: Vec<Change> = [], side: bool = false, one_way: bool = false, named: str = "", told: str = "", words: str = "", undo_words: str = ""
 }
 
 @derive(Copy, Eq) pub enum Offer { Nothing, Warning, Undo, SignIn }
@@ -66,14 +67,15 @@ priv fn settle_in(mut weeks: Map<i64, Vec<Event>>, c: Change, cal: u64, shown: O
 priv fn show_result(mut s: State, c: Change) { if !(c.scope is .All) { settle(mut s, c, if c.act is .Delete { .None } else { .Some(c.event.clone()) }) } }
 
 priv fn put_back(mut s: State, c: Change) {
+    for n in c.next { put_back(mut s, n) }
     if c.scope is .All { return }
     settle(mut s, c, match c.act { .Create | .Restore => .None, .Update | .Answer => c.old.clone(), .Delete => .Some(c.event.clone()) })
 }
 
-pub fn reapply(mut s: State) { if s.edit.now.clone() is .Some(c) && !c.hidden { show_result(mut s, c) } }
+pub fn reapply(mut s: State) { if s.edit.now.clone() is .Some(c) && !c.hidden { show_result(mut s, c); for n in c.next { show_result(mut s, n) } } }
 
 priv fn back(c: Change) -> Change {
-    let plain = Change { undoes: true, sent: false, draft: .None, body: c.undo.clone(), did: c.body.clone(), tries: 0, ..c.clone() }
+    let plain = Change { undoes: true, sent: false, draft: .None, body: c.undo.clone(), did: c.body.clone(), tries: 0, next: [], done: [], told: "", words: c.undo_words.clone(), undo_words: "", ..c.clone() }
     match c.act {
         .Create | .Restore => Change { act: .Delete, ..plain }
         .Delete => Change { act: .Restore, ..plain }
@@ -84,7 +86,7 @@ priv fn back(c: Change) -> Change {
 priv fn begin_change(mut s: State, move c: Change) {
     s.edit.last = .None
     s.edit.said = .None
-    s.edit.now = .Some(move c)
+    s.edit.now = .Some(with_block(s, c))
     reapply(mut s)
 }
 
@@ -101,7 +103,10 @@ pub fn let_undo_end(mut s: State) {
 
 pub fn save_change(mut s: State, move c: Change) { if s.edit.now is .None && !must_ask(mut s, c) { begin_change(mut s, move c) } }
 
-pub fn changeable(s: State, key: str, monday: i64) -> Option<Change> { change_of(s, key, monday, .Delete, may_change) }
+pub fn changeable(s: State, key: str, monday: i64) -> Option<Change> {
+    let c = change_of(s, key, monday, .Delete, may_change)?
+    if belongs(s, c.event) { .None } else { .Some(c) }
+}
 
 pub fn change_of(s: State, key: str, monday: i64, act: Act, may: (Account, Calendar, Event) -> bool) -> Option<Change> {
     for a in s.accounts {
@@ -235,7 +240,9 @@ pub fn event_json(e: Event, before: Option<Event>, place: str) -> str needs { st
         if e.place != old.place { w.field_str("location", e.place) }
         if e.notes != old.notes { w.field_str("description", if e.raw != "" { e.raw.clone() } else { html_text(e.notes) }) }
         if e.call != old.call { write_call(mut w, e.call) }
+        if e.tie != old.tie { write_tie(mut w, e.tie) }
     } else {
+        if e.tie is .Some(t) && !t.blocks { w.field_str("visibility", "private"); write_tie(mut w, e.tie) }
         if e.call != "" { write_call(mut w, e.call) }
         write_guests(mut w, e)
         w.field_str("id", e.id)
@@ -246,7 +253,7 @@ pub fn event_json(e: Event, before: Option<Event>, place: str) -> str needs { st
         if e.notes != "" { w.field_str("description", html_text(e.notes)) }
         w.key("reminders")
         w.begin_object()
-        w.field_bool("useDefault", true)
+        w.field_bool("useDefault", e.tie is .None)
         w.end_object()
     }
     w.end_object()
@@ -307,10 +314,18 @@ priv fn open_question(c: Change, got: Verdict) -> str {
 }
 
 pub fn google_answered(mut s: State, move got: Verdict) {
+    let before = s.edit.now.clone()
+    let why = match got { .Refused { why } => why.clone(), .NotAllowed => SIGN_IN_MORE.clone(), .Gone => "Google says that it is deleted.", _ => "It changed in Google." }
+    let ok = got is .Saved { .. } || (got is .Now { event } && before is .Some(c) && ((c.act is .Update && landed(c, event)) || (c.act is .Create && same_event(event, c.event))))
+    take_answer(mut s, move got)
+    if before is .Some(c) && (c.next.len() > 0 || c.done.len() > 0) && s.edit.now is .None && s.edit.question is .None { go_on(mut s, c, ok, why) }
+}
+
+priv fn take_answer(mut s: State, move got: Verdict) {
     if got is .Rule { series, rule } { take_rule(mut s, series, rule.clone()); return }
     let .Some(c) = s.edit.now.clone() else { return }
     if !c.sent || c.unsure != "" { return }
-    if got is .NotSent { s.edit.now = .Some(Change { lost: false, look: false, ..c }); google_answered(mut s, .Refused { why: "Google does not have it, so nothing was sent." }); return }
+    if got is .NotSent { s.edit.now = .Some(Change { lost: false, look: false, ..c }); take_answer(mut s, .Refused { why: "Google does not have it, so nothing was sent." }); return }
     if got is .Ready { etag, body, undo, alone, seen } {
         let next = Change { sent: false, body: body.clone(), series_etag: etag.clone(), undo: undo.clone(), alone, seen: seen.clone(), tries: c.tries + 1, ..c }
         if alone > 0 && seen != c.seen { s.edit.now = .None; s.edit.leaving = false; s.ask(Change { body: "", ..next }) } else { s.edit.now = .Some(next) }
