@@ -143,16 +143,23 @@ pub fn menu_of(s: State, name: str) -> Menu {
     let items: Vec<Item> = []
     match name {
         "hours" => {
-            for (text, hours, half) in [("System", Hours.System, s.mac_half), ("12-hour", Hours.Twelve, true), ("24-hour", Hours.Full, false)] { items.push(Item { text: text.clone(), hint: clock(870, half), on: c.hours == hours, msg: .Choose(Choices { hours, ..c }) }) }
+            for (text, hours, half) in [("System", Hours.System, s.mac_half), ("12-hour", Hours.Twelve, true), ("24-hour", Hours.Full, false)] { items.push(Item { text: text.clone(), hint: clock(870, half), on: c.hours == hours, msg: .Choose(Choices { hours, ..c.clone() }) }) }
             Menu { name: "Time format", top: ROW + 1.0, wide: 194.0, items }
         }
         "opens" => {
-            for opens in 5..13i64 { items.push(Item { text: hour_name(opens, s.half()), on: c.opens == opens, msg: .Choose(Choices { opens, ..c }) }) }
+            for opens in 5..13i64 { items.push(Item { text: hour_name(opens, s.half()), on: c.opens == opens, msg: .Choose(Choices { opens, ..c.clone() }) }) }
             Menu { name: "Week opens at", top: 2.0 * ROW + 17.0, wide: 130.0, items }
         }
+        "calendar" => {
+            let all = writable(s)
+            let chosen = all.find_index({ a => a.0 == c.email && a.1.id == c.calendar })
+            items.push(Item { text: "Last used", on: chosen is .None, msg: .Choose(Choices { email: "", calendar: "", ..c.clone() }) })
+            for i in 0..all.len() { items.push(Item { text: all[i].1.name.clone(), hint: if s.accounts.len() > 1 && all[i].1.name != all[i].0 { all[i].0.clone() } else { "" }, on: chosen == .Some(i), msg: .Choose(Choices { email: all[i].0.clone(), calendar: all[i].1.id.clone(), ..c.clone() }) }) }
+            Menu { name: "Calendar for new events", wide: 320.0, items }
+        }
         "length" => {
-            for minutes in LENGTHS { items.push(Item { text: length(minutes), on: c.length == minutes, msg: .Choose(Choices { length: minutes, ..c }) }) }
-            Menu { name: "Length of a new event", wide: 130.0, items }
+            for minutes in LENGTHS { items.push(Item { text: length(minutes), on: c.length == minutes, msg: .Choose(Choices { length: minutes, ..c.clone() }) }) }
+            Menu { name: "Length of a new event", top: ROW + 1.0, wide: 130.0, items }
         }
         _ => Menu {}
     }
@@ -169,8 +176,8 @@ priv fn menu_row(s: State, key: str, mut v: ui.View<Msg>) {
         v.row("button", ui.Box { w: .Hug, h: fixed(28.0), align: .Center, gap: 8.0, pad: ui.Insets { left: 12.0, top: 0.0, right: 9.0, bottom: 0.0 }, style: back }) { mut v =>
             v.on_click(.Menu(key.clone()))
             v.describe_label("${menu.name}: ${menu.items[i].text}")
-            v.text("t", menu.items[i].text, words)
-            if menu.items[i].hint != "" { v.text("hint", menu.items[i].hint, v.style(font(13.5, ui.FACE_REGULAR, TEXT_2))) }
+            v.text("t", fitted(menu.items[i].text, 13.5, ui.FACE_MEDIUM, 210.0, mut v), words)
+            if menu.items[i].hint != "" && key != "calendar" { v.text("hint", menu.items[i].hint, v.style(font(13.5, ui.FACE_REGULAR, TEXT_2))) }
             symbol(mut v, "i", "chevron.down", 12.0, 9.5, TEXT_2)
         }
     }
@@ -178,7 +185,7 @@ priv fn menu_row(s: State, key: str, mut v: ui.View<Msg>) {
 
 priv fn open_menu(s: State, tall: f32, low: bool, mut v: ui.View<Msg>) {
     let menu = menu_of(s, s.menu)
-    let high = menu.items.len().to_f32() * 28.0 + 10.0
+    let high = std.num.min(menu.items.len().to_f32() * 28.0 + 12.0, tall - 16.0)
     let top = std.num.min((if low { 54.0 } else { 59.0 }) + menu.top + ROW / 2.0 + 18.0, tall - high - 8.0)
     let card = v.style(ui.Style { radius: 10.0, bg: .Some(rgb(POPOVER)), border_w: 1.0, border: .Some(rgb(EDGE)), shadow_blur: 28.0, shadow_dy: 10.0, shadow_alpha: if s.light { 0.18 } else { 0.45 }, pad: ui.Insets.all(5.0) })
     v.rect("away", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.clear()) }) })
@@ -189,17 +196,21 @@ priv fn open_menu(s: State, tall: f32, low: bool, mut v: ui.View<Msg>) {
     if s.menu_at < menu.items.len() { v.key(.Enter, ui.Mods {}, menu.items[s.menu_at].msg.clone()) }
     v.col("place", ui.Box { pad: ui.Insets { left: SETTINGS_W - 28.0 - menu.wide, top, right: 0.0, bottom: 0.0 } }) { mut v =>
         v.col("menu", ui.Box { w: fixed(menu.wide), h: .Hug, style: card }) { mut v =>
-            for i in 0..menu.items.len() {
-                let item = menu.items[i]
-                let row = v.style(ui.Style { radius: 7.0, bg: if i == s.menu_at { .Some(rgb(HOVER)) } else { .None }, hover_bg: .Some(rgb(HOVER)), pressed_bg: .Some(rgb(HOVER)) })
-                v.row_ix(i, ui.Box { h: fixed(28.0), align: .Center, gap: 8.0, pad: ui.Insets { left: 7.0, top: 0.0, right: 11.0, bottom: 0.0 }, style: row }) { mut v =>
-                    v.on_click(item.msg.clone())
-                    v.describe_radio(item.on)
-                    v.describe_label("${menu.name}: ${item.text}")
-                    if item.on { symbol(mut v, "i", "checkmark", 14.0, 11.0, TEXT) } else { v.spacer("i", fixed(14.0), fixed(1.0)) }
-                    v.text("t", item.text, v.style(font(13.5, ui.FACE_MEDIUM, TEXT)))
-                    v.space()
-                    if item.hint != "" { v.text("hint", item.hint, v.style(font(13.5, ui.FACE_REGULAR, TEXT_2))) }
+            v.scroll("rows", ui.Box { h: fixed(high - 12.0) }) { mut v =>
+                v.col("all", ui.Box { h: .Hug }) { mut v =>
+                    for i in 0..menu.items.len() {
+                        let item = menu.items[i]
+                        let row = v.style(ui.Style { radius: 7.0, bg: if i == s.menu_at { .Some(rgb(HOVER)) } else { .None }, hover_bg: .Some(rgb(HOVER)), pressed_bg: .Some(rgb(HOVER)) })
+                        v.row_ix(i, ui.Box { h: fixed(28.0), align: .Center, gap: 8.0, pad: ui.Insets { left: 7.0, top: 0.0, right: 11.0, bottom: 0.0 }, style: row }) { mut v =>
+                            v.on_click(item.msg.clone())
+                            v.describe_radio(item.on)
+                            v.describe_label("${menu.name}: ${item.text}")
+                            if item.on { symbol(mut v, "i", "checkmark", 14.0, 11.0, TEXT) } else { v.spacer("i", fixed(14.0), fixed(1.0)) }
+                            v.text("t", fitted(item.text, 13.5, ui.FACE_MEDIUM, if item.hint == "" || s.menu == "hours" { menu.wide - 54.0 } else { 120.0 }, mut v), v.style(font(13.5, ui.FACE_MEDIUM, TEXT)))
+                            v.space()
+                            if item.hint != "" { v.text("hint", fitted(item.hint, 13.5, ui.FACE_REGULAR, menu.wide - 176.0 + if s.menu == "hours" { 60.0 } else { 0.0 }, mut v), v.style(font(13.5, ui.FACE_REGULAR, TEXT_2))) }
+                        }
+                    }
                 }
             }
         }
@@ -226,21 +237,21 @@ priv fn shortcuts_page(mut v: ui.View<Msg>) {
 
 priv fn view_page(s: State, mut v: ui.View<Msg>) {
     let c = s.choices
-    switch_row("declined", "Declined events", c.declined, .Choose(Choices { declined: !c.declined, ..c }), mut v)
+    switch_row("declined", "Declined events", c.declined, .Choose(Choices { declined: !c.declined, ..c.clone() }), mut v)
     rule("l1", mut v)
-    switch_row("numbers", "Week numbers", c.week_numbers, .Choose(Choices { week_numbers: !c.week_numbers, ..c }), mut v)
+    switch_row("numbers", "Week numbers", c.week_numbers, .Choose(Choices { week_numbers: !c.week_numbers, ..c.clone() }), mut v)
     v.spacer("g1", fixed(1.0), fixed(16.0))
     menu_row(s, "opens", mut v)
     rule("l2", mut v)
     let parts: Vec<(str, bool, Msg)> = []
-    for months in 0..4i64 { parts.push((if months == 0 { "None" } else { "${months}" }, c.months == months, .Choose(Choices { months, ..c }))) }
+    for months in 0..4i64 { parts.push((if months == 0 { "None" } else { "${months}" }, c.months == months, .Choose(Choices { months, ..c.clone() }))) }
     parts_row("months", "Months in the left panel", parts, mut v)
 }
 
 priv fn general_page(s: State, mut v: ui.View<Msg>) {
     let c = s.choices
     let parts: Vec<(str, bool, Msg)> = []
-    for (name, theme) in [("Auto", Theme.Auto), ("Light", Theme.Light), ("Dark", Theme.Dark)] { parts.push((name.clone(), c.theme == theme, .Choose(Choices { theme, ..c }))) }
+    for (name, theme) in [("Auto", Theme.Auto), ("Light", Theme.Light), ("Dark", Theme.Dark)] { parts.push((name.clone(), c.theme == theme, .Choose(Choices { theme, ..c.clone() }))) }
     parts_row("theme", "Theme", parts, mut v)
     rule("l1", mut v)
     menu_row(s, "hours", mut v)
@@ -340,7 +351,7 @@ pub fn settings(s: State, mut v: ui.View<Msg>) {
                     v.spacer("g", fixed(1.0), fixed(if low { 10.0 } else { 11.0 }))
                     match page {
                         .View => view_page(s, mut v)
-                        .Events => menu_row(s, "length", mut v)
+                        .Events => { menu_row(s, "calendar", mut v); rule("l1", mut v); menu_row(s, "length", mut v) }
                         .Reminders => reminders_page(s, mut v)
                         .Shortcuts => shortcuts_page(mut v)
                         .General => general_page(s, mut v)

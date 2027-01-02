@@ -70,3 +70,32 @@ test "in 12-hour time, no time in the week or the month is cut, in every window 
         }
     }
 }
+
+test "a new event goes into the chosen calendar, and into the last used one when nothing is chosen or the choice is gone" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = start()
+            defer d.r.close()
+            d.pull(3, 965, 965)
+            let first = (d.s.edit.draft ?? return).calendar.clone()
+            d.type_key(ui.engine.HOST_KEY_ESCAPE)
+            d.s.accounts[0].calendars.push(Calendar { id: "trips", name: "Trips", color: PLAIN, writable: true })
+            let other = writable(d.s).filter({ c => c.1.id != first })[0].clone()
+            d.s.settings = true
+            d.s.turned = .Events
+            d.settle()
+            d.click("Calendar for new events: Last used")
+            d.click("Calendar for new events: ${other.1.name}")
+            assert d.s.asks.contains(.SaveChoices) && d.shows("Calendar for new events: ${other.1.name}")
+            d.type_key(ui.engine.HOST_KEY_ESCAPE)
+            d.s.edit.last_email = other.0.clone()
+            d.s.edit.last_calendar = first.clone()
+            d.pull(3, 965, 965)
+            assert d.s.edit.draft is .Some(x) && x.calendar == other.1.id && x.email == other.0
+            d.type_key(ui.engine.HOST_KEY_ESCAPE)
+            for c in mut d.s.accounts[0].calendars { if c.id == other.1.id { c.shown = false } }
+            d.pull(3, 965, 965)
+            assert d.s.edit.draft is .Some(x) && x.calendar == first
+        } }
+    }
+}

@@ -92,14 +92,15 @@ pub fn length(minutes: i64) -> str {
     if minutes < 60 { "${minutes} min" } else if minutes % 60 == 0 { "${minutes / 60} h" } else { "${minutes / 60} h ${minutes % 60} min" }
 }
 
-priv fn choices(s: State) -> Vec<(str, Calendar)> {
+pub fn writable(s: State) -> Vec<(str, Calendar)> {
     let out: Vec<(str, Calendar)> = []
     for a in s.accounts { for c in a.calendars { if c.shown && c.writable { out.push((a.login.email.clone(), c.clone())) } } }
     out
 }
 
 priv fn usual_calendar(s: State) -> Option<(str, str)> {
-    let all = choices(s)
+    let all = writable(s)
+    for (email, c) in all { if s.choices.email == email && s.choices.calendar == c.id { return .Some((email.clone(), c.id.clone())) } }
     for (email, c) in all { if s.edit.last_email == email && s.edit.last_calendar == c.id { return .Some((email.clone(), c.id.clone())) } }
     for (email, c) in all { if c.id == email { return .Some((email.clone(), c.id.clone())) } }
     if all.len() > 0 { .Some((all[0].0.clone(), all[0].1.id.clone())) } else { .None }
@@ -296,7 +297,7 @@ pub fn form(s: State, mut v: ui.View<Msg>) {
     let words = v.style(font(13.5, ui.FACE_MEDIUM, TEXT))
     let blue = v.style(font(13.5, ui.FACE_MEDIUM, LINK))
     let quiet = v.style(font(13.0, ui.FACE_REGULAR, TEXT_2))
-    let all = choices(s)
+    let all = writable(s)
     let name = d.calendar.clone()
     let color = PLAIN
     for (email, c) in all { if email == d.email && c.id == d.calendar { name = c.name.clone(); color = c.color } }

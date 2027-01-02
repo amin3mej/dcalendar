@@ -2,7 +2,7 @@ namespace dcalendar
 
 @derive(Copy, Eq, std.Json) pub enum Theme { Auto, Light, Dark }
 
-@derive(Copy, Eq, std.Json) pub struct Choices { declined: bool = true, week_numbers: bool = false, months: i64 = 1, theme: Theme = .Auto, hours: Hours = .System, opens: i64 = 8, length: i64 = 30, reminders: bool = false, menu_bar: bool = true }
+@derive(Eq, std.Json) pub struct Choices { declined: bool = true, week_numbers: bool = false, months: i64 = 1, theme: Theme = .Auto, hours: Hours = .System, opens: i64 = 8, length: i64 = 30, reminders: bool = false, menu_bar: bool = true, email: str = "", calendar: str = "" }
 
 pub const LENGTHS: [i64; 6] = [15, 30, 45, 60, 90, 120]
 

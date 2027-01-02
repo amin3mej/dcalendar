@@ -22,13 +22,14 @@ priv fn settings_scene(name: str) -> State {
     s.accounts.push(move work)
     s.version = "0.9.0"
     s.news = news_in("0.9.0 Settings has a list at the left.")
-    if name is "settings-hours" | "settings-opens" { s.menu = if name == "settings-hours" { "hours" } else { "opens" }; s.menu_at = if name == "settings-hours" { 0 } else { 3 } }
-    s.turned = match name { "settings-general" | "settings-hours" => .General, "settings-opens" => .View, "settings-events" => .Events, "settings-shortcuts" => .Shortcuts, "settings-account" => .Account { email: "sample@example.com" }, _ => .Account { email: "work@example.com" } }
+    if name is "settings-hours" | "settings-opens" | "settings-calendar" { s.menu = if name == "settings-hours" { "hours" } else { "opens" }; s.menu_at = if name == "settings-opens" { 3 } else { 0 } }
+    if name == "settings-calendar" { s.menu = "calendar"; for a in mut s.accounts { for c in mut a.calendars { c.writable = true } } }
+    s.turned = match name { "settings-general" | "settings-hours" => .General, "settings-opens" => .View, "settings-events" | "settings-calendar" => .Events, "settings-shortcuts" => .Shortcuts, "settings-account" => .Account { email: "sample@example.com" }, _ => .Account { email: "work@example.com" } }
     s
 }
 
 pub fn choice_scene(name: str) -> Option<State> {
-    if name is "settings-general" | "settings-account" | "settings-again" | "settings-calendars" | "settings-events" | "settings-shortcuts" | "settings-hours" | "settings-opens" { return .Some(settings_scene(name)) }
+    if name is "settings-general" | "settings-account" | "settings-again" | "settings-calendars" | "settings-events" | "settings-shortcuts" | "settings-hours" | "settings-opens" | "settings-calendar" { return .Some(settings_scene(name)) }
     let s = if name.starts_with("month-") { month_scene("month") ?? return .None } else { sample() }
     match name {
         "declined" | "month-declined" => {
