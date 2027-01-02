@@ -98,6 +98,8 @@ test "on a shared calendar you can delete events of others too, but not one with
             for name in ["Made by nobody", "No organizer"] {
                 d.click("${name}, 18:00–19:00")
                 std.test.assert_eq(name, d.shows("Close") && !d.shows("Edit"), true)
+                d.click("More")
+                std.test.assert_eq("${name}: no Delete", d.shows("Duplicate") && !d.shows("Delete"), true)
                 d.type_key(ui.engine.HOST_KEY_ESCAPE)
             }
             for name in ["Made by Sam", "Made by me"] {

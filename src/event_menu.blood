@@ -92,9 +92,9 @@ priv fn menu_rows(s: State, m: EventMenu) -> Vec<Vec<(Deed, str, str)>> {
 }
 
 pub fn left_out(e: Event, new: Event) -> str {
-    let call = (e.link != "" || e.call != "") && new.call == "" && !(e.link != "" && new.place.contains(e.link))
+    let call = (e.link != "" || e.call != "") && new.call == "" && !(e.link != "" && "${new.place} ${new.raw} ${new.notes}".contains(e.link))
     let out: Vec<str> = []
-    for (there, name) in [(e.guests.len() > 0 && new.guests.len() == 0, "the guests"), (e.room, "the room"), (call, "the call"), (e.files, "the attachments"), (e.series != "" && new.repeat.often is .Never, "the repeat")] { if there { out.push(name.clone()) } }
+    for (there, name) in [(others(e.guests).len() > 0 && new.guests.len() == 0, "the guests"), (e.room, "the room"), (call, "the call"), (e.files, "the attachments"), (e.label != "", "the label"), (e.series != "" && new.repeat.often is .Never, "the repeat")] { if there { out.push(name.clone()) } }
     if out.len() == 0 { return "" }
     let last = out.pop() ?? ""
     if out.len() == 0 { "Without ${last}." } else { "Without ${std.text.join(out, ", ")} and ${last}." }
@@ -198,15 +198,17 @@ pub fn asks_empty(on: i64, mut v: ui.View<Msg>) {
 
 pub fn menu_open(s: State) -> bool { s.event_menu is .Some(m) && menu_rows(s, m).len() > 0 }
 
+priv fn writes_note(s: State, d: Details) -> bool { invite_of(s, d) is .Some(i) && i.typing is .Some(_) }
+
 pub fn menu_keys(s: State, mut v: ui.View<Msg>) {
     let command = ui.Mods { cmd: true }
     if menu_open(s) { return }
-    if s.copied is .Some(_) && s.uncovered() && s.view is .Week && !(s.details is .Some(d) && (d.id == DRAFT || d.noting)) { v.key(ui.KeyIn.Char { ch: 'v' }, command, .Paste) }
+    if s.copied is .Some(_) && s.uncovered() && s.view is .Week && !(s.details is .Some(d) && (d.id == DRAFT || writes_note(s, d))) { v.key(ui.KeyIn.Char { ch: 'v' }, command, .Paste) }
     let .Some(d) = s.details else { return }
     if d.id == DRAFT { return }
     v.key(ui.KeyIn.Char { ch: 'c' }, command, .With(.Copy))
     v.key(ui.KeyIn.Char { ch: 'z' }, command, if s.removed.len() > 0 { .Undo } else { .Edit(.Undo) })
-    if !d.noting { v.key(ui.KeyIn.Char { ch: 'd' }, command, .With(.Duplicate)) }
+    if !writes_note(s, d) { v.key(ui.KeyIn.Char { ch: 'd' }, command, .With(.Duplicate)) }
     if changeable(s, d.id, d.monday(s)) is .None { return }
     v.key(ui.KeyIn.Char { ch: 'e' }, ui.Mods {}, .With(.Edit))
     v.key(ui.KeyIn.Char { ch: 'E' }, ui.Mods {}, .With(.Edit))

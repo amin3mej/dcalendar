@@ -18,13 +18,16 @@ test "an event that Google locks, or that is not a normal one of yours, cannot b
                 d.load()
                 d.click("Gym, 18:00–19:00")
                 std.test.assert_eq(odd[i], d.shows("Close") && !d.shows("Edit"), true)
+                d.click("More")
+                std.test.assert_eq("no Delete: ${odd[i]}", d.shows("Duplicate") && !d.shows("Delete"), true)
                 d.type_key(ui.engine.HOST_KEY_ESCAPE)
                 Fake.forget("gym")
             }
             Fake.add(ME, GYM)
             d.load()
             d.click("Gym, 18:00–19:00")
-            assert d.shows("More")
+            d.click("More")
+            assert d.shows("Edit") && d.shows("Delete")
         } }
     }
 }
