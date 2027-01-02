@@ -63,13 +63,14 @@ More colors of the Mac app. The light ones were measured in the light designs or
 | Open calendar button and its icon | `#35363D`, `#F3F3F6` | `#E5EDFE`, `#155ED7` |
 | Panel at the left, its lines, the chosen week | `#2A2B31`, `#34353B`, `#35363D` | `#F0F3F7`, `#DBDFE4`, `#DFE3EB` |
 | Event details | `#2A2B31` | `#FBFBFC` |
-| Settings and its cards | `#2A2B31`, `#1D1E22` | `#F0F0F3`, `#FFFFFF` |
+| Settings: list, page, a card on a page | `#2A2B31`, `#1D1E22`, `#2A2B31` | `#F0F3F7`, `#FFFFFF`, `#F0F0F3` |
+| Main button and switch that is on; switch that is off | `#3672E0`, `#505159` | `#225FDB`, `#C9CCD4` |
 | Checkbox that is off | `#35363D` | `#C9CCD4` |
 | Key labels while Command is held | `#DFDFE9` | `#4B4E58` |
 | Links | `#7FB2FF` | `#225FDB` |
 | Accepted | `#6FCFA0` | `#26755C` |
 
-The app is light or dark as the Mac is. There is no setting for it.
+The app is light or dark as the Mac is, unless the owner chooses Light or Dark in Settings.
 
 Red is only for now and today. Never use it as a button color.
 
@@ -95,11 +96,20 @@ Red is only for now and today. Never use it as a button color.
 - **Guests:** the name in your own contacts wins, then the one in your company's directory. Only these show alone. The mouse on such a name shows the address in its place. A name that somebody else wrote, in the event or in an email, always has its address below it in small text. Without a name, the address shows. A long address is never cut; under the mouse it shows its end.
 - **Shortcuts (Mac):** hold Command to see them. D, W, M for views, T for today, arrows for previous and next, / to search, G for the mini month, Command-J to join, Command-Z to undo, Command-comma for settings.
 - **Hover** never opens anything and never moves anything.
+- **Left panel (Mac):** one month, not the two in `design/mac/08-mini-month.png`, unless the owner chooses none, two or three. Each month keeps the height of six weeks, so the calendars below never jump.
+- **Declined events (Mac):** they look as in section 10. The owner can hide them in the week, the month and search. The free time does not show where it would stand on a declined event.
+- **Week numbers (Mac):** off at first. The month then has no column at the left, also not the small arrows, and a click on the number of a day opens its week. See section 10.
 - **Top bar (Mac):** only search stands at the right. The + in the images is gone: a new event starts in the calendar itself.
 - **Dcalendar menu (Mac):** About, Check for Updates…, Settings…, Services, Hide, Hide Others, Show All, Quit, with lines between them as in other Mac apps. Check for Updates answers in the line at the bottom: the new version with Restart, or for a few seconds that this one is the newest. Every other message goes first.
-- **Search (Mac):** a panel below the search button, 400 pt wide, in the style of the event details. The button or `/` opens it; Escape, the X or a click outside closes it. Coming events stand first, the nearest on top, then past ones, the newest on top. A repeated event shows only its nearest date in each part. Up and Down choose, Return or a click jumps to the event in the open week or month and opens its details.
+- **Search (Mac):** a panel below the search button, 400 pt wide, in the style of the event details. The button or `/` opens it; Escape, the X or a click outside closes it. Coming events stand first, the nearest on top, then past ones, the newest on top. A repeated event shows only its nearest date in each part, and its nearest declined date next to it. Up and Down choose, Return or a click jumps to the event in the open week or month and opens its details.
 - **What’s new (Mac):** a panel in the middle of the window over a dark layer, 480 pt wide, as in `design/mac/09-whats-new.png`. The first line of the newest version is the title. When that version has a line with a picture, that line is the title, with the picture above it. The other lines are smaller, and older versions stand below, the newest on top. A long list scrolls, and a small window leaves out the picture. It opens once after an update that brings something the owner can notice, with the news of every version since the old one. It waits until no line at the bottom has something to say, nothing is being saved, and no other panel is open. OK, Escape or a click outside closes it. A click on the version at the bottom of Settings opens it again, with all versions.
-- **Settings (Mac):** a panel in the middle of the window over a dark layer, 480 pt wide, opened by Command-comma or by "Settings…" in the Dcalendar menu at the top of the screen. Escape, the X or a click outside closes it. It has one card per Google account: email, status, Sign in when Google signed it out or the names of guests need a new sign-in, Remove, and a checkbox per calendar. A long list scrolls inside the panel. Remove works at once and offers Undo in the line at the bottom. After Cancel of a sign-in, that line offers one without the names of guests, in case Google blocked it. There are no other settings.
+- **Settings (Mac):** the panel in section 10, opened by Command-comma or by "Settings…" in the Dcalendar menu at the top of the screen. Escape, the X or a click outside closes it. It shows only pages and lines that work. The page of an account has the number of calendars, Remove and a checkbox per calendar. The same card as for a signed-out account says "Sign in again to see names of guests". Remove works at once and offers Undo in the line at the bottom, also while another page is open. Until Undo ends, the page of the removed account stays without buttons, so that a second click changes nothing. After Cancel of a sign-in, that line offers one without the names of guests, in case Google blocked it. When macOS refuses reminders or the start at login, a small line below that switch says so and opens System Settings.
+- **Closed window (Mac):** closing the window does not end the app. A click on the Dock icon, "Open Dcalendar" in the menu bar or a reminder opens it again, on today. Quit ends the app. A start at login opens no window. A change that is being saved goes on without the window. When it fails, or the browser does not open a call, the window comes back and says so.
+- **Reminders (Mac)** and **menu bar (Mac):** see section 10. The words:
+  - The first line of a reminder is the time, with the day in front when it is not today: "11:00–12:00", "Tomorrow, 09:30–10:30", "Friday, all day", "Wednesday, January 20, all day" from a week away, and "Started at 11:00, until 12:00" after sleep. The second line is the place, or else the name of the call service. Several at once make one sound.
+  - Two events at the same time: "Product sync +1 in 12 min". The one with a call is named.
+  - The menu never says "Nothing more today" from old events. It then says "Nothing as of 09:12", and below it "No connection. Times from 09:12", or "Google signed you out. Times from 09:12" with "Sign in to …".
+  - It shows at most 8 events, then "3 more…".
 
 ## 7. Different on purpose
 | | Mac | iPhone |
@@ -167,10 +177,18 @@ Pictures: `events-form-dark`, `events-form-light`, `events-form-small`, `events-
 - Rows are 36 high, guests 30, list rows 28, suggestions 40. Icon 18, then 12. Fields and chips 26 high, radius 7, `CONTROL`. Quiet text on `CONTROL` or `HOVER` is `SOFT`, on `SELECTED` it is `TEXT`.
 - Notes grow from 1 to 6 lines, then they scroll. Return makes a new line there, Command-Return saves. With guests, Command-Return does nothing.
 - A list opens inside the form, below its chip. Only one is open.
+- **Typed text is never lost without a way back.** Escape, the X and a click outside close the form at once, without a question. When something was typed, the line at the bottom says "Your text for … is not saved." with Open and Discard. Discard has Undo for 10 seconds, also with Command-Z. For an event with guests, Cancel throws it away.
+- **Days:** an event of a day or longer has a row "Ends Fri, Jan 8". An end at 00:00 belongs to the day that starts then. A new start does not move the chosen last day. All day keeps every day, in both directions.
 - **Buttons:** Create or Save without guests. Send to 4 guests for a new event, and No email next to it for a change; then "Fewer options" goes away to make room. "Send to 5 people" when a removed guest also gets an email. The owner is never counted. A repeated event has "Save…", and the line at the bottom asks the rest.
 - **Guests:** at most 5 suggestions by name and address. Up, Down, Return. More than 6 guests become one line with the count, the answers and "Show all".
 - **Google Meet:** needs `conferenceDataVersion=1`. The link can come later: ask again, then show "No call yet" with Try again. Removing shows a line through it, with Keep, until Save.
 - **Repeat:** seven choices, and "Until", with no end as the first choice. Other repeats from Google are shown in words and cannot be changed here.
+
+### Icons in the event details
+Pictures of the app: `events-details-icons-dark` and `events-details-edit-dark`. Older pictures still show words next to these two icons.
+
+- Edit is only the pencil, 24 round, like the three dots and the X next to it. Copy link is only the copy icon, 26 round, the same button as Copy sign-in link. After a click it is a check mark for a moment.
+- Both keep a spoken name for VoiceOver: "Edit", "Copy link" and "Copied".
 
 ### Invitations and declined events
 Pictures: `events-answers`, `events-answers-week-dark`, `events-answers-week-light`, `events-answers-month-dark`, `events-answers-month-light`, `events-invitation-dark`, `events-invitation-light`.
@@ -182,6 +200,7 @@ Pictures: `events-answers`, `events-answers-week-dark`, `events-answers-week-lig
 | Not answered | no tint, 1 wide outline in the bar color | ring of 8, 1.5 wide | bar as an outline, "Not answered" |
 | Declined | no box, past bar color, title `HOUR`, medium, struck through, on one line | past dot, title struck through | past bar, struck through, "Declined" |
 
+- The outline, the ring and the half dot use the `check` color of the event. It is the bar color, a little stronger in light mode, so that a thin line stays easy to see. An open event under 15 minutes has a box of 12, or the outline would run through its title. A whole day with Maybe has the bar in pieces at its left end.
 - A declined event has no Join and no reminder, is never the next event, and does not count as busy. Open and Maybe keep Join.
 - Where Blood cannot strike text through, draw a 1 high rect as wide as the measured title.
 - Details: Yes, Maybe, No below the calendar, 30 high. A click answers at once. A note is written first and goes with the answer to the organizer.

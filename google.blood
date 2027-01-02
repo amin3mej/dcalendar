@@ -27,9 +27,11 @@ pub struct Event {
     link: str = "", kind: Kind = .Plain
     all_day: bool = false
     id: str = "", place: str = "", notes: str = "", guests: Vec<Guest> = [], series: str = ""
+    mine: Option<Answer> = .None
     etag: str = "", simple: bool = false, creator: str = ""
     doubt: Doubt = .None, whole: bool = false, untitled: bool = false, formatted: bool = false, raw: str = ""
     began: str = "", ended: str = "", began_zone: str = "", ended_zone: str = ""
+    uid: str = "", alerts: Vec<i64> = [], default_alerts: bool = false, at: i64 = 0, until: i64 = 0
 }
 
 @derive(Copy, Eq) pub enum Doubt { None, Change, Delete }
@@ -38,9 +40,9 @@ pub struct Event {
 
 pub struct Guest { name: str, answer: Answer, address: str = "", named: bool = false }
 
-pub struct Calendar { id: str, name: str, color: u32, shown: bool = true, writable: bool = false }
+pub struct Calendar { id: str, name: str, color: u32, shown: bool = true, writable: bool = false, alerts: Vec<i64> = [] }
 
-pub struct Loaded { calendars: Vec<Calendar>, events: Vec<Event>, failed: Vec<u64> = [], later: Vec<Vec<Event>> = [], writes: bool = true }
+pub struct Loaded { calendars: Vec<Calendar>, events: Vec<Event>, failed: Vec<u64> = [], later: Vec<Vec<Event>> = [], ahead: Vec<(i64, Vec<Event>)> = [], writes: bool = true }
 
 pub struct Token { value: str, until_s: i64, writes: bool = true, given: Vec<str> = [] }
 
@@ -53,8 +55,15 @@ priv struct CalendarPage { items: Vec<CalendarItem> = [], next_page_token: str =
 @derive(std.Json) @std.Json(rename_all: "camelCase")
 priv struct CalendarItem {
     id: str, summary: str = "", summary_override: str = "", background_color: str = "", access_role: str = ""
-    selected: bool = false, hidden: bool = false
+    selected: bool = false, hidden: bool = false, default_reminders: Vec<Alert> = []
 }
+
+@derive(std.Json) priv struct Alert { method: str = "", minutes: i64 = 0 }
+
+@derive(std.Json) @std.Json(rename_all: "camelCase")
+priv struct Alerts { use_default: bool = false, overrides: Vec<Alert> = [] }
+
+priv fn pop_ups(all: Vec<Alert>) -> Vec<i64> { all.filter({ a => a.method == "popup" }).map({ a => a.minutes }) }
 
 @derive(std.Json) @std.Json(rename_all: "camelCase")
 priv struct EventPage { items: Vec<EventItem> = [], next_page_token: str = "" }
@@ -66,6 +75,7 @@ priv struct EventItem {
     id: str = "", description: str = "", etag: str = "", recurring_event_id: str = "", recurrence: Vec<str> = [], creator: Creator = Creator {}
     status: str = "", summary: str = "", color_id: str = "", event_type: str = "", hangout_link: str = "", location: str = ""
     start: When = When {}, end: When = When {}, attendees: Vec<Attendee> = [], conference_data: Conference = Conference {}
+    reminders: Alerts = Alerts {}, @std.Json(rename: "iCalUID") uid: str = ""
 }
 
 @derive(std.Json) priv struct Creator { email: str = "" }
@@ -152,6 +162,7 @@ pub fn load_week(token: str, first: i64, weeks: i64 = 1) -> Loaded needs { http.
                 id: c.id.clone(), name: if c.summary_override != "" { c.summary_override.clone() } else { c.summary.clone() }
                 color: calendar_color(c.background_color), shown: c.selected
                 writable: c.access_role is "owner" | "writer" | "writerWithoutPrivateAccess"
+                alerts: pop_ups(c.default_reminders)
             })
         }
         page = got.next_page_token.clone()
@@ -248,16 +259,18 @@ priv fn minute_of(text: str, first: i64) -> i64 needs { std.sys.Clock } fails { 
 
 priv fn event_of(item: EventItem, cal: u64, first: i64, simple: bool = false) -> Option<Event> needs { std.sys.Clock } {
     if item.status == "cancelled" || item.event_type == "workingLocation" { return .None }
-    for a in item.attendees { if a.me && a.response_status == "declined" { return .None } }
     let whole = item.start.date != ""
+    let at: i64 = 0
+    let until: i64 = 0
     let (from, to) = try {
         if whole {
             (std.time.days_from_civil(std.time.parse_date(item.start.date)?) * 1440 - first * 1440, std.time.days_from_civil(std.time.parse_date(item.end.date)?) * 1440 - first * 1440)
         } else {
             let a = minute_of(item.start.date_time, first)?
             let b = minute_of(item.end.date_time, first)?
-            let length = (std.time.parse_rfc3339(item.end.date_time)?.ns - std.time.parse_rfc3339(item.start.date_time)?.ns) / 60_000_000_000
-            (a, if b > a { b } else { a + std.num.max(length, 0) })
+            at = std.time.parse_rfc3339(item.start.date_time)?.ns / 60_000_000_000
+            until = std.time.parse_rfc3339(item.end.date_time)?.ns / 60_000_000_000
+            (a, if b > a { b } else { a + std.num.max(until - at, 0) })
         }
     } catch { std.Malformed { .. } => return .None }
     if from >= 7 * 1440 || to < 0 || (to == 0 && from < 0) { return .None }
@@ -270,11 +283,13 @@ priv fn event_of(item: EventItem, cal: u64, first: i64, simple: bool = false) ->
         all_day: whole || to - from >= 1440
         id: item.id.clone(), place: item.location.trim(), notes: plain(item.description)
         guests: item.attendees.filter({ a => !a.resource }).map({ a => guest_of(a) }), series: item.recurring_event_id.clone()
+        mine: if item.attendees.find_index({ a => a.me }) is .Some(i) { .Some(guest_of(item.attendees[i]).answer) } else { .None }
         etag: item.etag.clone(), creator: item.creator.email.clone()
         simple
         whole, untitled: item.summary == "", formatted: item.description.contains("<"), raw: item.description.clone()
         began: if whole { item.start.date.clone() } else { item.start.date_time.clone() }, ended: if whole { item.end.date.clone() } else { item.end.date_time.clone() }
         began_zone: item.start.time_zone.clone(), ended_zone: item.end.time_zone.clone()
+        uid: item.uid.clone(), alerts: pop_ups(item.reminders.overrides), default_alerts: item.reminders.use_default, at, until
     })
 }
 

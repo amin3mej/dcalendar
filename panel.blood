@@ -26,7 +26,7 @@ pub fn panel(s: State, mut v: ui.View<Msg>) {
                         v.row("email", ui.Box {}) { mut v => v.text("t", fitted(s.accounts[i].login.email, 12.0, ui.FACE_REGULAR, PANEL - if out { 96.0 } else { 40.0 }, mut v), quiet) }
                         if out { text_link("again", "Sign in", "Sign in to ${s.accounts[i].login.email}", 12.0, .SignIn, mut v); v.spacer("g", fixed(6.0), fixed(1.0)) }
                     }
-                    calendars(s, i, PANEL - 66.0, mut v)
+                    calendars(s, i, false, PANEL - 66.0, mut v)
                 }
             }
         }
@@ -43,12 +43,24 @@ pub fn notice_bar(s: State, mut v: ui.View<Msg>) {
         v.row("bar", ui.Box { w: .Hug, h: fixed(40.0), align: .Center, gap: 14.0, style: bar }) { mut v =>
             v.describe_live_polite()
             v.row("words", ui.Box { w: .Hug, pad: ui.Insets { left: 12.0, top: 0.0, right: if button == "" { 12.0 } else { 0.0 }, bottom: 0.0 } }) { mut v => v.text("t", text, words) }
+            if msg == .Back(.TurnOn) {
+                v.row("later", ui.Box { w: .Hug, h: fixed(28.0), align: .Center }) { mut v =>
+                    v.on_click(.Back(.NotNow))
+                    v.text("t", "Not now", v.style(font(13.5, ui.FACE_MEDIUM, TEXT_2)))
+                }
+            }
             if button != "" {
                 v.row("button", ui.Box { w: .Hug, h: fixed(28.0), align: .Center, pad: ui.Insets.xy(14.0, 0.0), style: tap }) { mut v =>
                     v.on_click(msg.clone())
                     v.text("t", button, words)
                 }
                 if button == "Undo" && s.shows_keys() { key_label("⌘Z", mut v) }
+            }
+            if button == "Open" && msg == .Edit(.Open) {
+                v.row("discard", ui.Box { w: .Hug, h: fixed(28.0), align: .Center, pad: ui.Insets.xy(14.0, 0.0), style: tap }) { mut v =>
+                    v.on_click(.Edit(.Discard))
+                    v.text("t", "Discard", words)
+                }
             }
             if s.edit.asks() && edit_line(s) == notice(s) {
                 v.row("aside", ui.Box { w: .Hug, h: fixed(28.0), align: .Center, pad: ui.Insets.xy(14.0, 0.0), style: tap }) { mut v =>

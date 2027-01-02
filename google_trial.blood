@@ -97,7 +97,20 @@ pub fn trial_steps(client: Client, login: Login, calendars: Vec<str>, seed: str,
     let abroad = Event { id: "${seed}3", title: "Test three", ..event.clone() }
     let third = Job { id: "${seed}3", body: event_json(abroad, .None, "/zoneinfo/America/New_York"), ..job.clone() }
     good = tell("create an event in another time zone", write(client, third, mut token) is .Saved { .. }) && good
-    good = trial_undo_steps(client, third, mut token)? && good
+    good = trial_undo_steps(client, third, ["move to another day and time", "change the length", "change only the start", "edit the title, the place and the notes", "edit to two whole days"], mut token)? && good
+
+    let lines = Event { id: "${seed}5", notes: "a < b & c\nsecond line", ..event.clone() }
+    let long = Job { id: lines.id.clone(), body: event_json(lines, .None, place), ..job.clone() }
+    let saved = write(client, long, mut token)
+    let kept = request(.Get, long, value, "", "")?
+    good = tell("create an event with notes of two lines, and get exactly these lines back as plain text", saved is .Saved { .. } && kept is .Ok { item, simple } && absolute(item, simple) is .Some(e) && e.notes == lines.notes && !e.formatted) && good
+
+    let loose = Event { id: "${seed}6", notes: "One  \n\n\n\nTwo \n", ..event.clone() }
+    let spaced = Job { id: loose.id.clone(), body: event_json(loose, .None, place), ..job.clone() }
+    let stored = write(client, spaced, mut token)
+    let first_text = if request(.Get, spaced, value, "", "")? is .Ok { item, .. } { item.description.clone() } else { "" }
+    good = tell("create an event with notes that have spaces and empty lines, and get back every character", stored is .Saved { .. } && first_text == loose.notes) && good
+    good = trial_undo_steps(client, spaced, ["change one word in notes with spaces and empty lines"], mut token)? && good
 
     let own = Job { calendar: login.email.clone(), id: "${seed}4", body: event_json(Event { id: "${seed}4", ..event.clone() }, .None, place), ..job.clone() }
     let made = write(client, own, mut token)
@@ -133,10 +146,10 @@ priv fn trial_facts(item: EventItem) -> Vec<str> {
     [item.status.clone(), item.summary.clone(), item.location.clone(), item.description.clone(), item.start.date.clone(), item.start.date_time.clone(), item.start.time_zone.clone(), item.end.date.clone(), item.end.date_time.clone(), item.end.time_zone.clone()]
 }
 
-priv fn trial_undo_steps(client: Client, job: Job, mut token: Option<Token>) -> bool needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Problem } {
+priv fn trial_undo_steps(client: Client, job: Job, names: [str], mut token: Option<Token>) -> bool needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Problem } {
     let value = (token ?? return false).value.clone()
     let good = true
-    for name in ["move to another day and time", "change the length", "change only the start", "edit the title, the place and the notes", "edit to two whole days"] {
+    for name in names {
         let .Ok { item, simple } = request(.Get, job, value, "", "")? else { return tell(name, false) }
         let old = absolute(item, simple) ?? return tell(name, false)
         let login = Login { email: item.creator.email.clone(), refresh: "" }
@@ -148,14 +161,15 @@ priv fn trial_undo_steps(client: Client, job: Job, mut token: Option<Token>) -> 
             "move to another day and time" => Option.Some(Change { event: Event { day: old.day + 1, start: old.start + 45, end: old.end + 45, began: "", ended: "", ..old.clone() }, old: .Some(old.clone()), ..held })
             "change the length" => Option.Some(Change { event: Event { end: old.end + 45, began: "", ended: "", ..old.clone() }, old: .Some(old.clone()), ..held })
             "change only the start" => Option.Some(Change { event: Event { start: old.start + 15, began: "", ..old.clone() }, old: .Some(old.clone()), ..held })
-            "edit the title, the place and the notes" => Draft { title: "Test four", place: "Room 5", notes: "c < d & e", ..form }.edits()
+            "change one word in notes with spaces and empty lines" => Draft { notes: old.notes.replace("Two", "Three"), ..form }.edits()
+            "edit the title, the place and the notes" => Draft { title: "Test four", place: "Room 5", notes: "c < d & e\nsecond line", ..form }.edits()
             _ => Draft { whole: true, days: 2, ..form }.edits()
         }
         let change = next ?? return tell(name, false)
         save_change(mut s, change.clone())
         let done = trial_change(client, mut s, mut token)
         let changed = request(.Get, job, value, "", "")?
-        let right = changed is .Ok { item: now, simple: known } && absolute(now, known) is .Some(event) && event.simple && same_event(event, change.event)
+        let right = changed is .Ok { item: now, simple: known } && absolute(now, known) is .Some(event) && event.simple && !event.formatted && same_event(event, change.event)
         good = tell("the app: ${name}", done is .Saved { .. } && right) && good
         undo_change(mut s)
         let undone = trial_change(client, mut s, mut token)

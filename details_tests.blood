@@ -96,7 +96,7 @@ test "a click on an event shows everything Google sent, as plain text" {
     for text in ["Title full", "My work", "Thursday, January 7", "11:00–12:00", "Example Hall", "Google Meet", "5 guests", "You", "Accepted", "Maya Patel", "Declined", "jo@example.com", "Maybe", "Nora", "Awaiting reply", "Unnamed guest"] {
         assert it.says(text)
     }
-    assert it.says("Bring snacks & water\n\n• One\n• Plan (https://example.com/plan)\n• Trap\nAsk <maya@example.com> or a < b <i")
+    assert it.says("Bring snacks & water\n\n• One\n• Plan") && it.says("Open https://example.com/plan") && it.says("• Trap\nAsk <maya@example.com> or a < b <i")
     assert !it.says("alert") && !it.says("Room 4")
     assert it.s.asks.len() == 0
     it.click_on(inside("call").child("join"))

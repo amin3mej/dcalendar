@@ -28,9 +28,11 @@ pub fn State.shown_month(s: State) -> i64 {
     if s.view is .Month || (s.first() >= first && s.first() < first + weeks * 7) { s.month } else if s.week == 0 { 0 } else { month_of(s, s.first() + 3) }
 }
 
+pub fn month_gutter(s: State) -> f32 { if s.choices.week_numbers { GUTTER } else { 0.0 } }
+
 pub fn State.keep_mini(mut s: State) {
     let shown = s.shown_month()
-    if shown < s.mini || shown > s.mini + 1 { s.mini = shown }
+    if shown < s.mini || shown >= s.mini + std.num.max(s.choices.months, 1) { s.mini = shown }
 }
 
 pub fn State.jump(mut s: State, day: i64) {
@@ -74,36 +76,33 @@ pub fn month_day_id(day: u64) -> ui.Id { ui.key("root").child("app").child("body
 priv fn at(left: f32, top: f32) -> ui.Box { ui.Box { pad: ui.Insets { left, top, right: 0.0, bottom: 0.0 } } }
 
 priv fn bar(e: Event, day: u64, past: bool, w: f32, h: f32, mut v: ui.View<Msg>) {
-    let c = ink(e.color ?? PLAIN, past)
-    let card = if e.id == GHOST || !(e.doubt is .None) { ui.StyleId.none() } else { v.style(ui.Style { radius: 6.0, bg: .Some(rgb(c.fill)), pad: ui.Insets.xy(9.5, 0.0), clip_children: true }) }
-    let title = v.style(font(12.5, ui.FACE_MEDIUM, c.title))
+    let c = ink_of(e, past, GRID)
+    let card = if e.id == GHOST || !(e.doubt is .None) { ui.StyleId.none() } else { whole_day_style(e, c, 9.5, mut v) }
     let birthday = e.kind is .Birthday
     v.row("event", ui.Box { w: fixed(w), h: fixed(h), align: .Center, gap: 6.0, style: card }) { mut v =>
         if e.id == GHOST { ghost(e, w, h, mut v); return }
         v.on_click(.Details { id: e.id.clone(), day })
         if !(e.doubt is .None) { unclear(e, w, h, mut v); return }
-        v.describe_label(e.title)
+        v.describe_label(told(e, e.title))
+        declined_bar(e, c, mut v)
         if birthday { symbol(mut v, "i", "birthday.cake", 14.0, 12.0, c.title) }
-        v.text("t", fitted(e.title, 12.5, ui.FACE_MEDIUM, w - if birthday { 39.0 } else { 19.0 }, mut v), title)
+        name_of(e, "t", fitted(e.title, 12.5, ui.FACE_MEDIUM, w - if birthday || e.declined() || e.maybe() { 39.0 } else { 19.0 }, mut v), 12.5, ui.FACE_MEDIUM, c.title, mut v)
     }
     asks_menu(e.id, day, mut v)
 }
 
 priv fn month_line(e: Event, day: u64, from: i64, to: i64, goes_on: bool, past: bool, next: bool, labeled: bool, w: f32, h: f32, mut v: ui.View<Msg>) {
-    let c = ink(e.color ?? PLAIN, past)
-    let dot = v.style(ui.Style { corners: .Circle, bg: .Some(rgb(c.bar)) })
-    let time = v.style(font(11.5, ui.FACE_TABULAR_MONO, SOFT))
-    let title = v.style(font(12.0, ui.FACE_MEDIUM, if past { HOUR } else { TEXT }))
-    let call = e.link != "" && w > 150.0
-    v.row("event", ui.Box { w: fixed(w - 7.0), h: fixed(h), align: .Center, pad: if e.id == GHOST || !(e.doubt is .None) { ui.Insets {} } else { ui.Insets { left: 7.5, top: 0.0, right: if call { 7.0 } else { 4.0 }, bottom: 0.0 } } }) { mut v =>
+    let c = ink_of(e, past, GRID)
+    let time = v.style(font(11.5, ui.FACE_TABULAR_MONO, if e.declined() { HOUR } else { SOFT }))
+    let call = e.link != "" && !e.declined() && w > 150.0
+    v.row("event", ui.Box { w: fixed(w - 7.0), h: fixed(h), align: .Center, pad: if e.id == GHOST || !(e.doubt is .None) { ui.Insets {} } else { ui.Insets { left: if e.maybe() || e.waits() { 7.0 } else { 7.5 }, top: 0.0, right: if call { 7.0 } else { 4.0 }, bottom: 0.0 } } }) { mut v =>
         if e.id == GHOST { ghost(e, w - 7.0, h, mut v); return }
         v.on_click(.Details { id: e.id.clone(), day })
         if !(e.doubt is .None) { unclear(e, w - 7.0, h, mut v); return }
-        v.describe_label("${e.title}, ${clock(e.start)}–${clock(e.end)}")
-        v.rect("dot", ui.Box { w: fixed(7.0), h: fixed(7.0), style: dot })
-        v.spacer("g1", fixed(5.5), fixed(1.0))
+        v.describe_label(told(e, "${e.title}, ${clock(e.start)}–${clock(e.end)}"))
+        answer_dot(e, c, mut v)
         v.row("time", ui.Box { w: fixed(if goes_on { 44.0 } else { 37.0 }) }) { mut v => v.text("t", if goes_on { "–${clock(to)}" } else { clock(from) }, time) }
-        v.text("t", fitted(e.title, 12.0, ui.FACE_MEDIUM, w - 68.0 - if goes_on { 7.0 } else { 0.0 } - if labeled { 34.0 } else if call { 23.0 } else { 0.0 }, mut v), title)
+        name_of(e, "t", fitted(e.title, 12.0, ui.FACE_MEDIUM, w - 68.0 - if goes_on { 7.0 } else { 0.0 } - if labeled { 34.0 } else if call { 23.0 } else { 0.0 }, mut v), 12.0, ui.FACE_MEDIUM, if past || e.declined() { HOUR } else { TEXT }, mut v)
         if next { v.spacer(e.id, fixed(0.0), fixed(0.0)) }
         if labeled { v.space(); key_label(JOIN_KEY, mut v) }
         else if call { v.space(); symbol(mut v, "call", "video.fill", 16.0, 12.0, c.check) }
@@ -116,14 +115,19 @@ priv fn day_head(s: State, day: i64, label: bool, hidden: u64, w: f32, mut v: ui
     let today = std.time.days_from_civil(s.today)
     let quiet = day < today || month_of(s, day) != s.month
     let number: u8 = date.day
-    v.row("head", ui.Box { w: fixed(w), h: fixed(28.0), align: .Center, pad: ui.Insets { left: if day == today { 8.5 } else { 16.0 }, top: 0.0, right: 6.0, bottom: 0.0 } }) { mut v =>
-        if day == today {
-            let circle = v.style(ui.Style { corners: .Circle, bg: .Some(rgb(NOW)) })
-            v.row("circle", ui.Box { w: fixed(28.0), h: fixed(28.0), align: .Center, justify: .Center, style: circle }) { mut v =>
-                v.text("n", "${number}", v.style(font(15.0, ui.FACE_SEMIBOLD, GRID)))
+    v.row("head", ui.Box { w: fixed(w), h: fixed(28.0), align: .Center, pad: ui.Insets { left: if day == today { 8.5 } else { 10.0 }, top: 0.0, right: 6.0, bottom: 0.0 } }) { mut v =>
+        let near = v.style(ui.Style { corners: .Capsule, hover_bg: .Some(rgb(TRACK)), pressed_bg: .Some(rgb(TRACK)) })
+        v.row("open", ui.Box { w: .Hug, h: fixed(28.0), align: .Center, pad: ui.Insets.xy(if day == today { 0.0 } else { 6.0 }, 0.0), style: near }) { mut v =>
+            v.on_click(.WeekOf(day))
+            v.describe_label("Open the week of ${std.time.month_long(date.month)} ${number}")
+            if day == today {
+                let circle = v.style(ui.Style { corners: .Circle, bg: .Some(rgb(NOW)) })
+                v.row("circle", ui.Box { w: fixed(28.0), h: fixed(28.0), align: .Center, justify: .Center, style: circle }) { mut v =>
+                    v.text("n", "${number}", v.style(font(15.0, ui.FACE_SEMIBOLD, GRID)))
+                }
+            } else {
+                v.text("n", if label || number == 1 { "${std.time.month_short(date.month)} ${number}" } else { "${number}" }, v.style(font(16.0, if quiet { ui.FACE_REGULAR } else { ui.FACE_MEDIUM }, if quiet { HOUR } else { TEXT })))
             }
-        } else {
-            v.text("n", if label || number == 1 { "${std.time.month_short(date.month)} ${number}" } else { "${number}" }, v.style(font(16.0, if quiet { ui.FACE_REGULAR } else { ui.FACE_MEDIUM }, if quiet { HOUR } else { TEXT })))
         }
         if hidden > 0 {
             let tap = v.style(ui.Style { corners: .Capsule, hover_bg: .Some(rgb(HOVER)), pressed_bg: .Some(rgb(HOVER)) })
@@ -142,6 +146,7 @@ priv fn week_row(s: State, first: i64, row: u64, h: f32, day_w: f32, mut v: ui.V
     let today = std.time.days_from_civil(s.today)
     let now = (today - first) * 1440 + s.now_min
     let call = if next_call(s) is .Some(e) { e.id.clone() } else { "" }
+    let gutter = month_gutter(s)
     let small = h < 90.0
     let top: f32 = if small { 31.0 } else { 40.0 }
     let pitch: f32 = if small { 20.0 } else { 23.0 }
@@ -165,25 +170,27 @@ priv fn week_row(s: State, first: i64, row: u64, h: f32, day_w: f32, mut v: ui.V
     let shade = v.style(ui.Style { bg: .Some(rgb(WEEKEND)) })
     let over = v.style(ui.Style { bg: .Some(rgb(PAST_WEEKEND)) })
     v.row("cells", ui.Box { h: .Fill }) { mut v =>
-        v.spacer("gutter", fixed(GUTTER), fixed(1.0))
+        v.spacer("gutter", fixed(gutter), fixed(1.0))
         for d in 0..7i64 {
             v.row_ix(d.to_u64(), ui.Box { h: .Fill, style: if d > 4 && first + d < today { over } else if d > 4 || first + d < today { shade } else { ui.StyleId.none() } }) { mut v =>
-                v.rect("edge", ui.Box { w: fixed(1.0), h: .Fill, style: edge })
+                if d > 0 || gutter > 0.0 { v.rect("edge", ui.Box { w: fixed(1.0), h: .Fill, style: edge }) }
             }
         }
     }
     if row > 0 { v.rect("line", ui.Box { h: fixed(1.0), style: edge }) }
-    v.row("number", ui.Box { w: fixed(GUTTER), h: fixed(if small { 34.0 } else { 42.0 }), align: .Center, justify: .Center }) { mut v =>
-        let tap = v.style(ui.Style { corners: .Capsule, hover_bg: .Some(rgb(HOVER)), pressed_bg: .Some(rgb(HOVER)) })
-        v.row("open", ui.Box { w: .Hug, h: fixed(26.0), align: .Center, gap: 5.0, pad: ui.Insets.xy(8.0, 0.0), style: tap }) { mut v =>
-            v.on_click(.WeekOf(first))
-            v.describe_label("Open week ${week_number(first)}")
-            v.text("t", "${week_number(first)}", v.style(font(12.0, ui.FACE_REGULAR, SOFT)))
-            symbol(mut v, "i", "chevron.right", 10.0, 9.0, SOFT)
+    if gutter > 0.0 {
+        v.row("number", ui.Box { w: fixed(GUTTER), h: fixed(if small { 34.0 } else { 42.0 }), align: .Center, justify: .Center }) { mut v =>
+            let tap = v.style(ui.Style { corners: .Capsule, hover_bg: .Some(rgb(HOVER)), pressed_bg: .Some(rgb(HOVER)) })
+            v.row("open", ui.Box { w: .Hug, h: fixed(26.0), align: .Center, gap: 5.0, pad: ui.Insets.xy(8.0, 0.0), style: tap }) { mut v =>
+                v.on_click(.WeekOf(first))
+                v.describe_label("Open week ${week_number(first)}")
+                v.text("t", "${week_number(first)}", v.style(font(12.0, ui.FACE_REGULAR, SOFT)))
+                symbol(mut v, "i", "chevron.right", 10.0, 9.0, SOFT)
+            }
         }
     }
     v.row("empty", ui.Box { h: .Fill }) { mut v =>
-        v.spacer("gutter", fixed(GUTTER), fixed(1.0))
+        v.spacer("gutter", fixed(gutter), fixed(1.0))
         for d in 0..7i64 {
             v.row_ix(d.to_u64(), ui.Box { h: .Fill }) { mut v =>
                 v.on_click(.Edit(.Day(first + d)))
@@ -197,13 +204,13 @@ priv fn week_row(s: State, first: i64, row: u64, h: f32, day_w: f32, mut v: ui.V
             if places[k].0 >= fit { continue }
             let e = events[bars[k]]
             let (from, to) = spans[k]
-            v.row_ix(bars[k], at(GUTTER + from.to_f32() * day_w + 6.5, top + places[k].0.to_f32() * (pitch + lift))) { mut v =>
+            v.row_ix(bars[k], at(gutter + from.to_f32() * day_w + 6.5, top + places[k].0.to_f32() * (pitch + lift))) { mut v =>
                 bar(e, row * 7 + from.to_u64(), e.past(now), (to - from).to_f32() * day_w - 12.5, if small { 18.0 } else { 23.0 }, mut v)
             }
         }
     }
     v.row("days", ui.Box { h: .Fill }) { mut v =>
-        v.spacer("gutter", fixed(GUTTER), fixed(1.0))
+        v.spacer("gutter", fixed(gutter), fixed(1.0))
         for d in 0..7i64 {
             v.stack_ix(d.to_u64(), ui.Box { h: .Fill }) { mut v =>
                 let taken: Vec<bool> = Vec.filled(fit, false)
@@ -234,12 +241,13 @@ priv fn week_row(s: State, first: i64, row: u64, h: f32, day_w: f32, mut v: ui.V
 
 pub fn month(s: State, mut v: ui.View<Msg>) {
     let (first, weeks) = s.span()
-    let day_w = (v.width() - GUTTER - if s.panel { PANEL } else { 0.0 }) / 7.0
+    let gutter = month_gutter(s)
+    let day_w = (v.width() - gutter - if s.panel { PANEL } else { 0.0 }) / 7.0
     let noticed = notice(s) is .Some(n) && n.1 != "" && !on_card(s) && !(s.edit.said is .Some(said) && said.text == n.0)
     let h = (v.height() - TOP - if noticed { NOTICE } else { 0.0 }) / weeks.to_f32()
     v.col("month", ui.Box { h: .Fill }) { mut v =>
         v.row("names", ui.Box { h: fixed(46.0), align: .Center }) { mut v =>
-            v.row("week", ui.Box { w: fixed(GUTTER), justify: .Center }) { mut v => v.text("t", "Week", v.style(font(12.0, ui.FACE_REGULAR, HOUR))) }
+            if gutter > 0.0 { v.row("week", ui.Box { w: fixed(gutter), justify: .Center }) { mut v => v.text("t", "Week", v.style(font(12.0, ui.FACE_REGULAR, HOUR))) } }
             for d in 0..7i64 {
                 v.row_ix(d.to_u64(), ui.Box { pad: ui.Insets { left: 16.0, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
                     v.text("t", std.time.weekday_long(std.time.weekday(std.time.civil_from_days(first + d))), v.style(font(14.0, ui.FACE_MEDIUM, if d > 4 { SOFT } else { TEXT })))
