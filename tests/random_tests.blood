@@ -71,7 +71,7 @@ pub fn Player.delete(mut p: Player) needs { ui.WindowHost, std.test.Asserts } {
     let all = visible(p.d.s)
     if all.len() == 0 || p.d.s.edit.now is .Some(_) { return }
     let e = all[p.roll(all.len())]
-    p.d.click("${e.title}, ${clock(e.start)}–${clock(e.end)}")
+    p.d.click("${e.title}, ${clock_range(e.start, e.end, false)}")
     if p.d.shows("More") {
         p.told("delete-${e.title}")
         p.d.click("More")
@@ -125,7 +125,7 @@ pub fn Player.times_are_true(mut p: Player) needs { Fake, std.sys.Clock, std.tes
         for (key, minute) in [("start", e.start), ("end", e.end)] {
             let when = doc.get_view(key) ?? std.json.Value.Null
             let there = minute_of(field_of(when, "dateTime"), p.d.s.first() + e.day) ?? continue
-            std.test.assert_eq("${p.story}: the ${key} of ${e.title} on the screen is the one at Google", clock(minute), clock(there))
+            std.test.assert_eq("${p.story}: the ${key} of ${e.title} on the screen is the one at Google", clock(minute, false), clock(there, false))
             std.test.assert_eq("${p.story}: the ${key} of ${e.title} is on the right day", minute, there)
         }
     }

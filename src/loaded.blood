@@ -25,7 +25,7 @@ pub fn day_words(s: State, day: i64) -> str {
 
 pub fn since(s: State, minute: i64) -> str {
     let day = std.i64.div_floor(minute, 1440)
-    let time = clock(minute - day * 1440)
+    let time = clock(minute - day * 1440, s.half())
     match std.time.days_from_civil(s.today) - day {
         0 => time
         1 => "yesterday, ${time}"
