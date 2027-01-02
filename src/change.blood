@@ -4,7 +4,7 @@ pub struct Change {
     act: Act, email: str, calendar: str, event: Event
     draft: Option<Draft> = .None, old: Option<Event> = .None
     undoes: bool = false, again: bool = false, sent: bool = false, lost: bool = false, unsure: str = "", body: str = "", hidden: bool = false
-    scope: Scope = .Unasked, series_etag: str = "", undo: str = "", alone: u64 = 0, seen: str = "", did: str = "", tries: u64 = 0, mail: Mail = .Unasked, look: bool = false, click: bool = false, to: Vec<str> = [], lent: bool = false, people: bool = false
+    scope: Scope = .Unasked, series_etag: str = "", undo: str = "", alone: u64 = 0, seen: str = "", did: str = "", tries: u64 = 0, mail: Mail = .Unasked, look: bool = false, click: bool = false, sends_to: Vec<str> = [], lent: bool = false, people: bool = false
     next: Vec<Change> = [], done: Vec<Change> = [], task: Task = .Alone, block: bool = false, after: bool = false, one_way: bool = false, named: str = "", place: str = "", told: str = "", note: str = ""
 }
 
@@ -289,7 +289,7 @@ pub fn next_job(mut s: State) -> Option<Job> needs { std.sys.Clock } {
         google_answered(mut s, .Refused { why: "It has guests, so choose first if they get an email." })
         return .None
     }
-    let click = c.click && c.to == named_by(c) && (c.body != "" || !(c.scope is .All) || c.look)
+    let click = c.click && c.sends_to == named_by(c) && (c.body != "" || !(c.scope is .All) || c.look)
     if click || c.look { c.click = false }
     c.lent = click
     c.sent = true
