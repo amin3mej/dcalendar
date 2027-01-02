@@ -369,3 +369,29 @@ test "after a delete without an answer, the line never promises a place that the
         } }
     }
 }
+
+test "a new version that Google makes by itself after a new call does not stop the move, but a change by somebody does" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for (change, ends) in [(r#"{"updated":"2027-01-06T09:40:00.000Z"}"#, "“Coffee with Sam” is now in Studio."), (r#"{"location":"Hall 3"}"#, "“Coffee with Sam” is in Studio, but also still in Work. It changed in Google.")] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                let d = two_desk("")
+                defer d.r.close()
+                Fake.calendars(ONLY_WORK)
+                for c in mut d.s.accounts[0].calendars { c.meets = true }
+                d.coffee_with_call()
+                let _ = d.save_one()
+                let old = visible(d.s).filter({ e => e.title == "Coffee with Sam" })[0].clone()
+                d.settle()
+                d.menu_of("Coffee with Sam, 16:00–16:30")
+                d.click("Move to")
+                d.click("Move to Studio (${ANA})")
+                d.click("Move")
+                let _ = d.save_one()
+                Fake.change(old.id.split(" ")[2], change)
+                d.save()
+                std.test.assert_eq("${change}: ${std.text.join(Fake.all(), " / ")}", d.line(), ends.clone())
+                std.test.assert_eq("places after ${change}", alive("Coffee with Sam").len(), if ends.contains("now in") { 1u64 } else { 2 })
+            } }
+        }
+    }
+}
