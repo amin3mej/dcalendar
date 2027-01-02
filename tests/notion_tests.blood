@@ -1,0 +1,254 @@
+namespace dcalendar
+
+priv const NOTION_BUSY: str = r#"{"id":"n1","status":"confirmed","summary":"Busy","description":"Event blocked with Notion Calendar<br><a href=\"https://www.notion.com/product/calendar?utm_content=blockedEvent\">www.notion.com/product/calendar?utm_content=blockedEvent</a>","visibility":"private","extendedProperties":{"private":{"someKey":"x"}},"eventType":"default","organizer":{"self":true},"creator":{"email":"me@example.com"},"start":{"dateTime":"2027-01-07T16:00:00+01:00","timeZone":"Europe/Amsterdam"},"end":{"dateTime":"2027-01-07T17:00:00+01:00","timeZone":"Europe/Amsterdam"}}"#
+priv const WORK_HOME_CLUB: str = r##"{"id":"me@example.com","summary":"My work","backgroundColor":"#9fe1e7","selected":true,"accessRole":"owner"},{"id":"home-123","summary":"Home","backgroundColor":"#16a765","selected":true,"accessRole":"owner"},{"id":"club-1","summary":"Club","backgroundColor":"#f83a22","selected":true,"accessRole":"owner"}"##
+priv const TRIP: str = r#"{"id":"trip","status":"confirmed","summary":"Trip","eventType":"default","organizer":{"self":true},"creator":{"email":"me@example.com"},"start":{"date":"2027-01-01"},"end":{"date":"2027-01-07"}}"#
+priv const TRIP_BUSY: str = r#"{"id":"n1","status":"confirmed","summary":"Busy","description":"Event blocked with Notion Calendar","extendedProperties":{"private":{"someKey":"x"}},"eventType":"default","organizer":{"self":true},"creator":{"email":"me@example.com"},"start":{"date":"2027-01-01"},"end":{"date":"2027-01-07"}}"#
+priv const AS_ONE: [str; 1] = ["Dentist 3 16:00–17:00, two bars"]
+priv const AS_TWO: [str; 2] = ["Busy 3 16:00–17:00", "Dentist 3 16:00–17:00"]
+
+priv fn notion_desk(event: str = TEETH, block: str = NOTION_BUSY) -> Desk needs { ui.WindowHost, http.Client, std.sys.Clock, std.sys.Fs, std.test.Asserts, Fake } {
+    Fake.calendars(WORK_HOME_CLUB)
+    Fake.add("home-123", event)
+    Fake.add(ME, block)
+    start()
+}
+
+priv fn in_order_shown(d: Desk) -> Vec<str> {
+    let out = d.shown()
+    out.sort()
+    out
+}
+
+test "a block of Notion Calendar and its event show as one, also with the real title, and each date of a repeated event" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for (name, event, block, want) in [
+            ("busy", TEETH, NOTION_BUSY, AS_ONE.to_vec())
+            ("with details", TEETH, NOTION_BUSY.replace("\"Busy\"", "\"Dentist\""), AS_ONE.to_vec())
+            ("only the link, in another language", TEETH, NOTION_BUSY.replace("Event blocked with Notion Calendar", "Ereignis"), AS_ONE.to_vec())
+            ("an invitation", TEETH.replace("\"organizer\":{\"self\":true},\"creator\":{\"email\":\"me@example.com\"}", "\"organizer\":{\"email\":\"nora@example.com\"},\"creator\":{\"email\":\"me@example.com\"}"), NOTION_BUSY, AS_ONE.to_vec())
+        ] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                let d = notion_desk(event, block)
+                defer d.r.close()
+                std.test.assert_eq(name, in_order_shown(d), want)
+                std.test.assert_eq("${name}, in the menu bar", coming(d.s, d.s.edit.now_s).map({ c => c.title.clone() }), ["Dentist"])
+            } }
+        }
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.calendars(WORK_HOME_CLUB)
+            Fake.add("home-123", lunch_series("RRULE:FREQ=WEEKLY;BYDAY=MO,WE,FR"))
+            Fake.add(ME, lunch_series("RRULE:FREQ=WEEKLY;BYDAY=MO,WE,FR").replace("\"lunch\"", "\"n2\"").replace("\"Lunch\"", "\"Busy\",\"description\":\"Event blocked with Notion Calendar\""))
+            let d = start()
+            defer d.r.close()
+            std.test.assert_eq("each date", d.shown(), ["Lunch 0 13:00–14:00, two bars", "Lunch 2 13:00–14:00, two bars", "Lunch 4 13:00–14:00, two bars"])
+        } }
+    }
+}
+
+test "nothing hides behind an event that it may not belong to" {
+    provide { std.sys.Host, ui.WindowHost } {
+        let second = TEETH.replace("\"teeth\"", "\"gym\"").replace("Dentist", "Gym")
+        for (name, event, block, club, hidden, want) in [
+            ("no sign of Notion Calendar", TEETH, NOTION_BUSY.replace("Event blocked with Notion Calendar", "Mine").replace("blockedEvent", "x"), "", "", AS_TWO.to_vec())
+            ("another end", TEETH, NOTION_BUSY.replace("T17:00", "T17:15"), "", "", ["Busy 3 16:00–17:15", "Dentist 3 16:00–17:00"])
+            ("another title", TEETH, NOTION_BUSY.replace("\"Busy\"", "\"Hairdresser\""), "", "", ["Dentist 3 16:00–17:00", "Hairdresser 3 16:00–17:00"])
+            ("made by somebody else", TEETH, NOTION_BUSY.replace("\"email\":\"me@example.com\"", "\"email\":\"nora@example.com\""), "", "", AS_TWO.to_vec())
+            ("with guests", TEETH, NOTION_BUSY.replace("\"eventType\"", "\"attendees\":[{\"email\":\"maya@example.com\"}],\"eventType\""), "", "", AS_TWO.to_vec())
+            ("the event is free", TEETH.replace("\"eventType\"", "\"transparency\":\"transparent\",\"eventType\""), NOTION_BUSY, "", "", AS_TWO.to_vec())
+            ("two events fit", TEETH, NOTION_BUSY, second.clone(), "", ["Busy 3 16:00–17:00", "Dentist 3 16:00–17:00", "Gym 3 16:00–17:00"])
+            ("the other one that fits is hidden", TEETH, NOTION_BUSY, second, "club-1", AS_TWO.to_vec())
+            ("the event is hidden", TEETH, NOTION_BUSY, "", "home-123", ["Busy 3 16:00–17:00"])
+        ] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                if club != "" { Fake.add("club-1", club) }
+                let d = notion_desk(event, block)
+                defer d.r.close()
+                for c in mut d.s.accounts[0].calendars { if c.id == hidden { c.shown = false } }
+                std.test.assert_eq(name, in_order_shown(d), want)
+            } }
+        }
+    }
+}
+
+test "a change goes only to the real event, the line says that the block stays, and Undo joins both again" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for act in ["move", "delete"] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                let d = notion_desk()
+                defer d.r.close()
+                let _ = Fake.sent()
+                if act == "move" { let at = d.carry("Dentist, 16:00–17:00", 0, 60); d.drop(at) } else { delete_event(mut d.s, "${ME} home-123 teeth", d.s.first()) }
+                d.save()
+                let asks = Fake.sent()
+                std.test.assert_eq("${act}, only the event: ${std.text.join(asks, " ;; ")}", asks.len() == 1 && asks[0].contains("home-123/events/teeth"), true)
+                std.test.assert_eq("${act}, both show", in_order_shown(d), if act == "move" { ["Busy 3 16:00–17:00", "Dentist 3 17:00–18:00"] } else { ["Busy 3 16:00–17:00"] })
+                std.test.assert_eq("${act}, the line: ${d.line()}", d.says(if act == "move" { "Its Notion Calendar block in My work did not change." } else { "Its Notion Calendar block in My work is still there." }), true)
+                d.step("Undo")
+                std.test.assert_eq("${act}, one again", in_order_shown(d), AS_ONE.to_vec())
+                assert !Fake.sent().any({ k => k.contains("/n1") })
+            } }
+        }
+    }
+}
+
+test "when Notion Calendar moves its block after the event, both join again, and nothing is written" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = notion_desk()
+            defer d.r.close()
+            let at = d.carry("Dentist, 16:00–17:00", 0, 60)
+            d.drop(at)
+            d.save()
+            Fake.change("n1", r#"{"start":{"dateTime":"2027-01-07T17:00:00+01:00"},"end":{"dateTime":"2027-01-07T18:00:00+01:00"}}"#)
+            let _ = Fake.sent()
+            d.load()
+            d.save()
+            std.test.assert_eq("one again", in_order_shown(d), ["Dentist 3 17:00–18:00, two bars"])
+            sent("nothing", [])
+        } }
+    }
+}
+
+test "the details name every block and open it, and Block time in makes no second one there" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add("club-1", NOTION_BUSY.replace("\"n1\"", "\"n3\""))
+            let d = notion_desk()
+            defer d.r.close()
+            std.test.assert_eq("two blocks, one event", in_order_shown(d), AS_ONE.to_vec())
+            d.click("Dentist, 16:00–17:00")
+            assert d.shows("My work") && d.shows("Club") && d.says("By Notion Calendar. It stays as it is.")
+            d.click("Show the block in Club")
+            std.test.assert_eq("the block stands alone while it is open", in_order_shown(d), ["Busy 3 16:00–17:00", "Dentist 3 16:00–17:00, two bars"])
+            assert d.says("Event blocked with Notion Calendar")
+            d.click("Close")
+            std.test.assert_eq("one again", in_order_shown(d), AS_ONE.to_vec())
+            let _ = Fake.sent()
+            d.click("Dentist, 16:00–17:00")
+            d.click("More")
+            d.click("Block time in…")
+            d.click("Block in My work")
+            d.save()
+            std.test.assert_eq(d.line(), d.says("Notion Calendar already blocks this time in My work.") && Fake.sent().len() == 0, true)
+        } }
+    }
+}
+
+test "a reminder of the block is not lost when both are one line in the menu bar" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for first in ["home", "work"] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                let d = notion_desk(TEETH, NOTION_BUSY.replace("\"eventType\"", "\"reminders\":{\"useDefault\":false,\"overrides\":[{\"method\":\"popup\",\"minutes\":10000}]},\"eventType\""))
+                defer d.r.close()
+                if first == "home" { d.s.accounts[0].soon.for_each_mut({ _, mut events => events.reverse() }) }
+                let all = coming(d.s, 1_799_227_200)
+                std.test.assert_eq("${first} first: ${all.map({ c => "${c.title} due ${c.due ?? -1}" })}", (all.map({ c => c.title.clone() }), all[0].due is .Some(_)), (["Dentist"], true))
+            } }
+        }
+    }
+}
+
+test "an event from last week into this week names its block, and a delete says that it stays" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = notion_desk(TRIP, TRIP_BUSY)
+            defer d.r.close()
+            let shown = visible(d.s).map({ e => "${e.title} ${e.day} ${if e.second is .Some(_) { "two bars" } else { "" }}" })
+            d.s.details = .Some(Details { id: "${ME} home-123 trip", day: 0 })
+            d.settle()
+            let row = d.says("By Notion Calendar. It stays as it is.")
+            d.s.details = .None
+            delete_event(mut d.s, "${ME} home-123 trip", d.s.first())
+            d.save()
+            std.test.assert_eq("shown ${shown}; line: ${d.line()}", (row, d.says("Its Notion Calendar block in My work is still there.")), (true, true))
+        } }
+    }
+}
+
+test "Show opens the block of an event from last week, also when last week is loaded" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = notion_desk(TRIP, TRIP_BUSY)
+            defer d.r.close()
+            d.s.week = -1
+            d.load()
+            d.s.week = 0
+            d.settle()
+            d.s.details = .Some(Details { id: "${ME} home-123 trip", day: 0 })
+            d.settle()
+            std.test.assert_eq("row", d.says("By Notion Calendar. It stays as it is."), true)
+            d.click("Show the block in My work")
+            std.test.assert_eq("details ${if d.s.details is .Some(x) { "${x.id} ${x.day}" } else { "none" }}", d.says("Event blocked with Notion Calendar"), true)
+        } }
+    }
+}
+
+test "a new title for an event whose block has the real title says something" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = notion_desk(TEETH, NOTION_BUSY.replace("\"Busy\"", "\"Dentist\""))
+            defer d.r.close()
+            d.click("Dentist, 16:00–17:00")
+            d.click("Edit")
+            d.replace("Title", "Doctor")
+            d.click("Save")
+            d.save()
+            std.test.assert_eq("${in_order_shown(d)}; line: ${d.line()}", d.line().contains("Notion Calendar block"), true)
+        } }
+    }
+}
+
+test "a move into the calendar of the block says something" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = notion_desk()
+            defer d.r.close()
+            let c = changeable(d.s, "${ME} home-123 teeth", d.s.first()) ?? return
+            save_change(mut d.s, Change { act: .Move, to: ME, ..c })
+            d.save()
+            std.test.assert_eq("${in_order_shown(d)}; line: ${d.line()}", d.line().contains("Notion Calendar block"), true)
+        } }
+    }
+}
+
+test "an event in a calendar that two accounts see, with the first copy hidden, still joins" {
+    let s = scene("blocked-notion")?
+    s.details = .None
+    let a = s.accounts[0].clone()
+    let first = s.first()
+    let home = a.calendars[1].clone()
+    let dentist = (a.weeks.lookup(first) ?? []).filter({ e => e.title == "Dentist" }).map({ e => Event { uid: "dentist@google.com", ..e.clone() } })
+    let weeks: Map<i64, Vec<Event>> = Map.new()
+    weeks.insert(first, dentist.map({ e => Event { cal: 0, ..e.clone() } }))
+    s.accounts.insert(0, Account { id: 9, login: Login { email: "two@example.com", refresh: "" }, calendars: [Calendar { shown: false, ..home.clone() }], weeks })?
+    s.accounts[1].weeks.insert(first, (a.weeks.lookup(first) ?? []).map({ e => if e.title == "Dentist" { Event { uid: "dentist@google.com", ..e.clone() } } else { e.clone() } }))
+    std.test.assert_eq("bars", visible(s).filter({ e => e.title == "Dentist" || (e.title == "Busy" && e.day == 3) }).map({ e => "${e.title} ${e.second is .Some(_)}" }), ["Dentist true"])
+}
+
+test "a delete says that the block stays, also when its calendar is hidden" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = notion_desk()
+            defer d.r.close()
+            for c in mut d.s.accounts[0].calendars { if c.id == ME { c.shown = false } }
+            d.settle()
+            delete_event(mut d.s, "${ME} home-123 teeth", d.s.first())
+            d.save()
+            std.test.assert_eq("${in_order_shown(d)}; line: ${d.line()}", d.line().contains("Notion Calendar block"), true)
+        } }
+    }
+}
+
+test "a block does not hide behind my event when an event of somebody else in my other calendar fits too" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for (name, other) in [("somebody else made it", TEETH.replace("Dentist", "Dinner").replace("\"email\":\"me@example.com\"", "\"email\":\"nora@example.com\"")), ("free", TEETH.replace("Dentist", "Dinner").replace("\"eventType\"", "\"transparency\":\"transparent\",\"eventType\""))] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                Fake.add("club-1", TEETH.replace("\"teeth\"", "\"gym\"").replace("Dentist", "Gym"))
+                let d = notion_desk(other)
+                defer d.r.close()
+                std.test.assert_eq(name, in_order_shown(d), ["Busy 3 16:00–17:00", "Dinner 3 16:00–17:00", "Gym 3 16:00–17:00"])
+            } }
+        }
+    }
+}
