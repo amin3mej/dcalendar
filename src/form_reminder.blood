@@ -25,24 +25,25 @@ priv fn usual_alerts(s: State, d: Draft) -> Vec<i64> {
 
 priv fn alert_rows(s: State, d: Draft) -> Vec<(str, Option<Vec<i64>>)> {
     let usual = usual_alerts(s, d)
+    let as_usual: Option<Vec<i64>> = if d.mails.len() > 0 || d.alerts == .Some(usual.clone()) { .Some(usual.clone()) } else { .None }
     let out: Vec<(str, Option<Vec<i64>>)> = []
-    if !d.whole && (usual.len() > 1 || (usual.len() == 1 && !BEFORE.to_vec().contains(usual[0]))) { out.push((alert_words(usual, false, d.half), .None)) }
+    if !d.whole && (usual.len() > 1 || (usual.len() == 1 && !BEFORE.to_vec().contains(usual[0]))) { out.push((alert_words(usual, false, d.half), as_usual.clone())) }
     let plain = if d.whole { BEFORE_A_DAY.to_vec() } else { BEFORE.to_vec() }
-    if d.alerts is .Some(now) && (now.len() > 1 || (now.len() == 1 && !plain.contains(now[0]))) { out.push((alert_words(now, d.whole, d.half), .Some(now.clone()))) }
+    if d.alerts is .Some(now) && (d.whole || now != usual) && (now.len() > 1 || (now.len() == 1 && !plain.contains(now[0]))) { out.push((alert_words(now, d.whole, d.half), .Some(now.clone()))) }
     out.push(("No reminder", if d.alerts is .None && (d.whole || usual.len() == 0) { .None } else { .Some([]) }))
-    for m in plain { out.push((one_alert(m, d.whole, d.half), if !d.whole && usual == [m] { .None } else { .Some([m]) })) }
+    for m in plain { out.push((one_alert(m, d.whole, d.half), if !d.whole && usual == [m] { as_usual.clone() } else { .Some([m]) })) }
     out
 }
 
 pub fn with_alerts(e: Event, d: Draft) -> Event {
-    Event { default_alerts: d.alerts is .None, alerts: (d.alerts ?? []).clone(), mails: if d.alerts is .None { [] } else { d.mails.clone() }, transparency: d.transparency.clone(), ..e.clone() }
+    Event { default_alerts: d.alerts is .None && d.mails.len() == 0, alerts: (d.alerts ?? []).clone(), mails: d.mails.clone(), transparency: d.transparency.clone(), ..e.clone() }
 }
 
 pub fn Draft.alerts_for(d: Draft, whole: bool) -> Option<Vec<i64>> {
     let was_whole = d.old is .Some(c) && c.event.whole
     if d.alerts is .Some(own) && own.len() == 0 && (whole || !was_whole) { return d.alerts.clone() }
     if d.old is .Some(c) && c.event.whole == whole && !c.event.default_alerts { return .Some(c.event.alerts.clone()) }
-    .None
+    if !whole && d.mails.len() > 0 { .Some([]) } else { .None }
 }
 
 pub fn same_alerts(a: Event, b: Event) -> bool { (a.default_alerts && !a.whole) == (b.default_alerts && !b.whole) && a.alerts == b.alerts }

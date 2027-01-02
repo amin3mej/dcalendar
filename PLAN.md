@@ -31,7 +31,9 @@ The Mac week view works, light or dark as the Mac is or as the owner chooses, wi
 - Notes with formatting can only be changed in Google Calendar. The field for notes shows six lines. Longer notes scroll with the cursor, not with the wheel, because Blood cannot do that yet.
 - An event moves only to another calendar of the same account, from the right-click menu, not in the form. Events with guests and repeated events stay. Google does not document that it checks the version for a move, but it does, and `scripts/try-google` tests it.
 - The list of "Move to" does not scroll. From about 16 calendars of one account in the smallest window, the last ones are only reached with the keys.
-- The form changes the reminders that show a message on the Mac. Reminders by email that an event has of its own stay, but choosing an own reminder ends the usual ones of the calendar, also one by email.
+- The form changes the reminders that show a message on the Mac. An own reminder by email always stays, and can only be removed in Google Calendar. Choosing an own reminder ends the usual ones of the calendar, also one by email.
+- "No reminder" on whole days comes back as the usual reminder when the event gets a time again in a later edit. Google's answer does not show the difference. The form shows what will be saved.
+- A copy of whole days gets the usual reminder of its calendar, because Google does not say if the original had one.
 - Google never says that a whole-day event has a usual reminder, so the form says "No reminder" for it.
 - An event that is marked as free still counts for "40 min free" and for the next event.
 - A copied event keeps its title, time, place, notes, its reminder, and if it is private or free. Bold text in its notes becomes plain.

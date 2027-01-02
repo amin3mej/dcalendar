@@ -79,7 +79,7 @@ priv fn copy_of(mut s: State, c: Copied, day: i64, start: i64) -> Draft {
     let can = s.accounts.any({ a => a.login.email == c.email && a.calendars.any({ k => k.id == c.calendar && k.shown && k.writable }) })
     let (email, calendar) = if can { (c.email.clone(), c.calendar.clone()) } else { usual_calendar(s) ?? ("", "") }
     Draft {
-        id: new_draft_id(mut s), day, start: from, end: to, email, calendar, title: if e.untitled { "" } else { e.title.clone() }, place: place.clone(), notes: e.notes.clone(), visibility: e.visibility.clone(), transparency: e.transparency.clone(), alerts: if e.default_alerts { .None } else { .Some(e.alerts.clone()) }, mails: e.mails.clone()
+        id: new_draft_id(mut s), day, start: from, end: to, email, calendar, title: if e.untitled { "" } else { e.title.clone() }, place: place.clone(), notes: e.notes.clone(), visibility: e.visibility.clone(), transparency: e.transparency.clone(), alerts: if e.default_alerts || (e.whole && e.alerts.len() == 0 && e.mails.len() == 0) { .None } else { .Some(e.alerts.clone()) }, mails: e.mails.clone()
         whole: e.whole, days: if e.whole { std.num.max(long / 1440, 1) } else { 1 }, nights: nights(from, to), from: clock(from, s.half()), to: clock(to, s.half()), half: s.half(), sure: (from, to), more: place != "" || e.notes != "", real: (from, to)
     }
 }

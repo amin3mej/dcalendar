@@ -98,6 +98,11 @@ pub fn trial_steps(client: Client, login: Login, calendars: Vec<str>, seed: str,
     let third = Job { id: "${seed}3", body: event_json(abroad, .None, "/zoneinfo/America/New_York"), ..job.clone() }
     good = tell("create an event in another time zone", write(client, third, mut token) is .Saved { .. }) && good
     good = trial_undo_steps(client, third, ["move to another day and time", "change the length", "change only the start", "edit the title, the place and the notes", "edit to two whole days", "choose an own reminder", "choose no reminder", "make it free"], mut token)? && good
+    if request(.Get, third, value, "", "")? is .Ok { item, .. } {
+        let mail = request(.Patch, third, value, item.etag, r#"{"reminders":{"useDefault":false,"overrides":[{"method":"email","minutes":1440},{"method":"popup","minutes":20}]}}"#)?
+        good = tell("give an event an own reminder by email", mail is .Ok { item: now, .. } && by_mail(now.reminders.overrides) == [1440]) && good
+        good = trial_undo_steps(client, third, ["edit to two whole days", "choose an own reminder"], mut token)? && good
+    }
 
     let lines = Event { id: "${seed}5", notes: "a < b & c\nsecond line", ..event.clone() }
     let long = Job { id: lines.id.clone(), body: event_json(lines, .None, place), ..job.clone() }
@@ -200,7 +205,7 @@ priv fn trial_undo_steps(client: Client, job: Job, names: [str], mut token: Opti
         save_change(mut s, change.clone())
         let done = trial_change(client, mut s, mut token)
         let changed = request(.Get, job, value, "", "")?
-        let right = changed is .Ok { item: now, simple: known } && absolute(now, known) is .Some(event) && event.simple && !event.formatted && same_event(event, change.event) && same_alerts(event, change.event) && is_free(event) == is_free(change.event)
+        let right = changed is .Ok { item: now, simple: known } && absolute(now, known) is .Some(event) && event.simple && !event.formatted && same_event(event, change.event) && same_alerts(event, change.event) && event.mails == change.event.mails && is_free(event) == is_free(change.event)
         good = tell("the app: ${name}", done is .Saved { .. } && right) && good
         undo_change(mut s)
         let undone = trial_change(client, mut s, mut token)
