@@ -26,7 +26,7 @@ pub fn panel(s: State, mut v: ui.View<Msg>) {
                         v.row("email", ui.Box {}) { mut v => v.text("t", fitted(s.accounts[i].login.email, 12.0, ui.FACE_REGULAR, PANEL - if out { 96.0 } else { 40.0 }, mut v), quiet) }
                         if out { text_link("again", "Sign in", "Sign in to ${s.accounts[i].login.email}", 12.0, .SignIn, mut v); v.spacer("g", fixed(6.0), fixed(1.0)) }
                     }
-                    calendars(s, i, PANEL - 66.0, mut v)
+                    calendars(s, i, false, PANEL - 66.0, mut v)
                 }
             }
         }

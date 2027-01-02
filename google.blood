@@ -190,7 +190,6 @@ pub fn load_week(token: str, first: i64, weeks: i64 = 1) -> Loaded needs { http.
                     let (got, simple) = got
                     for k in 0..got.items.len() {
                         let item = got.items[k]
-                        if item.attendees.any({ a => a.me && a.response_status == "declined" }) { continue }
                         if event_of(item, i, first, simple[k]) is .Some(e) { events.push(e.clone()) }
                         for w in 0..later.len() { if event_of(item, i, first + (w.to_i64() + 1) * 7, simple[k]) is .Some(e) { later[w].push(e.clone()) } }
                     }
