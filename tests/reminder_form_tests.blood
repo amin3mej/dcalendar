@@ -342,3 +342,32 @@ test "a reminder for only one date leaves the others alone" {
         } }
     }
 }
+
+test "the usual reminder for all dates never removes the one by email without a word" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.calendars(TEN)
+            Fake.add(ME, lunch_series("RRULE:FREQ=WEEKLY;BYDAY=MO,WE,FR", ",${MAILS}"))
+            let d = start()
+            defer d.r.close()
+            d.click("Lunch, 13:00–14:00")
+            d.click("Edit")
+            if d.shows("More options") { d.click("More options") }
+            d.picks("Reminder: 20 min before", "5 min before")
+            d.click("Save")
+            d.step("Only this one")
+            Fake.change(visible(d.s).filter({ e => e.alerts == [5] })[0].id.split(" ")[2], r#"{"reminders":{"useDefault":false,"overrides":[{"method":"popup","minutes":5}]}}"#)
+            d.load()
+            let _ = Fake.sent()
+            d.click("Lunch, 13:00–14:00")
+            d.click("Edit")
+            if d.shows("More options") { d.click("More options") }
+            d.picks("Reminder: 5 min before", "10 min before")
+            d.click("Save")
+            d.click("All")
+            d.save()
+            std.test.assert_eq("nothing is sent", Fake.sent().len(), 0)
+            assert d.says("reminder by email that would be lost") && d.s.edit.draft is .Some(_)
+        } }
+    }
+}

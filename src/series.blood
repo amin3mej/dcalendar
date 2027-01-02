@@ -234,7 +234,8 @@ priv fn prepared(c: Change, m: Master, moved_alone: bool, all: Alone) -> Verdict
     }
     if !same_alerts(e, old) {
         let was = Event { default_alerts: m.item.reminders.use_default, alerts: pop_ups(m.item.reminders.overrides), mails: by_mail(m.item.reminders.overrides), ..old.clone() }
-        write_alerts(mut w, Event { mails: was.mails.clone(), default_alerts: e.default_alerts && was.mails.len() == 0, ..e.clone() }, true)
+        if e.default_alerts && was.mails.len() > 0 { return .Refused { why: "The other dates have a reminder by email that would be lost. Change the reminder of all dates in Google Calendar." } }
+        write_alerts(mut w, Event { mails: was.mails.clone(), ..e.clone() }, true)
         write_alerts(mut back, was, true)
     }
     if !same_times(e, old) {
