@@ -30,7 +30,7 @@ pub fn call_step(mut s: State, step: CallStep, before: Option<Details>) {
 
 pub fn Draft.with_call(d: Draft, e: Event) -> Event {
     let same = if d.old is .Some(c) { c.event.call == d.call } else { d.call == "" }
-    if same { e.clone() } else { Event { call: d.call.clone(), link: if e.place.starts_with("https://") && !e.place.contains(" ") { e.place.clone() } else { "" }, ..e.clone() } }
+    if same { e.clone() } else { Event { call: d.call.clone(), link: if is_call(e.place) { e.place.clone() } else { "" }, ..e.clone() } }
 }
 
 pub fn Event.with_made_call(e: Event, raw: str) -> Event {
@@ -80,7 +80,7 @@ pub fn call_row(s: State, d: Draft, mut v: ui.View<Msg>) {
     let old = if d.old is .Some(c) { c.event.clone() } else { Event { day: 0, start: 0, end: 0, title: "", cal: 0 } }
     let home = can_meet(s, d.email, d.calendar)
     let place = d.place.trim()
-    let elsewhere = d.call == "" && old.call == "" && place.starts_with("https://") && !place.contains(" ")
+    let elsewhere = d.call == "" && old.call == "" && is_call(place)
     let wrong = is_new_call(d.call) && home is .Some(c) && !c.meets
     if (d.call == "" && old.call == "" && !elsewhere) || (wrong && old.call == "") {
         v.row("call", ui.Box { h: fixed(26.0), align: .Center, gap: 12.0 }) { mut v =>

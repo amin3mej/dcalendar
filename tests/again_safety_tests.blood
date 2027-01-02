@@ -152,6 +152,29 @@ test "after a new time zone during the save there is no Try again, so no other m
     } } }
 }
 
+test "after a new time zone no Undo stays that does nothing, and the Undo of a deleted text still works" {
+    provide { std.sys.Host, ui.WindowHost } { for throws in [false, true] { provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+        Fake.add(ME, GYM)
+        let d = start()
+        defer d.r.close()
+        let at = d.carry("Gym, 18:00–19:00", 0, 60)
+        d.drop(at)
+        d.save()
+        assert d.shows("Undo")
+        if throws {
+            d.pull(3, 810, 900)
+            d.write_text("Coffee")
+            d.type_key(ui.engine.HOST_KEY_ESCAPE)
+            d.s.edit.now_s += 30
+            d.settle()
+            d.click("Discard")
+        }
+        provide { NewYork } { in_place(mut d.s, "/var/db/timezone/zoneinfo/America/New_York") }
+        d.settle()
+        std.test.assert_eq("Undo with a deleted text ${throws}: ${d.line()}", d.shows("Undo"), throws)
+    } } } }
+}
+
 test "after Google asked to wait or had a problem there is one write in the end, never two" {
     provide { std.sys.Host, ui.WindowHost } { for code in [429u16, 503, 403] { provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
         Fake.add(ME, GYM)

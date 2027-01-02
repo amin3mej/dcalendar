@@ -281,8 +281,8 @@ pub fn in_place(mut s: State, place: str) needs { std.sys.Clock } {
     let started = s.place == ""
     s.place = place.clone()
     if started { return }
-    s.edit.last = .None
-    if s.edit.again.take() is .Some(_) { s.edit.said = .None }
+    let undone = s.edit.last.take() is .Some(_)
+    if s.edit.again.take() is .Some(_) || undone { s.edit.said = .None }
     s.edit.hold = .None
     if s.edit.question is .Some(_) { end_question(mut s); s.edit.say("The time zone of this Mac changed, so nothing was changed in your calendar.") }
     renew_drafts(mut s, { old => .Some(in_zone(old.event)) })

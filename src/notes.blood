@@ -79,6 +79,8 @@ pub fn opens(link: str) -> bool {
     rest == "" || ["/", "?", "#", ":"].any({ x => rest.starts_with(x) })
 }
 
+pub fn is_call(link: str) -> bool { link.starts_with("https://") && opens(link) }
+
 pub fn map_link(s: State, place: str) -> str {
     if opens(place) { return place.clone() }
     "${if s.choices.maps is .Apple { "https://maps.apple.com/?q=" } else { "https://www.google.com/maps/search/?api=1&query=" }}${part(place)}"

@@ -38,7 +38,7 @@ Tests are in `tests/`: every file that ends with `_tests.blood`. The rest of the
 - `news_pictures.blood`: small pictures for big news, drawn with the parts of the app
 - `whats-new.txt`: what was new up to 0.5.0. Never add to it: `scripts/release` takes newer lines from the pull requests
 - `shortcuts.blood`: every key of the week and the month, when they work, and the labels that show while Command is held
-- `settings.blood`: the Settings panel: the list at the left, the page of each Google account, Calendar view, General and Reminders. A new page is a `Page` with a line in `side`; a new line on a page is a `switch_row`, a `parts_row` or a `menu_row` with its choices in `menu_of`
+- `settings.blood`: the Settings panel: the list at the left, the page of each Google account, Calendar view, Events, Reminders, General and Shortcuts. A new page is a `Page` with a line in `side`; a new line on a page is a `switch_row`, a `parts_row` or a `menu_row` with its choices in `menu_of`
 - `choices.blood`: what the owner can choose about the look, the file `settings.json` that keeps it, and how a declined event looks. A new choice is a field with a first value in `Choices`
 - `background.blood`: what Dcalendar does while its window is closed: the closed window itself, a start at login, its switches in Settings, and everything that goes to macOS or comes from it. `background.m` is the macOS side
 - `reminders.blood`: which reminder is due, and how today stays fresh. `menubar.blood`: the next event and the rest of today in the menu bar
@@ -60,7 +60,7 @@ Tests are in `tests/`: every file that ends with `_tests.blood`. The rest of the
 - `create.blood`: the form for a new event, also used to edit one
 - `event_menu.blood`: the right-click menu of an event and of an empty time: copy, paste, duplicate, and move to another calendar of the same account
 - `form_reminder.blood`: the row with the reminder and busy or free in the form, and how they go to Google. Google drops the usual reminder when an event becomes whole days, so that change always names the reminder
-- `notes.blood`: turns the HTML of notes into text, and finds the web addresses that may be opened
+- `notes.blood`: turns the HTML of notes into text, and decides which web addresses may be opened. Every link from an event goes through it, also the one of Join
 - `notes_field.blood`: the field for notes with several lines
 - `locked.blood`: the line with the lock that says why an event cannot change
 - `answers.blood`: how your own answer shows at an event: yes, maybe, not answered or declined

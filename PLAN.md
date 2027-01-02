@@ -4,8 +4,10 @@
 The Mac week view works, light or dark as the Mac is or as the owner chooses, with real Google calendars, from more than one account. The month view and the mini month work too. Settings adds and removes accounts and remembers which calendars you show. Reminders, the next event in the menu bar and opening at login work while the window is closed. Search finds events in every account. Keys work in the week and in the month, and holding Command shows them. You can create, move, edit and delete simple and repeated events, with Undo, and choose how an event repeats. You can answer invitations, invite guests, add a Google Meet call to an event, and block its time in another calendar. Day is drawn but does nothing yet.
 
 ## Next
-1. "Repeats" and the reminder in the details.
-2. iPhone.
+1. "This and all following" for a change. Today it only deletes.
+2. "Move to" a calendar of another account.
+3. "Repeats" and the reminder in the details.
+4. iPhone.
 
 ## Known limits
 - Blocked time follows only changes made in Dcalendar. After a move in Google Calendar or on a phone, the event and its block show as two events with two times.

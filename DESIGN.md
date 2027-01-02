@@ -83,7 +83,7 @@ Red is only for now and today. Never use it as a button color.
 - Touch targets on iPhone are at least 44 pt.
 
 ## 5. Words and formats, the same in both apps
-- Week starts on Monday. Times are as the Mac shows them, or as the owner chooses in Settings: 24-hour with two digits, `09:30`, or 12-hour, `9:30 AM`. See section 10.
+- The week starts on Monday, Sunday or Saturday, as the owner chooses in Settings. Times are as the Mac shows them, or as the owner chooses in Settings: 24-hour with two digits, `09:30`, or 12-hour, `9:30 AM`. See section 10.
 - A time that is typed can have either form: `16:30`, `4:30 PM`, `430p`. In 12-hour time, a start without AM or PM stays in the half of the day that it had, `12:30` is noon, and an end is the next such time after the start. When the event goes over days, the end stays in its half too. The form leaves out the calendar icon in 12-hour time, so that the day and both times fit. The iPhone hour scale may use `9`.
 - Free time before the next event: **40 min free**. The Mac image says "Next in 40 min", so this is a change.
 - Names: Day, Week, Month, Today, Join, Create, Undo.
@@ -129,10 +129,10 @@ Red is only for now and today. Never use it as a button color.
 - Where no number is possible (Finder, app switcher, iPhone), a circle with the same cut.
 
 ## 9. Not designed yet
-Ask the owner before inventing these: Mac Day view, overlapping events on Mac, and "This and all following" for repeated events beyond its place in the line at the bottom.
+Ask the owner before inventing these: Mac Day view, and "This and all following" for repeated events beyond its place in the line at the bottom.
 
 ## 10. Accepted designs for the Mac
-The owner accepted these pictures on 2027-01-01. They are built in steps, so the app does not have all of it yet. Where this section and an older one disagree, this section wins. All sizes are in pt, and the pictures have 2 pixels for 1 pt. Colors are names from `theme.blood`. macOS draws the real menus and messages, so those can look a little different from the pictures.
+The owner accepted these pictures on 2027-01-01. They are all built, except two things: "Move to" a calendar of another account, and "This and all following" for a change. Where this section and an older one disagree, this section wins. All sizes are in pt, and the pictures have 2 pixels for 1 pt. Colors are names from `theme.blood`. macOS draws the real menus and messages, so those can look a little different from the pictures.
 
 ### Questions and news in the line at the bottom
 Pictures in `design/mac/`: `events-questions`, `events-question-dark`, `events-question-light`, `events-question-delete-dark`, `events-question-delete-light`, `events-question-guests-dark`, `events-question-guests-light`, `events-question-small`, `events-problems`.
