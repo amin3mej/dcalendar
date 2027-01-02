@@ -24,14 +24,14 @@ pub fn main() -> u8 {
         let port = args.get_cloned(i + 3) ?? ""
         return provide {
             std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, ui.WindowHost
-            FakeFs(folder), FakeClock, FileSafe, ui.desktop.Host.Memory, FakeBrowser, Look, FakeCommandKey, Native, FakeMac
+            FakeFs(folder), FakeClock, FileSafe, ui.desktop.Host.Memory, FakeBrowser, Look, FakeCommandKey, FakeMacHours, Native, FakeMac
             crypto.awslc.Sys, crypto.awslc.Live, tls.awslc.Sys, tls.awslc.Live, http.LiteralLookup
             http.Client.Reactor(http.ClientReactorConfig { allow_http: true, allow_private_ips: true }), FakeGoogle(port), FakeUpdates
         } { live(args, true) }
     }
     provide {
         std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, ui.WindowHost
-        ui.desktop.DesktopSys, ui.desktop.Host.Live, Keychain, MacSafe, Kernel, Look, MacCommandKey, Native, RealMac
+        ui.desktop.DesktopSys, ui.desktop.Host.Live, Keychain, MacSafe, Kernel, Look, MacCommandKey, LiveMacHours, Native, RealMac
         crypto.awslc.Sys, crypto.awslc.Live, tls.awslc.Sys, tls.awslc.Live, http.DnsLookup, http.Client.Live
     } {
         if args.contains("--headless-render") { Look.force(if args.contains("--light") { 1 } else { 0 }) }
@@ -60,7 +60,7 @@ priv fn show(move s: State, still: bool) -> u8 needs { ui.WindowHost, std.sys.St
     if r.has_open_error(ui.app.MAIN) { 2 } else { 0 }
 }
 
-pub fn live(args: Vec<str>, fakes: bool) -> u8 needs { ui.WindowHost, ui.desktop.Host, Look, CommandKey, Safe, http.Client, std.tasks.Tasks, std.sys.Net, std.sys.Random, std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Process, Updates, Mac, Native } {
+pub fn live(args: Vec<str>, fakes: bool) -> u8 needs { ui.WindowHost, ui.desktop.Host, Look, CommandKey, MacHours, Safe, http.Client, std.tasks.Tasks, std.sys.Net, std.sys.Random, std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Process, Updates, Mac, Native } {
     let file = "${std.sys.Env.var("HOME") ?? ""}/Library/Application Support/Dcalendar/google-client.json"
     let s = State { keys: .Reading, asks: [.ReadKeys], update: update_state(args), version: Updates.version() }
     s.edit.seed = std.enc.hex_str(std.sys.Random.bytes(16) ?? return 2)
@@ -93,8 +93,11 @@ pub fn live(args: Vec<str>, fakes: bool) -> u8 needs { ui.WindowHost, ui.desktop
         let outside = Outside {}
         tell_time(mut s, mut zone)
         look(r, mut s)
+        s.mac_half = MacHours.twelve()
         while r.next(mut s, shell, |_, s, mut v| { draw(s, mut v) }, on) {
             look(r, mut s)
+            s.mac_half = MacHours.twelve()
+            tell_time(mut s, mut zone)
             while outside.step is .Idle && news.try_recv() is .Ok(item) {
                 match move item {
                     .Visit { attempt, url } => if fakes { provide { FileClipboard } { visit(mut s, attempt, url, signs) } } else {
@@ -200,12 +203,17 @@ extern service Look {
     fn pick(item: i32) = "dcalendar_menu_pick"
     fn press_comma() = "dcalendar_menu_press"
     fn command() -> i32 = "dcalendar_look_command"
+    fn twelve() -> i32 = "dcalendar_look_twelve"
 }
 
 pub service CommandKey { fn held() -> bool }
 
 priv layer MacCommandKey: CommandKey needs { Look } {
     fn held() -> bool { Look.command() == 1 }
+}
+
+priv layer LiveMacHours: MacHours needs { Look } {
+    fn twelve() -> bool { Look.twelve() == 1 }
 }
 
 priv fn watch_command(mut r: ui.app.Runner<ui.app.Main, Msg>, mut s: State) needs { ui.WindowHost, CommandKey } {
@@ -346,7 +354,7 @@ priv fn scroll(mut r: ui.app.Runner<ui.app.Main, Msg>, mut s: State) {
     let slot = r.take_slot(ix)
     if move slot is .Some(win) {
         if s.to_morning {
-            let top = if s.from_minute is .Some(minute) { std.num.max(y_of(minute) - HOUR_H, 0.0) } else { MORNING }
+            let top = if s.from_minute is .Some(minute) { std.num.max(y_of(minute) - HOUR_H, 0.0) } else { y_of(s.choices.opens * 60) - 16.0 }
             let _ = win.session.scene.set_host_scroll(grid_id(), top, .Settled, now)
         }
         if s.search is .Some(q) && moved && win.session.scene.rect_of(search_list_id()) is .Some(list) { let _ = win.session.scene.set_host_scroll(search_list_id(), chosen_top(q, list.h), .Settled, now) }

@@ -239,6 +239,12 @@ pub fn App.tell(mut a: App, order: str) needs { std.sys.Host } {
     a.must(a.read("order") == "", "the window takes “${order}”")
 }
 
+pub fn App.adds_account(mut a: App) needs { std.sys.Host } {
+    a.tell("Settings")
+    a.tell("Add a Google account")
+    a.tell("Close settings")
+}
+
 pub fn App.asked_times(a: App, ask: str) -> u64 { a.asked.filter({ k => matches(k, ask) }).len() }
 
 pub fn App.browser(mut a: App, query: str, good_state: bool) -> str needs { std.sys.Host } {
