@@ -102,7 +102,7 @@ priv fn Desk.swap(mut d: Desk, move s: State) needs { ui.WindowHost, std.test.As
     d.r.invalidate(ui.app.MAIN)
     d.r.wake_now()
     let _ = d.r.next(mut d.s, shell, |_, _s, mut _v| { }, on)
-    std.test.assert_eq("nothing of the last screen is left", d.spots().len(), 0)
+    std.test.assert_eq("the empty picture is drawn", d.spots().len(), 0)
     d.s = s
     d.settle()
 }
