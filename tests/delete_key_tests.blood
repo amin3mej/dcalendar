@@ -88,11 +88,70 @@ test "on an event that cannot be deleted Backspace says why, and nothing else ch
     }
 }
 
+test "the reason shows without a connection, leaves an Undo alone, and waits while a question is open" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for problem in [Problem.Offline, .SignedOut] {
+            let d = desk(scene("details")?, false)
+            defer d.r.close()
+            d.s.accounts[0].problem = problem.clone()
+            d.s.edit.say("Copied “Gym”.")
+            for _ in 0..2 { d.type_key(KEYS[0]); assert d.says("can’t be deleted here.") }
+        }
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, GYM)
+            Fake.add(ME, PARTY.replace("\"id\":\"party\"", "\"id\":\"talk\"").replace("Party", "Talk").replace("\"creator\":{\"email\":\"me@example.com\"}", "\"creator\":{\"email\":\"sam@example.com\"}").replace("\"organizer\":{\"email\":\"me@example.com\",\"self\":true}", "\"organizer\":{\"email\":\"sam@example.com\"}"))
+            Fake.add(ME, lunch_series("RRULE:FREQ=DAILY;COUNT=2"))
+            let d = start()
+            defer d.r.close()
+            let talk = d.named("Talk")
+            d.click("Gym, 18:00–19:00")
+            d.type_key(KEYS[0])
+            d.save()
+            let _ = Fake.sent()
+            d.click(talk)
+            d.type_key(KEYS[0])
+            assert d.s.details is .Some(_) && d.shows("Deleted “Gym”.")
+            d.click("Undo")
+            d.save()
+            assert !cancelled("gym")
+            let _ = Fake.sent()
+            d.s.edit.said = .None
+            d.s.details = .None
+            d.settle()
+            d.delete(d.named("Lunch"))
+            assert d.shows("Only this one")
+            d.click(talk)
+            assert d.s.details is .Some(_)
+            for key in KEYS { d.hold(key) }
+            assert d.s.details is .Some(_) && d.s.edit.said is .None && d.shows("Only this one")
+            d.click("Cancel")
+            assert !d.says("can’t be deleted")
+            d.save()
+            sent("nothing", [])
+        } }
+    }
+}
+
+test "while a calendar for blocked time is chosen, Backspace does nothing" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for name in ["block", "invitation-block"] {
+            let d = desk(scene(name)?, false)
+            defer d.r.close()
+            for key in KEYS { d.hold(key) }
+            std.test.assert_eq(name, d.s.edit.now is .None && d.s.edit.said is .None && d.s.details is .Some(x) && x.block is .Some(_), true)
+        }
+    }
+}
+
 test "while the owner types, Backspace only deletes a letter, also in an empty field" {
     provide { std.sys.Host, ui.WindowHost } {
         let d = desk(scene("invitation")?, false)
         defer d.r.close()
         d.click("Add a note")
+        let .Some(held) = d.s.details.clone() else { std.test.fail_msg("no details"); return }
+        delete_open(mut d.s, held)
+        assert d.s.details is .Some(x) && x.noting && x.content_h == held.content_h && held.content_h > 0.0
+        d.s.edit.said = .None
         d.write_text("Hi")
         assert d.s.edit.notes.len() == 1 && d.s.edit.notes[0].1 == "Hi"
         for _ in 0..2 { for key in KEYS { d.hold(key) } }

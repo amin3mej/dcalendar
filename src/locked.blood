@@ -10,7 +10,7 @@ pub fn origin_of(item: EventItem) -> Origin {
     if item.guests_can_modify { .Shared } else { .Plain }
 }
 
-pub const ELSEWHERE_ONLY: str = "Change this event in Google Calendar."
+priv const ELSEWHERE_ONLY: str = "Change this event in Google Calendar."
 
 pub fn why_locked(s: State, d: Details) -> str {
     for i in 0..s.accounts.len() {

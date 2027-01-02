@@ -125,7 +125,7 @@ pub fn do_with(mut s: State, act: Deed, m: EventMenu, mut cmds: ui.Cmds<Msg>) {
     match act {
         .Open => s.details = .Some(Details { id: m.key.clone(), day: m.day })
         .Edit => edit_step(mut s, .Edit, .Some(Details { id: m.key.clone(), day: m.day }), mut cmds)
-        .Delete => if changeable(s, m.key, monday) is .None { say_why_not(mut s, details_of(m)) } else if !s.edit.refuses() { delete_event(mut s, m.key, monday) }
+        .Delete => if !s.edit.refuses() { delete_event(mut s, m.key, monday) }
         .Move | .Told | .Answer => ()
         .Block => block_step(mut s, .Ask, .Some(details_of(m)))
         .Unblock => { block_step(mut s, .Remove, .Some(details_of(m))); s.details = .None }
@@ -137,12 +137,16 @@ pub fn do_with(mut s: State, act: Deed, m: EventMenu, mut cmds: ui.Cmds<Msg>) {
     }
 }
 
-priv fn say_why_not(mut s: State, d: Details) {
-    let .Some(h) = home_of(s, d.id, d.monday(s)) else { return }
+pub fn delete_open(mut s: State, d: Details) {
+    let monday = d.monday(s)
+    if !s.edit.refuses() && changeable(s, d.id, monday) is .Some(_) { delete_event(mut s, d.id, monday); return }
     s.details = .Some(d.clone())
-    if s.edit.held() is .Some(_) || (s.edit.said is .Some(said) && !(said.offer is .Nothing)) { return }
-    let why = if h.event.tie is .Some(t) && !t.blocks && partner(s, h.event.id, t) is .Some(p) { "It blocks time for “${p.event.title}” in “${calendar_name(s, p.calendar)}”." } else { why_locked(s, d) }
-    s.edit.say("“${h.event.title}” can’t be deleted here. ${if why == "" { ELSEWHERE_ONLY } else { why }}")
+    if s.edit.taken() { return }
+    let .Some(h) = home_of(s, d.id, monday) else { return }
+    let cannot = "can’t be deleted here."
+    if s.edit.said is .Some(said) && !(said.offer is .Nothing) && !said.text.contains(cannot) { return }
+    let why = if h.event.tie is .Some(t) && !t.blocks && partner(s, h.event.id, t) is .Some(p) { "It blocks time for “${short(p.event.title, 40)}” in “${short(calendar_name(s, p.calendar), 24)}”." } else { why_locked(s, d) }
+    s.edit.say("“${short(h.event.title, 40)}” ${cannot} ${if why == "" { "Try again in a moment." } else { why }}", .Warning)
 }
 
 priv fn place_of(s: State, m: EventMenu, which: Deed) -> i64 {
@@ -206,7 +210,7 @@ pub fn menu_keys(s: State, mut v: ui.View<Msg>) {
     if d.id == DRAFT { return }
     v.key(ui.KeyIn.Char { ch: 'c' }, command, .With(.Copy))
     v.key(ui.KeyIn.Char { ch: 'z' }, command, if s.removed.len() > 0 { .Undo } else { .Edit(.Undo) })
-    for key in [ui.KeyIn.Backspace, ui.KeyIn.Delete] { v.key(key, ui.Mods {}, .With(.Delete)) }
+    if d.block is .None { for key in [ui.KeyIn.Backspace, ui.KeyIn.Delete] { v.key(key, ui.Mods {}, .With(.Delete)) } }
     if changeable(s, d.id, d.monday(s)) is .None { return }
     v.key(ui.KeyIn.Char { ch: 'd' }, command, .With(.Duplicate))
     v.key(ui.KeyIn.Char { ch: 'e' }, ui.Mods {}, .With(.Edit))
