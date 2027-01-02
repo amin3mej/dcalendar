@@ -70,6 +70,10 @@ pub layer FakeCommandKey: CommandKey needs { std.sys.Fs } {
     fn enter() -> bool { said("return", "held") }
 }
 
+pub layer FakeMacHours: MacHours needs { std.sys.Fs } {
+    fn twelve() -> bool { said("hours", "12") }
+}
+
 pub layer FakeMac: Mac needs { Native, std.sys.Fs } {
     fn start() { }
     fn launch() -> Launch { if said("launch", "login") { .AtLogin } else { .Normal } }
