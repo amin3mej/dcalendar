@@ -1,0 +1,30 @@
+namespace dcalendar
+
+priv fn reminded(order: str) -> str { "{\"reminders\":{\"useDefault\":false,\"overrides\":[${order}]}}" }
+
+priv const TEN_FIRST: str = r#"{"method":"popup","minutes":10},{"method":"email","minutes":60},{"method":"popup","minutes":30}"#
+priv const TEN_LAST: str = r#"{"method":"popup","minutes":30},{"method":"email","minutes":60},{"method":"popup","minutes":10}"#
+
+test "another order of the same reminders is no change, and another reminder is one" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for (order, same) in [(TEN_LAST, true), (TEN_LAST.replace("60", "90"), false), (TEN_LAST.replace("email", "popup"), false), (r#"{"method":"popup","minutes":10}"#, false)] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                Fake.add(ME, GYM.replace("\"creator\"", "\"attendees\":[{\"email\":\"maya@example.com\",\"responseStatus\":\"needsAction\"}],${reminded(TEN_FIRST)[1..reminded(TEN_FIRST).len() - 1]},\"creator\""))
+                let d = start()
+                defer d.r.close()
+                let at = d.carry("Gym, 18:00–19:00", 0, 60)
+                d.drop(at)
+                Fake.change("gym", reminded(order))
+                d.click("No email")
+                d.save()
+                std.test.assert_eq("${order}: ${d.line()}", (d.shows("Gym, 19:00–20:00"), d.says("changed in Google")), (same, !same))
+                std.test.assert_eq("still the old start at Google", Fake.shows("gym").contains("2027-01-05T17:00:00"), !same)
+            } }
+        }
+    }
+}
+
+test "the reminders of an event are the same list in every order" {
+    let lists = [TEN_FIRST, TEN_LAST].map({ o => pop_ups((std.json.decode<Alerts>("{\"useDefault\":false,\"overrides\":[${o}]}") ?? Alerts {}).overrides) })
+    std.test.assert_eq("sorted", lists[0], lists[1])
+}
