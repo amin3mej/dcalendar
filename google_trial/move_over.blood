@@ -1,0 +1,46 @@
+namespace dcalendar
+
+priv const KEPT: [str; 7] = ["summary", "location", "description", "colorId", "transparency", "visibility", "reminders"]
+
+priv fn raw_event(calendar: str, id: str, token: str) -> std.json.Value needs { http.Client } fails { Problem } { std.json.Value.parse(page_text("/calendars/${part(calendar)}/events/${part(id)}", token)?) ?? std.json.Value.Null }
+
+priv fn lost_fields(was: std.json.Value, now: std.json.Value) -> str {
+    let out: Vec<str> = []
+    for key in KEPT { if (was.get_view(key) ?? std.json.Value.Null).encode() != (now.get_view(key) ?? std.json.Value.Null).encode() { out.push(key.clone()) } }
+    for key in ["start", "end"] {
+        let (a, b) = (was.get_view(key) ?? std.json.Value.Null, now.get_view(key) ?? std.json.Value.Null)
+        if instant(text_in(a, "dateTime")) != instant(text_in(b, "dateTime")) { out.push("the moment of the ${key}") }
+        if text_in(a, "timeZone") != text_in(b, "timeZone") { out.push("the time zone of the ${key}") }
+    }
+    std.text.join(out, ", ")
+}
+
+pub fn move_over_steps(main: TestAccount, other: TestAccount, here: str, seed: str) -> bool needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Problem } {
+    let day = now_s() / 86400 + 3
+    let (old, new, there) = ("${seed}m1", "${seed}m2", other.login.email.clone())
+    let (mine, theirs) = (main.token.value.clone(), other.token.value.clone())
+    let call = "\"conferenceData\":{\"createRequest\":{\"requestId\":\"REQUEST\",\"conferenceSolutionKey\":{\"type\":\"hangoutsMeet\"}}}"
+    let _ = plain_call(.Post, "/calendars/${part(here)}/events?conferenceDataVersion=1&sendUpdates=none", mine, "{\"id\":\"${old}\",\"summary\":\"Goes over\",\"location\":\"12 Mill Lane\",\"description\":\"<b>Bold</b> and <a href=\\\"https://example.com/plan\\\">a link</a><br>two lines\",\"colorId\":\"5\",\"transparency\":\"transparent\",\"visibility\":\"private\",\"reminders\":{\"useDefault\":false,\"overrides\":[{\"method\":\"popup\",\"minutes\":15},{\"method\":\"email\",\"minutes\":60}]},\"start\":{\"dateTime\":\"${utc_text(day, 9)}\",\"timeZone\":\"America/New_York\"},\"end\":{\"dateTime\":\"${utc_text(day, 10)}\",\"timeZone\":\"America/New_York\"},${call.replace("REQUEST", old)}}")?
+    let was = raw_event(here, old, mine)?
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.field_str("id", new)
+    for key in ["summary", "location", "description", "colorId", "transparency", "visibility", "reminders", "start", "end"] {
+        if was.get_view(key) is .Some(v) { w.key(key); w.raw(v.encode()) catch { std.json.Bad { .. } => w.null() } }
+    }
+    w.end_object()
+    let body = w.finish()
+    let _ = plain_call(.Post, "/calendars/${part(there)}/events?conferenceDataVersion=1&sendUpdates=none", theirs, "${body[0..body.len() - 1]},${call.replace("REQUEST", new)}}")?
+    let now = raw_event(there, new, theirs)?
+    let lost = lost_fields(was, now)
+    let good = tell("an event made again in the other account keeps time, notes, color, reminders, free and private${if lost == "" { "" } else { ". Other: ${lost}" }}", lost == "")
+    let (first, second) = (text_in(was, "hangoutLink"), text_in(now, "hangoutLink"))
+    good = tell("it has an own Google Meet link at once", first != "" && second != "" && first != second) && good
+    for (status, calendar, id, login, token) in [("cancelled", here.clone(), old.clone(), main.login.clone(), mine.clone()), ("confirmed", here.clone(), old.clone(), main.login.clone(), mine.clone()), ("cancelled", there.clone(), new.clone(), other.login.clone(), theirs.clone())] {
+        let _ = request(.Patch, Job { act: .Update, login: login.clone(), calendar: calendar.clone(), id: id.clone() }, token, read_item(calendar, id, token)?.etag, "{\"status\":\"${status}\"}")?
+    }
+    let back = raw_event(here, old, mine)?
+    let gone = lost_fields(was, back)
+    good = tell("the old event comes back as it was, with its old link${if gone == "" { "" } else { ". Other: ${gone}" }}", gone == "" && text_in(back, "hangoutLink") == first && text_in(back, "status") == "confirmed") && good
+    tell("and the new one is gone", read_item(there, new, theirs)?.status == "cancelled") && good
+}
