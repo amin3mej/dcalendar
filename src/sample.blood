@@ -100,7 +100,7 @@ pub fn scene(name: str) -> State fails { NoScreen } {
         }
         "deleted" => { delete_event(mut s, id_of(s, "Dinner with parents"), s.first()); return s }
         "keys" => { s.command = true; return s }
-        "question" | "question-alone" | "question-length" | "question-delete" | "question-edit" => { lunch(mut s, name); return s }
+        "question" | "question-alone" | "question-length" | "question-delete" | "question-delete-theirs" | "question-edit" => { lunch(mut s, name); return s }
         "question-cut" => {
             let day = s.first() + 1
             let there = Half.There { title: "Weekly planning", same: true, day }
@@ -222,6 +222,7 @@ priv fn lunch(mut s: State, name: str) {
     let e = c.event
     match name {
         "question-delete" => save_change(mut s, c)
+        "question-delete-theirs" => save_change(mut s, Change { event: Event { series: "", creator: "nora@example.com", ..e.clone() }, ..c })
         "question-alone" => s.edit.question = .Some(Change { act: .Update, event: Event { start: 960, end: 1020, ..e.clone() }, old: .Some(e.clone()), scope: .All, alone: 2, ..c })
         "question-edit" => save_change(mut s, Change { act: .Update, event: Event { title: "Long lunch", ..e.clone() }, old: .Some(e.clone()), draft: .Some(draft_of(c, s.half())), ..c })
         "question-length" => save_change(mut s, Change { act: .Update, event: Event { end: 870, ..e.clone() }, old: .Some(e.clone()), ..c })

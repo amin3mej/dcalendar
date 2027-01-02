@@ -27,6 +27,7 @@ priv fn home_of(s: State, key: str, monday: i64) -> Option<Copied> {
 }
 
 priv fn homes_of(s: State, c: Copied) -> Vec<Calendar> {
+    if c.event.creator != c.email { return [] }
     for a in s.accounts { if a.login.email == c.email { return a.calendars.filter({ k => k.writable && (k.shown || k.id == c.calendar) }) } }
     []
 }
@@ -53,6 +54,7 @@ priv fn details_of(m: EventMenu) -> Details { Details { id: m.key.clone(), day: 
 
 priv fn move_into(mut s: State, m: EventMenu, to: str) {
     let .Some(c) = changeable(s, m.key, monday_of(s, m.day)) else { return }
+    if !own_event(s, m.key, monday_of(s, m.day)) { return }
     if c.calendar == to || c.event.series != "" || c.event.guests.len() > 0 || c.event.tie is .Some(_) { return }
     if s.edit.blocked() != "" { s.edit.refuse(); return }
     if s.details is .Some(d) && d.id == m.key { s.details = .None }
@@ -79,7 +81,7 @@ priv fn menu_rows(s: State, m: EventMenu) -> Vec<Vec<(Deed, str, str)>> {
     let other: Vec<(Deed, str, str)> = []
     if told != "" { other.push((.Told, told, "")) } else if mine && homes_of(s, h).any({ c => c.id != h.calendar }) { other.push((.Move, "Move to", "")) }
     if can_block(s, details_of(m)) { other.push((.Block, BLOCK_IN, "")) }
-    if (mine || is_lone(h.event)) && blocks_in(s, h.event) is .Some(place) { other.push((.Unblock, "Remove the block in", place.name)) }
+    if (own_event(s, m.key, monday) || is_lone(h.event)) && blocks_in(s, h.event) is .Some(place) { other.push((.Unblock, "Remove the block in", place.name)) }
     let out = if invite_of(s, details_of(m)) is .Some(_) { [top, [(Deed.Answer, "Answer", "")], middle] } else { [top, middle] }
     if other.len() > 0 { out.push(other) }
     if mine { out.push([(.Delete, "Delete", "⌫")]) }

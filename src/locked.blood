@@ -19,22 +19,31 @@ pub fn why_locked(s: State, d: Details) -> str {
         for e in events {
             let c = a.calendars[e.cal]
             if event_key(a, c, e) != d.id { continue }
-            if may_change(a, c, e) || belongs(s, e) || (e.series == "" && !(e.repeat.often is .Never)) { return "" }
+            if may_write_to(c, e) || belongs(s, e) || (e.series == "" && !(e.repeat.often is .Never)) { return "" }
             if !c.writable { return "You can only read the calendar “${c.name}”." }
+            if e.creator == "" && e.visibility == "private" { return "This event is private, and “${c.name}” is shared with you without its private events." }
             if e.origin is .Mail { return "Google made this event from an email." }
             if e.origin is .Birthday { return "Change birthdays in Google Contacts." }
             if e.origin is .Date { return "Change this date in Google Contacts." }
             if e.origin is .Profile { return "Change your birthday in your Google Account." }
             if e.host is .Some(host) && !(e.origin is .Shared) {
-                for other in s.accounts { for k in other.calendars { if k.writable && std.text.lower(k.id) == std.text.lower(host.address) { return if e.creator == other.login.email { "Change this event in the calendar “${k.name}”." } else { ELSEWHERE_ONLY } } } }
+                for other in s.accounts { for k in other.calendars { if k.writable && std.text.lower(k.id) == std.text.lower(host.address) { return "Change this event in the calendar “${k.name}”." } } }
                 if host.address.ends_with("calendar.google.com") { return "Only people with access to its calendar can change this event." }
                 let who = shown_guest(s, i, host)
                 return "Only ${if who.sure { who.name } else { who.address }} can change this event."
             }
-            return if e.creator == a.login.email { "It has details that Dcalendar does not know. ${ELSEWHERE_ONLY}" } else { ELSEWHERE_ONLY }
+            return if e.host is .None && e.creator != "" { "It has details that Dcalendar does not know. ${ELSEWHERE_ONLY}" } else { ELSEWHERE_ONLY }
         }
     }
     ""
+}
+
+pub fn maker_words(s: State, c: Change) -> str {
+    let by = c.event.creator.clone()
+    if !(c.act is .Delete) || c.undoes || by == "" || s.accounts.any({ a => std.text.lower(a.login.email) == std.text.lower(by) }) { return "" }
+    let home = s.accounts.find_index({ a => a.login.email == c.email }) ?? return ""
+    let who = shown_guest(s, home, Guest { name: by.clone(), address: by, answer: .Waiting })
+    "${short(if who.sure { who.name } else { who.address }, 30)} made it, in “${short(calendar_name(s, c.calendar), 24)}”."
 }
 
 pub fn lock_row(why: str, mut v: ui.View<Msg>) {

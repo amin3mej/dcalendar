@@ -8,7 +8,22 @@ The Mac week view works, light or dark as the Mac is or as the owner chooses, wi
 2. "Repeats" and the reminder in the details.
 3. iPhone.
 
+### Google allows it, the app not yet
+The rule is: whatever Google allows an account to do with an event, the app lets its owner do. Small (S), medium (M) and large (L) say how much work is left.
+- Events with details that the app does not know, birthdays, events from Gmail, focus time, tentative events: M
+- Invitations: your own reminder, busy or free, delete with Undo, inviting others, and a change that only your calendar gets: M
+- The color of an event, in the form and in the right-click menu: S
+- "Move to" for events that somebody else made: S, not tried at the real Google yet
+- "Move to" for repeated events, for events with guests, and for events with blocked time: M each
+- "This and all following" for events with guests: L, and for events with details that the app does not know: M
+- Changing notes with formatting: L
+- Blocking the time of a repeated event: L
+- All dates to whole days or back, and a monthly or yearly event to another day: M each
+- All dates of an event with different guests on some dates: L
+
 ## Known limits
+- When you change "this and all following" of a repeated event that somebody else made, the later dates are a new event that you made. A later delete of them no longer names the other person, and their own reminders on those dates can be lost.
+- When somebody invites you and also shares their calendar with you, and you block time from the copy in their calendar, the block belongs to your invitation. It does not follow when you change that copy.
 - Blocked time follows only changes made in Dcalendar. After a move in Google Calendar or on a phone, the event and its block show as two events with two times.
 - An event that repeats cannot block time in another calendar yet.
 - The app looks for an older block of an invitation only in the chosen calendar, and only for blocks of the account that makes the new one. So two of your own accounts that share a calendar can make two blocks, when the first one is not loaded.
@@ -30,8 +45,8 @@ The Mac week view works, light or dark as the Mac is or as the owner chooses, wi
 - An empty week names the next event from weeks that were loaded in the last 20 minutes, and from the coming weeks that the reminders load. That is four weeks after this one.
 - In the month, nothing says that all calendars are hidden or that a month is empty.
 - Undo is for the last change only, for 10 seconds.
-- Only simple events can be changed for now: confirmed, made by you, and with no detail that the app does not know. Everything else is read-only.
-- The line that says why an event cannot change does not name your second account when that one can change it. When two of your accounts write to the same shared calendar, it can name Google Calendar and not that calendar. For an old event without a known organizer it speaks of a calendar that is not there.
+- Only simple events can be changed for now: confirmed, in a calendar where you may change events, not an invitation, and with no detail that the app does not know. Everything else is read-only.
+- The line that says why an event cannot change does not name your second account when that one can change it. For an old event without a known organizer it speaks of a calendar that is not there.
 - When you set a question aside, the event can still arrive at Google later. For one hour the app knows it, and the same event typed again is not doubled. After a restart it has forgotten the question: then the same event typed again can be there twice.
 - The app saves one change at a time. While it is not clear if a change arrived, it writes nothing else until you try again or set it aside.
 - When a call has only a link that the app refuses, such as one with a user name in it, the details say that Google made no link.
@@ -128,7 +143,7 @@ Measured, and not worth it:
 - A `google-client.json` in `~/Library/Application Support/Dcalendar` wins over the one in the app. A login belongs to one client. With another client in the secret, everybody must sign in again.
 - Until Google verifies the app, 100 accounts can sign in, over the whole life of the project. Then Google refuses new accounts. A verification needs the full privacy text on our domain, proof of the domain, a reason for each permission, and a video.
 - All users share the limits of one Google project: 10,000 requests in a minute.
-- Google only allows "In production" with a public home page, a privacy page and their domain on the Branding page. Ours are https://calendar.djawadi.dev/ and https://calendar.djawadi.dev/privacy. The text of the privacy page is in `PRIVACY.md`. Keep it true when the app changes what it does with Google data. Google wants the privacy page on the same domain as the home page, so its link there stays on our domain, and that page only leads to `PRIVACY.md`. If the app is ever to be verified, the full text must come back to the domain first.
+- Google only allows "In production" with a public home page, a privacy page and their domain on the Branding page. Ours are https://calendar.djawadi.dev/ and https://calendar.djawadi.dev/privacy. The text of the privacy page is in `PRIVACY.md`. Keep it true when the app changes what it does with Google data. Google wants the full privacy text on the same domain as the home page. So `site/public/privacy.html` has the same words as `PRIVACY.md`: change both together, and put the page online.
 - At sign-in the app asks for two permissions that it needs, `calendar.calendarlist.readonly` (the list of calendars) and `calendar.events` (events in all calendars), and for two read permissions for names (optional), or three with an own `google-client.json`. Google wants the smallest permissions that are enough. Logins from 0.7.1 to 0.13.1 have the whole calendar (`auth/calendar`) and go on without a question. Every change goes through `request` in `write.blood`, which only knows the addresses of events, and the end-to-end tests fail on any other one.
 - `scripts/try-google` also asks for `calendar.calendars`, because it makes its own test calendars. That one gives no access to events, so the test still proves that the two permissions of the app are enough.
 - Ask for a new sign-in only when a feature needs more, like colors, free times or settings.

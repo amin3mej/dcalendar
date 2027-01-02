@@ -45,6 +45,10 @@ pub fn Edits.nudged(e: Edits) -> bool { (e.now is .Some(_) || e.question is .Som
 
 pub fn may_change(a: Account, c: Calendar, e: Event) -> bool { e.simple && c.writable && e.creator != "" && e.creator == a.login.email }
 
+pub fn may_write_to(c: Calendar, e: Event) -> bool { e.simple && c.writable && e.creator != "" }
+
+pub fn own_event(s: State, key: str, monday: i64) -> bool { change_of(s, key, monday, .Delete, may_change) is .Some(_) }
+
 pub fn touches(e: Event, monday: i64) -> bool {
     let from = (e.day - monday) * 1440 + e.start
     let to = from + e.end - e.start
@@ -120,7 +124,7 @@ pub fn save_change(mut s: State, move c: Change) {
 }
 
 pub fn changeable(s: State, key: str, monday: i64) -> Option<Change> {
-    let c = change_of(s, key, monday, .Delete, may_change)?
+    let c = change_of(s, key, monday, .Delete, { _, c, e => may_write_to(c, e) })?
     if belongs(s, c.event) { .None } else { .Some(c) }
 }
 
@@ -180,7 +184,7 @@ pub fn set_aside_before(mut s: State, e: Event, email: str, calendar: str) -> Op
 
 priv fn may_write(s: State, c: Change) -> bool {
     if c.act is .Move && !s.accounts.any({ a => a.login.email == c.email && a.calendars.any({ k => k.id == c.to && k.writable }) }) { return false }
-    for a in s.accounts { if a.login.email == c.email { for k in a.calendars { if k.id == c.calendar { return if c.act is .Create { k.writable } else if c.act is .Answer { may_answer(a, k, c.event) } else { may_change(a, k, c.event) } } } } }
+    for a in s.accounts { if a.login.email == c.email { for k in a.calendars { if k.id == c.calendar { return if c.act is .Create { k.writable } else if c.act is .Answer { may_answer(a, k, c.event) } else { may_write_to(k, c.event) } } } } }
     false
 }
 
