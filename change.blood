@@ -4,7 +4,7 @@ pub struct Change {
     act: Act, email: str, calendar: str, event: Event
     draft: Option<Draft> = .None, old: Option<Event> = .None
     undoes: bool = false, again: bool = false, sent: bool = false, lost: bool = false, unsure: str = "", body: str = "", hidden: bool = false
-    scope: Scope = .Unasked, series_etag: str = "", undo: str = "", alone: u64 = 0, seen: str = "", did: str = "", tries: u64 = 0, mail: Mail = .Unasked, look: bool = false
+    scope: Scope = .Unasked, series_etag: str = "", undo: str = "", alone: u64 = 0, seen: str = "", did: str = "", tries: u64 = 0, mail: Mail = .Unasked, look: bool = false, click: bool = false, lent: bool = false, people: bool = false
 }
 
 @derive(Copy, Eq) pub enum Offer { Nothing, Warning, Undo, SignIn }
@@ -278,6 +278,9 @@ pub fn next_job(mut s: State) -> Option<Job> needs { std.sys.Clock } {
         google_answered(mut s, .Refused { why: "It has guests, so choose first if they get an email." })
         return .None
     }
+    let click = c.click && (c.body != "" || !(c.scope is .All) || c.look)
+    if click || c.look { c.click = false }
+    c.lent = click
     c.sent = true
     s.edit.now = .Some(c.clone())
     reapply(mut s)
@@ -289,7 +292,7 @@ pub fn next_job(mut s: State) -> Option<Job> needs { std.sys.Clock } {
         google_answered(mut s, .Refused { why: "It may not be changed here." })
         return .None
     }
-    .Some(Job { act: c.act, login: s.accounts[a].login.clone(), calendar: c.calendar.clone(), id: c.event.id.clone(), etag: if c.act is .Create { "" } else { c.event.etag.clone() }, body: c.body.clone(), lost: c.lost, reply: if c.act is .Answer { .Some(c.event.clone()) } else { .None }, all: if c.scope is .All { .Some(c.clone()) } else { .None }, known: known_answer(s, c), guests: guest_edit(c), mail: c.mail, look: c.look })
+    .Some(Job { act: c.act, login: s.accounts[a].login.clone(), calendar: c.calendar.clone(), id: c.event.id.clone(), etag: if c.act is .Create { "" } else { c.event.etag.clone() }, body: c.body.clone(), lost: c.lost, reply: if c.act is .Answer { .Some(c.event.clone()) } else { .None }, all: if c.scope is .All { .Some(c.clone()) } else { .None }, known: known_answer(s, c), guests: guest_edit(c), mail: c.mail, look: c.look, click })
 }
 
 priv const SIGN_IN_MORE: str = "Sign in once more, so that Dcalendar may change events."
@@ -309,8 +312,8 @@ pub fn google_answered(mut s: State, move got: Verdict) {
     if !c.sent || c.unsure != "" { return }
     if got is .NotSent { s.edit.now = .Some(Change { lost: false, look: false, ..c }); google_answered(mut s, .Refused { why: "Google does not have it, so nothing was sent." }); return }
     if got is .Ready { etag, body, undo, alone, seen } {
-        let next = Change { sent: false, body: body.clone(), series_etag: etag.clone(), undo: undo.clone(), alone, seen: seen.clone(), tries: c.tries + 1, ..c }
-        if alone > 0 && seen != c.seen { s.edit.now = .None; s.edit.leaving = false; s.ask(Change { body: "", ..next }) } else { s.edit.now = .Some(next) }
+        let next = Change { sent: false, body: body.clone(), series_etag: etag.clone(), undo: undo.clone(), alone, seen: seen.clone(), tries: c.tries + 1, click: c.click || c.lent, lent: false, ..c }
+        if alone > 0 && seen != c.seen { s.edit.now = .None; s.edit.leaving = false; s.ask(Change { body: "", mail: if next.mail is .Send { .Unasked } else { next.mail }, click: false, ..next }) } else { s.edit.now = .Some(next) }
         return
     }
     if got is .Refused { why } && why == SIGNED_OUT { for a in mut s.accounts { if a.login.email == c.email { a.problem = .SignedOut } } }
@@ -360,6 +363,7 @@ pub fn google_answered(mut s: State, move got: Verdict) {
     match got {
         .Now { event } => {
             settle(mut s, c, .Some(event.clone()))
+            if other_guests(c, event) is .Some(next) { s.ask(next); return }
             s.edit.say(match c.act {
                 .Create => if same_event(event, c.event) { "${name} is saved." } else { "“${event.title}” is saved. Google has other details than you typed. You see the ones from Google." }
                 .Delete => "${name} changed in Google, so it was not deleted. You see the version from Google."
@@ -464,6 +468,14 @@ pub fn may_change_now(mut s: State, email: str) {
     let asks = "Not saved. ${SIGN_IN_MORE}"
     for d in mut s.edit.unsaved { if d.email == email && d.why == asks { d.why = "" } }
     if s.edit.draft.clone() is .Some(d) && d.email == email && d.why == asks { s.edit.draft = .Some(Draft { why: "", ..d }) }
+}
+
+priv fn other_guests(c: Change, now: Event) -> Option<Change> {
+    let old = c.old ?? c.event
+    if !(c.mail is .Send) || c.draft is .Some(_) || !(c.act is .Update | .Delete) || guest_edit(c) is .Some(_) || same_people(old.guests, now.guests) || !same_event(Event { guests: old.guests.clone(), ..now.clone() }, old) { return .None }
+    let e = c.event
+    let next = if c.act is .Delete { now.clone() } else { Event { day: e.day, start: e.start, end: e.end, whole: e.whole, all_day: e.all_day, began: "", ended: "", ..now.clone() } }
+    .Some(Change { event: next, old: if c.act is .Delete { .None } else { .Some(now.clone()) }, mail: .Unasked, scope: .Unasked, sent: false, body: "", click: false, people: true, series_etag: "", tries: 0, ..c.clone() })
 }
 
 priv fn same_event(a: Event, b: Event) -> bool {

@@ -166,7 +166,7 @@ pub fn leave_draft(mut s: State) {
     let .Some(d) = s.edit.draft.clone() else { return }
     s.edit.draft = .None
     if s.details is .Some(open) && open.id == DRAFT { s.details = .None }
-    if if d.old is .Some(_) { d.edits() is .Some(_) } else { d.title.trim() != "" } { s.edit.unsaved.push(Draft { pulling: false, drop: .None, ..d }) }
+    if if d.old is .Some(_) { d.edits() is .Some(_) } else { d.title.trim() != "" || others(d.guests).len() > 0 } { s.edit.unsaved.push(Draft { pulling: false, drop: .None, ..d }) }
 }
 
 pub fn reopen(mut s: State) {
@@ -176,6 +176,7 @@ pub fn reopen(mut s: State) {
 }
 
 priv fn save_draft(mut s: State, d: Draft, mail: Mail = .Unasked) -> str {
+    let click = mail is .Send
     if s.edit.now is .Some(_) || s.edit.question is .Some(_) { return s.edit.blocked() }
     if d.title.trim() == "" && !(d.old is .Some(c) && c.event.untitled) { return "Give the event a title first." }
     if !d.whole && (minute_from(d.from) is .None || minute_from(d.to) is .None) { return "Write the time like 16:00." }
@@ -185,14 +186,14 @@ priv fn save_draft(mut s: State, d: Draft, mail: Mail = .Unasked) -> str {
     s.edit.draft = .None
     if d.old is .Some(_) {
         let change = d.edits() ?? return ""
-        save_change(mut s, Change { draft: .Some(Draft { why: "", ..d.clone() }), mail, ..change })
+        save_change(mut s, Change { draft: .Some(Draft { why: "", ..d.clone() }), mail, click, ..change })
         return ""
     }
     s.edit.last_email = d.email.clone()
     s.edit.last_calendar = d.calendar.clone()
-    let fresh = Change { act: .Create, email: d.email.clone(), calendar: d.calendar.clone(), event: d.event(), draft: .Some(Draft { why: "", ..d.clone() }), mail }
+    let fresh = Change { act: .Create, email: d.email.clone(), calendar: d.calendar.clone(), event: d.event(), draft: .Some(Draft { why: "", ..d.clone() }), mail, click }
     save_change(mut s, match set_aside_before(mut s, fresh.event, d.email, d.calendar) {
-        .Some(c) => if c.act is .Create { Change { event: Event { id: c.event.id.clone(), ..fresh.event.clone() }, again: true, lost: true, ..fresh } } else { Change { draft: fresh.draft.clone(), unsure: "", sent: false, again: true, lost: true, ..c } }
+        .Some(c) => if c.act is .Create { Change { event: Event { id: c.event.id.clone(), ..fresh.event.clone() }, again: true, lost: true, ..fresh } } else { Change { draft: fresh.draft.clone(), mail, click, look: false, unsure: "", sent: false, again: true, lost: true, ..c } }
         .None => fresh
     })
     ""
@@ -263,7 +264,7 @@ pub fn edit_step(mut s: State, move step: EditStep, move before: Option<Details>
     }
 }
 
-priv fn Draft.changed(move d: Draft, step: EditStep) -> Draft {
+pub fn Draft.changed(move d: Draft, step: EditStep) -> Draft {
     match step {
         .Title(title) => Draft { title: title.clone(), why: "", ..d }
         .Place(place) => Draft { place: place.clone(), ..d }
@@ -271,7 +272,7 @@ priv fn Draft.changed(move d: Draft, step: EditStep) -> Draft {
         .More => Draft { more: true, ..d }
         .Whole => Draft { whole: !d.whole, ..d }
         .Drop(drop) => Draft { drop: if d.drop == drop { .None } else { drop }, ..d }
-        .Pick { email, calendar } => Draft { email: email.clone(), calendar: calendar.clone(), drop: .None, ..d }
+        .Pick { email, calendar } => Draft { email: email.clone(), calendar: calendar.clone(), drop: .None, guests: d.guests.filter({ g => g.key() != std.text.lower(email) }), ..d }
         .From(text) => match minute_from(text) {
             .Some(m) => Draft { from: text.clone(), start: m, end: m + d.end - d.start, nights: nights(m, m + d.end - d.start), to: clock(m + d.end - d.start), why: "", ..d }
             .None => Draft { from: text.clone(), ..d }
@@ -401,17 +402,17 @@ pub fn form(s: State, mut v: ui.View<Msg>) {
     }
     let shifted = !d.whole && d.real != (d.start, d.end)
     if shifted { v.col("shifted", ui.Box { h: .Hug, pad: ui.Insets { left: 0.0, top: 10.0, right: 0.0, bottom: 0.0 } }) { mut v => v.text("t", "The clock changes that night. The event is at ${clock(d.real.0)}–${clock(d.real.1)}.", v.style(font(13.0, ui.FACE_REGULAR, TEXT))) } }
-    if d.why != "" {
-        v.col("why", ui.Box { h: .Hug, pad: ui.Insets { left: 0.0, top: 10.0, right: 0.0, bottom: 0.0 } }) { mut v =>
-            v.text("t", d.why, v.style(ui.Style { font: ui.Font { line_height: 18.0, ..ui.Font.sized(13.0, ui.FACE_REGULAR) }, color: .Some(rgb(TEXT)) }))
-        }
-    }
 }
 
 pub fn form_end(s: State, mut v: ui.View<Msg>) {
     let .Some(d) = s.edit.draft else { return }
     let blue = v.style(font(13.5, ui.FACE_MEDIUM, LINK))
     divider("line", mut v)
+    if d.why != "" {
+        v.col("why", ui.Box { h: .Hug, pad: ui.Insets { left: 0.0, top: 2.0, right: 0.0, bottom: 6.0 } }) { mut v =>
+            v.text("t", d.why, v.style(ui.Style { font: ui.Font { line_height: 18.0, ..ui.Font.sized(13.0, ui.FACE_REGULAR) }, color: .Some(rgb(TEXT)) }))
+        }
+    }
     if d.sends() { send_hint(d, mut v) }
     v.spacer("g4", fixed(1.0), fixed(5.0))
     v.row("end", ui.Box { h: fixed(30.0), align: .Center }) { mut v =>

@@ -57,7 +57,7 @@ pub fn decide(mut s: State, d: Decision) {
     s.edit.nudged_s = 0
     match d {
         .Cancel | .Which(_) => ()
-        .Silent | .Send => save_change(mut s, Change { scope: if c.event.series != "" && c.scope is .Unasked { s.edit.which } else { c.scope }, mail: if d is .Send { .Send } else { .Silent }, ..c })
+        .Silent | .Send => save_change(mut s, Change { scope: if c.event.series != "" && c.scope is .Unasked { s.edit.which } else { c.scope }, mail: if d is .Send { .Send } else { .Silent }, click: d is .Send, ..c })
         .Return | .One => save_change(mut s, Change { scope: .One, ..c })
         .All => save_change(mut s, Change { scope: .All, ..c })
     }
@@ -135,7 +135,7 @@ pub fn question_bar(s: State, c: Change, mut v: ui.View<Msg>) {
                 v.rect("color", ui.Box { w: fixed(11.5), h: fixed(11.5), style: v.style(ui.Style { radius: 3.5, bg: .Some(rgb(ink(color, false).bar)) }) })
                 v.col("lines", ui.Box { w: .Hug, h: .Hug, gap: 1.0 }) { mut v =>
                     v.text("t", question_text(s, c, v.width() - if mails { if which { 640.0 } else { 480.0 } } else { 420.0 }, mut v), words)
-                    if mails { v.text("quiet", quiet_word(c), v.style(font(12.0, ui.FACE_REGULAR, TEXT_2))) }
+                    if mails && c.alone == 0 { v.text("quiet", if c.people { now_invited(s, c) } else { quiet_word(c) }, v.style(font(12.0, ui.FACE_REGULAR, TEXT_2))) }
                     if c.alone > 0 { v.text("more", "${if c.alone == 1 { "One date was" } else { "${c.alone} dates were" }} changed alone and will lose that. Undo is not possible.", v.style(font(12.0, ui.FACE_REGULAR, TEXT_2))) }
                 }
             }

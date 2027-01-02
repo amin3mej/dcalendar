@@ -55,7 +55,7 @@ priv fn gone_lines(gone: Vec<i64>, like: When) -> Vec<str> {
     ["EXDATE;${if like.date != "" { "VALUE=DATE" } else { "TZID=${like.time_zone}" }}:${std.text.join(gone.map({ at => stamp(at, like.date != "") }), ",")}"]
 }
 
-priv struct Alone { starts: Vec<i64> = [], own: Vec<i64> = [], gone: Vec<i64> = [], lost: u64 = 0, last: i64 = 0, seen: str = "", guests: bool = false, mixed: bool = false, changed: bool = false, strange: bool = false }
+priv struct Alone { starts: Vec<i64> = [], own: Vec<i64> = [], gone: Vec<i64> = [], lost: u64 = 0, last: i64 = 0, seen: str = "", guests: bool = false, mixed: bool = false, answers: bool = false, changed: bool = false, strange: bool = false }
 
 priv const ITS_OWN: str = " kind etag id htmlLink created updated sequence iCalUID recurringEventId originalStartTime recurrence start end creator organizer status attendees attendeesOmitted "
 
@@ -86,6 +86,12 @@ priv fn loses(c: Change, details: Vec<str>, timed: bool, sized: bool, answered: 
     if e.day != old.day || e.start != old.start { timed || sized || details.len() > 0 } else { sized }
 }
 
+priv fn said_by(item: EventItem) -> Vec<str> {
+    let out = item.attendees.map({ a => "${std.text.lower(a.email)} ${a.response_status} ${a.comment}" })
+    out.sort()
+    out
+}
+
 priv fn same_addresses(a: Vec<Attendee>, b: Vec<Attendee>) -> bool { a.len() == b.len() && a.all({ x => b.any({ y => std.text.lower(x.email) == std.text.lower(y.email) }) }) }
 
 priv fn changed_alone(c: Change, m: Master, token: str) -> Option<Alone> needs { http.Client } fails { Problem } {
@@ -114,6 +120,7 @@ priv fn changed_alone(c: Change, m: Master, token: str) -> Option<Alone> needs {
             if e.attendees.len() > 0 { out.guests = true }
             if !same_addresses(e.attendees, m.item.attendees) { out.mixed = true; details.push("attendees") }
             if !is_simple(raw[i]) { out.strange = true }
+            if said_by(e) != said_by(m.item) { out.answers = true }
             if from == was && to - from == long && details.len() == 0 && !(c.act is .Answer && answered) { continue }
             out.own.push(was)
             out.changed = true
@@ -212,6 +219,7 @@ priv fn prepared(c: Change, m: Master, moved_alone: bool, all: Alone) -> Verdict
     if all.guests && c.mail is .Unasked { return .Refused { why: "It has guests. Change all dates in Google Calendar." } }
     if all.mixed { return .Refused { why: "Some of its dates have other guests. Change all dates in Google Calendar." } }
     let edit = guest_edit(c)
+    if edit is .Some(_) && all.answers { return .Refused { why: "Some guests answered only some of its dates. Change the guests of all dates in Google Calendar." } }
     if edit is .Some(_) && all.changed { return .Refused { why: "Some of its dates were changed alone. Change the guests of all dates in Google Calendar." } }
     if all.strange { return .Refused { why: "One of its dates has details that Dcalendar does not know. Change all dates in Google Calendar." } }
     let rules = m.item.recurrence.clone()
@@ -282,6 +290,13 @@ priv fn holds(m: Master, body: str) -> bool {
 
 priv fn only_call(body: str) -> bool { (std.json.Value.parse(body) ?? std.json.Value.Null) is .Object { keys, .. } && keys.len() == 1 && keys[0] == "conferenceData" }
 
+pub fn look_all(c: Change, token: str) -> Verdict needs { http.Client } {
+    if c.body == "" { return .NotSent }
+    let m = match try zoned_master(c, token) { .Ok(m) => m.clone(), .Err(p) => return .Unsure { why: why(p) } }
+    if m.item.etag == c.series_etag { return .NotSent }
+    if holds(m, c.body) { .Saved { etag: m.item.etag.clone() } } else { .Stale }
+}
+
 pub fn send_all(job: Job, c: Change, token: str) -> Verdict needs { http.Client, std.sys.Clock } fails { Problem } {
     if c.body == "" {
         let got: Result<Verdict, Problem> = try {
@@ -292,7 +307,7 @@ pub fn send_all(job: Job, c: Change, token: str) -> Verdict needs { http.Client,
             }
             if item.status == "cancelled" { return .Gone }
             let now = absolute(item, simple) ?? return .Stale
-            if item.etag != c.event.etag && (!same_event(now, c.old ?? c.event) || ((c.old ?? c.event).call != c.event.call && !has_call((c.old ?? c.event).call, now.call))) { return .Now { event: now } }
+            if item.etag != c.event.etag && (!same_event(now, c.old ?? c.event) || ((c.old ?? c.event).call != c.event.call && !has_call((c.old ?? c.event).call, now.call)) || !same_people(now.guests, (c.old ?? c.event).guests)) { return .Now { event: now } }
             let m = zoned_master(c, token)?
             let moved_alone = item.original_start_time.date != item.start.date || item.original_start_time.date_time != item.start.date_time || length_of(item) != length_of(m.item)
             .Ok(prepared(c, m, moved_alone, changed_alone(c, m, token)? ?? return .Refused { why: ELSEWHERE }))
@@ -300,7 +315,8 @@ pub fn send_all(job: Job, c: Change, token: str) -> Verdict needs { http.Client,
         return match got { .Ok(v) => v.clone(), .Err(p) => if p is .SignedOut { fail .SignedOut } else { .Refused { why: why(p) } } }
     }
     let series = Job { id: c.event.series.clone(), ..job.clone() }
-    let problem = match request(.Patch, series, token, c.series_etag, c.body)? {
+    let removes = c.act is .Delete && c.mail is .Send
+    let problem = match request(if removes { .Delete } else { .Patch }, series, token, c.series_etag, if removes { "" } else { c.body.clone() })? {
         .Ok { item, raw, .. } => return .Saved { etag: item.etag.clone(), raw: raw.encode() }
         .Status { code } => if code == 412 || code == 409 || code == 410 { "" } else { return .Refused { why: why(refused(code)) } }
         .Lost { p } => why(p)

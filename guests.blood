@@ -4,7 +4,7 @@ namespace dcalendar
 
 @derive(Eq) pub enum GuestStep { Type(str), Add(str), Drop(str), Keep(str), Move(i64), Take, All }
 
-pub struct GuestEdit { added: Vec<Guest>, removed: Vec<str>, me: str }
+pub struct GuestEdit { added: Vec<Guest>, removed: Vec<str>, me: str, before: str = "" }
 
 priv const MOST_SHOWN: u64 = 6
 priv const MOST_NAMES: u64 = 5
@@ -35,7 +35,7 @@ pub fn guest_edit(c: Change) -> Option<GuestEdit> {
     .Some(GuestEdit {
         added: now.filter({ g => !was.any({ o => o.key() == g.key() }) })
         removed: was.filter({ g => !now.any({ o => o.key() == g.key() }) }).map({ g => g.key() })
-        me: if c.calendar == c.email { c.email.clone() } else { "" }
+        me: if c.calendar == c.email { c.email.clone() } else { "" }, before: if c.undoes { c.event.text.clone() } else { "" }
     })
 }
 
@@ -58,16 +58,25 @@ pub fn write_guests(mut w: std.json.Writer, e: Event) {
 
 priv fn is_on(v: std.json.Value, key: str) -> bool { (v.get_view(key) ?? std.json.Value.Null).as_bool() == .Some(true) }
 
+priv fn people_of(raw: std.json.Value) -> Vec<std.json.Value> {
+    let out: Vec<std.json.Value> = []
+    if raw.get_view("attendees") is .Some(.List { items }) { for i in 0..items.len() { out.push(items[i].clone()) } }
+    out
+}
+
 pub fn with_guests(body: str, raw: std.json.Value, edit: GuestEdit) -> Option<str> {
     let w = std.json.Writer.new()
-    let old: Vec<std.json.Value> = []
-    if raw.get_view("attendees") is .Some(.List { items }) { for i in 0..items.len() { old.push(items[i].clone()) } }
+    let old = people_of(raw)
     let kept = old.filter({ a => !edit.removed.contains(std.text.lower(text_in(a, "email"))) })
     let people = kept.filter({ a => !is_on(a, "self") && !is_on(a, "resource") }).len() + edit.added.len()
     w.begin_array()
     for a in kept { if people > 0 || !is_on(a, "self") { w.raw(a.encode()) catch { std.json.Bad { .. } => return .None } } }
     if people > 0 && edit.me != "" && !kept.any({ a => is_on(a, "self") }) { write_guest(mut w, edit.me, true, false) }
-    for g in edit.added { if !kept.any({ a => std.text.lower(text_in(a, "email")) == g.key() }) { write_guest(mut w, g.address, false, g.optional) } }
+    let before = people_of(std.json.Value.parse(edit.before) ?? std.json.Value.Null)
+    for g in edit.added {
+        if before.find_index({ a => std.text.lower(text_in(a, "email")) == g.key() }) is .Some(i) && !kept.any({ a => std.text.lower(text_in(a, "email")) == g.key() }) { w.raw(before[i].encode()) catch { std.json.Bad { .. } => return .None }; continue }
+        if !kept.any({ a => std.text.lower(text_in(a, "email")) == g.key() }) { write_guest(mut w, g.address, false, g.optional) }
+    }
     w.end_array()
     let list = w.finish()
     .Some(if body == "" || body == "{}" { "{\"attendees\":${list}}" } else { "${body[0..body.len() - 1]},\"attendees\":${list}}" })
@@ -134,6 +143,18 @@ pub fn quiet_word(c: Change) -> str {
     if c.old is .Some(old) && !same_times(old, c.event) { "Without an email, the new time can still show up in their calendars." } else { "Without an email, the change can still show up in their calendars." }
 }
 
+pub fn now_invited(s: State, c: Change) -> str {
+    let home = s.accounts.find_index({ a => a.login.email == c.email }) ?? s.accounts.len()
+    let all = others(c.event.guests).map({ g => shown_guest(s, home, g).name })
+    if all.len() == 0 { return "Its guests changed in Google. It has none now." }
+    "Its guests changed in Google. Now: ${if all.len() > 3 { "${all[0]}, ${all[1]} and ${all.len() - 2} more" } else { std.text.join(all, ", ") }}."
+}
+
+pub fn sent_words(c: Change) -> str {
+    if !(c.mail is .Send) { return " No email is sent." }
+    " ${people_word(reached(c), guest_edit(c) is .Some(e) && e.removed.len() > 0)} ${if reached(c) == 1 { "gets" } else { "get" }} ${if c.act is .Delete { "a cancellation" } else { "an email" }}."
+}
+
 pub fn mail_words(c: Change) -> str {
     let name = "“${(c.old ?? c.event).title}”"
     let n = people_word(reached(c), guest_edit(c) is .Some(e) && e.removed.len() > 0)
@@ -163,8 +184,9 @@ pub fn suggested(s: State, d: Draft) -> Vec<Guest> {
     }
     found.sort_by { (a: (Source, str, str), b: (Source, str, str)) -> std.Ordering => (a.0, std.text.lower(a.1), a.2.clone()).cmp((b.0, std.text.lower(b.1), b.2.clone())) }
     let new = is_address(text) && !d.guests.any({ g => g.key() == text }) && text != std.text.lower(d.email) && !found.any({ f => f.2 == text })
-    let out: Vec<Guest> = if new { [Guest { name: text.clone(), address: text, answer: .Waiting }] } else { [] }
-    for (_, name, address) in found { if out.len() < MOST_NAMES { out.push(Guest { name: name.clone(), address: address.clone(), answer: .Waiting }) } }
+    let out: Vec<Guest> = []
+    for (_, name, address) in found { if out.len() + (if new { 1u64 } else { 0 }) < MOST_NAMES { out.push(Guest { name: name.clone(), address: address.clone(), answer: .Waiting }) } }
+    if new { out.push(Guest { name: text.clone(), address: text, answer: .Waiting }) }
     out
 }
 
@@ -218,7 +240,8 @@ priv fn guest_row(s: State, d: Draft, i: u64, g: Guest, gone: bool, mut v: ui.Vi
     let home = s.accounts.find_index({ a => a.login.email == d.email }) ?? s.accounts.len()
     let shown = shown_guest(s, home, g)
     let fresh = d.old is .Some(c) && !c.event.guests.any({ o => o.key() == g.key() })
-    let known = shown.sure || shown.address == ""
+    let twin = d.guests.any({ o => o.key() != g.key() && shown_guest(s, home, o).name == shown.name }) || s.accounts.any({ a => a.names.keys().any({ k => k != g.key() && (a.names.lookup(k) ?? Known { name: "", source: .Other }).name == shown.name }) })
+    let known = (shown.sure && !twin) || shown.address == ""
     let room: f32 = if known && gone { 88.0 } else if known && fresh { 92.0 } else { 200.0 }
     let name = fitted(shown.name, 13.5, ui.FACE_REGULAR, room, mut v)
     v.row_at("guest", i, ui.Box { h: if known { fixed(30.0) } else { .Hug }, align: .Center, gap: 8.0, pad: ui.Insets { left: 30.0, top: if known { 0.0 } else { 4.0 }, right: 0.0, bottom: if known { 0.0 } else { 4.0 } } }) { mut v =>
@@ -229,7 +252,7 @@ priv fn guest_row(s: State, d: Draft, i: u64, g: Guest, gone: bool, mut v: ui.Vi
                 v.text("t", name, words)
                 if gone { v.col("middle", ui.Box { h: .Fill, justify: .Center }) { mut v => v.rect("strike", ui.Box { h: fixed(1.0), style: v.style(ui.Style { bg: .Some(rgb(SOFT)) }) }) } }
             }
-            if !shown.sure && shown.address != shown.name { v.text("address", shown.address, small) }
+            if (!shown.sure || twin) && shown.address != shown.name { v.text("address", shown.address, small) }
         }
         if known && (gone || fresh) { v.text("gets", if gone { "Gets a cancellation" } else { "Gets an invitation" }, quiet) }
         if g.is_me() { return }
@@ -286,6 +309,8 @@ pub fn guest_rows(s: State, d: Draft, mut v: ui.View<Msg>) {
             v.row("show", ui.Box { w: .Hug, h: .Fill, align: .Center }) { mut v => v.on_click(.Edit(.Guest(.All))); v.text("t", "Show all", blue) }
         }
         if d.old is .Some(_) { v.col("answers", ui.Box { h: .Hug, pad: ui.Insets { left: 30.0, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v => v.text("t", "${counted(all, .Yes)} yes, ${counted(all, .Maybe)} maybe, ${counted(all, .No)} no, ${counted(all, .Waiting)} not answered", quiet) } }
+        let newest = all[all.len() - 1]
+        if !(d.old is .Some(c) && c.event.guests.any({ o => o.key() == newest.key() })) { v.col("newest", ui.Box { h: .Hug }) { mut v => guest_row(s, d, all.len() - 1, newest, false, mut v) } }
         return
     }
     if all.len() + gone.len() == 0 { return }

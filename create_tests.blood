@@ -33,17 +33,21 @@ pub fn Desk.load(mut d: Desk) needs { ui.WindowHost, http.Client, std.sys.Clock,
     d.take(move got)
 }
 
+pub fn Desk.save_one(mut d: Desk) -> bool needs { ui.WindowHost, http.Client, std.sys.Clock, std.sys.Fs } {
+    let job = next_job(mut d.s) ?? return false
+    let saves = std.sync.Channel.new<Job>(0)
+    let news = std.sync.Channel.new<News>(0)
+    let _ = saves.send(job)
+    saves.close()
+    save_worker("client", saves, news)
+    while news.try_recv() is .Ok(item) { if move item is .Written { got } { google_answered(mut d.s, move got) } }
+    saves.release()
+    news.release()
+    true
+}
+
 pub fn Desk.save(mut d: Desk) needs { ui.WindowHost, http.Client, std.sys.Clock, std.sys.Fs } {
-    while next_job(mut d.s) is .Some(job) {
-        let saves = std.sync.Channel.new<Job>(0)
-        let news = std.sync.Channel.new<News>(0)
-        let _ = saves.send(job)
-        saves.close()
-        save_worker("client", saves, news)
-        while news.try_recv() is .Ok(item) { if move item is .Written { got } { google_answered(mut d.s, move got) } }
-        saves.release()
-        news.release()
-    }
+    while d.save_one() { }
     close_when_saved(mut d.r, d.s)
     d.settle()
 }
