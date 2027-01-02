@@ -201,6 +201,7 @@ pub fn refresh_block(mut s: State, c: Change) {
 pub fn same_job(mut s: State, c: Change) -> Option<Job> {
     let .Some(t) = c.twin.clone() else { return .None }
     s.edit.now = .Some(Change { run: Run { stage: .Sent, ..c.run.clone() }, ..c.clone() })
+    note_cut(mut s, c)
     let (a, b) = (s.accounts.find_index({ a => a.login.email == c.email }), s.accounts.find_index({ a => a.login.email == t.login.email }))
     let (.Some(here), .Some(there)) = (a, b) else {
         google_answered(mut s, .Refused { why: "Its account was removed." })

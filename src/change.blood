@@ -388,7 +388,7 @@ pub fn google_answered(mut s: State, move got: Verdict) {
     let ok = got is .Saved { .. } || (got is .Gone && before is .Some(d) && d.act is .Delete) || (got is .Now { .. } && before is .Some(r) && r.act is .Restore) || (got is .Now { event } && before is .Some(c) && ((c.act is .Update && landed(c, event)) || (c.act is .Create && (c.task is .Over || same_event(event, c.event)))))
     let heard = got.clone()
     take_answer(mut s, move got)
-    end_cut(mut s, before)
+    end_cut(mut s, before, !ok && may_pass(why))
     let .Some(c) = before else { return }
     if s.edit.taken() { return }
     if !(c.task is .Alone) { go_on(mut s, c, ok, why) } else if ok && c.note != "" && s.edit.said.clone() is .Some(x) { s.edit.said = .Some(Said { text: "${x.text} ${c.note}", ..x }) }

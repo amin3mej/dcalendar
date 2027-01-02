@@ -15,9 +15,11 @@ pub struct Cut { record: Option<Unfinished> = .None, fate: Fate = .Look, was: Ha
 priv const WAIT_S: i64 = 60
 priv const SPLITS: str = "following"
 pub const MOVES: str = "move"
+pub const BLOCKS: str = "block"
 
 pub fn read_unfinished(file: str) -> Cut needs { std.sys.Fs } {
     let r = std.json.decode<Unfinished>(std.sys.Fs.read_text(file) ?? "") catch { std.json.Bad { .. } => return Cut {} }
+    if r.kind == BLOCKS && r.was.id != "" { return Cut { record: .Some(r), fate: .Asking, seen: true } }
     if (r.kind == SPLITS || r.kind == MOVES) && r.was.id != "" && r.now.id != "" { Cut { record: .Some(r) } } else { Cut {} }
 }
 
@@ -31,6 +33,7 @@ pub fn keep_unfinished(file: str, c: Cut, mut noted: str) -> bool needs { std.sy
 
 pub fn note_cut(mut s: State, c: Change) {
     if c.task is .Over && c.twin is .Some(t) { note_move(mut s, c, t) }
+    note_block(mut s, c)
     let .Some(x) = c.run.split else { return }
     if c.run.body == "" && !c.undoes { return }
     let old = CutSide { email: c.email.clone(), calendar: c.calendar.clone(), id: c.event.series.clone(), etag: if c.undoes { "" } else { c.run.series_etag.clone() }, from: x.at }
@@ -49,11 +52,39 @@ priv fn note_move(mut s: State, c: Change, t: OtherSide) {
 
 priv fn wanted(e: Event) -> MadeWith { MadeWith { whole: e.whole, usual: e.default_alerts, alerts: e.alerts.clone(), mails: e.mails.clone() } }
 
-priv fn noted(c: Change) -> bool { c.run.split is .Some(_) || c.task is .Over }
+priv fn note_block(mut s: State, c: Change) {
+    let .Some(b) = if c.mirrors { Option<Change>.Some(c.clone()) } else if c.next.find_index({ n => n.mirrors }) is .Some(i) { Option<Change>.Some(c.next[i].clone()) } else { Option<Change>.None } else { return }
+    let .Some(t) = b.twin.clone() else { return }
+    let was = CutSide { email: t.login.email.clone(), calendar: t.calendar.clone(), id: t.event.id.clone(), from: b.by }
+    let now = CutSide { email: b.email.clone(), calendar: b.calendar.clone(), id: b.event.id.clone() }
+    s.cut = Cut { record: .Some(Unfinished { kind: BLOCKS, was, now, ready: !b.drops, undoes: c.undoes }), fate: .Busy }
+}
 
-pub fn blocks_cut(s: State, c: Change) -> bool { noted(c) && !(s.cut.fate is .Busy) && s.cut.record is .Some(r) && [r.was.email.clone(), r.now.email.clone()].all({ email => s.accounts.any({ a => a.login.email == email }) }) }
+pub fn finish_block(mut s: State) -> bool {
+    let .Some(r) = s.cut.record.clone() else { return false }
+    if r.kind != BLOCKS || !(s.cut.fate is .Asking) { return false }
+    let series = Event { cal: 0, day: 0, start: 0, end: 0, title: "", id: r.was.id.clone() }
+    let twin = OtherSide { login: Login { email: r.was.email.clone(), refresh: "" }, calendar: r.was.calendar.clone(), event: series }
+    let place = side_name(s, r.now)
+    let named = title_of_series(s, r.was.id)
+    s.cut.fate = .Busy
+    s.edit.said = .None
+    s.edit.now = .Some(Change { act: .Update, task: .Match, email: r.now.email.clone(), calendar: r.now.calendar.clone(), event: Event { cal: 0, day: 0, start: 0, end: 0, title: "Busy", id: r.now.id.clone() }, mirrors: true, block: true, drops: !r.ready, by: r.was.from, undoes: true, twin: .Some(twin), named, place })
+    true
+}
 
-pub fn end_cut(mut s: State, before: Option<Change>) {
+priv fn title_of_series(s: State, series: str) -> str {
+    let out = ""
+    each_loaded(s, false, { _, _, e => if e.series == series { out = e.title.clone() } })
+    if out == "" { "a repeated event" } else { out }
+}
+
+priv fn noted(c: Change) -> bool { c.run.split is .Some(_) || c.task is .Over || c.mirrors || c.next.any({ n => n.mirrors }) }
+
+pub fn blocks_cut(s: State, c: Change) -> bool { noted(c) && !(s.cut.fate is .Busy) && s.cut.record is .Some(r) && r.kind != BLOCKS && [r.was.email.clone(), r.now.email.clone()].all({ email => s.accounts.any({ a => a.login.email == email }) }) }
+
+pub fn end_cut(mut s: State, before: Option<Change>, later: bool) {
+    if before is .Some(c) && c.mirrors && later && s.cut.fate is .Busy && s.edit.now is .None { s.cut.fate = .Look; return }
     if before is .Some(c) && noted(c) && s.cut.fate is .Busy && s.edit.now is .None { s.cut = Cut {}; return }
     if before is .Some(c) && s.cut.fate is .Asking && s.edit.now is .None && s.cut.record is .Some(r) && [r.was.id.clone(), r.now.id.clone()].any({ id => id == c.event.id || id == c.event.series }) { look_anew(mut s); s.cut.seen = false }
 }
@@ -73,6 +104,7 @@ pub fn leave_split(mut s: State, c: Change) -> bool {
 
 pub fn half_job(mut s: State) -> Option<Job> {
     let r = s.cut.record.clone()?
+    if r.kind == BLOCKS { return .None }
     if s.cut.sent || s.cut.fate is .Busy | .Asking || s.edit.now_s < s.cut.due_s { return .None }
     let side = if s.cut.removes { if s.cut.fate is .Finish { r.was.clone() } else { r.now.clone() } } else if s.cut.now is .Unseen { r.now.clone() } else { r.was.clone() }
     let a = s.accounts.find_index({ a => a.login.email == side.email && !(a.problem is .SignedOut) })?
@@ -129,6 +161,7 @@ pub fn may_finish(s: State) -> bool { s.cut.fate is .Asking && s.cut.record is .
 pub fn may_go_back(s: State) -> bool { s.cut.fate is .Asking && is_same(s.cut.now) }
 
 pub fn settle_cut(mut s: State, fate: Fate) {
+    if finish_block(mut s) { return }
     if !(if fate is .Finish { may_finish(s) } else { may_go_back(s) }) { return }
     s.edit.said = .None
     s.cut = Cut { fate, was: .Unseen, now: .Unseen, sent: false, removes: false, due_s: 0, ..s.cut.clone() }
@@ -204,6 +237,10 @@ priv fn cut_over(mut s: State, r: Unfinished, finished: bool) {
 
 pub fn cut_line(s: State) -> Option<(str, str, Msg)> {
     if !(s.cut.fate is .Asking) { return .None }
+    if s.cut.record is .Some(r) && r.kind == BLOCKS {
+        let name = title_of_series(s, r.was.id)
+        return .Some(("A change was cut off. The blocked time of ${if name == "a repeated event" { name } else { "“${name}”" }} in ${side_name(s, r.now)} may not fit.", "Match", .Edit(.Finish)))
+    }
     let text = if s.cut.record is .Some(r) && r.kind == MOVES { "${both_places(s, r)}, because its move${if r.undoes { " back" } else { "" }} was cut off." } else { "${cut_name(s)} is there twice from ${cut_day(s)} on, because its change was cut off." }
     if may_finish(s) { .Some((text, "Finish", .Edit(.Finish))) } else { .Some((text, "Undo", .Edit(.GoBack))) }
 }

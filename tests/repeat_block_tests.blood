@@ -150,3 +150,52 @@ test "All after only this one leaves one block for each date" {
         } }
     }
 }
+
+test "after the app was closed between the event and its block, the next start asks, and Match makes them the same" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for act in ["move", "delete", "make"] {
+            for step in 0..9u64 {
+                provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                    let d = lunch_desk()
+                    defer d.r.close()
+                    if act != "make" {
+                        d.block_lunch("All")
+                        if act == "delete" { d.delete("Lunch, 13:00–14:00") } else { d.carry_nth("Lunch, 13:00–14:00", 0, 0, 120) }
+                        d.click("All")
+                    } else {
+                        d.click("Lunch, 13:00–14:00")
+                        d.click("More")
+                        d.click("Block time in…")
+                        d.click("Block in My work")
+                        d.click("All")
+                    }
+                    let quiet: Vec<Trouble> = []
+                    for _ in 0..step { quiet.push(NO_TROUBLE) }
+                    for _ in 0..30u64 { quiet.push(.NoConnection) }
+                    Fake.trouble(quiet)
+                    let noted = ""
+                    for _ in 0..12u64 {
+                        let job = next_job(mut d.s)
+                        assert keep_unfinished("unfinished", d.s.cut, mut noted)
+                        let .Some(j) = job else { break }
+                        let token = Option<Token>.Some(Token { value: "t", until_s: 9_999_999_999, writes: true })
+                        google_answered(mut d.s, write(Client { id: "c", secret: "s" }, j, mut token))
+                    }
+                    Fake.trouble([])
+                    let open = noted != ""
+                    let d2 = start()
+                    defer d2.r.close()
+                    d2.s.cut = read_unfinished("unfinished")
+                    d2.settle()
+                    if open {
+                        std.test.assert_eq("${act}, step ${step}, asks: ${d2.line()}", d2.shows("Match"), true)
+                        d2.step("Match")
+                    }
+                    let fits = as_block() == as_event()
+                    std.test.assert_eq("${act}, step ${step}, noted ${open}: ${d.line()} then ${d2.line()}", fits, true)
+                    std.test.assert_eq("${act}, step ${step}, the file is gone", d2.s.cut.record is .None, true)
+                } }
+            }
+        }
+    }
+}
