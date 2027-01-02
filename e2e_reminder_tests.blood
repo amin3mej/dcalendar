@@ -462,3 +462,87 @@ test "a restart while one calendar fails repeats no reminder" {
         a.done()
     }
 }
+
+priv fn own_coffee(now: str) -> App needs { std.sys.Host } fails { std.sys.IoError } {
+    let a = App.new("2027-01-06T${now}:00+01:00")?
+    a.account("ana", r#"{"items":[{"id":"work","summary":"Work","selected":true,"accessRole":"owner","defaultReminders":[{"method":"popup","minutes":10}]}]}"#)
+    a.on("refresh_token=ana", 200, "{\"access_token\":\"ana\",\"expires_in\":3600,\"scope\":\"${SCOPE_CALENDARS} ${SCOPE_EVENTS}\"}")
+    a.events("ana /work/", [stored("x", "Coffee", "one", "confirmed").replace("\"etag\"", "\"reminders\":{\"useDefault\":true},\"etag\"")])
+    a.write("allowed", "yes")
+    a.write("settings.json", "{\"reminders\":true}")
+    a.signed_in_as(["ana"])
+    a.start()
+    a.sees("Coffee, 10:30–11:00")
+    a.loses("Loading this week")
+    a.tell("Coffee, 10:30–11:00")
+    a.sees("Wednesday, January 6")
+    a
+}
+
+test "an event moved in Dcalendar reminds at the new time and not at the old one, without another load" {
+    provide { std.sys.Host } {
+        let a = own_coffee("10:10")?
+        a.on("PATCH if-match:one", 200, stored("x", "Coffee", "two", "confirmed").replace("2027-01-06", "2027-01-07"))
+        a.tell("Edit")
+        a.tell("Day: Wed, Jan 6")
+        a.tell("January 7, 2027")
+        a.tell("Save")
+        a.sees("“Coffee” is now on Thu, Jan 7, 10:30–11:00.")
+        a.events("ana /work/", [stored("x", "Coffee", "two", "confirmed").replace("2027-01-06", "2027-01-07").replace("\"etag\"", "\"reminders\":{\"useDefault\":true},\"etag\"")])
+        a.at("10:20")
+        a.posts([], "the old time")
+        a.at("2027-01-07T10:20")
+        a.posts(["Coffee"], "the new time")
+        a.done()
+    }
+}
+
+test "a timed event that becomes a whole day in Dcalendar no longer reminds at its old time" {
+    provide { std.sys.Host } {
+        let a = own_coffee("10:10")?
+        let whole = r#"{"id":"x","etag":"two","status":"confirmed","eventType":"default","reminders":{"useDefault":true},"organizer":{"self":true},"creator":{"email":"ana@example.com"},"summary":"Coffee","start":{"date":"2027-01-06"},"end":{"date":"2027-01-07"}}"#
+        a.on("PATCH if-match:one", 200, whole)
+        a.tell("Edit")
+        a.tell("More options")
+        a.tell("All day")
+        a.tell("Save")
+        a.sees("Changed “Coffee”.")
+        a.events("ana /work/", [whole])
+        a.at("10:20")
+        a.posts([], "the old time")
+        a.done()
+    }
+}
+
+test "an event whose delete is not clear still reminds, until Google no longer has it" {
+    provide { std.sys.Host } {
+        for gone_first in [false, true] {
+            let a = own_coffee(if gone_first { "10:00" } else { "10:10" })?
+            a.on("PATCH cancelled if-match:one", 500, "{}")
+            a.tell("More")
+            a.tell("Delete")
+            a.sees("Coffee, 10:30–11:00, not clear")
+            if gone_first {
+                a.events("ana /work/", [])
+                let before = a.asked_times("GET /work/events")
+                a.at("10:16")
+                let start = std.sys.Clock.now()
+                while a.asked_times("GET /work/events") == before && std.sys.Clock.now() - start < PATIENCE_NS { a.serve() }
+                a.settle()
+                a.at("10:20")
+                a.posts([], "Google said before that it is gone")
+            } else {
+                a.at("10:20")
+                a.posts(["Coffee"], "it may still be there")
+                a.tell("Try again")
+                a.sees("Coffee, 10:30–11:00, not clear")
+                a.must(a.read("notifications").contains("Coffee"), "trying again takes nothing back")
+                a.events("ana /work/", [])
+                a.at("10:36")
+                a.drops("notifications", "Coffee")
+                a.posts(["Coffee"], "only once")
+            }
+            a.done()
+        }
+    }
+}

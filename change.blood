@@ -48,7 +48,7 @@ priv fn settle(mut s: State, c: Change, shown: Option<Event>) {
     let .Some(i) = s.accounts.find_index({ a => a.login.email == c.email }) else { return }
     let .Some(cal) = s.accounts[i].calendars.find_index({ k => k.id == c.calendar }) else { return }
     settle_in(mut s.accounts[i].weeks, c, cal, shown)
-    settle_in(mut s.accounts[i].soon, c, cal, shown)
+    if !(c.act is .Delete && c.lost && s.edit.now is .Some(_)) { settle_in(mut s.accounts[i].soon, c, cal, shown) }
     s.back.checked_ns = 0
 }
 
@@ -292,7 +292,9 @@ pub fn google_answered(mut s: State, move got: Verdict) {
     if got is .Refused { why } && why == SIGNED_OUT { for a in mut s.accounts { if a.login.email == c.email { a.problem = .SignedOut } } }
     let question = open_question(c, got)
     if question != "" {
+        if c.act is .Delete && !c.lost { put_back(mut s, c) }
         s.edit.now = .Some(Change { unsure: question, lost: true, ..c })
+        reapply(mut s)
         s.edit.leaving = false
         s.back.troubled = true
         return
