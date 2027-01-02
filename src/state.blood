@@ -52,6 +52,7 @@ pub struct State {
     choices: Choices = Choices {}
     details: Option<Details> = .None
     search: Option<Search> = .None
+    cut: Cut = Cut {}
     settings: bool = false, turned: Page = .View, menu: str = "", menu_at: u64 = 0
     removed: Vec<(u64, Account)> = []
     sign_in: SignIn = .Idle
@@ -324,7 +325,7 @@ pub fn sign_in_line(s: State) -> Option<(str, str, Msg)> {
 
 pub fn notice(s: State) -> Option<(str, str, Msg)> {
     if s.edit.question is .Some(c) { return .Some((question_words(s, c), "", .Tick)) }
-    if s.sample { return if edit_line(s) is .Some(line) { .Some(line) } else { update_notice(s) } }
+    if s.sample { return if edit_line(s) is .Some(line) { .Some(line) } else if cut_line(s) is .Some(cut) { .Some(cut) } else { update_notice(s) } }
     if s.sign_in is .Waiting {
         let text = match s.way {
             .Browser => "Finish the sign-in in your browser."
@@ -344,6 +345,7 @@ pub fn notice(s: State) -> Option<(str, str, Msg)> {
     }
     if s.removed.len() > 0 { return .Some(("Removed ${s.removed[s.removed.len() - 1].1.login.email}.", "Undo", .Undo)) }
     if edit_line(s) is .Some(line) { return .Some(line) }
+    if cut_line(s) is .Some(line) { return .Some(line) }
     if s.unopened != "" { return .Some(("Your browser did not open the link.", "Try again", .Join { link: s.unopened.clone() })) }
     if s.sign_in is .Failed { return sign_in_line(s) }
     if !s.accounts.any({ a => a.problem is .SignedOut }) && update_notice(s) is .Some(n) { return .Some(n) }

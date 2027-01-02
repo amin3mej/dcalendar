@@ -123,7 +123,7 @@ priv fn changed_alone(c: Change, m: Master, token: str) -> Option<Alone> needs {
             if !is_simple(raw[i]) { out.strange = true }
             if said_by(e) != said_by(m.item) { out.answers = true }
             let plain = from == was && to - from == long && details.len() == 0
-            out.dates.push(Later { id: e.id.clone(), at, was, gone: false, body: if plain { "" } else { own_body(raw[i], details, m.item.start.date != "") } })
+            out.dates.push(Later { id: e.id.clone(), at, was, gone: false, now: .Some(Master { item: e.clone(), raw: raw[i].clone() }), timed: from != was || to - from != long, body: if plain { "" } else { own_body(raw[i], details, m.item.start.date != "") } })
             if plain && !(c.act is .Answer && answered) { continue }
             out.own.push(was)
             out.changed = true
@@ -213,6 +213,39 @@ priv fn have_it(what: str) -> Verdict { .Refused { why: "The other dates already
 
 priv fn by_of(c: Change) -> i64 { let old = c.old ?? c.event; (c.event.day - old.day) * 1440 + c.event.start - old.start }
 
+priv fn texts(c: Change, m: Master, mut w: std.json.Writer, mut back: std.json.Writer) -> Option<Verdict> {
+    let (e, old) = (c.event.clone(), (c.old ?? c.event).clone())
+    let title = if e.untitled { "" } else { e.title.clone() }
+    if title != (if old.untitled { "" } else { old.title }) && title == m.item.summary { return .Some(have_it("title")) }
+    if e.place != old.place && e.place == m.item.location { return .Some(have_it("place")) }
+    if e.notes != old.notes && html_text(e.notes) == m.item.description { return .Some(have_it("text in the notes")) }
+    if e.title != old.title || e.untitled != old.untitled { w.field_str("summary", title); back.field_str("summary", m.item.summary) }
+    if e.place != old.place { w.field_str("location", e.place); back.field_str("location", m.item.location) }
+    if e.notes != old.notes { w.field_str("description", html_text(e.notes)); back.field_str("description", m.item.description) }
+    if e.call != old.call {
+        write_call(mut w, e.call)
+        write_call(mut back, if m.item.conference_data.is_null() { "" } else { m.item.conference_data.encode() })
+    }
+    .None
+}
+
+priv fn ways(c: Change, m: Master, mut w: std.json.Writer, mut back: std.json.Writer) -> Option<Verdict> {
+    let (e, old) = (c.event.clone(), (c.old ?? c.event).clone())
+    if is_free(e) != is_free(old) {
+        if (m.item.transparency == "transparent") == is_free(e) { return .Some(have_it("choice of busy or free")) }
+        w.field_str("transparency", if is_free(e) { "transparent" } else { "opaque" })
+        back.field_str("transparency", if m.item.transparency == "" { "opaque" } else { m.item.transparency })
+    }
+    if !same_alerts(e, old) {
+        let was = Event { default_alerts: m.item.reminders.use_default, alerts: pop_ups(m.item.reminders.overrides), mails: by_mail(m.item.reminders.overrides), ..old.clone() }
+        if e.default_alerts && was.mails.len() > 0 { return .Some(.Refused { why: "The other dates have a reminder by email that would be lost. Change the reminder of all dates in Google Calendar." }) }
+        if same_alerts(e, was) { return .Some(have_it("reminder")) }
+        write_alerts(mut w, Event { mails: was.mails.clone(), ..e.clone() }, true)
+        write_alerts(mut back, was, true)
+    }
+    .None
+}
+
 priv fn prepared(c: Change, m: Master, moved_alone: bool, all: Alone, chosen: Option<When>) -> Verdict needs { std.sys.Clock } {
     let seen = "dates: ${all.seen}"
     let etag = m.item.etag.clone()
@@ -223,7 +256,7 @@ priv fn prepared(c: Change, m: Master, moved_alone: bool, all: Alone, chosen: Op
         let me = m.item.attendees[i]
         return .Ready { etag, body: answer_json(me, e), undo: if all.lost > 0 { "" } else { answer_json(me, old.with_answer(guest_of(me).answer, me.comment.trim())) }, alone: all.lost, seen }
     }
-    if c.scope is .Following && cut(m, all, chosen, seen) is .Some(v) { return v.clone() }
+    if c.scope is .Following && cut(c, m, all, chosen, seen) is .Some(v) { return v.clone() }
     if all.guests && c.mail is .Unasked { return .Refused { why: "It has guests. Change all dates in Google Calendar." } }
     if !same_people(old.guests, m.item.attendees.filter({ a => !a.resource }).map({ a => guest_of(a) })) { return .Stale }
     if all.mixed { return .Refused { why: "Some of its dates have other guests. Change all dates in Google Calendar." } }
@@ -245,17 +278,7 @@ priv fn prepared(c: Change, m: Master, moved_alone: bool, all: Alone, chosen: Op
         return .Ready { etag, body: w.finish(), undo: back.finish(), alone: 0, seen }
     }
     let by = by_of(c)
-    let title = if e.untitled { "" } else { e.title.clone() }
-    if title != (if old.untitled { "" } else { old.title }) && title == m.item.summary { return have_it("title") }
-    if e.place != old.place && e.place == m.item.location { return have_it("place") }
-    if e.notes != old.notes && html_text(e.notes) == m.item.description { return have_it("text in the notes") }
-    if e.title != old.title || e.untitled != old.untitled { w.field_str("summary", title); back.field_str("summary", m.item.summary) }
-    if e.place != old.place { w.field_str("location", e.place); back.field_str("location", m.item.location) }
-    if e.notes != old.notes { w.field_str("description", html_text(e.notes)); back.field_str("description", m.item.description) }
-    if e.call != old.call {
-        write_call(mut w, e.call)
-        write_call(mut back, if m.item.conference_data.is_null() { "" } else { m.item.conference_data.encode() })
-    }
+    if texts(c, m, mut w, mut back) is .Some(no) { return no.clone() }
     let lines = rule_lines(e.repeat, e.whole)
     if c.repeats() {
         if all.own.len() > 0 { return .Refused { why: "Some of its dates were changed or deleted alone. Change the repeat in Google Calendar." } }
@@ -265,18 +288,7 @@ priv fn prepared(c: Change, m: Master, moved_alone: bool, all: Alone, chosen: Op
         if m.item.start.date == "" && days_differ(now, m.item.start, by_of(c)) { return .Refused { why: OTHER_DAY } }
         if same_times(e, old) { write_lines(mut w, lines); write_lines(mut back, rules) }
     }
-    if is_free(e) != is_free(old) {
-        if (m.item.transparency == "transparent") == is_free(e) { return have_it("choice of busy or free") }
-        w.field_str("transparency", if is_free(e) { "transparent" } else { "opaque" })
-        back.field_str("transparency", if m.item.transparency == "" { "opaque" } else { m.item.transparency })
-    }
-    if !same_alerts(e, old) {
-        let was = Event { default_alerts: m.item.reminders.use_default, alerts: pop_ups(m.item.reminders.overrides), mails: by_mail(m.item.reminders.overrides), ..old.clone() }
-        if e.default_alerts && was.mails.len() > 0 { return .Refused { why: "The other dates have a reminder by email that would be lost. Change the reminder of all dates in Google Calendar." } }
-        if same_alerts(e, was) { return have_it("reminder") }
-        write_alerts(mut w, Event { mails: was.mails.clone(), ..e.clone() }, true)
-        write_alerts(mut back, was, true)
-    }
+    if ways(c, m, mut w, mut back) is .Some(no) { return no.clone() }
     if !same_times(e, old) {
         if moved_alone { return .Refused { why: "This date got its own time or length before. Change another date to change all." } }
         if e.whole != old.whole { return .Refused { why: "Only Google Calendar can change all dates to whole days or back." } }

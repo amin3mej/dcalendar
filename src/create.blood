@@ -18,7 +18,7 @@ pub struct Draft {
 }
 
 @derive(Eq) pub enum EditStep {
-    Edit, Day(i64), Focus, Save, Close, Discard, Unpull, Open, More, Whole, Undo, Again, Show, Theirs, Retry, Aside, Quit, Dots, Delete
+    Edit, Day(i64), Focus, Save, Close, Discard, Unpull, Open, More, Whole, Undo, Again, Show, Theirs, Retry, Aside, Finish, GoBack, Quit, Dots, Delete
     Pull { day: i64, kind: ui.DragKind, from: i64, to: i64 }
     Hold { key: str, day: u64, edge: Edge }, Drag { kind: ui.DragKind, days: i64, minutes: i64 }
     Stretch { top: bool, kind: ui.DragKind, by: i64 }
@@ -280,6 +280,8 @@ pub fn edit_step(mut s: State, move step: EditStep, move before: Option<Details>
         .Show => { s.details = before; leave_draft(mut s); show_newest(mut s) }
         .Theirs => use_theirs(mut s)
         .Retry => { s.details = before; try_again(mut s) }
+        .Finish => { s.details = before; settle_cut(mut s, .Finish) }
+        .GoBack => { s.details = before; settle_cut(mut s, .Undo) }
         .Aside => { s.details = before; set_aside(mut s) }
         .Quit => { s.details = before; s.edit.leaving = true }
         .Notes(w) => { s.details = before; write_notes(mut s, w) }

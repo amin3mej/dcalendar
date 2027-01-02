@@ -2,11 +2,11 @@ namespace dcalendar
 
 priv const MOST_OWN: u64 = 20
 
-pub struct Later { id: str, at: i64, was: i64, gone: bool, body: str = "" }
+pub struct Later { id: str, at: i64, was: i64, gone: bool, timed: bool = false, body: str = "", now: Option<Master> = .None }
 
 pub fn Change.many(c: Change) -> bool { c.scope is .All | .Following }
 
-pub fn can_follow(c: Change) -> bool { c.act is .Delete && c.event.series != "" && c.scope is .Unasked && c.alone == 0 && !has_guests(c) }
+pub fn can_follow(c: Change) -> bool { c.act is .Delete | .Update && c.event.series != "" && c.scope is .Unasked && c.alone == 0 && !has_guests(c) }
 
 pub fn instant_of(w: When) -> Option<i64> {
     if w.date != "" { return wall_minutes(w) }
@@ -67,18 +67,20 @@ pub fn own_body(raw: std.json.Value, details: Vec<str>, whole_series: bool) -> s
     w.finish()
 }
 
-priv fn cut(m: Master, all: Alone, chosen: Option<When>, seen: str) -> Option<Verdict> {
-    if all.guests || all.mixed { return .Some(.Refused { why: "It has guests. Google Calendar can delete this and all following." }) }
-    if all.strange { return .Some(.Refused { why: "One of its dates has details that Dcalendar does not know. Google Calendar can delete this and all following." }) }
+priv fn cut(c: Change, m: Master, all: Alone, chosen: Option<When>, seen: str) -> Option<Verdict> needs { std.sys.Clock } {
+    let does = if c.act is .Update { "change" } else { "delete" }
+    if all.guests || all.mixed { return .Some(.Refused { why: "It has guests. Google Calendar can ${does} this and all following." }) }
+    if all.strange { return .Some(.Refused { why: "One of its dates has details that Dcalendar does not know. Google Calendar can ${does} this and all following." }) }
     let .Some(original) = chosen else { return .Some(.Refused { why: "This date was moved alone, so it is not clear where to begin. Choose another date." }) }
     let split = instant_of(original) ?? return .Some(.Stale)
     if !all.dates.any({ d => d.at < split && !d.gone }) { return .None }
     let later = all.dates.filter({ d => d.at >= split })
     let own = later.filter({ d => !d.gone && d.body != "" })
-    if own.len() > MOST_OWN { return .Some(.Refused { why: "More than ${MOST_OWN} of these dates were changed alone. Delete them in Google Calendar." }) }
+    if own.len() > MOST_OWN { return .Some(.Refused { why: "More than ${MOST_OWN} of these dates were changed alone. ${if c.act is .Update { "Change" } else { "Delete" }} them in Google Calendar." }) }
     let .Some(short) = ends_before(m.item.recurrence, split, m.item.start.date != "") else { return .Some(.Refused { why: "Only Google Calendar can end a repeat like this one." }) }
     let rules = m.item.recurrence.clone()
     for line in gone_lines(later.filter({ d => d.gone }).map({ d => d.was }), m.item.start) { rules.push(line.clone()) }
+    if c.act is .Update { return .Some(split_off(c, m, all, split, short, rules, seen)) }
     .Some(.Ready { etag: m.item.etag.clone(), body: lines_body(short), undo: lines_body(rules), alone: 0, seen: seen.clone(), rest: own.map({ d => (d.id.clone(), d.body.clone()) }) })
 }
 
@@ -91,6 +93,7 @@ priv fn lines_body(lines: Vec<str>) -> str {
 }
 
 pub fn send_many(job: Job, c: Change, token: str) -> Verdict needs { http.Client, std.sys.Clock } fails { Problem } {
+    if c.split is .Some(x) && c.scope is .Following && (c.body != "" || c.undoes) { return send_split(job, c, x, token)? }
     if !(c.scope is .Following && c.undoes) {
         let got = send_all(job, c, token)?
         if c.scope is .Following && got is .Saved { etag, raw } && raw != "" {
@@ -204,5 +207,9 @@ priv fn write_own(job: Job, series: Master, token: str) -> Own needs { http.Clie
 pub fn following_words(c: Change) -> str {
     let name = "“${c.event.title}”"
     if c.act is .Restore { return if c.left == 0 { "${name} is back, with all its dates." } else { "${name} is back. ${if c.left == 1 { "One date changed in Google in the meantime and stayed as it is there." } else { "${c.left} dates changed in Google in the meantime and stayed as they are there." }}" } }
+    if c.act is .Update {
+        if !c.undoes { return "Changed ${name} from ${short_day(std.time.civil_from_days(c.event.day))} on." }
+        return "${name} is as it was.${if c.left == 0 { "" } else if c.left == 1 { " One date changed in Google in the meantime and stayed as it is there." } else { " ${c.left} dates changed in Google in the meantime and stayed as they are there." }}"
+    }
     "Deleted ${name} from ${short_day(std.time.civil_from_days(c.event.day))} on."
 }

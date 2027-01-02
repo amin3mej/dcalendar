@@ -61,7 +61,7 @@ pub fn decide(mut s: State, d: Decision) {
         .Cancel | .Which(_) => ()
         .Silent | .Send => save_change(mut s, Change { scope: if c.repeats() && c.event.series != "" { .All } else if c.event.series != "" && c.scope is .Unasked { s.edit.which } else { c.scope }, mail: if d is .Send { .Send } else { .Silent }, click: d is .Send, sends_to: named_by(c), ..c })
         .Return | .One => save_change(mut s, Change { scope: .One, ..c })
-        .Following => save_change(mut s, Change { scope: .Following, ..c })
+        .Following => save_change(mut s, Change { scope: .Following, split: if c.act is .Update { .Some(Split { id: new_draft_id(mut s) }) } else { .None }, ..c })
         .All => save_change(mut s, Change { scope: .All, ..c })
     }
 }
@@ -147,7 +147,7 @@ pub fn question_bar(s: State, c: Change, mut v: ui.View<Msg>) {
                 v.col("lines", ui.Box { w: .Hug, h: .Hug, gap: 1.0 }) { mut v =>
                     v.text("t", question_text(s, c, v.width() - if mails { if which { 640.0 } else { 480.0 } } else if follows { 600.0 } else { 420.0 }, mut v), words)
                     if mails && c.alone == 0 { v.text("quiet", if c.people { now_invited(s, c) } else if whole { "All dates change, also the past ones. ${quiet_word(c)}" } else { with_reason(c, v.width() - 640.0, mut v) }, v.style(font(12.0, ui.FACE_REGULAR, TEXT_2))) }
-                    if whole && !mails && c.alone == 0 { v.text("past", "All its dates change, also the past ones.", v.style(font(12.0, ui.FACE_REGULAR, TEXT_2))) }
+                    if whole && !mails && c.alone == 0 { v.text("past", if follows { "“Change all” also changes the past dates." } else { "All its dates change, also the past ones." }, v.style(font(12.0, ui.FACE_REGULAR, TEXT_2))) }
                     if c.alone > 0 { v.text("more", "${if c.alone == 1 { "One date was" } else { "${c.alone} dates were" }} changed alone and will lose that. Undo is not possible.", v.style(font(12.0, ui.FACE_REGULAR, TEXT_2))) }
                 }
             }
@@ -187,8 +187,8 @@ pub fn question_bar(s: State, c: Change, mut v: ui.View<Msg>) {
 
 priv fn with_reason(c: Change, room: f32, mut v: ui.View<Msg>) -> str {
     let short = quiet_word(c)
-    if !(c.act is .Delete) || c.event.series == "" { return short }
-    let long = "${short} Google Calendar can delete this and all following."
+    if !(c.act is .Delete | .Update) || c.event.series == "" { return short }
+    let long = "${short} Google Calendar can ${if c.act is .Delete { "delete" } else { "change" }} this and all following."
     if v.measure_text(long, ui.Font.sized(12.0, ui.FACE_REGULAR)) <= room { long } else { short }
 }
 

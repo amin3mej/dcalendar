@@ -8,12 +8,14 @@ priv fn trial_dates(calendar: str, id: str, token: str) -> Vec<EventItem> needs 
 
 priv fn told_dates(all: Vec<EventItem>) -> str { std.text.join(all.map({ e => "${e.start.date}${hour_at(e.start.date_time)} ${e.end.date}${hour_at(e.end.date_time)} ${e.summary}" }), ", ") }
 
-priv fn asked_by_app(a: TestAccount, calendar: str, item: EventItem, act: Act, days: i64, minutes: i64, scope: Scope) -> Option<State> needs { std.sys.Clock } {
+priv fn asked_by_app(a: TestAccount, calendar: str, item: EventItem, act: Act, days: i64, minutes: i64, scope: Scope, seed: str = "") -> Option<State> needs { std.sys.Clock } {
     let e = absolute(item, true)?
     let mine = Calendar { id: calendar.clone(), name: "Dcalendar test", color: PLAIN, writable: true }
     let s = State { today: std.time.civil_from_days(e.day), place: "/zoneinfo/Europe/Amsterdam", accounts: [Account { id: 1, login: a.login.clone(), calendars: [mine] }] }
     let next = Event { day: e.day + days, start: e.start + minutes, end: e.end + minutes, began: "", ended: "", ..e.clone() }
     let c = Change { act, email: a.login.email.clone(), calendar: calendar.clone(), event: if act is .Update { next } else { e.clone() }, old: if act is .Update { .Some(e.clone()) } else { .None } }
+    s.edit.seed = seed.clone()
+    s.edit.now_s = now_s()
     save_change(mut s, c)
     if s.edit.question is .None { return .None }
     decide(mut s, match scope { .All => .All, .Following => .Following, _ => .One })
