@@ -9,7 +9,7 @@ priv fn object_of(v: std.json.Value, key: str) -> std.json.Value {
 
 pub fn Row.is_date_of(r: Row, calendar: str, id: str) -> bool { r.calendar == calendar && r.id.starts_with("${id}_") }
 
-priv fn in_order(line: str) -> str {
+priv fn days_last(line: str) -> str {
     let parts = line.split(";")
     let last = parts.filter({ p => p.starts_with("BYDAY=") })
     let all = parts.filter({ p => !p.starts_with("BYDAY=") })
@@ -19,7 +19,7 @@ priv fn in_order(line: str) -> str {
 
 priv fn with_offsets(doc: std.json.Value) -> std.json.Value {
     let out = doc.clone()
-    let rules = list_of(doc, "recurrence").map({ v => "\"${in_order(v.as_str() ?? "")}\"" })
+    let rules = list_of(doc, "recurrence").map({ v => "\"${days_last(v.as_str() ?? "")}\"" })
     if rules.len() > 0 { out = merged(out, std.json.Value.parse("{\"recurrence\":[${std.text.join(rules, ",")}]}") ?? return out, false) }
     for key in ["start", "end"] {
         let at = field_of(object_of(doc, key), "dateTime")
