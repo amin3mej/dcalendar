@@ -52,3 +52,35 @@ test "after a change to all dates in another week, this week is read again at on
         a.done()
     }
 }
+
+test "the built app notes a change of this and all following on this Mac, and after it was killed it offers to undo it" {
+    provide { std.sys.Host } {
+        let a = App.new("2027-01-06T09:20:00Z")?
+        let doc = lunch_series("RRULE:FREQ=DAILY;COUNT=3").replace("2027-01-04", "2027-01-06")
+        a.world = .Some(World { calendars: r##"{"id":"me@example.com","summary":"Me","selected":true,"accessRole":"owner"}"##, rows: [row("me@example.com", "lunch", doc), row("me@example.com", "lunch_20270106T130000Z", own_date("06", "", "14:00", "Brunch"))], troubles: [], log: [], versions: 1, scope: scopes_asked(true) })
+        a.signed_in_as(["me"])
+        a.start()
+        a.sees("Brunch, 13:00–14:00")
+        a.tell("Lunch, 13:00–14:00")
+        a.sees("Edit")
+        a.tell("Edit")
+        a.sees("Save")
+        a.tell("type Late ")
+        a.hold = "PATCH /events/lunch"
+        a.tell("Save")
+        a.sees("This and all following")
+        a.tell("This and all following")
+        a.holds()
+        let noted = a.read("unfinished.json")
+        a.must(noted.contains("\"ready\":true") && noted.contains("\"id\":\"lunch\"") && !noted.contains("Lunch"), "the numbers are noted, and no title: ${noted}")
+        a.kill()
+        if a.held.take() is .Some((fd, _)) { std.sys.Net.close_quiet(move fd) }
+        a.write("screen", "")
+        a.start()
+        a.sees("is there twice from Thu, Jan 7 on, because its change was cut off.")
+        a.tell("Undo")
+        a.sees("is as it was.")
+        a.drops("unfinished.json", "lunch")
+        a.done()
+    }
+}

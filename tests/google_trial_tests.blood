@@ -124,8 +124,8 @@ test "one sign-in is enough for many runs, and a run leaves only two empty test 
         a.must(!a.asked.any({ k => k.contains("/mine?") }), "no other event in the main calendar is touched")
         a.must(a.asked_times("revoke") == 0, "access is never revoked")
         if a.world.take() is .Some(w) {
-            a.must(w.rows.filter({ r => field_of(r.doc, "status") == "confirmed" }).len() == 2, "only the events from before are still there")
-            a.must(w.rows.filter({ r => r.calendar == MADE[0] }).len() == 64, "both runs made the same thirty-two events, not ${w.rows.filter({ r => r.calendar == MADE[0] }).len()}")
+            a.must(w.rows.filter({ r => w.is_there(r) }).len() == 2, "only the events from before are still there")
+            a.must(w.rows.filter({ r => r.calendar == MADE[0] && !r.id.contains("_") }).len() == 76, "both runs made the same thirty-eight events, not ${w.rows.filter({ r => r.calendar == MADE[0] && !r.id.contains("_") }).len()}")
         }
         a.done()
     }
@@ -198,7 +198,7 @@ test "after a crash the next run deletes only what the tests made, and two runs 
         let id = first[0].split(" ")[1]
         a.must(said.contains("A damaged line in the list for cleaning up was skipped."), "a damaged line is named: ${said}")
         a.must(a.asked_times("DELETE /${id}?sendUpdates=none") == 1 && a.kept("events") == "", "the event of the crash is deleted")
-        if a.world.take() is .Some(w) { a.must(w.rows.all({ r => field_of(r.doc, "status") == (if r.id == "mine" { "confirmed" } else { "cancelled" }) }), "only the events of the tests are deleted") }
+        if a.world.take() is .Some(w) { a.must(w.rows.all({ r => w.is_there(r) == (r.id == "mine") }), "only the events of the tests are deleted") }
         a.done()
     }
 }

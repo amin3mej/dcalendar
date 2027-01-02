@@ -53,6 +53,8 @@ Tests are in `tests/`: every file that ends with `_tests.blood`. The rest of the
 - `guests.blood`: guests in the form, the list of names, and the rule that only a click on Send writes to them. `tests/guests_safety_tests.blood` also plays it in random orders
 - `meet.blood`: Google Meet in the form and in the details: add, remove, keep, and try again when Google made no link
 - `following.blood`: "This and all following": ends the rule of a series before a date, and for Undo writes the rule and every own date back
+- `split.blood`: "This and all following" for a change, in steps: make the new series with a number chosen before, write the dates that were changed alone into it, and only then end the old series. Undo goes the other way round. So a date is never missing, only there twice for a moment
+- `unfinished.blood`: the file `unfinished.json` on this Mac. It is written before the first request of a split and goes away after the last. It holds only the account address, the calendar, the number and the version of both parts, and the reminders of the new one, never a title or a guest. When a split was cut off, the app reads both parts at the next start and offers Finish or Undo. It deletes a part only when nobody changed it
 - `series.blood`: a change to all dates of a repeated event. It first reads, then sends one request that is never computed twice
 - `block.blood`: blocks the time of an event in another calendar: the panel, the pair of events, and one change that the other follows, with one Undo
 - `lone_block.blood`: blocked time for an event that you may only read, such as an invitation. Only the block knows its event. The link back (`Tie.lone`) is made in memory after every load and change, and never goes to Google
@@ -82,7 +84,7 @@ Tests are in `tests/`: every file that ends with `_tests.blood`. The rest of the
 - `scripts/rules.blood`: fails on comments, long files and colors outside `theme.blood`
 - `scripts/contrast.blood`: fails on text and icons that are hard to read on their background, in dark or light. New pairs go in its list
 - `scripts/toolchain`: installs the pinned Blood for CI. A new version needs its hashes there
-- `icon/`: the icon in Swift. `draw.swift` draws it, `dock.swift` is the plug-in that shows today's number in the Dock
+- `icon/`: the icon in Swift. `draw.swift` draws it, `dock.swift` is the plug-in that shows today's number in the Dock. `install.dmg` is the window for a new Mac without the app: the background, the places of the icons and the link to Applications. The release puts the app in, and takes only the image with the hash in `release.yml`
 
 ## How we work
 - The main thread is the owner's chief of staff. It does no implementation: it hands work to agents, checks their results and protects the owner's time. It sends follow-up work to the thread that already knows it.

@@ -50,6 +50,12 @@ pub fn notice_bar(s: State, mut v: ui.View<Msg>) {
                 }
                 if button == "Undo" && s.shows_keys() { key_label("⌘Z", mut v) }
             }
+            if msg == .Edit(.Finish) && may_go_back(s) {
+                v.row("back", ui.Box { w: .Hug, h: fixed(28.0), align: .Center, pad: ui.Insets.xy(14.0, 0.0), style: tap }) { mut v =>
+                    v.on_click(.Edit(.GoBack))
+                    v.text("t", "Undo", words)
+                }
+            }
             if button == "Open" && msg == .Edit(.Open) {
                 v.row("discard", ui.Box { w: .Hug, h: fixed(28.0), align: .Center, pad: ui.Insets.xy(14.0, 0.0), style: tap }) { mut v =>
                     v.on_click(.Edit(.Discard))

@@ -160,7 +160,7 @@ test "a block that somebody else made for their own event is never removed, and 
         d.type_key(ui.engine.HOST_KEY_ESCAPE)
         d.click(PLAN)
         assert d.shows("Blocks time in") && !d.shows("Remove the blocked time")
-        let open = d.s.details
+        let open = d.s.details.clone()
         for step in [BlockStep.Remove, .Match] { block_step(mut d.s, step, open) }
         d.save()
         sent("nothing", [])

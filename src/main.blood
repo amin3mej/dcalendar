@@ -74,6 +74,9 @@ pub fn live(args: Vec<str>, fakes: bool) -> u8 needs { ui.WindowHost, ui.desktop
     s.choices = read_choices(choices)
     let kept = "${std.sys.Env.var("HOME") ?? ""}/Library/Application Support/Dcalendar/background.json"
     start_background(mut s, kept, choices)
+    let halfway = "${std.sys.Env.var("HOME") ?? ""}/Library/Application Support/Dcalendar/unfinished.json"
+    s.cut = read_unfinished(halfway)
+    let noted = if s.cut.record is .Some(r) { std.json.encode(r) } else { "" }
     let loads = std.sync.Channel.new<Load>(0)
     let signs = std.sync.Channel.new<(u64, bool)>(0)
     let keys = std.sync.Channel.new<KeyJob>(0)
@@ -145,7 +148,8 @@ pub fn live(args: Vec<str>, fakes: bool) -> u8 needs { ui.WindowHost, ui.desktop
             tell_time(mut s, mut zone)
             mind_the_clock(mut s)
             close_when_saved(mut r, s)
-            if next_job(mut s) is .Some(job) { s.saving += 1; let _ = saves.send(job) }
+            let job = next_job(mut s)
+            if !keep_unfinished(halfway, s.cut, mut noted) && job is .Some(j) && j.all is .Some(c) && c.split is .Some(_) { google_answered(mut s, .Refused { why: "Dcalendar could not write a file on this Mac." }) } else if job is .Some(j) { s.saving += 1; let _ = saves.send(j.clone()) }
             tell_the_mac(mut r, mut s, kept)
             if s.edit.hold is .None && next_ask(s, now_s()) is .Some(w) {
                 s.loading = true
@@ -284,7 +288,7 @@ priv fn save_worker(file: str, saves: std.sync.Channel<Job>, news: std.sync.Chan
         let got: Result<Client, Problem> = try read_client(file)
         let outcome = match got {
             .Ok(client) => write(client, job, mut token)
-            .Err(p) => if job.rule { Verdict.Rule { series: job.id.clone(), rule: .None } } else { Verdict.Refused { why: why(p) } }
+            .Err(p) => if job.half is .Some(_) { Verdict.Halved { half: .Hidden { why: why(p) } } } else if job.rule { Verdict.Rule { series: job.id.clone(), rule: .None } } else { Verdict.Refused { why: why(p) } }
         }
         tokens.insert(job.login.refresh.clone(), token)
         let _ = news.send(.Written { got: outcome })

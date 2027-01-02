@@ -1,13 +1,22 @@
 namespace dcalendar
 
 priv fn date_facts(all: Vec<EventItem>) -> Vec<str> {
-    all.map({ e => "${e.hangout_link} ${e.start.date}${e.start.date_time} ${e.end.date}${e.end.date_time} ${e.summary} ${e.location} ${e.color_id} ${e.transparency.replace("opaque", "")} ${e.reminders.use_default} ${std.text.join(pop_ups(e.reminders.overrides).map({ m => "${m}" }), ",")}" })
+    all.map({ e => "${e.hangout_link.replace("https://", "")} ${e.start.date}${e.start.date_time} ${e.end.date}${e.end.date_time} ${e.summary} ${e.location} ${e.color_id} ${e.transparency.replace("opaque", "")} ${e.reminders.use_default} ${std.text.join(pop_ups(e.reminders.overrides).map({ m => "${m}" }), ",")}" })
 }
 
 priv fn near_dates(calendar: str, id: str, token: str, day: i64) -> Vec<EventItem> needs { http.Client } fails { Problem } {
     let all = read<EventPage>(plain_call(.Get, "/calendars/${part(calendar)}/events/${part(id)}/instances?maxResults=2500&timeMax=${day_text(day + 60)}T00:00:00Z", token, "")?.bytes())?.items.filter({ e => e.status != "cancelled" })
     all.sort_by { (a: EventItem, b: EventItem) -> std.Ordering => a.id.cmp(b.id) }
     all
+}
+
+priv fn not_there(all: Vec<EventItem>, call: bool, whole: bool) -> Vec<str> {
+    let out: Vec<str> = []
+    if !all.any({ e => e.summary == "Early" }) { out.push("the title Early") }
+    if !all.any({ e => e.summary == "Late" }) { out.push("the title Late") }
+    if !all.any({ e => e.location == "Hall 2" && (e.start.date != "") == (whole || !call) }) { out.push("the place Hall 2 with its new time") }
+    if call { for e in all { if e.hangout_link == "" { out.push("the call of ${e.start.date}${e.start.date_time}") } } }
+    out
 }
 
 pub fn following_steps(client: Client, a: TestAccount, calendar: str, seed: str) -> bool needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Problem } {
@@ -26,6 +35,15 @@ pub fn following_steps(client: Client, a: TestAccount, calendar: str, seed: str)
         let id = "${seed}${end}"
         let _ = plain_call(.Post, "/calendars/${part(calendar)}/events?conferenceDataVersion=1&sendUpdates=none", value, "{\"id\":\"${id}\",\"summary\":\"Series\",${body}${if end == "f1" { ",\"conferenceData\":{\"createRequest\":{\"requestId\":\"${id}\",\"conferenceSolutionKey\":{\"type\":\"hangoutsMeet\"}}}" } else { "" }}}")?
         if end == "f1" { good = tell("Google makes the call of a repeated event", soon(calendar, id, value, { e => e.hangout_link != "" })) && good }
+        if end == "f1" {
+            let ready = false
+            for _ in 0..20u64 {
+                ready = near_dates(calendar, id, value, day)?.all({ e => e.hangout_link != "" })
+                if ready { break }
+                std.time.sleep(std.time.millis(500))
+            }
+            good = tell("Google shows the call at every date", ready) && good
+        }
         let first = trial_dates(calendar, id, value)?
         let _ = change_now(a, calendar, first[1].id, "{\"summary\":\"Early\"}")?
         let _ = change_now(a, calendar, first[2].id, "{\"status\":\"cancelled\"}")?
@@ -34,7 +52,13 @@ pub fn following_steps(client: Client, a: TestAccount, calendar: str, seed: str)
         let _ = change_now(a, calendar, first[6].id, "{\"status\":\"cancelled\"}")?
         let _ = change_now(a, calendar, first[7].id, "{\"summary\":\"Late\",\"colorId\":\"11\",\"transparency\":\"transparent\",\"reminders\":{\"useDefault\":false,\"overrides\":[{\"method\":\"popup\",\"minutes\":45}]}}")?
         let before = near_dates(calendar, id, value, day)?
-        good = tell("${kind}: the own dates are in the list${if end == "f1" { ", and every date has the call" } else { "" }}", (end != "f1" || before.all({ e => e.hangout_link != "" })) && before.any({ e => e.summary == "Early" }) && before.any({ e => e.summary == "Late" }) && before.any({ e => e.location == "Hall 2" && (e.start.date != "") == (whole || end != "f1") })) && good
+        let start = std.sys.Clock.now()
+        while not_there(before, end == "f1", whole).len() > 0 && std.sys.Clock.now() - start < 15_000_000_000 {
+            std.time.sleep(std.time.millis(500))
+            before = near_dates(calendar, id, value, day)?
+        }
+        let gone = not_there(before, end == "f1", whole)
+        good = tell("${kind}: the own dates are in the list${if end == "f1" { ", and every date has the call" } else { "" }}${if gone.len() == 0 { "" } else { ". Missing after 15 seconds: ${std.text.join(gone, ", ")}" }}", gone.len() == 0) && good
         let chosen = before.find_index({ e => e.id == first[4].id }) ?? return tell("the app: this and all following of ${kind}", false)
         let s = asked_by_app(a, calendar, before[chosen], .Delete, 0, 0, .Following) ?? return tell("the app: asks before it deletes ${kind}", false)
         let done = finish_app(client, mut s, mut token)
@@ -46,6 +70,58 @@ pub fn following_steps(client: Client, a: TestAccount, calendar: str, seed: str)
         let back = near_dates(calendar, id, value, day)?
         let same = s.edit.now is .None && date_facts(back) == date_facts(before)
         good = tell("the app: Undo brings back every date, also the ones changed or deleted alone${if same { "" } else { ". ${app_says(s)} Before: ${std.text.join(date_facts(before), " | ")} After: ${std.text.join(date_facts(back), " | ")}" }}", same) && good
+        good = change_following_steps(client, a, calendar, before, chosen, if whole { "" } else { first[5].id.clone() }, "${id}n", day, kind, mut token)? && good
+    }
+    good
+}
+
+priv fn moved_facts(all: Vec<EventItem>, by: i64, keeps: str) -> Vec<str> {
+    all.map({ e => {
+        let more = if e.id == keeps { 0i64 } else { by }
+        "${(instant_of(e.start) ?? 0) + more} ${(instant_of(e.end) ?? 0) + more} ${date_facts([EventItem { start: When {}, end: When {}, ..e.clone() }])[0]}"
+    } })
+}
+
+priv fn change_following_steps(client: Client, a: TestAccount, calendar: str, before: Vec<EventItem>, chosen: u64, keeps: str, seed: str, day: i64, kind: str, mut token: Option<Token>) -> bool needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Problem } {
+    let whole = before[chosen].start.date != ""
+    let (days, minutes): (i64, i64) = if whole { (1, 0) } else { (0, 60) }
+    let by = days * 1440 + minutes
+    let old = before[chosen].recurring_event_id.clone()
+    let value = a.token.value.clone()
+    let want = moved_facts(before.slice(chosen, before.len()), by, keeps)
+    let good = true
+    for (n, way) in [("1", "all at once"), ("2", "cut off, then Undo"), ("3", "cut off, then Finish")] {
+        if n != "1" && kind != "a weekly event with an end date" { continue }
+        let current = near_dates(calendar, old, value, day)?
+        if current.len() <= chosen { return tell("the app: the dates of ${kind} are there for the next step", false) }
+        let s = asked_by_app(a, calendar, current[chosen], .Update, days, minutes, .Following, "${seed}${n}") ?? return tell("the app: asks before it changes ${kind}", false)
+        let id = if s.edit.now is .Some(c) && c.split is .Some(x) { x.id.clone() } else { "" }
+        if n != "1" {
+            while !(s.edit.now is .Some(c) && c.split is .Some(x) && x.step == 3) { google_answered(mut s, write(client, next_job(mut s) ?? break, mut token)) }
+            let _ = next_job(mut s)
+            s = State { cut: Cut { record: s.cut.record.clone() }, accounts: s.accounts.clone(), place: s.place.clone(), today: s.today }
+            s.edit.now_s = now_s()
+            let _ = finish_app(client, mut s, mut token)
+            good = tell("the app: after a cut it finds ${kind} twice, and can finish or undo${if may_finish(s) && may_go_back(s) { "" } else { ". ${app_says(s)}" }}", may_finish(s) && may_go_back(s)) && good
+            settle_cut(mut s, if n == "2" { .Undo } else { .Finish })
+        }
+        let _ = finish_app(client, mut s, mut token)
+        let left = near_dates(calendar, old, value, day)?
+        if n == "2" {
+            good = tell("the app: change this and all following of ${kind}, ${way}", date_facts(left) == date_facts(before)) && good
+            continue
+        }
+        let made = near_dates(calendar, id, value, day)?
+        let got = moved_facts(made, 0, "")
+        if kind == "an endless event" && got.len() > want.len() { got = got.slice(0, want.len()) }
+        let right = date_facts(left) == date_facts(before.slice(0, chosen)) && got == want
+        good = tell("the app: change this and all following of ${kind}, ${way}${if right { "" } else { ". ${app_says(s)} Left: ${std.text.join(date_facts(left), " | ")} New: ${std.text.join(moved_facts(made, 0, ""), " | ")} Wanted: ${std.text.join(want, " | ")}" }}", right) && good
+        if n == "3" { continue }
+        undo_change(mut s)
+        let _ = finish_app(client, mut s, mut token)
+        let back = near_dates(calendar, old, value, day)?
+        let same = s.edit.now is .None && date_facts(back) == date_facts(before) && read_item(calendar, id, value)?.status == "cancelled"
+        good = tell("the app: Undo brings back the old times of every date${if same { "" } else { ". ${app_says(s)} Before: ${std.text.join(date_facts(before), " | ")} After: ${std.text.join(date_facts(back), " | ")}" }}", same) && good
     }
     good
 }
