@@ -25,6 +25,7 @@ pub fn following_steps(client: Client, a: TestAccount, calendar: str, seed: str)
     ] {
         let id = "${seed}${end}"
         let _ = plain_call(.Post, "/calendars/${part(calendar)}/events?conferenceDataVersion=1&sendUpdates=none", value, "{\"id\":\"${id}\",\"summary\":\"Series\",${body}${if end == "f1" { ",\"conferenceData\":{\"createRequest\":{\"requestId\":\"${id}\",\"conferenceSolutionKey\":{\"type\":\"hangoutsMeet\"}}}" } else { "" }}}")?
+        if end == "f1" { good = tell("Google makes the call of a repeated event", soon(calendar, id, value, { e => e.hangout_link != "" })) && good }
         let first = trial_dates(calendar, id, value)?
         let _ = change_now(a, calendar, first[1].id, "{\"summary\":\"Early\"}")?
         let _ = change_now(a, calendar, first[2].id, "{\"status\":\"cancelled\"}")?
