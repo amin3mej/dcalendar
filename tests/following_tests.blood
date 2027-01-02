@@ -354,3 +354,23 @@ test "in the month all later dates go at once, in every week" {
         } }
     }
 }
+
+test "a date with an own reminder and an own title gets both back, because Google keeps only the reminder" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, lunch_series(WEEK, ",\"reminders\":{\"useDefault\":true}"))
+            Fake.add(ME, own_date("08", ",\"colorId\":\"11\",\"reminders\":{\"useDefault\":false,\"overrides\":[{\"method\":\"popup\",\"minutes\":45}]}", "15:00", "Brunch"))
+            let d = start()
+            defer d.r.close()
+            let before = d.lunch_days()
+            d.follows(2)
+            d.save()
+            d.undo_key()
+            d.save()
+            d.load()
+            assert d.shows("“Lunch” is back, with all its dates.")
+            std.test.assert_eq("as before", d.lunch_days(), before)
+            std.test.assert_eq("its reminder and its colour", visible(d.s).filter({ e => e.title == "Brunch" && e.alerts == [45] && e.color == event_color("11") }).len(), 1)
+        } }
+    }
+}

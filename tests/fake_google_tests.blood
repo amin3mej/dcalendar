@@ -4,7 +4,7 @@ namespace dcalendar
 
 priv struct Row { calendar: str, id: str, version: u64, doc: std.json.Value, left: bool = false }
 
-priv struct World { calendars: str, rows: Vec<Row>, troubles: Vec<Trouble>, log: Vec<str>, versions: u64, scope: str, links: str = "success", touches: bool = false, made: u64 = 0, late: Vec<http.ClientRequest> = [] }
+priv struct World { calendars: str, rows: Vec<Row>, troubles: Vec<Trouble>, log: Vec<str>, versions: u64, scope: str, links: str = "success", touches: bool = false, made: u64 = 0, late: Vec<http.ClientRequest> = [], reminded: Vec<(str, std.json.Value)> = [] }
 
 priv shareable service Fake {
     fn add(calendar: str, doc: str)

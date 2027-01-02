@@ -132,30 +132,32 @@ priv fn stopped(sent: bool, why: str) -> Verdict { if sent { .Unsure { why: why.
 
 priv enum Own { Done, Left, Stopped { why: str } }
 
-priv fn is_own(now: Master, body: str) -> bool {
-    let want = std.json.Value.parse(body) ?? return false
-    let .Object { keys, values } = want else { return false }
-    for i in 0..keys.len() {
-        let (key, v) = (keys[i].clone(), values[i].clone())
-        let same = match key {
-            "start" | "end" => {
-                let when = if key == "start" { now.item.start } else { now.item.end }
-                text_in(v, "date") == when.date && instant_of(When { date: text_in(v, "date"), date_time: text_in(v, "dateTime") }) == instant_of(when)
-            }
-            "reminders" | "transparency" | "conferenceData" => holds(now, "{\"${key}\":${v.encode()}}")
-            _ => if now.raw.get_view(key) is .Some(x) { x.encode() == v.encode() } else { v.is_null() }
+priv fn has_own(now: Master, key: str, v: std.json.Value) -> bool {
+    match key {
+        "start" | "end" => {
+            let when = if key == "start" { now.item.start } else { now.item.end }
+            text_in(v, "date") == when.date && instant_of(When { date: text_in(v, "date"), date_time: text_in(v, "dateTime") }) == instant_of(when)
         }
-        if !same { return false }
+        "reminders" | "transparency" | "conferenceData" => holds(now, "{\"${key}\":${v.encode()}}")
+        _ => if now.raw.get_view(key) is .Some(x) { x.encode() == v.encode() } else { v.is_null() }
     }
+}
+
+priv fn is_own(now: Master, want: std.json.Value) -> bool {
+    let .Object { keys, values } = want else { return false }
+    for i in 0..keys.len() { if !has_own(now, keys[i], values[i]) { return false } }
     true
 }
 
-priv fn is_plain(now: Master, series: Master) -> bool {
+priv fn may_become(now: Master, series: Master, want: std.json.Value) -> bool {
     let date = now.item
-    instant_of(date.start) == instant_of(date.original_start_time) && date.start.date == date.original_start_time.date && length_of(date) == length_of(series.item) && own_details(now.raw, series.raw).len() == 0
+    let timed = instant_of(date.start) == instant_of(date.original_start_time) && date.start.date == date.original_start_time.date && length_of(date) == length_of(series.item)
+    for key in ["start", "end"] { if !timed && !has_own(now, key, want.get_view(key) ?? std.json.Value.Null) { return false } }
+    own_details(now.raw, series.raw).all({ key => key == "hangoutLink" || (want.get_view(key) is .Some(v) && has_own(now, key, v)) })
 }
 
 priv fn write_own(job: Job, series: Master, token: str) -> Own needs { http.Client, std.sys.Clock } {
+    let want = std.json.Value.parse(job.body) ?? return .Left
     for _ in 0..MOST_TRIES {
         let now = match try request(.Get, job, token, "", "") {
             .Ok(.Ok { item, raw, .. }) => Master { item: item.clone(), raw: raw.clone() }
@@ -163,8 +165,8 @@ priv fn write_own(job: Job, series: Master, token: str) -> Own needs { http.Clie
             .Ok(.Lost { p }) => return .Stopped { why: why(p) }
             .Err(p) => return .Stopped { why: why(p) }
         }
-        if is_own(now, job.body) { return .Done }
-        if !is_plain(now, series) { return .Left }
+        if is_own(now, want) { return .Done }
+        if !may_become(now, series, want) { return .Left }
         match try request(.Patch, job, token, now.item.etag, job.body) {
             .Ok(.Ok { .. }) => return .Done
             .Ok(.Status { code }) => if code != 412 && code != 409 { return .Stopped { why: why(refused(code)) } }

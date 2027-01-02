@@ -74,7 +74,9 @@ pub fn World.dates(w: World, calendar: str, id: str) -> Vec<Row> {
         let keep = std.json.object()
         if m.doc is .Object { keys, values } { for k in 0..keys.len() { if !(keys[k] is "recurrence" | "start" | "end" | "id") { keep.push(keys[k], values[k]) } } }
         let own = std.json.Value.parse("{\"id\":\"${name}\",\"recurringEventId\":\"${id}\",\"originalStartTime\":${when_text(at, whole)},\"start\":${when_text(at, whole)},\"end\":${when_text(at + to - from, whole)}}") ?? std.json.Value.Null
-        out.push(Row { calendar: calendar.clone(), id: name, version: m.version, doc: merged(keep.finish(), own, false) })
+        let doc = merged(keep.finish(), own, false)
+        for (key, v) in w.reminded { if key == "${calendar} ${name}" { doc = merged(doc, std.json.Value.parse("{\"reminders\":${v.encode()}}") ?? continue, false) } }
+        out.push(Row { calendar: calendar.clone(), id: name, version: m.version, doc })
     }
     out
 }
@@ -90,6 +92,7 @@ pub fn World.listed(w: World, calendar: str) -> Vec<Row> {
 
 pub fn World.drop_lost_dates(mut w: World, calendar: str, id: str) {
     let there = w.dates(calendar, id).map({ r => r.id.clone() })
+    for r in w.rows { if r.is_date_of(calendar, id) && !there.contains(r.id) && r.doc.get_view("reminders") is .Some(v) { w.reminded.push(("${calendar} ${r.id}", v.to_owned())) } }
     w.rows.retain({ r => !r.is_date_of(calendar, id) || there.contains(r.id) })
 }
 
