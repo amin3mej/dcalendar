@@ -18,6 +18,8 @@ pub fn invite_of(s: State, d: Details) -> Option<Invite> {
     .Some(Invite { who: if host.sure { host.name } else { host.address }, answer: c.event.mine?, note, typing, doubt: s.edit.now is .Some(q) && q.unsure != "" && key_of(q) == d.id })
 }
 
+pub fn Event.declined(e: Event) -> bool { e.mine == .Some(.No) }
+
 pub fn Event.with_answer(e: Event, answer: Answer, note: str) -> Event {
     let guests = e.guests.map({ g => if g.name == "You" && g.address == "" { Guest { answer, ..g.clone() } } else { g.clone() } })
     Event { mine: .Some(answer), note: note.clone(), guests, ..e.clone() }

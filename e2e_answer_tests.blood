@@ -170,22 +170,30 @@ test "a note stays with its event until it is sent: after a refusal, after Set a
     }
 }
 
-test "search does not offer a declined event as a normal one" {
+test "after No the event shows as declined, and is gone at once when the owner hides declined events, until Undo" {
     provide { std.sys.Host } {
         let a = invited_app()?
         a.tell("Answer No")
         a.sees("You answered No to “Planning”.")
-        a.settle()
+        a.sees("Planning, 12:00–13:00, declined")
+        a.tell("Undo")
+        a.sees("is taken back")
+        a.loses("Planning, 12:00–13:00, declined")
         a.tell("escape")
-        a.tell("type /")
-        a.sees("Finds titles")
-        a.tell("type not mine")
-        a.sees("Not mine, Thu, Jan 7")
-        for _ in 0..8u64 { a.tell("erase") }
-        a.tell("type plan")
-        a.sees("Searching…")
-        a.loses("Searching…")
-        a.must(!a.shows("Planning, Wed, Jan 6 · 12:00–13:00 · Me"), "a declined event is not a normal result")
+        a.tell("Settings")
+        a.sees("Close settings")
+        a.tell("Declined events")
+        a.tell("escape")
+        a.loses("Close settings")
+        a.tell("Planning, 12:00–13:00")
+        a.sees("Answer No")
+        a.tell("Answer No")
+        a.sees("You answered No to “Planning”.")
+        a.loses("Planning, 12:00–13:00")
+        a.must(!a.shows("Answer No") && a.at_google("me@example.com") == "declined", "nothing of it stays, and Google has the answer")
+        a.tell("Undo")
+        a.sees("Planning, 12:00–13:00")
+        a.must(a.at_google("me@example.com") == "needsAction", "the answer is taken back")
         a.done()
     }
 }
