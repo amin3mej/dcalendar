@@ -17,8 +17,8 @@ priv fn desk(move s: State, small: bool) -> Desk needs { ui.WindowHost } {
 priv fn numbered(move s: State) -> State { State { choices: Choices { week_numbers: true, ..s.choices }, ..s } }
 
 pub fn Desk.settle(mut d: Desk) needs { ui.WindowHost } {
+    d.r.invalidate(ui.app.MAIN)
     for _ in 0..6 {
-        d.r.invalidate(ui.app.MAIN)
         d.r.wake_now()
         let _ = if d.small { d.r.next(mut d.s, small_window, |_, s, mut v| { draw(s, mut v) }, on) } else { d.r.next(mut d.s, shell, |_, s, mut v| { draw(s, mut v) }, on) }
         follow(mut d.r, mut d.s)
