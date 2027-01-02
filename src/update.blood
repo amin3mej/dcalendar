@@ -55,7 +55,8 @@ pub layer FolderUpdates(h: Home): Updates needs { std.tasks.Tasks, std.sys.Proce
 
 pub fn update_state(args: Vec<str>) -> Update {
     for a in args { if a.starts_with(CHECK) { return .Starting { token: std.text.strip_prefix(a, CHECK) ?? "" } } }
-    if args.contains(FAILED) { .Failed } else { .No }
+    for a in args { if a.starts_with(FAILED) { return .Failed { version: std.text.strip_prefix(a, "${FAILED}=") ?? "" } } }
+    .No
 }
 
 pub fn watch_updates(ready: std.sync.Channel<str>, checks: std.sync.Channel<bool>) needs { Updates } {
@@ -98,7 +99,7 @@ pub fn take_update(mut s: State, ready: std.sync.Channel<str>, now_ns: u64) need
     }
     if now_ns - s.checked_ns >= CHECKED_NS { s.checked_ns = 0 }
     while ready.try_recv() is .Ok(v) {
-        if v == "" || v == UNREACHED || v.starts_with(REFUSED) { s.checking = false; s.checked_ns = now_ns; s.unreached = v == UNREACHED; s.refused = std.text.strip_prefix(v, REFUSED) ?? ""; if s.refused != "" && s.update is .Ready { s.update = .No } } else { s.update = .Ready { version: v.clone() } }
+        if v == "" || v == UNREACHED || v.starts_with(REFUSED) { s.checking = false; s.checked_ns = now_ns; s.unreached = v == UNREACHED; s.refused = std.text.strip_prefix(v, REFUSED) ?? ""; if s.refused != "" { s.held = ""; if s.update is .Ready { s.update = .No } } } else if s.update is .Failed { version } && version == v && !s.checking { s.held = v.clone() } else { s.update = .Ready { version: v.clone() }; s.held = "" }
     }
 }
 
@@ -160,7 +161,7 @@ priv fn restart(h: Home, chosen: str) needs { std.tasks.Tasks, std.sys.Process, 
     }
     match outcome {
         .New => ()
-        .Old => { let _ = tool("/usr/bin/open", opening(h, FAILED)) }
+        .Old => { let _ = tool("/usr/bin/open", opening(h, "${FAILED}=${chosen}")) }
         .Neither => std.sys.Stdio.eprintln("Dcalendar could not go back to ${h.version}. It is in ${h.updates}/spare.")
     }
 }

@@ -158,7 +158,7 @@ pub fn scene(name: str) -> State {
         "offline" => { s.sample = false; s.accounts[0].problem = .Offline }
         "unloaded" => { s.sample = false; s.accounts[0].problem = .Offline; s.accounts[0].weeks.clear() }
         "update" => s.update = .Ready { version: "0.4.0" }
-        "update-failed" => s.update = .Failed
+        "update-failed" => s.update = .Failed { version: "0.10.0" }
         "signed-out" => { s.sample = false; s.accounts[0].problem = .SignedOut }
         _ => ()
     }
