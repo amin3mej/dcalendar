@@ -1,0 +1,174 @@
+namespace dcalendar
+
+priv const MENU_W: f32 = 224.0
+priv const MENU_ROW: f32 = 28.0
+priv const MENU_GAP: f32 = 9.0
+priv const MENU_PAD: f32 = 4.0
+
+@derive(Copy, Eq) pub enum Deed { Open, Edit, Join, Copy, Duplicate, Delete, New, Paste }
+
+@derive(Eq) pub struct Menu { key: str = "", day: u64 = 0, on: i64 = 0, minute: i64 = 0, x: f32, y: f32, at: i64 = -1, ring: ui.Rect = ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 } }
+
+@derive(Eq) pub enum MenuStep { Show(Menu), Do(Deed), Move(i64), Enter, Close }
+
+pub struct Copied { event: Event, email: str, calendar: str }
+
+priv fn home_of(s: State, key: str, monday: i64) -> Option<Copied> {
+    for a in s.accounts {
+        let .Some(events) = a.weeks.get_view(monday) else { continue }
+        for e in events {
+            let c = a.calendars[e.cal]
+            if event_key(a, c, e) == key { return .Some(Copied { event: Event { day: e.day + monday, ..e.clone() }, email: a.login.email.clone(), calendar: c.id.clone() }) }
+        }
+    }
+    .None
+}
+
+priv fn monday_of(s: State, day: u64) -> i64 { s.span().0 + (day / 7).to_i64() * 7 }
+
+priv fn menu_rows(s: State, m: Menu) -> Vec<Vec<(Deed, str, str)>> {
+    if m.key == "" {
+        let out: Vec<(Deed, str, str)> = [(.New, "New event", if s.view is .Month { short_day(std.time.civil_from_days(m.on)) } else { clock(m.minute) })]
+        if s.copied is .Some(c) { out.push((.Paste, "Paste “${c.event.title}”", "⌘V")) }
+        return [out]
+    }
+    let monday = monday_of(s, m.day)
+    let mine = changeable(s, m.key, monday) is .Some(_)
+    let .Some(h) = home_of(s, m.key, monday) else { return [] }
+    let top: Vec<(Deed, str, str)> = [(.Open, "Open", "↩")]
+    if mine { top.push((.Edit, "Edit", "E")) }
+    if h.event.link != "" && !h.event.past(s.now()) { top.push((.Join, "Join call", "")) }
+    let middle: Vec<(Deed, str, str)> = [(.Copy, "Copy", "⌘C")]
+    if mine { middle.push((.Duplicate, "Duplicate", "⌘D")) }
+    if mine { [top, middle, [(.Delete, "Delete", "⌫")]] } else { [top, middle] }
+}
+
+priv fn copy_of(mut s: State, c: Copied, day: i64, start: i64) -> Draft {
+    let e = c.event
+    let long = e.end - e.start
+    let (from, to) = if e.whole { (540i64, 570i64) } else { (start, start + long) }
+    let can = s.accounts.any({ a => a.login.email == c.email && a.calendars.any({ k => k.id == c.calendar && k.writable }) })
+    let (email, calendar) = if can { (c.email.clone(), c.calendar.clone()) } else { usual_calendar(s) ?? ("", "") }
+    Draft {
+        id: new_draft_id(mut s), day, start: from, end: to, email, calendar, title: if e.untitled { "" } else { e.title.clone() }, place: e.place.clone(), notes: e.notes.clone()
+        whole: e.whole, days: if e.whole { std.num.max(long / 1440, 1) } else { 1 }, nights: nights(from, to), from: clock(from), to: clock(to), more: e.place != "" || e.notes != "", real: (from, to)
+    }
+}
+
+priv fn make_copy(mut s: State, c: Copied, day: i64, start: i64) {
+    if s.edit.now is .Some(_) { s.edit.refuse(); return }
+    let d = copy_of(mut s, c, day, start)
+    if d.email == "" { s.edit.say("None of the calendars you show can be changed."); return }
+    let why = save_draft(mut s, d)
+    if why != "" { s.edit.draft = .Some(Draft { why, ..d }); show_draft(mut s, .None) }
+}
+
+pub fn paste(mut s: State) {
+    let .Some(c) = s.copied else { return }
+    make_copy(mut s, c, s.first() + std.i64.rem_floor(c.event.day - s.first(), 7), c.event.start)
+}
+
+pub fn do_with(mut s: State, act: Deed, m: Menu, mut cmds: ui.Cmds<Msg>) {
+    let monday = monday_of(s, m.day)
+    let held = home_of(s, m.key, monday)
+    match act {
+        .Open => s.details = .Some(Details { id: m.key.clone(), day: m.day })
+        .Edit => edit_step(mut s, .Edit, .Some(Details { id: m.key.clone(), day: m.day }), mut cmds)
+        .Delete => if s.edit.now is .Some(_) { s.edit.refuse() } else { delete_event(mut s, m.key, monday) }
+        .Join => if held is .Some(h) { s.asks.push(.Open { link: h.event.link.clone() }) }
+        .Copy => if held is .Some(h) { s.edit.say("Copied “${h.event.title}”."); s.copied = .Some(h.clone()) }
+        .Duplicate => if held is .Some(h) { make_copy(mut s, h, h.event.day, h.event.start) }
+        .New => if s.view is .Month { edit_step(mut s, .Day(m.on), .None, mut cmds) } else if begin(mut s, m.on, m.minute, std.num.min(m.minute + 30, 1440), false) { show_draft(mut s, .None) }
+        .Paste => if s.copied is .Some(c) { make_copy(mut s, c, m.on, if s.view is .Month { c.event.start } else { m.minute }) }
+    }
+}
+
+pub fn menu_step(mut s: State, move step: MenuStep, mut cmds: ui.Cmds<Msg>) {
+    let was = s.menu.take()
+    match move step {
+        .Show(m) => { leave_draft(mut s); s.menu = .Some(move m) }
+        .Close => ()
+        .Do(act) => if was is .Some(m) { do_with(mut s, act, m, mut cmds) }
+        .Move(by) => if was is .Some(m) {
+            let n: i64 = 0
+            for g in menu_rows(s, m) { n += g.len().to_i64() }
+            if n > 0 { s.menu = .Some(Menu { at: if m.at < 0 { if by > 0 { 0 } else { n - 1 } } else { std.i64.rem_floor(m.at + by, n) }, ..m.clone() }) }
+        }
+        .Enter => if was is .Some(m) {
+            let i: i64 = 0
+            for g in menu_rows(s, m) { for (act, _, _) in g { if i == std.num.max(m.at, 0) { do_with(mut s, act, m, mut cmds); return }; i += 1 } }
+        }
+    }
+}
+
+pub fn asks_menu(key: str, day: u64, mut v: ui.View<Msg>) {
+    v.on_input_masked(ui.InputMask.of(.Down), { move e => if e.kind is .Down { button, .. } && button is .Right { ui.Reply.Send(Msg.Menu(.Show(Menu { key: key.clone(), day, x: e.rect.x + e.x, y: e.rect.y + e.y, ring: e.rect }))) } else { ui.Reply.Pass } })
+}
+
+pub fn asks_empty(on: i64, mut v: ui.View<Msg>) {
+    v.on_input_masked(ui.InputMask.of(.Down), { move e => if e.kind is .Down { button, .. } && button is .Right { ui.Reply.Send(Msg.Menu(.Show(Menu { on, minute: std.num.min(minute_at(e.y) / 30 * 30, 1410), x: e.rect.x + e.x, y: e.rect.y + e.y }))) } else { ui.Reply.Pass } })
+}
+
+pub fn menu_keys(s: State, mut v: ui.View<Msg>) {
+    let command = ui.Mods { cmd: true }
+    if s.menu is .Some(_) { return }
+    if s.copied is .Some(_) && s.free() && s.view is .Week { v.key(ui.KeyIn.Char { ch: 'v' }, command, .Paste) }
+    let .Some(d) = s.details else { return }
+    if d.id == DRAFT { return }
+    v.key(ui.KeyIn.Char { ch: 'c' }, command, .With(.Copy))
+    if changeable(s, d.id, d.monday(s)) is .None { return }
+    v.key(ui.KeyIn.Char { ch: 'd' }, command, .With(.Duplicate))
+    v.key(ui.KeyIn.Char { ch: 'e' }, ui.Mods {}, .With(.Edit))
+    v.key(ui.KeyIn.Char { ch: 'E' }, ui.Mods {}, .With(.Edit))
+    for key in [ui.KeyIn.Backspace, ui.KeyIn.Delete] { v.key(key, ui.Mods {}, .With(.Delete)) }
+}
+
+pub fn event_menu(s: State, mut v: ui.View<Msg>) {
+    let .Some(m) = s.menu else { return }
+    let groups = menu_rows(s, m)
+    let count: u64 = 0
+    for g in groups { count += g.len() }
+    if count == 0 { return }
+    let h = count.to_f32() * MENU_ROW + (groups.len() - 1).to_f32() * MENU_GAP + 2.0 * MENU_PAD
+    let x = std.f32.clamp(m.x, 8.0, std.num.max(v.width() - MENU_W - 8.0, 8.0))
+    let y = std.f32.clamp(m.y, 8.0, std.num.max(v.height() - h - 8.0, 8.0))
+    let back = v.style(ui.Style { overlay: true, blocks_input: true, radius: 10.0, bg: .Some(rgb(Paint { dark: CONTROL.dark, light: POPOVER.light })), border_w: 1.0, border: .Some(rgb(EDGE)), shadow_blur: 24.0, shadow_dy: 8.0, shadow_alpha: 0.35, pad: ui.Insets.all(MENU_PAD) })
+    let thin = v.style(ui.Style { bg: .Some(rgb(EDGE)) })
+    v.stack("menu", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: true }) }) { mut v =>
+        v.key(.Escape, ui.Mods {}, .Menu(.Close))
+        v.key(.Up, ui.Mods {}, .Menu(.Move(-1)))
+        v.key(.Down, ui.Mods {}, .Menu(.Move(1)))
+        v.key(.Enter, ui.Mods {}, .Menu(.Enter))
+        if m.key == "" && s.copied is .Some(_) { v.key(ui.KeyIn.Char { ch: 'v' }, ui.Mods { cmd: true }, .Menu(.Do(.Paste))) }
+        v.rect("outside", ui.Box { h: .Fill })
+        v.on_click(.Menu(.Close))
+        v.on_right_click(.Menu(.Close))
+        v.decorative()
+        if m.ring.w > 0.0 && visible_in(s, monday_of(s, m.day)).find_index({ e => e.id == m.key }) is .Some(i) {
+            let c = ink(visible_in(s, monday_of(s, m.day))[i].color ?? PLAIN, false)
+            v.col("ring", ui.Box { pad: ui.Insets { left: m.ring.x - 1.0, top: m.ring.y - 1.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+                v.rect("line", ui.Box { w: fixed(m.ring.w + 2.0), h: fixed(m.ring.h + 2.0), style: v.style(ui.Style { radius: 7.0, border_w: 1.5, border: .Some(rgb(Paint { light: c.bar.light, ..c.strong })) }) })
+            }
+        }
+        v.col("place", ui.Box { pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0 } }) { mut v =>
+            v.col("list", ui.Box { w: fixed(MENU_W), h: fixed(h), style: back }) { mut v =>
+                let i: i64 = 0
+                for g in 0..groups.len() {
+                    if g > 0 { v.col_at("gap", g, ui.Box { h: fixed(MENU_GAP), justify: .Center, pad: ui.Insets.xy(8.0, 0.0) }) { mut v => v.rect("line", ui.Box { h: fixed(1.0), style: thin }) } }
+                    for (act, name, key) in groups[g] {
+                        let chosen = i == m.at
+                        let tap = v.style(ui.Style { radius: 7.0, bg: if chosen { .Some(rgb(SELECTED)) } else { .None }, hover_bg: .Some(rgb(SELECTED)), pressed_bg: .Some(rgb(SELECTED)) })
+                        v.row_at("row", i.to_u64(), ui.Box { h: fixed(MENU_ROW), align: .Center, pad: ui.Insets.xy(8.0, 0.0), style: tap }) { mut v =>
+                            v.on_click(.Menu(.Do(act)))
+                            v.describe_label(name)
+                            v.text("t", fitted(name, 13.0, ui.FACE_MEDIUM, 150.0, mut v), v.style(font(13.0, ui.FACE_MEDIUM, TEXT)))
+                            v.space()
+                            if key != "" { v.text("key", key, v.style(font(12.0, ui.FACE_REGULAR, if chosen { TEXT } else { TEXT_2 }))) }
+                        }
+                        i += 1
+                    }
+                }
+            }
+        }
+    }
+}

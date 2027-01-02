@@ -86,6 +86,12 @@ pub fn scene(name: str) -> State {
         "keys" => { s.command = true; return s }
         "details-guests" => { strangers(mut s); return s }
         "update-newest" => { s.sample = false; s.version = "0.6.0"; s.checked_ns = 1; return s }
+        "menu" => { s.menu = .Some(Menu { key: id_of(s, "Demo"), day: 4, x: 936.0, y: 552.0, at: 0, ring: ui.Rect { x: 827.0, y: 525.5, w: 178.0, h: 51.0 } }); return s }
+        "menu-empty" => {
+            s.copied = home_of(s, id_of(s, "Demo"), s.first())
+            s.menu = .Some(Menu { on: s.first() + 5, minute: 960, x: 1060.0, y: 590.0, at: 0 })
+            return s
+        }
         "details" => { s.details = .Some(Details { id: id_of(s, "Product sync"), day: 2 }); return s }
         "busy" | "details-long" | "details-all-day" | "panel" | "keys-panel" | "start" | "waiting" | "offline" | "unloaded" | "signed-out" | "settings" | "settings-removed" | "settings-empty" | "settings-many" | "settings-copied" | "settings-nameless" | "unreadable" | "update" | "update-failed" => ()
         _ => return s

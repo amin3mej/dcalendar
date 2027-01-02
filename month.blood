@@ -86,6 +86,7 @@ priv fn bar(e: Event, day: u64, past: bool, w: f32, h: f32, mut v: ui.View<Msg>)
         if birthday { symbol(mut v, "i", "birthday.cake", 14.0, 12.0, c.title) }
         v.text("t", fitted(e.title, 12.5, ui.FACE_MEDIUM, w - if birthday { 39.0 } else { 19.0 }, mut v), title)
     }
+    asks_menu(e.id, day, mut v)
 }
 
 priv fn month_line(e: Event, day: u64, from: i64, to: i64, goes_on: bool, past: bool, next: bool, labeled: bool, w: f32, h: f32, mut v: ui.View<Msg>) {
@@ -107,6 +108,7 @@ priv fn month_line(e: Event, day: u64, from: i64, to: i64, goes_on: bool, past: 
         if labeled { v.space(); key_label(JOIN_KEY, mut v) }
         else if call { v.space(); symbol(mut v, "call", "video.fill", 16.0, 12.0, c.check) }
     }
+    asks_menu(e.id, day, mut v)
 }
 
 priv fn day_head(s: State, day: i64, label: bool, hidden: u64, w: f32, mut v: ui.View<Msg>) {
@@ -187,6 +189,7 @@ priv fn week_row(s: State, first: i64, row: u64, h: f32, day_w: f32, mut v: ui.V
                 v.on_click(.Edit(.Day(first + d)))
                 v.decorative()
             }
+            asks_empty(first + d, mut v)
         }
     }
     v.stack("bars", ui.Box { h: .Fill }) { mut v =>

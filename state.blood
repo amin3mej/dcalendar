@@ -3,7 +3,7 @@ namespace dcalendar
 @derive(Eq) pub enum Msg {
     Today, Week(i64), Show { account: u64, cal: u64 }, Panel, Settings, SignIn, CopySignIn, SignInPlain, Cancel, Reload, Keys, Remove(u64), Undo, Join { link: str }, JoinOnce { link: str }, Restart, KeepOld, WhatsNew
     View(View), Day(i64), WeekOf(i64), Mini(i64)
-    Details { id: str, day: u64 }, CloseDetails, Copy { link: str }, Edit(EditStep)
+    Details { id: str, day: u64 }, CloseDetails, Copy { link: str }, Edit(EditStep), Menu(MenuStep), With(Deed), Paste
     Search, Type(str), Look(u64), Step(i64), Pick(u64)
     Next, ShowAll
     Tick
@@ -59,6 +59,7 @@ pub struct State {
     call: str = ""
     pressed: str = "", joined: str = "", joined_ns: u64 = 0
     keys: Keys = .Ready
+    menu: Option<Menu> = .None, copied: Option<Copied> = .None
     update: Update = .No
     chosen: str = ""
     checking: bool = false, checked_ns: u64 = 0, unreached: bool = false
@@ -366,6 +367,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     if msg is .Details { id, .. } && id == DRAFT { return }
     let before = s.details.clone()
     if msg != .Tick { s.details = .None }
+    if !(msg is .Tick | .Menu(_)) { s.menu = .None }
     if !(msg is .Tick | .Edit(.Hold { .. } | .Drag { .. })) { s.edit.hold = .None }
     let search = if msg == .Tick { Option<Search>.None } else { s.search.take() }
     if search is .Some(q) && q.waiting.len() > 0 { s.asks.push(.Find) }
@@ -423,6 +425,9 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .KeepOld => s.update = .No
         .WhatsNew => s.whats_new = if s.whats_new is .None { .Some(ALL_NEWS) } else { .None }
         .Details { id, day } => s.details = open_details(before, id, day)
+        .Menu(step) => menu_step(mut s, step, mut cmds)
+        .With(deed) => if before is .Some(d) { do_with(mut s, deed, Menu { key: d.id.clone(), day: d.day, x: 0.0, y: 0.0 }, mut cmds); if deed is .Copy { s.details = before } }
+        .Paste => paste(mut s)
         .CloseDetails | .JoinOnce { .. } => ()
         .Search => if search is .None { open_search(mut s, mut cmds) }
         .Pick(i) => open_hit(mut s, search, i)
