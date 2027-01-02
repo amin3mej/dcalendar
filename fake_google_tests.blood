@@ -1,6 +1,6 @@
 namespace dcalendar
 
-@derive(Copy, Eq) priv enum Trouble { NoConnection, LostAnswer, LateArrival, Status { code: u16 } }
+@derive(Copy, Eq) priv enum Trouble { NoConnection, LostAnswer, LateArrival, Arrive, Status { code: u16 } }
 
 priv struct Row { calendar: str, id: str, version: u64, doc: std.json.Value, left: bool = false }
 
@@ -40,6 +40,22 @@ priv fn merged(base: std.json.Value, over: std.json.Value, clean: bool) -> std.j
     built.finish()
 }
 
+priv fn list_of(v: std.json.Value, key: str) -> Vec<std.json.Value> {
+    let out: Vec<std.json.Value> = []
+    if v.get_view(key) is .Some(.List { items }) { for i in 0..items.len() { out.push(items[i].clone()) } }
+    out
+}
+
+priv fn one_answer(old: std.json.Value, sent: std.json.Value) -> std.json.Value {
+    let mine = list_of(sent, "attendees")
+    let out: Vec<str> = []
+    for a in list_of(old, "attendees") {
+        let new = mine.find_index({ m => field_of(m, "email") == field_of(a, "email") })
+        out.push(if new is .Some(i) { merged(a, mine[i], false).encode() } else { a.encode() })
+    }
+    std.json.Value.parse("{\"attendees\":[${std.text.join(out, ",")}]}") ?? std.json.Value.Null
+}
+
 priv fn Row.text(r: Row) -> str {
     let extra = std.json.Value.parse("{\"id\":\"${r.id}\",\"etag\":\"\\\"v${r.version}\\\"\"}") ?? return ""
     merged(r.doc, extra, false).encode()
@@ -73,17 +89,19 @@ pub fn World.answer(mut w: World, req: http.ClientRequest) -> (u16, str) {
     }
     if req.method is .Post && req.url.contains("/move?") {
         let to = std.url.query_param(address.query ?? "", "destination") ?? ""
-        let .Some(i) = w.rows.find_index({ r => r.calendar == calendar && r.id == id && field_of(r.doc, "status") != "cancelled" }) else { return (404, "{}") }
+        let .Some(i) = w.rows.find_index({ r => r.calendar == calendar && r.id == id }) else { return (404, "{}") }
         if req.headers.get("If-Match") is .Some(v) && v != "\"v${w.rows[i].version}\"" { return (412, "{}") }
         let left = Row { left: true, doc: merged(w.rows[i].doc, std.json.Value.parse(r#"{"status":"cancelled"}"#) ?? return (500, ""), false), ..w.rows[i].clone() }
         w.versions += 1
         w.rows[i].version = w.versions
         w.rows[i].calendar = to.clone()
         let kept = w.rows[i].clone()
+        if field_of(w.rows[i].doc, "status") == "cancelled" { return (404, "{}") }
         let others = w.rows.filter({ r => r.id != id || (r.calendar != to && r.calendar != calendar) })
         w.rows = [kept]
         for r in others { w.rows.push(r.clone()) }
-        w.rows.push(left.clone())
+        w.versions += 1
+        w.rows.push(Row { version: w.versions, ..left.clone() })
         return (200, left.text())
     }
     if req.method is .Post {
@@ -91,23 +109,28 @@ pub fn World.answer(mut w: World, req: http.ClientRequest) -> (u16, str) {
         if w.rows.any({ r => r.calendar == calendar && r.id == new }) { return (409, "{}") }
         w.versions += 1
         let whose = std.json.Value.parse("{\"creator\":{\"email\":\"me@example.com\"},\"eventType\":\"default\",\"organizer\":{\"self\":true},\"status\":\"confirmed\"}") ?? return (500, "")
-        w.rows.push(Row { calendar, id: new, version: w.versions, doc: merged(whose, doc, false) })
-        return (200, w.rows[w.rows.len() - 1].text())
+        w.rows.push(Row { calendar: calendar.clone(), id: new.clone(), version: w.versions, doc: merged(whose, doc, false) })
+        w.tell_guests(calendar, new, false)
+        let made = w.rows.find_index({ r => r.calendar == calendar && r.id == new }) ?? return (500, "")
+        return (200, w.rows[made].text())
     }
     let .Some(i) = w.rows.find_index({ r => r.calendar == calendar && r.id == id }) else { return (404, "{}") }
     if req.method is .Get { return (200, w.rows[i].text()) }
     let gone = field_of(w.rows[i].doc, "status") == "cancelled"
     if req.method is .Delete && gone { return (410, "{}") }
     if !(req.method is .Delete && req.headers.get("If-Match") is .None) && req.headers.get("If-Match") != .Some("\"v${w.rows[i].version}\"") { return (412, "{}") }
+    if w.rows[i].left { return (403, "{}") }
     w.versions += 1
     w.rows[i].version = w.versions
     if req.method is .Delete {
         w.rows[i].doc = merged(w.rows[i].doc, std.json.Value.parse(r#"{"status":"cancelled"}"#) ?? return (500, ""), false)
+        w.tell_guests(calendar, id, false)
         return (204, "")
     }
     let before = is_timed(w.rows[i].doc)
-    w.rows[i].doc = merged(w.rows[i].doc, doc, req.method is .Put)
+    w.rows[i].doc = merged(w.rows[i].doc, if doc.get_view("attendeesOmitted") is .Some(_) { one_answer(w.rows[i].doc, doc) } else { doc }, req.method is .Put)
     if before != is_timed(w.rows[i].doc) && doc.get_view("reminders") is .None { w.rows[i].doc = merged(w.rows[i].doc, std.json.Value.parse(r#"{"reminders":{"useDefault":false,"overrides":[]}}"#) ?? return (500, ""), false) }
+    w.tell_guests(calendar, id, doc.get_view("start") is .Some(_))
     (200, w.rows[i].text())
 }
 
@@ -186,6 +209,7 @@ priv layer FakeWorld: Fake {
                     .NoConnection => return .Err(false)
                     .LostAnswer => { let _ = w.answer(req); return .Err(true) }
                     .LateArrival => { w.late.push(req.clone()); return .Err(true) }
+                    .Arrive => for old in std.mem.take(mut w.late) { let _ = w.answer(old) }
                     .Status { code } => if code != 0 { return .Ok((code, "{}")) }
                 }
             }

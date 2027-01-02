@@ -234,3 +234,18 @@ test "a menu of an event that is gone blocks no key, and the month has the same 
         } }
     }
 }
+
+test "a copy has no call, also when the event has one call and the address of another as its place" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, GYM.replace(r#""summary":"Gym""#, r#""summary":"Gym","hangoutLink":"https://meet.google.com/sample","location":"https://zoom.us/j/1""#))
+            let d = start()
+            defer d.r.close()
+            d.menu_of("Gym, 18:00–19:00")
+            d.click("Copy")
+            d.command_key(118)
+            d.save()
+            assert !Fake.sent()[0].contains("https://")
+        } }
+    }
+}

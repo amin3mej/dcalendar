@@ -55,6 +55,9 @@ test "the keys open the list and choose a calendar, and the calendar it has chan
             for _ in 0..5 { d.type_key(ui.engine.HOST_KEY_DOWN) }
             d.type_key(ui.engine.HOST_KEY_RIGHT)
             assert d.shows("Move to Family")
+            d.type_key(ui.engine.HOST_KEY_DOWN)
+            d.type_key(ui.engine.HOST_KEY_RIGHT)
+            assert d.s.menu is .Some(m) && m.home == 1
             d.type_key(ui.engine.HOST_KEY_ESCAPE)
             assert !d.shows("Move to Family") && d.shows("Move to")
             d.type_key(ui.engine.HOST_KEY_ENTER)
@@ -248,6 +251,50 @@ test "text that waits for an event goes with it to the new calendar" {
             d.save()
             sent("the new title, in the new calendar", ["PATCH family/events/gym?sendUpdates=none [\"v2\"] {\"summary\":\"Gym with Sam\"}"])
             assert d.home_shown() == "Gym with Sam in Family"
+        } }
+    }
+}
+
+test "a late request that arrives just before the second one moves the event once, and the app finds it" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.calendars(HOMES)
+            Fake.add(ME, GYM)
+            let d = start()
+            defer d.r.close()
+            Fake.trouble([NO_TROUBLE, .LateArrival])
+            d.move_gym()
+            d.save()
+            let _ = Fake.sent()
+            d.click("Try again")
+            Fake.trouble([NO_TROUBLE, NO_TROUBLE, .Arrive])
+            d.save()
+            sent("the same request again", ["${TO_FAMILY} [\"v1\"] "])
+            assert d.says("“Gym” is now in Family.") && d.home_shown() == "Gym in Family" && home_at_google("gym") == "family gym confirmed Gym"
+        } }
+    }
+}
+
+test "text that waits is saved at once when a move with a lost answer was found" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.calendars(HOMES)
+            Fake.add(ME, GYM)
+            let d = start()
+            defer d.r.close()
+            d.click("Gym, 18:00–19:00")
+            d.click("Edit")
+            d.replace("Title", "Gym with Sam")
+            d.type_key(ui.engine.HOST_KEY_ESCAPE)
+            Fake.trouble([NO_TROUBLE, .LostAnswer])
+            d.move_gym()
+            d.save()
+            d.s.edit.now_s += 30
+            d.settle()
+            d.click("Open")
+            d.click("Save")
+            d.save()
+            assert d.says("Changed “Gym with Sam”.") && d.home_shown() == "Gym with Sam in Family"
         } }
     }
 }
