@@ -120,11 +120,11 @@ priv fn bring_back(job: Job, body: str, again: str, token: str) -> Option<Same> 
 
 pub fn make_same(job: Job, t: OtherSide, token: str) -> Same needs { http.Client, std.sys.Clock } fails { Problem } {
     let there = Job { calendar: t.calendar.clone(), login: t.login.clone(), ..job.clone() }
-    let want: Option<Shape> = match series_at(there, t.event.id, t.token)? {
+    let want: Option<Shape> = if job.drops { .None } else { match series_at(there, t.event.id, t.token)? {
         .There { s } => .Some(shape_of(s) ?? return .Refused { why: "It no longer repeats." })
         .Away => .None
         .Hidden { why } => return .Unsure { why }
-    }
+    } }
     if want is .Some(w) && w.moved.len() > MOST_MOVED { return .Refused { why: "More than ${MOST_MOVED} dates were moved alone." } }
     let (writes, tried): (u64, Vec<str>) = (0, [])
     for _ in 0..MOST_TURNS {
@@ -166,4 +166,58 @@ pub fn make_same(job: Job, t: OtherSide, token: str) -> Same needs { http.Client
         }
     }
     .Unsure { why: "Google did not show all dates of the block yet." }
+}
+
+pub fn same_verdict(got: Same) -> Verdict { match got { .Done { .. } => .Saved { etag: "same" }, .Refused { why } | .Unsure { why } => .Refused { why: why.clone() } } }
+
+pub fn moving_series(s: State) -> str {
+    if s.edit.now is .Some(c) {
+        if c.mirrors && c.twin is .Some(t) { return t.event.id.clone() }
+        if c.next.any({ n => n.mirrors }) { return c.event.series.clone() }
+    }
+    if s.edit.mirrored is .Some((_, series)) { series.clone() } else { "" }
+}
+
+pub fn refresh_block(mut s: State, c: Change) {
+    if c.twin is .Some(t) { s.edit.mirrored = if c.task is .Follow { .Some((c.email.clone(), t.event.id.clone())) } else { .None } }
+    for a in mut s.accounts { if a.login.email == c.email { a.asked_s = 0 } }
+    forget_other_weeks(mut s, c.email)
+}
+
+pub fn same_job(mut s: State, c: Change) -> Option<Job> {
+    let .Some(t) = c.twin.clone() else { return .None }
+    s.edit.now = .Some(Change { run: Run { stage: .Sent, ..c.run.clone() }, ..c.clone() })
+    let (a, b) = (s.accounts.find_index({ a => a.login.email == c.email }), s.accounts.find_index({ a => a.login.email == t.login.email }))
+    let (.Some(here), .Some(there)) = (a, b) else {
+        google_answered(mut s, .Refused { why: "Its account was removed." })
+        return .None
+    }
+    .Some(Job { mirrors: true, drops: c.drops, act: .Update, login: s.accounts[here].login.clone(), calendar: c.calendar.clone(), id: c.event.id.clone(), twin: .Some(OtherSide { login: s.accounts[there].login.clone(), token: "", ..t }) })
+}
+
+pub fn same_change(s: State, c: Change, calendar: str, email: str, block: str, place: str) -> Change {
+    let series = Event { cal: 0, day: 0, start: 0, end: 0, title: "", id: c.event.series.clone() }
+    let twin = OtherSide { login: Login { email: c.email.clone(), refresh: "" }, calendar: c.calendar.clone(), event: series }
+    Change { act: c.act, email: email.clone(), calendar: calendar.clone(), event: Event { cal: 0, day: c.event.day, start: 0, end: 0, title: "Busy", id: block.clone() }, mirrors: true, block: true, twin: .Some(twin), named: c.event.title.clone(), place: place.clone() }
+}
+
+pub fn with_same(s: State, c: Change) -> Change {
+    let old = c.old ?? c.event
+    if c.undoes || !(c.task is .Alone) || !(c.act is .Update | .Delete) || (c.act is .Update && same_times(old, c.event) && !c.repeats()) { return c.clone() }
+    let .Some(t) = old.tie.clone() else { return with_notion(s, c) }
+    let .Some(p) = if t.blocks { partner(s, old.id, t) } else { Option<Change>.None } else { return c.clone() }
+    if p.event.series == "" { return c.clone() }
+    let place = if calendar_of(s, p.email, p.calendar) is .Some(k) { k.name.clone() } else { "another calendar" }
+    let next = same_change(s, c, p.calendar, p.email, p.event.series, place)
+    Change { next: [next], task: .Follow, named: c.event.title.clone(), ..c.clone() }
+}
+
+pub fn block_dates(mut s: State, c: Change, all: bool) {
+    let b = c.blocking.clone() ?? return
+    let first = if all {
+        let own = c.event.series.len() > 4 && std.bytes.of_str(c.event.series).all({ x => (x >= 97 && x <= 118) || (x >= 48 && x <= 57) })
+        let block = if own { "${c.event.series}b" } else { new_draft_id(mut s) }
+        Change { act: .Create, task: .Make, ..same_change(s, c, b.calendar, b.email, block, c.place) }
+    } else { blocked(mut s, c, b)[0].clone() }
+    begin_change(mut s, first)
 }

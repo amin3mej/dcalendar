@@ -4,7 +4,7 @@ pub struct Change {
     act: Act, email: str, calendar: str, event: Event
     draft: Option<Draft> = .None, old: Option<Event> = .None
     scope: Scope = .Unasked, mail: Mail = .Unasked, to: str = "", undoes: bool = false, retyped: bool = false, people: bool = false
-    run: Run = Run {}, warn: str = "", home: str = "", twin: Option<OtherSide> = .None
+    run: Run = Run {}, warn: str = "", home: str = "", twin: Option<OtherSide> = .None, mirrors: bool = false, drops: bool = false, blocking: Option<Blocking> = .None
     next: Vec<Change> = [], done: Vec<Change> = [], task: Task = .Alone, block: bool = false, after: bool = false, one_way: bool = false, named: str = "", place: str = "", told: str = "", note: str = ""
 }
 
@@ -36,7 +36,7 @@ pub struct Edits {
     stale: bool = false
     last_email: str = "", last_calendar: str = ""
     seed: str = "", drafts: u64 = 0, now_s: i64 = 0
-    over: Vec<(str, str)> = [], notes: Vec<(str, str)> = [], made: Vec<(str, str, i64)> = [], rule_asked: str = ""
+    over: Vec<(str, str)> = [], mirrored: Option<(str, str)> = .None, notes: Vec<(str, str)> = [], made: Vec<(str, str, i64)> = [], rule_asked: str = ""
     nudged_s: i64 = 0, leaving: bool = false, focus: bool = false, reveal: bool = false
 }
 
@@ -106,7 +106,7 @@ priv fn show_result(mut s: State, c: Change) {
 
 priv fn put_back(mut s: State, c: Change) {
     for n in c.next { put_back(mut s, n) }
-    if c.many() { return }
+    if c.many() || c.mirrors { return }
     if c.act is .Move { settle(mut s, c.there(), .None) }
     settle(mut s, c, match c.act { .Create | .Restore => .None, .Update | .Answer => c.old.clone(), .Delete | .Move => .Some(c.event.clone()) })
 }
@@ -117,6 +117,7 @@ priv fn back(c: Change) -> Change {
     let split: Option<Split> = if c.run.split is .Some(x) { .Some(Split { step: 1, ..x.clone() }) } else { .None }
     let run = Run { body: c.run.undo.clone(), did: c.run.body.clone(), series_etag: c.run.series_etag.clone(), seen: c.run.seen.clone(), rest: c.run.rest.clone(), cut: c.run.cut.clone(), left: c.run.left, split }
     let plain = Change { run, undoes: true, draft: .None, next: [], done: [], after: false, told: "", note: "", task: match c.task { .Make => .Remove, .Remove => .Make, other => other }, ..c.clone() }
+    if c.mirrors { return Change { act: match c.act { .Delete => .Restore, .Restore => .Delete, other => other }, drops: c.drops != (c.task is .Make | .Remove), ..plain } }
     match c.act {
         .Create | .Restore => Change { act: .Delete, ..plain }
         .Delete => Change { act: .Restore, ..plain }
@@ -326,6 +327,7 @@ pub fn mind_the_clock(mut s: State) needs { std.sys.Clock } {
 pub fn next_job(mut s: State) -> Option<Job> needs { std.sys.Clock } {
     let .Some(c) = s.edit.now.clone() else { if half_job(mut s) is .Some(job) { return .Some(job) }; return rule_job(mut s) }
     if !(c.run.stage is .Ready) { return .None }
+    if c.mirrors { return same_job(mut s, c) }
     if c.act is .Create | .Update && c.run.body == "" && !c.many() {
         if !c.event.whole && (c.event.began == "" || c.event.ended == "") {
             let (from, to) = instants(c.event)
@@ -423,6 +425,11 @@ priv fn take_answer(mut s: State, move got: Verdict) {
     if !(got is .Refused { .. } | .NotAllowed) { s.edit.aside.retain({ a => a.0.event.id != c.event.id }) }
     if c.new_repeat() { ask_again(mut s, c.email); forget_other_weeks(mut s, c.email) }
     let name = "“${c.event.title}”"
+    if c.mirrors && got is .Saved { .. } {
+        refresh_block(mut s, c)
+        s.edit.say("", if c.undoes { .Nothing } else { .Undo { back: back(c) } })
+        return
+    }
     if got is .Saved { etag, began, ended, raw, left } {
         if c.scope is .Following { c.run.left = left; if !c.undoes { c.run.cut = raw.clone() } }
         remember_answer(mut s, c, raw)

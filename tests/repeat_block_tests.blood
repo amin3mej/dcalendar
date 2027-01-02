@@ -1,0 +1,114 @@
+namespace dcalendar
+
+priv fn lunch_desk(more: str = "") -> Desk needs { ui.WindowHost, http.Client, std.sys.Clock, std.sys.Fs, std.test.Asserts, Fake } {
+    Fake.calendars(WORK_AND_HOME)
+    Fake.add(AT_HOME, lunch_series(MWF, more))
+    start()
+}
+
+priv fn Desk.block_lunch(mut d: Desk, answer: str) needs { ui.WindowHost, http.Client, std.sys.Clock, std.sys.Fs, std.test.Asserts } {
+    d.click("Lunch, 13:00–14:00")
+    d.click("More")
+    d.click("Block time in…")
+    d.click("Block in My work")
+    assert d.says("Block the time of “Lunch” in My work?")
+    d.step(answer)
+    if d.s.details is .Some(_) { d.click("Close") }
+}
+
+priv fn as_event() -> Vec<str> needs { Fake } { times_of(AT_HOME, "lunch").map({ t => std.text.join(t.split(" ").slice(1, 3), " ") }) }
+
+priv fn as_block() -> Vec<str> needs { Fake } {
+    let out: Vec<str> = []
+    for r in Fake.all() {
+        let parts = r.split(" ")
+        if parts[0] == ME && parts[2] == "confirmed" && !parts[1].contains("_") { for t in times_of(ME, parts[1]) { out.push(std.text.join(t.split(" ").slice(1, 3), " ")) } }
+    }
+    out
+}
+
+test "Block time in asks which dates, and All makes one repeated block that shows as one with each date, with Undo" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = lunch_desk()
+            defer d.r.close()
+            let _ = Fake.sent()
+            d.block_lunch("All")
+            std.test.assert_eq("the line", d.line(), "“Lunch” blocks time in My work on all dates.")
+            std.test.assert_eq("the same", as_block(), as_event())
+            std.test.assert_eq("as one", d.shown(), ["Lunch 0 13:00–14:00, two bars", "Lunch 2 13:00–14:00, two bars", "Lunch 4 13:00–14:00, two bars"])
+            d.step("Undo")
+            std.test.assert_eq("Undo: ${d.line()}", (as_block(), d.shown().len()), ([], 3))
+            d.block_lunch("All")
+            std.test.assert_eq("a second time", as_block(), as_event())
+        } }
+    }
+}
+
+test "a change to all dates takes the block along, and one Undo brings both back" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for act in ["move", "delete"] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                let d = lunch_desk()
+                defer d.r.close()
+                d.block_lunch("All")
+                let was = as_event()
+                if act == "move" { d.carry_nth("Lunch, 13:00–14:00", 0, 0, 120) } else { d.delete("Lunch, 13:00–14:00") }
+                d.step("All")
+                std.test.assert_eq("${act}: ${d.line()}", (as_block(), as_event() == was), (as_event(), false))
+                std.test.assert_eq("${act}, shown", d.shown().all({ e => e.ends_with("two bars") }), true)
+                d.step("Undo")
+                std.test.assert_eq("${act}, Undo: ${d.line()}", (as_event(), as_block()), (was.clone(), was.clone()))
+            } }
+        }
+    }
+}
+
+test "when the block cannot follow, the line says so for all dates, and Try again makes it the same" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = lunch_desk()
+            defer d.r.close()
+            d.block_lunch("All")
+            d.carry_nth("Lunch, 13:00–14:00", 0, 0, 120)
+            d.click("All")
+            while !(d.s.edit.now is .Some(c) && c.mirrors) { if !d.save_one() { break } }
+            Fake.trouble([.NoConnection])
+            d.save()
+            Fake.trouble([])
+            std.test.assert_eq("the line: ${d.line()}", d.says("“Lunch” is changed on all dates. Its blocked time in My work is still as before."), true)
+            d.step("Try again")
+            std.test.assert_eq("the same: ${d.line()}", as_block(), as_event())
+        } }
+    }
+}
+
+test "Remove takes the block of all dates away, with Undo, and the event stays" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = lunch_desk()
+            defer d.r.close()
+            d.block_lunch("All")
+            let was = as_event()
+            d.click("Lunch, 13:00–14:00")
+            d.step("Remove the blocked time")
+            std.test.assert_eq("${d.line()}", (d.line(), as_block(), as_event()), ("“Lunch” no longer blocks time in My work on all dates.", [], was.clone()))
+            d.step("Undo")
+            std.test.assert_eq("back: ${d.line()}", as_block(), was)
+        } }
+    }
+}
+
+test "only this one blocks one date, and a change of that date takes it along" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = lunch_desk()
+            defer d.r.close()
+            d.block_lunch("Only this one")
+            std.test.assert_eq("${d.line()}", d.shown(), ["Lunch 0 13:00–14:00, two bars", "Lunch 2 13:00–14:00", "Lunch 4 13:00–14:00"])
+            d.carry_nth("Lunch, 13:00–14:00", 0, 0, 60)
+            d.step("Only this one")
+            std.test.assert_eq("moved: ${d.line()}", d.shown()[0], "Lunch 0 14:00–15:00, two bars")
+        } }
+    }
+}

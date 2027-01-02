@@ -95,7 +95,7 @@ pub fn visible_in(s: State, first: i64, ahead: bool = false) -> Vec<Event> {
             if c.shown && s.allows(e) { out.push(Event { color: .Some(e.color ?? c.color), id: event_key(a, c, e), simple: may_write_to(c, e) && !belongs(s, e), ..e.clone() }) }
         }
     }
-    merge_blocks(mut out)
+    merge_blocks(mut out, moving_series(s))
     join_notion(s, first, ahead, mut out)
     if ahead { return out }
     hands_on(s, mut out, first)
@@ -240,6 +240,7 @@ pub fn arrived(mut s: State, id: u64, first: i64, now_s: i64, move got: Result<L
         .Ok(loaded) => {
             let Loaded { calendars, events, failed, later, ahead, writes } = move loaded
             s.accounts[i].reads_only = !writes
+            if s.edit.mirrored is .Some((email, _)) && email == s.accounts[i].login.email && s.edit.now is .None { s.edit.mirrored = .None }
             if s.edit.settling is .Some(c) && c.email == s.accounts[i].login.email { s.edit.settling = .None }
             later.insert(0, move events) catch { std.NotFound {} => return }
             let old = std.mem.take(mut s.accounts[i].calendars)
