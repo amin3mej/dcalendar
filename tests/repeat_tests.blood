@@ -4,7 +4,7 @@ priv const DENTIST: str = r#"{"id":"dentist","status":"confirmed","summary":"Den
 
 pub fn Desk.titled(d: Desk, title: str) -> Vec<i64> { visible(d.s).filter({ e => e.title == title }).map({ e => e.day }) }
 
-priv fn Desk.new_coffee(mut d: Desk) needs { ui.WindowHost, std.test.Asserts } {
+pub fn Desk.new_coffee(mut d: Desk) needs { ui.WindowHost, std.test.Asserts } {
     d.pull(3, 965, 965)
     d.write_text("Coffee with Sam")
     d.click("More options")

@@ -81,5 +81,14 @@ pub fn repeat_steps(client: Client, a: TestAccount, calendar: str, seed: str) ->
     let one = Event { repeat: Repeat { often: .TwoWeeks }, ..(absolute(trial_dates(calendar, many, value)?[0], true) ?? return false) }
     app_changes(client, mut s, .Update, .Some(one.clone()), Event { repeat: Repeat { often: .Day }, ..one.clone() }, mut token)
     good = tell("the app: refuses another repeat when one date was deleted alone", app_says(s).contains("deleted alone")) && good
+
+    for (id, from, goes) in [("${seed}r9", 18i64, false), ("${seed}ra", 9, true)] {
+        let _ = plain_call(.Post, "/calendars/${part(calendar)}/events?sendUpdates=none", value, "{\"id\":\"${id}\",\"summary\":\"From far away\",${at_body(day, from, from + 1).replace("Europe/Amsterdam", "Asia/Tokyo")}}")?
+        let far = event_now(calendar, id, value)?
+        app_changes(client, mut s, .Update, .Some(far.clone()), Event { repeat: Repeat { often: .Weekday, until: .Some(day + 4) }, ..far.clone() }, mut token)
+        let after = read_item(calendar, id, value)?
+        let right = if goes { days_from(trial_dates(calendar, id, value)?, day) == [0, 1, 2, 3, 4] } else { after.recurrence.len() == 0 && app_says(s).contains("another time zone") }
+        good = tell("the app: an event from Tokyo ${if goes { "repeats when it is the same day there" } else { "gets no repeat when it is another day there" }}${if right { "" } else { ". ${app_says(s)}" }}", right) && good
+    }
     good
 }
