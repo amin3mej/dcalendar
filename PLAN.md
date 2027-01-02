@@ -1,7 +1,7 @@
 # Plan
 
 ## Where we are
-The Mac week view works, light or dark as the Mac is or as the owner chooses, with real Google calendars, from more than one account. The month view and the mini month work too. Settings adds and removes accounts and remembers which calendars you show. Search finds events in every account. Keys work in the week and in the month, and holding Command shows them. You can create, move, edit and delete simple events, with Undo. Day is drawn but does nothing yet.
+The Mac week view works, light or dark as the Mac is or as the owner chooses, with real Google calendars, from more than one account. The month view and the mini month work too. Settings adds and removes accounts and remembers which calendars you show. Reminders, the next event in the menu bar and opening at login work while the window is closed. Search finds events in every account. Keys work in the week and in the month, and holding Command shows them. You can create, move, edit and delete simple events, with Undo. Day is drawn but does nothing yet.
 
 ## Next
 1. Guests and repeated events, and "Repeats" and the reminder in the details. Until then these events are read-only.
@@ -11,9 +11,16 @@ The Mac week view works, light or dark as the Mac is or as the owner chooses, wi
 - One account loads at a time. Give each its own worker if several accounts make a week feel slow.
 - Every all-day row is shown. Fold them if weeks with many all-day events get in the way.
 - A month day with more events than fit shows how many are left out. A click opens that week. Add a list of the day if that is too slow.
-- Loaded weeks stay in memory until the app quits, with their notes and guests. Keep only the newest ones if the app gets too large after long browsing.
+- Loaded weeks stay in memory until the app quits, with their notes and guests. Closing the window no longer ends the app, so this can now be many days. Keep only the newest ones if the app gets too large.
+- Google does not tell apps the usual reminders of all-day events. Such an event only reminds when it has a reminder of its own.
+- An event that is new or changed in Google reminds after the next load, at most about 16 minutes later.
+- While another week or month is open, today is loaded too, every 15 minutes. That is one more request for each calendar.
+- When a reminder comes due while the Mac sleeps, it comes after waking: with a call until the event ends, without one until 10 minutes after the start. Several for the same event become one. Without internet it waits two minutes for Google first, because the event can have moved.
+- Events are not saved on the Mac. After a start without internet no reminder can come before Google answers. The menu says that today is not loaded.
+- macOS does not tell the app when a Focus hides its messages.
+- A calendar with a problem is asked again after 1, 2, 4, 8 and then every 15 minutes. Without internet the app tries every minute.
 - Google is asked once for a whole month, with one request for each calendar. Ask for the months before and after in advance if moving feels slow.
-- An empty week names the next event only from weeks that were loaded in the last 20 minutes, without a gap. The week view loads one week at a time, so it often says only “Nothing this week.” Use the coming weeks that the menu bar loads, when that is there.
+- An empty week names the next event from weeks that were loaded in the last 20 minutes, and from the coming weeks that the reminders load. That is four weeks after this one.
 - In the month, nothing says that all calendars are hidden or that a month is empty.
 - Undo is for the last change only, for 10 seconds.
 - Only simple events can be changed for now: one time, confirmed, without guests and without a call, made by you, and with no detail that the app does not know. Everything else is read-only.

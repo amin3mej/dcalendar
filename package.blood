@@ -3,7 +3,7 @@ Package {
     entry: "dcalendar.main"
     caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio]
     test_caps: [.Tty]
-    ffi: .Some { value: Ffi { symbols: ["blood_ui_desktop_cred_*", "proc_pidpath", "dcalendar_look_*", "dcalendar_menu_*"], macos: Link { c_sources: ["look.m", "menu.m", "fake_menu.m"], c_flags: ["-fobjc-arc"], frameworks: ["AppKit"] } } }
+    ffi: .Some { value: Ffi { symbols: ["blood_ui_desktop_cred_*", "proc_pidpath", "dcalendar_look_*", "dcalendar_menu_*", "dcalendar_mac_*", "dcalendar_bar_*"], macos: Link { c_sources: ["look.m", "menu.m", "fake_menu.m", "background.m"], c_flags: ["-fobjc-arc"], frameworks: ["AppKit", "ServiceManagement", "UserNotifications"] } } }
     deps: [
         Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] },
         Dep { name: "ui.app", source: .Blood, allow_ffi: true },
