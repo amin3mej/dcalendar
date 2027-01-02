@@ -3,9 +3,10 @@
 A simple calendar for one person, written in [Blood](https://github.com/anomalyco/blood). Read these before you change anything:
 
 - [GOALS.md](GOALS.md): what belongs in the app
-- [DESIGN.md](DESIGN.md): how it looks and behaves, with the chosen screens in `design/`
+- [DESIGN.md](DESIGN.md): how it looks and behaves, with the chosen screens in `design/`. Each rule stands there once, under the part of the app where you see it
 - [DONE.md](DONE.md): what must be true before a merge
 - [PLAN.md](PLAN.md): what comes next
+- [GOOGLE.md](GOOGLE.md): what the real Google does. Only for a change in what the app sends to Google
 
 ## Commands
 ```sh
