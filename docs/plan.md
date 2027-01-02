@@ -9,7 +9,7 @@ The Mac week view works, light or dark as the Mac is or as the owner chooses, wi
 
 ### Google allows it, the app not yet
 The rule is: whatever Google allows an account to do with an event, the app lets its owner do. Small (S), medium (M) and large (L) say how much work is left.
-- Events with details that the app does not know, birthdays, events from Gmail, focus time, tentative events: M
+- Birthdays and events from Gmail, where Google allows only some changes: M
 - Invitations: your own reminder, busy or free, delete with Undo, inviting others, and a change that only your calendar gets: M
 - The color of an event, in the form and in the right-click menu: S
 - "Move to" for events that somebody else made: S, not tried at the real Google yet
@@ -62,7 +62,9 @@ The rule is: whatever Google allows an account to do with an event, the app lets
 
 ### Changes and Undo
 - Undo is for the last change only, for 10 seconds.
-- Only simple events can be changed for now: confirmed, in a calendar where you may change events, not an invitation, and with no detail that the app does not know. Everything else is read-only.
+- An event can change when it is in a calendar where you may change events and is not an invitation, a birthday or an event from Gmail. Everything else is read-only for now.
+- Focus time and out of office are only tried on the fake Google, because the test accounts cannot have them. When Google does not allow a change there, the line says so. One that lets Google decline meetings stays closed, because nobody knows if a change makes Google decline again.
+- An event with details that the app does not know cannot move to another calendar yet, and "this and all following" is not possible for it, because a new copy would lose these details.
 - The line that says why an event cannot change does not name your second account when that one can change it. For an old event without a known organizer it speaks of a calendar that is not there.
 - When you set a question aside, the event can still arrive at Google later. For one hour the app knows it, and the same event typed again is not doubled. After a restart it has forgotten the question: then the same event typed again can be there twice.
 - The app saves one change at a time. While it is not clear if a change arrived, it writes nothing else until you try again or set it aside.
