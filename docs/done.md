@@ -13,8 +13,8 @@
 8. Tests never touch the owner's own calendars. They use sample data or the two test accounts, and delete only what they made. Test events may have guests, but only these two accounts.
 
 ## Who decides
-- **Agents merge on their own:** bug fixes, and agreed features that follow the design. A feature is agreed when it is in GOALS.md or the owner said yes to it.
-- **The owner says yes first:** any other feature, even if a design picture shows it. Also design changes, new screens without an accepted design, risky work (see [AGENTS.md](AGENTS.md)), and changes to the rules in AGENTS.md (its map and commands are free), GOALS.md, DESIGN.md or this file.
+- **Agents merge on their own:** bug fixes, and agreed features that follow the design. A feature is agreed when it is in goals.md or the owner said yes to it.
+- **The owner says yes first:** any other feature, even if a design picture shows it. Also design changes, new screens without an accepted design, risky work (see [AGENTS.md](../AGENTS.md)), and changes to the rules in AGENTS.md (its map and commands are free), goals.md, design.md or this file.
 - **Never without the owner:** sending invitations to real people, deleting real events, publishing anything.
 
 When two rules disagree, the one that asks the owner wins.

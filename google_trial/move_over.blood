@@ -47,7 +47,8 @@ pub fn move_over_steps(client: Client, main: TestAccount, other: TestAccount, he
     let good = tell("the app: an event goes to the other account with its time, notes, color, reminders, free and private${if lost == "" { "" } else { ". Other: ${lost}. ${app_says(s)}" }}", lost == "" && asked)
     let (first, second) = (text_in(was, "hangoutLink"), text_in(now, "hangoutLink"))
     good = tell("the app: it has an own Google Meet link at once", first != "" && second != "" && first != second) && good
-    good = tell("the app: the old one is deleted only after that", read_item(here, old, mine)?.status == "cancelled" && read_item(there, new, theirs)?.status == "confirmed") && good
+    let left = (read_item(here, old, mine)?.status, read_item(there, new, theirs)?.status)
+    good = tell("the app: the old one is deleted only after that${if left == ("cancelled", "confirmed") { "" } else { ". Old: ${left.0}, new: ${left.1}. ${app_says(s)}" }}", left == ("cancelled", "confirmed")) && good
     undo_change(mut s)
     both_accounts(client, mut s, main, other)
     let back = raw_event(here, old, mine)?
@@ -66,6 +67,9 @@ priv fn going_over(main: TestAccount, other: TestAccount, here: str, id: str, se
     s.accounts[1].weeks.insert(monday, [])
     s.edit.seed = seed.clone()
     let .Some(c) = changeable(s, "${main.login.email} ${here} ${id}", monday) else { return .None }
+    let raw = raw_event(here, id, main.token.value)?
+    if text_in(raw, "etag") != c.event.etag { return going_over(main, other, here, id, seed, day, monday)? }
+    s.edit.made.push((made_key(c), raw.encode(), s.edit.now_s + 300))
     let homes = other_homes(s, c.email)
     let .Some(i) = homes.find_index({ p => p.calendar.id == other.login.email }) else { return .None }
     go_over(mut s, c, homes[i])
