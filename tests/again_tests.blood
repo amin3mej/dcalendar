@@ -160,3 +160,23 @@ test "the form offers the version from Google or yours, and the one that you dro
         }
     }
 }
+
+test "a long web address in the notes is one line with its whole host, and opens the whole address" {
+    provide { std.sys.Host, ui.WindowHost } {
+        let path = "files/2027/q1/a-very-long-folder-name/and-one-more/the-launch-plan.pdf"
+        for (link, host) in [("https://example.com/${path}", "example.com/"), ("http://example.com/${path}", "http://example.com/"), ("HTTPS://example.com/${path}", "HTTPS://example.com/"), ("https://docs.example.com/plan", "docs.example.com/plan")] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                Fake.add(ME, GYM.replace("\"summary\":\"Gym\"", "\"summary\":\"Gym\",\"description\":\"Read ${link}\""))
+                let d = start()
+                defer d.r.close()
+                d.click("Gym, 18:00–19:00")
+                let shown = d.spots().map({ x => x.name.clone() }).filter({ n => n.starts_with(host) })
+                let long = link.len() > 50
+                std.test.assert_eq("${std.text.join(shown, " / ")}", shown.len() == 1 && shown[0].contains("…") == long && shown[0].ends_with(if long { "nch-plan.pdf" } else { "plan" }), true)
+                d.click("Open ${link}")
+                join_once(mut d.s, 5_000_000_000)
+                std.test.assert_eq("the whole address opens", d.s.asks.any({ a => a is .Open { link: to } && to == link }), true)
+            } }
+        }
+    }
+}

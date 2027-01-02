@@ -502,7 +502,7 @@ pub fn form_end(s: State, mut v: ui.View<Msg>) {
         }
     }
     if d.theirs is .Some(now) && now != "" { small_words(now, mut v) }
-    if d.theirs is .Some(_) && d.sends() { v.row("theirs", ui.Box { h: fixed(28.0), align: .Center }) { mut v => pill_button("Use that one", step(.Theirs), mut v) } }
+    if d.theirs is .Some(_) && d.sends() { v.row("theirs", ui.Box { h: fixed(40.0), align: .Center }) { mut v => pill_button("Use that one", step(.Theirs), mut v) } }
     if d.sends() { send_hint(d, mut v) } else if d.edits() is .Some(next) && has_guests(next) && only_reminder(next) { small_words("Guests get nothing.", mut v) }
     v.spacer("g4", fixed(1.0), fixed(5.0))
     v.row("end", ui.Box { h: fixed(30.0), align: .Center }) { mut v =>
