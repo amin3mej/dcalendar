@@ -8,7 +8,7 @@ priv fn written(days: Vec<i64>) -> str { std.text.join(days.map({ d => "${d}" })
 
 pub fn repeat_steps(client: Client, a: TestAccount, calendar: str, seed: str) -> bool needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Problem } {
     let today = now_s() / 86400 + 1
-    let day = today + std.i64.rem_floor(-(today + 3), 7)
+    let day = today + (7 - since_monday(today)) % 7
     let s = one_app(a, calendar, day)
     let token = Option.Some(a.token.clone())
     let value = a.token.value.clone()

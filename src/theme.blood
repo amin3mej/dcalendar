@@ -1,6 +1,6 @@
 namespace dcalendar
 
-@derive(Copy) pub struct Paint { dark: u32, light: u32 }
+@derive(Copy, Eq) pub struct Paint { dark: u32, light: u32 }
 
 pub const GRID: Paint = Paint { dark: 0x1D1E22, light: 0xFFFFFF }
 pub const WEEKEND: Paint = Paint { dark: 0x1A1B1E, light: 0xFAFAFA }

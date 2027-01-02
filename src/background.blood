@@ -131,7 +131,7 @@ pub fn background(mut s: State, move msg: BackMsg) {
             s.settings = false
             s.whats_new = .None
             let event = Event { day: 0, start, end: start, title: "", cal: 0 }
-            let monday = day - std.i64.rem_floor(day + 3, 7)
+            let monday = s.week_of(day)
             for e in visible_in(s, monday) { if e.id == key && monday + e.day == day && e.start == start { event = e.clone() } }
             open_hit(mut s, .Some(Search { hits: [Hit { key, day, event, calendar: "" }] }), 0)
         }

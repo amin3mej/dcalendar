@@ -9,14 +9,14 @@ pub struct Hold { from: Change, event: Event, edge: Edge, moved: bool = false, d
 
 priv fn rounded(minute: i64) -> i64 { std.i64.div_floor(minute + 7, 15) * 15 }
 
-priv fn Hold.to(h: Hold, first: i64, days: i64, minutes: i64) -> Event {
+priv fn Hold.to(h: Hold, first: i64, last: i64, days: i64, minutes: i64) -> Event {
     let e = h.from.event
     let still = minutes < 8 && minutes > -8
     let (day, start, end) = match h.edge {
         .Start => (e.day, if still { e.start } else { std.num.clamp(rounded(e.start + minutes), 0, e.end - 15) }, e.end)
         .End => (e.day, e.start, if still { e.end } else { std.num.clamp(rounded(e.end + minutes), e.start + 15, std.num.max(e.start + 1425, e.end)) })
         .All => {
-            let day = std.num.clamp(e.day + days, std.num.min(first, e.day), std.num.max(first + 6, e.day))
+            let day = std.num.clamp(e.day + days, std.num.min(first, e.day), std.num.max(last, e.day))
             let start = if e.all_day || still { e.start } else { std.num.clamp(rounded(e.start + minutes), 0, 1425) }
             (day, start, start + e.end - e.start)
         }
@@ -35,7 +35,7 @@ pub fn drag(mut s: State, kind: ui.DragKind, days: i64, minutes: i64) {
     if kind is .Cancel { s.edit.hold = .None; return }
     let moved = h.moved || days != 0 || minutes > 5 || minutes < -5
     if moved && s.edit.now is .Some(_) { s.edit.hold = .None; s.edit.refuse(); return }
-    let event = if moved { h.to(s.first(), days, minutes) } else { h.event.clone() }
+    let event = if moved { h.to(s.first() + s.columns().0, s.first() + s.columns().1 - 1, days, minutes) } else { h.event.clone() }
     if kind is .Move { s.edit.hold = .Some(Hold { event, moved, ..h }); return }
     s.edit.hold = .None
     if !moved {
@@ -173,14 +173,15 @@ pub fn guides(s: State, day_w: f32, mut v: ui.View<Msg>) {
     for a in s.accounts { for c in a.calendars { if s.edit.hold is .Some(h) && a.login.email == h.from.email && c.id == h.from.calendar { color = e.color ?? c.color } } }
     let c = ink(color, false)
     let chip = v.style(ui.Style { radius: 6.0, bg: .Some(rgb(c.fill)) })
+    let (left, right) = s.columns()
     let words = v.style(font(12.0, ui.FACE_TABULAR_MONO, c.title))
     for (key, minute, day) in [("guide-start", e.start, e.day), ("guide-end", e.end % 1440, e.day + (e.end - 1) / 1440)] {
-        if day < 0 || day > 6 { continue }
+        if day < left || day >= right { continue }
         let at = if minute == 0 && key == "guide-end" { 1440 } else { minute }
         v.row(key, ui.Box { h: .Hug, align: .Center, pad: ui.Insets { left: if s.half() { 2.0 } else { 14.0 }, top: std.num.max(y_of(at) - 9.0, 0.0), right: 0.0, bottom: 0.0 } }) { mut v =>
             v.row("chip", ui.Box { w: fixed(if s.half() { 62.0 } else { 50.0 }), h: fixed(18.0), align: .Center, justify: .Center, style: chip }) { mut v => v.text("t", clock(at, s.half()), words) }
             v.spacer("g", fixed(3.0), fixed(1.0))
-            let long = day.to_f32() * day_w + GUTTER - 67.0
+            let long = (day - left).to_f32() * day_w + GUTTER - 67.0
             v.row("dash", ui.Box { w: fixed(long), h: fixed(1.0) }) { mut v => dashes(long, true, c.time, mut v) }
             v.rect("solid", ui.Box { w: fixed(day_w), h: fixed(1.5), style: v.style(ui.Style { bg: .Some(rgb(c.strong)) }) })
         }

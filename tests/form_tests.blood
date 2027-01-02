@@ -377,7 +377,7 @@ test "in 12-hour time a long event keeps its last day and its half of the day, a
             d.click("Save")
             d.save()
             assert d.says("“Gym” is now on Tue, Jan 5, 7:00 PM–Thu, Jan 7, 4:00 PM.")
-            d.right_click(column(3), d.grid_top() + y_of(1205))
+            d.right_click(d.column(3), d.grid_top() + y_of(1205))
             assert d.shows("8:00 PM")
             d.click("New event")
             assert d.s.edit.draft is .Some(x) && x.start == 1200 && x.end == 1260

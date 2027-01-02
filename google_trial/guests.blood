@@ -122,7 +122,7 @@ priv fn guest_change(client: Client, a: TestAccount, act: Act, old: Option<Event
 }
 
 priv fn listed_event(calendar: str, id: str, token: str, day: i64) -> Event needs { http.Client, std.sys.Clock } fails { Problem } {
-    let monday = day - std.i64.rem_floor(day + 3, 7)
+    let monday = day - since_monday(day)
     let week = load_week(token, calendar, monday)?
     let i = week.events.find_index({ e => e.id == id && week.calendars[e.cal].id == calendar }) ?? fail .Google { why: UNREADABLE }
     Event { day: week.events[i].day + monday, ..week.events[i].clone() }
