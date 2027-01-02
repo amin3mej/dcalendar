@@ -40,11 +40,13 @@ pub fn move_over_steps(client: Client, main: TestAccount, other: TestAccount, he
     let was = raw_event(here, old, mine)?
     let s = going_over(main, other, here, old, "${seed}m", day, monday)? ?? return tell("the app: may move the event to the calendar of the other account", false)
     let asked = s.edit.question is .Some(q) && q.warn.contains("new Google Meet link")
+    let listed = if s.edit.question is .Some(q) && q.next.len() > 0 { q.next[0].event.text.clone() } else { "" }
+    let known = tell("the app: the list of Google and a single event say the same", only_renumbered(listed, raw_event(here, old, mine)?))
     decide(mut s, .Go)
     both_accounts(client, mut s, main, other)
     let now = raw_event(there, new, theirs)?
     let lost = lost_fields(was, now)
-    let good = tell("the app: an event goes to the other account with its time, notes, color, reminders, free and private${if lost == "" { "" } else { ". Other: ${lost}. ${app_says(s)}" }}", lost == "" && asked)
+    let good = tell("the app: an event goes to the other account with its time, notes, color, reminders, free and private${if lost == "" { "" } else { ". Other: ${lost}. ${app_says(s)}" }}", lost == "" && asked) && known
     let (first, second) = (text_in(was, "hangoutLink"), text_in(now, "hangoutLink"))
     good = tell("the app: it has an own Google Meet link at once", first != "" && second != "" && first != second) && good
     let left = (read_item(here, old, mine)?.status, read_item(there, new, theirs)?.status)
@@ -67,9 +69,6 @@ priv fn going_over(main: TestAccount, other: TestAccount, here: str, id: str, se
     s.accounts[1].weeks.insert(monday, [])
     s.edit.seed = seed.clone()
     let .Some(c) = changeable(s, "${main.login.email} ${here} ${id}", monday) else { return .None }
-    let raw = raw_event(here, id, main.token.value)?
-    if text_in(raw, "etag") != c.event.etag { return going_over(main, other, here, id, seed, day, monday)? }
-    s.edit.made.push((made_key(c), raw.encode(), s.edit.now_s + 300))
     let homes = other_homes(s, c.email)
     let .Some(i) = homes.find_index({ p => p.calendar.id == other.login.email }) else { return .None }
     go_over(mut s, c, homes[i])
