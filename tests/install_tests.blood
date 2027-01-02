@@ -1,0 +1,82 @@
+namespace dcalendar
+
+test "outside Applications a card says what to do, no made-up event shows, and nothing else answers" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for (name, button, text) in [("install", "Move and open", "It works only from there."), ("install-open", "Open it", "Dcalendar is already in Applications"), ("install-drag", "", "Drag Dcalendar to Applications, then open it there.")] {
+            let d = desk(scene(name)?, false)
+            defer d.r.close()
+            std.test.assert_eq("${name} says it", d.shows(text), true)
+            assert !d.says("Weekly planning") && !d.says("Join") && !d.says("Sign in") && !d.shows("Copy sign-in link")
+            d.post(ui.engine.EV_KEY, 1, 44, 0)
+            d.type_key(ui.engine.HOST_KEY_ESCAPE)
+            d.settle()
+            assert !d.s.settings && d.shows(text)
+            if button == "" { assert !d.shows("Move and open") && !d.shows("Open it"); continue }
+            d.click(button)
+            assert d.s.install is .Going && d.s.asks.len() == 0
+        }
+    }
+}
+
+test "after a move that fails, the card says so without another click" {
+    provide { std.sys.Host, ui.WindowHost } {
+        let root = std.r#test.TempDir.with_prefix("dcalendar-install")?.keep()
+        let app = small_app(root, "Downloads", "new")
+        let _ = tool("/bin/mkdir", ["-m", "555", "${root}/Applications"])
+        let d = desk(scene("install")?, false)
+        defer d.r.close()
+        let button = d.all("Move and open")[0].clone()
+        for kind in [3u32, 4, 5] { d.post(kind, 0, ((button.x + button.w / 2.0) * 16.0).to_i64(), ((button.y + button.h / 2.0) * 16.0).to_i64()) }
+        let seen: Vec<str> = []
+        for _ in 0..8 {
+            if seen.len() == 2 { break }
+            let _ = d.r.next(mut d.s, shell, |_, s, mut v| { draw(s, mut v) }, on)
+            for words in ["Opening Dcalendar…", "Drag Dcalendar to Applications, then open it there."] { if d.shows(words) && !seen.contains(words) { seen.push(words.clone()) } }
+            go_home(mut d.r, mut d.s, app, "${root}/Applications/Dcalendar.app")
+        }
+        std.test.assert_eq("what the card says", seen, ["Opening Dcalendar…", "Drag Dcalendar to Applications, then open it there."])
+        std.test.assert_eq("nothing is there", apps_in(root).len(), 0)
+        let _ = try std.sys.Fs.remove_tree(root)
+    }
+}
+
+priv fn small_app(folder: str, name: str, word: str) -> str needs { std.sys.Host } {
+    let app = "${folder}/${name}/Dcalendar.app"
+    let _ = tool("/bin/mkdir", ["-p", "${app}/Contents/MacOS"])
+    let _ = tool("/bin/cp", ["/usr/bin/true", "${app}${PROGRAM}"])
+    let _ = try std.sys.write_text("${app}/Contents/Info.plist", "<?xml version=\"1.0\"?><plist version=\"1.0\"><dict><key>CFBundleExecutable</key><string>Dcalendar</string><key>CFBundleIdentifier</key><string>test.${word}</string></dict></plist>")
+    let _ = tool("/usr/bin/codesign", ["--force", "--sign", "-", "-r=designated => identifier \"test.${word}\"", app.clone()])
+    let _ = tool("/usr/bin/xattr", ["-w", "com.apple.quarantine", "0083;0;Test;", app.clone()])
+    app
+}
+
+priv fn apps_in(folder: str) -> Vec<str> needs { std.sys.Host } { (std.sys.Fs.list("${folder}/Applications") ?? []).map({ e => e.name.clone() }) }
+
+test "the button puts the app into Applications once, whole and without the mark of a download, and never over another one" {
+    provide { std.sys.Host } {
+        let root = std.r#test.TempDir.with_prefix("dcalendar-install")?.keep()
+        let app = small_app(root, "Downloads", "new")
+        let home = "${root}/Applications/Dcalendar.app"
+        std.test.assert_eq("the folder of the app", bundle_of("${app}${PROGRAM}"), app)
+        std.test.assert_eq("a program without an app", bundle_of("${root}/dcalendar"), "")
+        let _ = tool("/bin/mkdir", ["-m", "555", "${root}/Applications"])
+        std.test.assert_eq("without the right to write there", move_home(app, home), false)
+        let _ = tool("/bin/chmod", ["755", "${root}/Applications"])
+        assert way_home(app, home) is .Move && way_home("", home) is .Drag && !move_home("", home)
+        std.test.assert_eq("moved", move_home(app, home), true)
+        std.test.assert_eq("only the app is there", apps_in(root), ["Dcalendar.app"])
+        assert sound(home, [requirement(app)]) && tool("/usr/bin/xattr", ["-p", "com.apple.quarantine", home.clone()]) is .None
+        let old = std.sys.Fs.read_text("${home}/Contents/Info.plist") ?? ""
+        let other = small_app(root, "Other", "other")
+        assert way_home(other, home) is .Open && move_home(other, home)
+        std.test.assert_eq("the first one stays", std.sys.Fs.read_text("${home}/Contents/Info.plist") ?? "", old)
+        let _ = tool("/bin/rm", ["-r", home.clone()])
+        let _ = tool("/bin/mkdir", [home.clone()])
+        assert way_home(other, home) is .Drag && !move_home(other, home)
+        let _ = tool("/bin/rmdir", [home.clone()])
+        let _ = try std.sys.write_text("${other}/Contents/Info.plist", "broken")
+        std.test.assert_eq("a damaged app stays out", move_home(other, home), false)
+        std.test.assert_eq("and leaves nothing behind", apps_in(root).len(), 0)
+        let _ = try std.sys.Fs.remove_tree(root)
+    }
+}

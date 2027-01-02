@@ -1,0 +1,44 @@
+namespace dcalendar
+
+pub const HOME: str = "/Applications/Dcalendar.app"
+priv const OPEN_LATER: str = r#"(n=0; while kill -0 "$1" 2>/dev/null && [ $n -lt 200 ]; do sleep 0.1; n=$((n + 1)); done; exec /usr/bin/open "$2") >/dev/null 2>&1 &"#
+
+@derive(Copy, Eq) pub enum Install { Done, Move, Open, Going, Moving, Drag }
+
+pub fn install_words(i: Install) -> (str, str, str) {
+    match i {
+        .Done | .Move => ("Move Dcalendar to Applications", "It works only from there.", "Move and open")
+        .Open => ("Dcalendar is already in Applications", "It works only from there.", "Open it")
+        .Going | .Moving => ("Opening Dcalendar…", "This window closes by itself.", "")
+        .Drag => ("Move Dcalendar to Applications", "Drag Dcalendar to Applications, then open it there.", "")
+    }
+}
+
+pub fn bundle_of(program: str) -> str { let app = std.text.strip_suffix(program, PROGRAM) ?? ""; if app.ends_with(".app") { app.clone() } else { "" } }
+
+pub fn way_home(app: str, home: str) -> Install needs { std.sys.Fs } {
+    let (there, whole) = (std.sys.Fs.exists(home) ?? true, std.sys.Fs.exists("${home}${PROGRAM}") ?? false)
+    if whole { .Open } else if there || app == "" { .Drag } else { .Move }
+}
+
+pub fn move_home(app: str, home: str) -> bool needs { std.sys.Process, std.sys.Fs, std.sys.Random } {
+    match way_home(app, home) { .Open => return true, .Move => (), _ => return false }
+    let half = home.replace("/Dcalendar.app", "/.Dcalendar-${one_time() ?? return false}new")
+    let good = tool("/usr/bin/ditto", [app.clone(), half.clone()]) is .Some(_) && tool("/usr/bin/xattr", ["-dr", "com.apple.quarantine", half.clone()]) is .Some(_) && sound(half, [requirement(app)]) && (try std.sys.Fs.rename(half, home)).is_ok()
+    if !good { let _ = (try std.sys.Fs.remove_tree(half)).is_ok() }
+    good
+}
+
+pub fn open_home(home: str) -> bool needs { std.sys.Process } { tool("/bin/sh", ["-c", OPEN_LATER, "sh", "${std.sys.Process.pid()}", home.clone()]) is .Some(_) }
+
+pub fn go_home(mut r: ui.app.Runner<ui.app.Main, Msg>, mut s: State, app: str, home: str) needs { std.sys.Process, std.sys.Fs, std.sys.Random } {
+    if !(s.install is .Going | .Moving) { return }
+    let drawn = s.install is .Moving
+    s.install = if !drawn { .Moving } else if move_home(app, home) && open_home(home) { r.request_quit(); return } else { .Drag }
+    r.invalidate(ui.app.MAIN)
+    r.wake_now()
+}
+
+pub fn install_card(s: State, mut v: ui.View<Msg>) {
+    v.stack("install", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: true, bg: .Some(rgb(SHADE).with_alpha(0.45)) }) }) { mut v => first_start(s, mut v) }
+}
