@@ -24,6 +24,7 @@ pub fn App.new(now: str) -> App needs { std.sys.Host } fails { std.sys.IoError }
     a.write("now", now)
     a.write("google-client.json", r#"{"installed":{"client_id":"this-app","client_secret":"hush"}}"#)
     a.write("localtime", "Europe/Amsterdam")
+    a.write("background.json", "{\"asked\":true}")
     a.google_up()
     a
 }

@@ -1,0 +1,112 @@
+namespace dcalendar
+
+priv const ANNOUNCE: i64 = 60
+priv const NEAR: i64 = 5
+priv const MOST_ROWS: u64 = 8
+
+@derive(Eq) pub enum BarAct { Join { link: str }, Open { key: str, day: i64, start: i64 }, Window, Settings, SignIn, Blocked, Quit }
+
+pub struct Bar { icon: str = "", title: str = "", rows: Vec<str> = [], acts: Vec<BarAct> = [] }
+
+priv fn Bar.act(mut b: Bar, act: BarAct) -> u64 {
+    b.acts.push(act.clone())
+    b.acts.len() - 1
+}
+
+priv fn Bar.line(mut b: Bar) { if b.rows.len() > 0 && b.rows[b.rows.len() - 1] != "-" { b.rows.push("-") } }
+
+priv fn Bar.item(mut b: Bar, text: str, key: str, act: BarAct) { b.rows.push("item\t${b.act(act)}\t${text}\t${key}") }
+
+priv fn Bar.quiet(mut b: Bar, text: str) { b.rows.push("quiet\t${text}") }
+
+priv fn Bar.section(mut b: Bar, name: str, events: Vec<Coming>, now: i64, half: bool) {
+    b.line()
+    b.rows.push("section\t${name}")
+    for i in 0..std.num.min(events.len(), MOST_ROWS) {
+        let c = events[i]
+        let dot = ink(c.color, false).bar
+        let badge = if !c.dated && c.at <= now && c.link == "" { "until ${clock(c.end, half)}" } else { "" }
+        b.rows.push("event\t${b.act(.Open { key: c.event.clone(), day: c.day, start: c.start })}\t${dot.dark}\t${dot.light}\t${if c.dated { "All day" } else { clock(c.start, half) }}\t${short(c.title, 40)}\t${badge}")
+    }
+    if events.len() > MOST_ROWS { b.item("${events.len() - MOST_ROWS} more…", "", .Window) }
+}
+
+priv fn age(s: State, at_s: i64) -> str needs { std.sys.Clock } {
+    let (day, minute) = local(at_s / 60)
+    since(s, day * 1440 + minute)
+}
+
+priv fn Bar.problems(mut b: Bar, s: State, now_s: i64) needs { std.sys.Clock } {
+    for a in s.accounts {
+        let from = if a.whole_s == 0 { "Today is not loaded." } else { "Times from ${age(s, a.whole_s)}" }
+        match a.problem {
+            .SignedOut => { b.quiet("Google signed you out. ${from}"); b.item("Sign in to ${short(a.login.email, 40)}…", "", .SignIn) }
+            .Offline => if !b.rows.any({ r => r.starts_with("quiet\tNo connection.") }) { b.quiet("No connection. ${from}") }
+            .Google { why } => b.quiet("${short(why, 50)}${if is_current(Account { problem: .None, ..a.clone() }, now_s) { "" } else { " ${from}" }}")
+            .None => ()
+        }
+    }
+    if s.choices.reminders && s.back.allowed == DENIED { b.item("Reminders are blocked…", "", .Blocked) }
+}
+
+priv fn Coming.place_in_day(c: Coming) -> (bool, i64, i64) { (!c.dated, c.at, c.until) }
+
+pub fn bar_of(s: State, all: Vec<Coming>, now_s: i64) -> Bar needs { std.sys.Clock } {
+    let now = now_s / 60
+    let today = std.time.days_from_civil(s.today)
+    let b = Bar { icon: "${day_number(s.today)}.calendar" }
+    let timed = all.filter({ c => !c.dated && c.day <= today && (c.until > now || (c.until == c.at && c.at >= now)) })
+    timed.sort_by { (x: Coming, y: Coming) -> std.Ordering => x.place_in_day().cmp(y.place_in_day()) }
+    let next = timed.clone()
+    for c in all { if !c.dated && c.day > today && c.at - now < ANNOUNCE { next.push(c.clone()) } }
+    next.sort_by { (x: Coming, y: Coming) -> std.Ordering => x.place_in_day().cmp(y.place_in_day()) }
+    let near = next.filter({ c => c.at - now > 0 - NEAR && c.at - now < ANNOUNCE })
+    if near.len() > 0 {
+        let group = near.filter({ c => c.at == near[0].at })
+        let first = group[group.find_index({ c => c.link != "" }) ?? 0]
+        let left = first.at - now
+        if first.link != "" && left <= NEAR { b.icon = "video.fill" }
+        b.title = "${short(first.title, 24)}${if group.len() > 1 { " +${group.len() - 1}" } else { "" }} ${if left > 0 { "in ${left} min" } else { "now" }}"
+    }
+
+    let calls = next.filter({ c => c.link != "" })
+    calls.sort_by { (x: Coming, y: Coming) -> std.Ordering => std.i64.abs(x.at - now).cmp(std.i64.abs(y.at - now)) }
+    for c in calls {
+        if c.at != calls[0].at { continue }
+        let left = c.at - now
+        b.rows.push("join\t${b.act(.Join { link: c.link.clone() })}\tJoin ${short(c.title, 40)}\t${if left <= 0 { "now" } else if left < 60 { "in ${left} min" } else { clock(c.start, s.half()) }}")
+    }
+
+    if s.accounts.len() == 0 {
+        if s.keys is .Ready { b.item("Sign in with Google…", "", .SignIn) } else if s.keys is .Reading { b.quiet("Loading today…") } else { b.quiet("Your saved logins are not open. Look in Dcalendar.") }
+    } else {
+        let whole = all.filter({ c => c.dated && c.day <= today && c.last_day >= today })
+        whole.sort_by { (x: Coming, y: Coming) -> std.Ordering => x.place_in_day().cmp(y.place_in_day()) }
+        for c in timed { whole.push(c.clone()) }
+        b.section("Today", whole, now, s.half())
+        if whole.len() == 0 {
+            if s.accounts.all({ a => is_current(a, now_s) && a.soon.contains(s.this_monday()) }) { b.quiet("Nothing more today") }
+            else if s.accounts.all({ a => a.problem is .None }) { b.quiet("Loading today…") }
+            else {
+                let oldest = std.i64.MAX
+                for a in s.accounts { oldest = std.num.min(oldest, a.whole_s) }
+                b.quiet(if oldest == 0 { "Today is not loaded" } else { "Nothing as of ${age(s, oldest)}" })
+            }
+        }
+        if timed.len() == 0 {
+            let later = all.filter({ c => c.day > today })
+            later.sort_by { (x: Coming, y: Coming) -> std.Ordering => x.place_in_day().cmp(y.place_in_day()) }
+            let day = std.i64.MAX
+            for c in later { day = std.num.min(day, c.day) }
+            if later.len() > 0 { b.section(name_of_day(s, day, true), later.filter({ c => c.day == day }), now, s.half()) }
+        }
+        b.line()
+        b.problems(s, now_s)
+    }
+    b.line()
+    b.item("Open Dcalendar", "", .Window)
+    b.item("Settings…", ",", .Settings)
+    b.line()
+    b.item("Quit Dcalendar", "q", .Quit)
+    b
+}
