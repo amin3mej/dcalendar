@@ -1,6 +1,6 @@
 namespace dcalendar
 
-priv struct Copy { account: u64, cal: u64, mine: bool, declined: bool }
+@derive(Copy) priv struct Twin { account: u64, cal: u64, mine: bool, declined: bool }
 
 pub fn lasting(tie: Option<Tie>) -> Option<Tie> { if tie is .Some(t) && !t.lone { .Some(t.clone()) } else { .None } }
 
@@ -26,8 +26,8 @@ priv fn lone_blocks(s: State) -> (Vec<(str, str, str)>, bool) {
     (out, linked)
 }
 
-priv fn blocked_copy(s: State, event: str, calendar: str, block: str) -> Option<Copy> {
-    let all: Vec<Copy> = []
+priv fn blocked_copy(s: State, event: str, calendar: str, block: str) -> Option<Twin> {
+    let all: Vec<Twin> = []
     for i in 0..s.accounts.len() {
         let a = s.accounts[i]
         for ahead in [false, true] {
@@ -39,14 +39,14 @@ priv fn blocked_copy(s: State, event: str, calendar: str, block: str) -> Option<
                     if c.id == calendar { continue }
                     if e.tie is .Some(t) { if t.id == block { return .None }; continue }
                     if may_change(a, c, e) { continue }
-                    all.push(Copy { account: i, cal: e.cal, mine: e.mine is .Some(_), declined: e.declined() })
+                    all.push(Twin { account: i, cal: e.cal, mine: e.mine is .Some(_), declined: e.declined() })
                 }
             }
         }
     }
     let own = all.any({ c => c.mine })
     let at = all.find_index({ c => c.mine == own && !c.declined })?
-    .Some(all[at].clone())
+    .Some(all[at])
 }
 
 priv fn tie_up(mut weeks: Map<i64, Vec<Event>>, change: (Event) -> Option<Tie>) {

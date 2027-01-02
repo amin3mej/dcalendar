@@ -2,7 +2,7 @@ namespace dcalendar
 
 priv const PLANNING: str = "Planning, 12:00–13:00, not answered"
 
-priv fn guest_desk() -> Desk needs { ui.WindowHost, http.Client, std.sys.Clock, std.sys.Fs, std.test.Asserts, Fake } {
+priv fn guest_desk() -> Desk needs { ui.WindowHost, http.Client, std.sys.Clock, std.sys.Fs, Fake } {
     Fake.calendars(WORK_AND_HOME)
     Fake.add(ME, INVITED)
     start()
@@ -153,7 +153,9 @@ test "the own copy of an event counts, not the one in the calendar of somebody e
             let all = d.s.accounts[0].weeks.lookup(monday) ?? []
             let plan = (all.filter({ e => e.id == "plan" }))[0].clone()
             d.s.accounts[0].calendars.push(Calendar { id: "nora@example.com", name: "Nora", color: PLAIN })
-            all.insert(0, Event { cal: 2, mine: .None, host: .None, tie: .None, ..plan.clone() }) catch { std.NotFound {} => () }
+            let theirs: Vec<Event> = [Event { cal: 2, mine: .None, host: .None, tie: .None, ..plan.clone() }]
+            for e in all { theirs.push(e.clone()) }
+            all = move theirs
             d.s.accounts[0].weeks.insert(monday, all.map({ e => e.clone() }))
             link_blocks(mut d.s)
             std.test.assert_eq("only the own copy has two bars", visible(d.s).filter({ e => e.second is .Some(_) }).map({ e => e.cal }), [0u64])

@@ -158,7 +158,9 @@ test "an event that you can change never gets the link from memory, also when yo
         let plan = (all.filter({ e => e.id == "plan" }))[0].clone()
         let host = Account { id: 2, login: Login { email: "nora@example.com", refresh: "r2" }, calendars: [Calendar { id: "nora@example.com", name: "Nora", color: PLAIN, writable: true, shown: true }] }
         host.weeks.insert(monday, [Event { cal: 0, simple: true, creator: "nora@example.com", mine: .Some(.Yes), host: .None, tie: .None, ..plan.clone() }])
-        d.s.accounts.insert(0, move host) catch { std.NotFound {} => () }
+        let guest = std.mem.take(mut d.s.accounts)
+        d.s.accounts.push(move host)
+        for a in move guest { d.s.accounts.push(move a) }
         link_blocks(mut d.s)
         d.settle()
         let tied: Vec<str> = []
