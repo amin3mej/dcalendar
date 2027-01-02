@@ -93,7 +93,7 @@ pub fn scene(name: str) -> State {
         "details-guests" => { strangers(mut s); return s }
         "invitation" | "invitation-note" | "invitation-answered" => { invited(mut s, name); return s }
         "update-newest" => { s.sample = false; s.version = "0.6.0"; s.checked_ns = 1; return s }
-        "menu-answer" => { invited(mut s, "invitation"); s.details = .None; s.event_menu = .Some(EventMenu { key: id_of(s, "Roadmap workshop"), day: 3, x: 750.0, y: 450.0, at: 1, homes: true, home: 0, ring: ui.Rect { x: 640.0, y: 421.5, w: 178.0, h: 103.0 } }); return s }
+        "menu-answer" => { invited(mut s, "invitation"); s.details = .None; s.event_menu = .Some(EventMenu { key: id_of(s, "Roadmap workshop"), day: 3, x: 750.0, y: 450.0, at: 2, homes: true, home: 0, ring: ui.Rect { x: 640.0, y: 421.5, w: 178.0, h: 103.0 } }); return s }
         "menu-block" => { blocking(mut s, "blocked"); s.details = .None; s.event_menu = .Some(EventMenu { key: id_of(s, "Dentist"), day: 3, x: 750.0, y: 600.0, at: 5, ring: ui.Rect { x: 640.0, y: 577.5, w: 178.0, h: 51.0 } }); return s }
         "menu" => { s.event_menu = .Some(EventMenu { key: id_of(s, "Demo"), day: 4, x: 936.0, y: 552.0, at: 0, ring: ui.Rect { x: 827.0, y: 525.5, w: 178.0, h: 51.0 } }); return s }
         "menu-move" => { s.event_menu = .Some(EventMenu { key: id_of(s, "Demo"), day: 4, x: 936.0, y: 552.0, at: 4, homes: true, home: 1, ring: ui.Rect { x: 827.0, y: 525.5, w: 178.0, h: 51.0 } }); return s }

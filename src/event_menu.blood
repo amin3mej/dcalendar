@@ -44,6 +44,7 @@ priv fn side_rows(s: State, m: EventMenu) -> Vec<SideRow> {
         let invite = invite_of(s, details_of(m)) ?? return []
         return [Answer.Yes, Answer.Maybe, Answer.No].map({ a => SideRow { name: answer_name(a), label: "Answer ${answer_name(a)}", on: invite.answer == a, to: .Say(a) } })
     }
+    if m.at < 0 || m.at != place_of(s, m, .Move) { return [] }
     let .Some(h) = home_of(s, m.key, monday_of(s, m.day)) else { return [] }
     homes_of(s, h).map({ c => SideRow { name: c.name.clone(), label: if c.id == h.calendar { "${c.name}, its calendar now" } else { "Move to ${c.name}" }, color: .Some(c.color), on: c.id == h.calendar, to: .Into(c.id.clone()) } })
 }
