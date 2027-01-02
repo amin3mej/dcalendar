@@ -212,12 +212,34 @@ test "after a crash the next run deletes only what the tests made, and two runs 
     }
 }
 
+priv fn refusal(reason: str) -> str { "{\"error\":{\"code\":403,\"message\":\"hush me@example.com\",\"errors\":[{\"domain\":\"usageLimits\",\"reason\":\"${reason}\"}]}}" }
+
+test "a limit of Google stops the run at once, and says so" {
+    provide { std.sys.Host } {
+        for invitation in ["POST Party", "POST Dinner"] {
+            let a = signed_in_trial()?
+            a.save_as("guest", r#"[{"email":"e@example.com","refresh":"g","picks":[]}]"#)
+            a.on(invitation, 403, refusal("quotaExceeded"))
+            let (code, said) = a.runs_with_emails()
+            a.must(code.contains("3") && said.contains("The run stops. ${LIMIT}") && said.ends_with("Could not run to the end: ${LIMIT}\n"), "the limit is named: ${code} ${said}")
+            a.leaks_nothing(said)
+            a.must(a.asked_times(invitation) == 1, "${invitation} is tried once, not ${a.asked_times(invitation)} times")
+            let at = a.asked.find_index({ k => matches(k, invitation) }) ?? 0
+            a.must(a.asked[at + 1..a.asked.len()].to_vec().all({ k => k.contains(" DELETE ") }), "after that the run only cleans up")
+            a.must(a.kept("events") == "", "nothing is left to clean up")
+            a.done()
+        }
+    }
+}
+
 test "a run tells a mistake from a run that was not possible, and never shows what Google said" {
     provide { std.sys.Host } {
         for (bad, want_code, want) in [
             (route("grant_type=refresh_token", 400, "{\"error\":\"invalid_grant\"}"), "3", "Could not run: the login of the main test account ended.")
             (route("grant_type=refresh_token", 503, "hush"), "3", "Could not run: Google had a problem (503).")
             (route("PATCH cancelled", 403, "{\"error\":{\"message\":\"hush me@example.com\"}}"), "1", "FAILED delete by changing the status")
+            (route("POST /www.googleapis.com/calendar/v3/calendars HTTP", 403, refusal("forbiddenForNonOrganizer")), "1", "FAILED the step after the last one. Google had a problem (403, forbiddenForNonOrganizer).")
+            (route("POST /www.googleapis.com/calendar/v3/calendars HTTP", 403, refusal("me@example.com")), "1", "FAILED the step after the last one. Google had a problem (403).")
             (route("GET calendarList?", 500, "hush"), "1", "FAILED the step after the last one. Google had a problem (500).")
             (route("GET calendarList", 503, "hush"), "3", "Could not run to the end: Google had a problem (503).")
         ] {

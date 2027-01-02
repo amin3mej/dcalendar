@@ -19,7 +19,14 @@ pub fn tell(name: str, ok: bool) -> bool needs { std.sys.Stdio } {
 priv fn plain_call(method: http.Method, path: str, token: str, body: str) -> http.ClientResponse needs { http.Client } fails { Problem } {
     let request = http.ClientRequest.new(method, "${API}${path}").with_timeout(WRITE_TIMEOUT).with_bearer(token) catch { _ => fail .SignedOut }
     if body != "" { request = request.with_json_body(body) }
-    answer(try http.Client.execute(request))?
+    let got = try http.Client.execute(request)
+    if got is .Err(.Request { kind: .InvalidUrl { detail }, .. }) { fail .Google { why: detail.clone() } }
+    if got is .Ok(r) && r.status is 400 | 403 | 429 {
+        let said = std.json.decode_bytes<Trouble403>(r.bytes()) ?? Trouble403 {}
+        let reason = if said.error.errors.len() > 0 { said.error.errors[0].reason.clone() } else { "" }
+        if reason != "" && reason.len() < 50 && std.bytes.of_str(reason).all({ b => (b >= 65 && b <= 90) || (b >= 97 && b <= 122) }) { fail .Google { why: "Google had a problem (${r.status}, ${reason})." } }
+    }
+    answer(move got)?
 }
 
 priv fn page_text(path: str, token: str) -> str needs { http.Client } fails { Problem } {

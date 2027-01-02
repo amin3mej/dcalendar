@@ -161,7 +161,7 @@ The rule is: whatever Google allows an account to do with an event, the app lets
 
 ### Checks and tests
 - On GitHub, a pull request that changes only documents skips the `app` check, and such a push to `main` starts no check.
-- `scripts/try-google` ends with 0 when every step worked, 1 when one failed, and 3 when it could not run: no connection, Google is down, or the test login ended. Only 1 is a mistake in the app.
+- `scripts/try-google` ends with 0 when every step worked, 1 when one failed, and 3 when it could not run: no connection, Google is down, the test login ended, or Google's limit is reached ("quotaExceeded"). At that limit it stops at once, and a new try right away only counts again. Only 1 is a mistake in the app.
 - The logins of the two test accounts are in files that any program of the same Mac user can read. Google ends them after six months without a run. Then they need a new sign-in.
 - The sign-in for a test account refuses every account with events in the last or next year. It cannot know an unused account of the owner, so its page shows the address.
 - When the answer to making a test calendar gets lost, an empty calendar "Dcalendar test" stays in the test account, and the next run makes another one.

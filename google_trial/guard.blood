@@ -121,14 +121,23 @@ priv fn judged(root: str, emails: bool, req: http.ClientRequest) -> str needs { 
     } catch { std.sys.IoError { .. } | std.Malformed { .. } => "the notes of the test cannot be read or written" }
 }
 
+pub const LIMIT: str = "Google's limit is reached (quotaExceeded). Do not run it again right away, because every try counts."
+
 pub layer Guarded(root: str, emails: bool): http.Client needs { http.Client, std.sys.Fs, std.sys.Stdio } {
+    let over: std.sync.Shared<std.sync.Mutex<bool>> = std.sync.Shared.new(std.sync.Mutex.new(false))
     fn open(req: http.ClientRequest) -> http.OpenedResponse fails { http.ClientError } {
+        if !(req.method is .Delete) && std.sync.Shared.with_mutex<bool, bool>(over, |mut o: bool| -> bool { o }) { fail .Request { method: req.method, url: "", kind: .InvalidUrl { detail: LIMIT.clone() } } }
         let why = judged(root, emails, req)
         if why != "" {
             std.sys.Stdio.eprintln("The guard stopped a request: ${why}.")
             fail .Request { method: req.method, url: "", kind: .InvalidUrl { detail: why } }
         }
         http.Client.open(req)?
+    }
+    fn read_body(mut handle: http.BodyHandle, max_bytes: u64) -> http.ClientBodyChunk fails { http.ClientError } {
+        let chunk = http.Client.read_body(mut handle, max_bytes)?
+        if std.text.from_utf8_lossy(chunk.data).contains("\"quotaExceeded\"") && !std.sync.Shared.with_mutex<bool, bool>(over, |mut o: bool| -> bool { std.mem.replace(mut o, true) }) { std.sys.Stdio.eprintln("The run stops. ${LIMIT}") }
+        chunk
     }
     fn execute_all(reqs: [http.ClientRequest], max_in_flight: u64) -> Vec<Result<http.ClientResponse, http.ClientError>> {
         for req in reqs {
