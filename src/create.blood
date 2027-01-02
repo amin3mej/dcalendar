@@ -10,7 +10,7 @@ pub struct Draft {
     half: bool = false, sure: (i64, i64)
     id: str, day: i64, start: i64, end: i64
     email: str, calendar: str
-    title: str = "", place: str = "", notes: str = "", whole: bool = false, visibility: str = "", transparency: str = "", alerts: Option<Vec<i64>> = .None, mails: Vec<i64> = []
+    title: str = "", place: str = "", notes: str = "", call: str = "", whole: bool = false, visibility: str = "", transparency: str = "", alerts: Option<Vec<i64>> = .None, mails: Vec<i64> = []
     from: str = "", to: str = ""
     more: bool = false, drop: Drop = .None, pulling: bool = false, base: i64 = 0
     why: str = "", real: (i64, i64)
@@ -22,7 +22,7 @@ pub struct Draft {
     Pull { day: i64, kind: ui.DragKind, from: i64, to: i64 }
     Hold { key: str, day: u64, edge: Edge }, Drag { kind: ui.DragKind, days: i64, minutes: i64 }
     Stretch { top: bool, kind: ui.DragKind, by: i64 }
-    Title(str), Place(str), Notes(Written), From(str), To(str)
+    Call(CallStep), Title(str), Place(str), Notes(Written), From(str), To(str)
     Pick { email: str, calendar: str }, Drop(Drop), Remind(Option<Vec<i64>>), Free(bool)
 }
 
@@ -35,19 +35,19 @@ pub fn Draft.event(d: Draft) -> Event {
         id: d.id.clone(), place: d.place.trim(), notes: if d.notes.trim() == "" { "" } else { d.notes.clone() }, simple: true, creator: d.email.clone()
         uid: "${d.id}@google.com", visibility: d.visibility.clone()
     }
-    let .Some(c) = d.old else { return with_alerts(fresh, d) }
+    let .Some(c) = d.old else { return d.with_call(with_alerts(fresh, d)) }
     let e = c.event
     let untitled = e.untitled && d.title.trim() == ""
     let next = Event { day: d.day, start, end, whole: d.whole, all_day: fresh.all_day, title: if untitled || d.title == e.title { e.title.clone() } else { d.name() }, untitled, place: d.place.trim(), ..e.clone() }
     next = with_alerts(keep_known(next, e), d)
     if d.notes != e.notes { next = Event { notes: fresh.notes.clone(), raw: "", ..next } }
-    next
+    d.with_call(next)
 }
 
 pub fn Draft.edits(d: Draft) -> Option<Change> {
     let c = d.old.clone()?
     let (next, e) = (d.event(), c.event.clone())
-    if !same_times(next, e) || next.title != e.title || next.untitled != e.untitled || next.place != e.place || next.notes != e.notes || !same_alerts(next, e) || is_free(next) != is_free(e) {
+    if !same_times(next, e) || next.title != e.title || next.untitled != e.untitled || next.place != e.place || next.notes != e.notes || next.call != e.call || !same_alerts(next, e) || is_free(next) != is_free(e) {
         return .Some(Change { act: .Update, event: next, old: .Some(e), ..c })
     }
     .None
@@ -63,6 +63,7 @@ pub fn Draft.onto(d: Draft, now: Event) -> Draft {
     if d.notes != was.notes { next.notes = d.notes.clone() }
     if d.alerts != was.alerts { next.alerts = d.alerts.clone() }
     if d.transparency != was.transparency { next.transparency = d.transparency.clone() }
+    if d.call != was.call { next.call = d.call.clone() }
     if same_times(d.event(), old.event) { return next }
     Draft { day: d.day, start: d.start, end: d.end, whole: d.whole, days: d.days, nights: d.nights, from: d.from.clone(), to: d.to.clone(), real: d.real, timed: d.timed, sure: d.sure, ..next }
 }
@@ -77,8 +78,8 @@ pub fn draft_of(c: Change, half: bool) -> Draft {
     Draft {
         id: e.id.clone(), day: e.day, start, end, email: c.email.clone(), calendar: c.calendar.clone(), title: if e.untitled { "" } else { e.title.clone() }
         visibility: e.visibility.clone(), transparency: e.transparency.clone(), alerts: if e.default_alerts { .None } else { .Some(e.alerts.clone()) }, mails: e.mails.clone()
-        place: e.place.clone(), notes: e.notes.clone(), whole: e.whole, days: if e.whole { std.num.max(e.end / 1440, 1) } else { 1 }, nights: nights(start, end), from: clock(start, half), to: clock(end, half), half, sure: (start, end)
-        more: e.whole || e.place != "" || e.notes != "", real: (start, end), old: .Some(c.clone())
+        place: e.place.clone(), notes: e.notes.clone(), call: e.call.clone(), whole: e.whole, days: if e.whole { std.num.max(e.end / 1440, 1) } else { 1 }, nights: nights(start, end), from: clock(start, half), to: clock(end, half), half, sure: (start, end)
+        more: e.whole || e.place != "" || e.notes != "" || e.call != "", real: (start, end), old: .Some(c.clone())
     }
 }
 
@@ -181,7 +182,7 @@ pub fn reopen(mut s: State) {
 }
 
 priv fn save_draft(mut s: State, d: Draft) -> str {
-    if s.edit.now is .Some(_) { return s.edit.blocked() }
+    if s.edit.now is .Some(_) || s.edit.question is .Some(_) { return s.edit.blocked() }
     if d.title.trim() == "" && !(d.old is .Some(c) && c.event.untitled) { return "Give the event a title first." }
     if d.bad_time() != "" { return d.bad_time() }
     if !s.accounts.any({ a => a.login.email == d.email }) { return "This account is no longer here. Choose another calendar." }
@@ -214,6 +215,7 @@ priv fn pulled(from: i64, to: i64, length: i64) -> (i64, i64) {
 
 pub fn edit_step(mut s: State, move step: EditStep, move before: Option<Details>, mut cmds: ui.Cmds<Msg>) {
     let other = before is .Some(d) && d.id != DRAFT
+    if step is .Day(_) | .Pull { kind: .Start, .. } | .Hold { .. } | .Edit | .Delete | .Undo && s.edit.draft is .None && holds_up(mut s) { s.details = before; return }
     match step {
         .Day(day) => if s.edit.draft is .Some(d) && d.old is .Some(_) { leave_draft(mut s) } else if s.edit.draft is .Some(_) { move_draft(mut s, day, before) } else if !other && begin(mut s, day, 540, 540 + s.choices.length, false) { show_draft(mut s, before) }
         .Pull { day, kind, from, to } => {
@@ -230,12 +232,13 @@ pub fn edit_step(mut s: State, move step: EditStep, move before: Option<Details>
             s.edit.draft = .Some(Draft { pulling: kind is .Move, ..d }.at(day, start, end))
             if !(kind is .Move) { show_draft(mut s, .None) }
         }
+        .Call(on) => call_step(mut s, on, before)
         .Edit => if s.edit.now is .Some(_) { s.details = before; s.edit.refuse() } else if before is .Some(d) && changeable(s, d.id, d.monday(s)) is .Some(c) { s.edit.draft = .Some(draft_of(c, s.half())); show_draft(mut s, .None) }
         .Hold { key, day, edge } => hold(mut s, key, day, edge, before)
         .Drag { kind, days, minutes } => drag(mut s, kind, days, minutes)
         .Focus => { s.details = before; s.edit.focus = false; cmds.focus(title_id()) }
         .Save => if s.edit.draft.clone() is .Some(d) {
-            let problem = save_draft(mut s, d)
+            let problem = save_draft(mut s, without_wrong_call(s, d))
             if problem != "" {
                 s.edit.draft = .Some(Draft { why: problem, ..d })
                 s.details = before
@@ -429,6 +432,7 @@ pub fn form(s: State, mut v: ui.View<Msg>) {
                 v.text("t", "All day", words)
             }
             divider("thin", mut v)
+            call_row(s, d, mut v)
             v.row("place", ui.Box { h: fixed(26.0), align: .Center, gap: 12.0 }) { mut v =>
                 symbol(mut v, "i", "mappin", 18.0, 14.0, TEXT_2)
                 input("field", "Place", d.place, .Fill, mut v, { move t => step(.Place(t)) })
@@ -461,7 +465,7 @@ pub fn form(s: State, mut v: ui.View<Msg>) {
         v.row("create", ui.Box { w: fixed(90.0), h: .Fill, align: .Center, justify: .Center, gap: 7.0, style: back }) { mut v =>
             v.on_click(step(.Save))
             v.describe_label(if d.old is .Some(_) { "Save" } else { "Create" })
-            v.text("t", if d.old is .Some(_) { "Save" } else { "Create" }, v.style(font(13.5, ui.FACE_SEMIBOLD, ON_ACTION)))
+            v.text("t", if d.old is .Some(c) { if c.event.series == "" { "Save" } else { "Save…" } } else { "Create" }, v.style(font(13.5, ui.FACE_SEMIBOLD, ON_ACTION)))
             symbol(mut v, "i", "return", 14.0, 11.5, ON_ACTION)
         }
     }

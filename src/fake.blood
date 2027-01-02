@@ -67,6 +67,7 @@ pub layer FakeBrowser: ui.desktop.Host needs { ui.desktop.Host, std.sys.Fs } {
 
 pub layer FakeCommandKey: CommandKey needs { std.sys.Fs } {
     fn held() -> bool { said("command", "held") }
+    fn enter() -> bool { said("return", "held") }
 }
 
 pub layer FakeMacHours: MacHours needs { std.sys.Fs } {

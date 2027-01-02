@@ -27,6 +27,7 @@ pub fn panel(s: State, mut v: ui.View<Msg>) {
 }
 
 pub fn notice_bar(s: State, mut v: ui.View<Msg>) {
+    if s.edit.question is .Some(c) { question_bar(s, c, mut v); return }
     let .Some((text, button, msg)) = notice(s) else { return }
     let words = v.style(font(13.5, ui.FACE_MEDIUM, TEXT))
     let bar = v.style(ui.Style { overlay: s.settings || s.whats_new is .Some(_), ..pill(v, 6.0) })

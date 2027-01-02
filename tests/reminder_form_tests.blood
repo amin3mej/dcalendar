@@ -286,3 +286,59 @@ test "a copy of whole days keeps the usual reminder, and an event that is there 
         } }
     }
 }
+
+test "a reminder and free for all dates of a repeated event go to every date, with Undo and after a lost answer" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.calendars(TEN)
+            Fake.add(ME, lunch_series("RRULE:FREQ=WEEKLY;BYDAY=MO,WE,FR", ",\"reminders\":{\"useDefault\":true}"))
+            let d = start()
+            defer d.r.close()
+            for lost in [false, true] {
+                d.click("Lunch, 13:00–14:00")
+                d.click("Edit")
+                if d.shows("More options") { d.click("More options") }
+                d.picks("Reminder: 10 min before", "1 hour before")
+                d.picks("Busy or free: Busy", "Free")
+                d.click("Save")
+                assert d.shows("Save your changes to “Lunch”?")
+                d.click("All")
+                let _ = next_job(mut d.s)
+                d.s.edit.now = if d.s.edit.now is .Some(c) { .Some(Change { sent: false, ..c.clone() }) } else { .None }
+                let _ = Fake.sent()
+                if lost { Fake.trouble([NO_TROUBLE, NO_TROUBLE, NO_TROUBLE, NO_TROUBLE, .LostAnswer]) }
+                d.save()
+                Fake.trouble([])
+                let sent = Fake.sent()
+                std.test.assert_eq("one request with both: ${std.text.join(sent, " / ")}", sent.len() == 1 && sent[0].contains("events/lunch?") && sent[0].contains(own(popup(60))) && sent[0].contains(r#""transparency":"transparent""#), true)
+                d.load()
+                std.test.assert_eq("every date", visible(d.s).filter({ e => e.series == "lunch" && e.alerts == [60] && is_free(e) }).len(), 3)
+                if lost { Fake.change("lunch", r#"{"transparency":"opaque","reminders":{"useDefault":true,"overrides":[]}}"#); d.load() } else {
+                    d.step("Undo")
+                    std.test.assert_eq("every date is back", visible(d.s).filter({ e => e.series == "lunch" && e.default_alerts && !is_free(e) }).len(), 3)
+                }
+                d.s.edit.now_s += 30
+                d.settle()
+            }
+        } }
+    }
+}
+
+test "a reminder for only one date leaves the others alone" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.calendars(TEN)
+            Fake.add(ME, lunch_series("RRULE:FREQ=WEEKLY;BYDAY=MO,WE,FR", ",\"reminders\":{\"useDefault\":true}"))
+            let d = start()
+            defer d.r.close()
+            d.click("Lunch, 13:00–14:00")
+            d.click("Edit")
+            if d.shows("More options") { d.click("More options") }
+            d.picks("Reminder: 10 min before", "5 min before")
+            d.click("Save")
+            d.step("Only this one")
+            std.test.assert_eq("one date", visible(d.s).filter({ e => e.series == "lunch" && e.alerts == [5] }).len(), 1)
+            std.test.assert_eq("two as before", visible(d.s).filter({ e => e.series == "lunch" && e.default_alerts }).len(), 2)
+        } }
+    }
+}

@@ -43,8 +43,8 @@ priv fn homes_now(s: State, m: EventMenu) -> (Vec<Calendar>, str) {
 
 priv fn move_into(mut s: State, m: EventMenu, to: str) {
     let .Some(c) = changeable(s, m.key, monday_of(s, m.day)) else { return }
-    if c.calendar == to { return }
-    if s.edit.now is .Some(_) { s.edit.refuse(); return }
+    if c.calendar == to || c.event.series != "" { return }
+    if s.edit.blocked() != "" { s.edit.refuse(); return }
     if s.details is .Some(d) && d.id == m.key { s.details = .None }
     save_change(mut s, Change { act: .Move, to: to.clone(), ..c.clone() })
 }
@@ -65,9 +65,10 @@ priv fn menu_rows(s: State, m: EventMenu) -> Vec<Vec<(Deed, str, str)>> {
     if h.event.link != "" && !h.event.declined() && !h.event.past(s.now()) { top.push((.Join, "Join call", "")) }
     let middle: Vec<(Deed, str, str)> = [(.Copy, "Copy", "⌘C")]
     if mine { middle.push((.Duplicate, "Duplicate", "⌘D")) }
-    if mine && homes_of(s, h).any({ c => c.id != h.calendar }) { return [top, middle, [(.Move, "Move to", "")], [(.Delete, "Delete", "⌫")]] }
     let told = stays(s, h)
-    if told != "" { return [top, middle, [(.Told, told, "")]] }
+    if mine && told == "" && homes_of(s, h).any({ c => c.id != h.calendar }) { return [top, middle, [(.Move, "Move to", "")], [(.Delete, "Delete", "⌫")]] }
+    if told != "" && !mine { return [top, middle, [(.Told, told, "")]] }
+    if told != "" { return [top, middle, [(.Told, told, "")], [(.Delete, "Delete", "⌫")]] }
     if mine { [top, middle, [(.Delete, "Delete", "⌫")]] } else { [top, middle] }
 }
 
@@ -85,7 +86,7 @@ priv fn copy_of(mut s: State, c: Copied, day: i64, start: i64) -> Draft {
 }
 
 priv fn make_copy(mut s: State, c: Copied, day: i64, start: i64) {
-    if s.edit.now is .Some(_) { s.edit.refuse(); return }
+    if s.edit.blocked() != "" { s.edit.refuse(); return }
     let d = copy_of(mut s, c, day, start)
     if d.email == "" { s.edit.say("None of the calendars you show can be changed."); return }
     let why = save_draft(mut s, d)
@@ -103,7 +104,7 @@ pub fn do_with(mut s: State, act: Deed, m: EventMenu, mut cmds: ui.Cmds<Msg>) {
     match act {
         .Open => s.details = .Some(Details { id: m.key.clone(), day: m.day })
         .Edit => edit_step(mut s, .Edit, .Some(Details { id: m.key.clone(), day: m.day }), mut cmds)
-        .Delete => if s.edit.now is .Some(_) { s.edit.refuse() } else { delete_event(mut s, m.key, monday) }
+        .Delete => if s.edit.blocked() != "" { s.edit.refuse() } else { delete_event(mut s, m.key, monday) }
         .Move | .Told => ()
         .Join => if held is .Some(h) { s.asks.push(.Open { link: h.event.link.clone() }) }
         .Copy => if held is .Some(h) { if s.edit.last is .None && s.edit.thrown is .None { s.edit.say("Copied “${h.event.title}”.") }; s.copied = .Some(h.clone()) }

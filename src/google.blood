@@ -29,9 +29,9 @@ pub struct Event {
     id: str = "", place: str = "", notes: str = "", guests: Vec<Guest> = [], series: str = ""
     half: bool = false
     etag: str = "", simple: bool = false, creator: str = ""
-    doubt: Doubt = .None, whole: bool = false, untitled: bool = false, formatted: bool = false, raw: str = "", visibility: str = "", transparency: str = ""
+    doubt: Doubt = .None, doubt_word: str = "not clear", was_end: Option<i64> = .None, whole: bool = false, untitled: bool = false, formatted: bool = false, raw: str = "", visibility: str = "", transparency: str = ""
     began: str = "", ended: str = "", began_zone: str = "", ended_zone: str = ""
-    mine: Option<Answer> = .None, note: str = "", host: Option<Guest> = .None
+    call: str = "", mine: Option<Answer> = .None, note: str = "", host: Option<Guest> = .None
     uid: str = "", alerts: Vec<i64> = [], mails: Vec<i64> = [], default_alerts: bool = false, at: i64 = 0, until: i64 = 0
 }
 
@@ -41,7 +41,7 @@ pub struct Event {
 
 pub struct Guest { name: str, answer: Answer, address: str = "", named: bool = false }
 
-pub struct Calendar { id: str, name: str, color: u32, shown: bool = true, writable: bool = false, alerts: Vec<i64> = [] }
+pub struct Calendar { id: str, name: str, color: u32, shown: bool = true, writable: bool = false, meets: bool = false, alerts: Vec<i64> = [] }
 
 pub struct Loaded { calendars: Vec<Calendar>, events: Vec<Event>, failed: Vec<u64> = [], later: Vec<Vec<Event>> = [], ahead: Vec<(i64, Vec<Event>)> = [], writes: bool = true }
 
@@ -56,7 +56,7 @@ priv struct CalendarPage { items: Vec<CalendarItem> = [], next_page_token: str =
 @derive(std.Json) @std.Json(rename_all: "camelCase")
 priv struct CalendarItem {
     id: str, summary: str = "", summary_override: str = "", background_color: str = "", access_role: str = ""
-    selected: bool = false, hidden: bool = false, default_reminders: Vec<Alert> = []
+    selected: bool = false, hidden: bool = false, conference_properties: Solutions = Solutions {}, default_reminders: Vec<Alert> = []
 }
 
 @derive(std.Json) priv struct Alert { method: str = "", minutes: i64 = 0 }
@@ -69,6 +69,9 @@ priv fn pop_ups(all: Vec<Alert>) -> Vec<i64> { all.filter({ a => a.method == "po
 priv fn by_mail(all: Vec<Alert>) -> Vec<i64> { all.filter({ a => a.method != "popup" }).map({ a => a.minutes }) }
 
 @derive(std.Json) @std.Json(rename_all: "camelCase")
+priv struct Solutions { allowed_conference_solution_types: Vec<str> = [] }
+
+@derive(std.Json) @std.Json(rename_all: "camelCase")
 priv struct EventPage { items: Vec<EventItem> = [], next_page_token: str = "" }
 
 @derive(std.Json) priv struct RawPage { items: Vec<std.json.Value> = [] }
@@ -77,7 +80,7 @@ priv struct EventPage { items: Vec<EventItem> = [], next_page_token: str = "" }
 priv struct EventItem {
     id: str = "", description: str = "", etag: str = "", recurring_event_id: str = "", recurrence: Vec<str> = [], creator: Creator = Creator {}, organizer: Organizer = Organizer {}
     status: str = "", summary: str = "", color_id: str = "", event_type: str = "", hangout_link: str = "", location: str = "", visibility: str = "", transparency: str = ""
-    start: When = When {}, end: When = When {}, attendees: Vec<Attendee> = [], conference_data: Conference = Conference {}
+    start: When = When {}, end: When = When {}, original_start_time: When = When {}, attendees: Vec<Attendee> = [], conference_data: std.json.Value = std.json.Value.Null
     reminders: Alerts = Alerts {}, @std.Json(rename: "iCalUID") uid: str = ""
 }
 
@@ -167,6 +170,7 @@ pub fn load_week(token: str, email: str, first: i64, weeks: i64 = 1) -> Loaded n
             calendars.push(Calendar {
                 id: c.id.clone(), name: if c.summary_override != "" { c.summary_override.clone() } else { c.summary.clone() }
                 color: calendar_color(c.background_color), shown: c.selected
+                meets: c.conference_properties.allowed_conference_solution_types.contains("hangoutsMeet")
                 writable: c.access_role is "owner" | "writer" | "writerWithoutPrivateAccess"
                 alerts: pop_ups(c.default_reminders)
             })
@@ -225,13 +229,13 @@ pub fn load(client: Client, login: Login, first: i64, mut token: Option<Token>, 
     Loaded { writes: t.writes, ..load_week(t.value, login.email, first, weeks)? }
 }
 
-priv const HARMLESS: str = " anyoneCanAddSelf colorId created creator description end etag eventLabelId eventType guestsCanInviteOthers guestsCanModify guestsCanSeeOtherGuests htmlLink iCalUID id kind location organizer reminders sequence start status summary transparency updated visibility "
+priv const HARMLESS: str = " anyoneCanAddSelf colorId conferenceData created creator description end etag eventLabelId eventType guestsCanInviteOthers guestsCanModify guestsCanSeeOtherGuests hangoutLink htmlLink iCalUID id kind location organizer originalStartTime recurringEventId reminders sequence start status summary transparency updated visibility "
 
 priv fn text_in(v: std.json.Value, key: str) -> str { (v.get_view(key) ?? std.json.Value.Null).as_str() ?? "" }
 
-pub fn is_simple(raw: std.json.Value) -> bool {
+pub fn is_simple(raw: std.json.Value, more: str = "") -> bool {
     let .Object { keys, .. } = raw else { return false }
-    for i in 0..keys.len() { if !HARMLESS.contains(" ${keys[i]} ") { return false } }
+    for i in 0..keys.len() { if !HARMLESS.contains(" ${keys[i]} ") && !more.contains(" ${keys[i]} ") { return false } }
     let organizer = raw.get_view("organizer") ?? std.json.Value.Null
     text_in(raw, "status") == "confirmed" && text_in(raw, "eventType") == "default" && text_in(raw, "id") != "" && text_in(raw, "etag") != "" && (organizer.get_view("self") ?? std.json.Value.Null).as_bool() == .Some(true)
 }
@@ -289,7 +293,7 @@ priv fn event_of(item: EventItem, cal: u64, first: i64, simple: bool = false) ->
     .Some(Event {
         day, start: from - day * 1440, end: to - day * 1440, cal
         title: if item.summary != "" { item.summary.clone() } else { "Busy" }
-        color: event_color(item.color_id), link: call_link(item)
+        color: event_color(item.color_id), link: call_link(item), call: if item.conference_data.is_null() { "" } else { item.conference_data.encode() }
         kind: match item.event_type { "focusTime" => .Focus, "birthday" => .Birthday, _ => .Plain }
         all_day: whole || to - from >= 1440
         id: item.id.clone(), place: item.location.trim(), notes: plain(item.description)
@@ -315,7 +319,7 @@ priv fn guest_of(a: Attendee) -> Guest {
 
 priv fn call_link(item: EventItem) -> str {
     if item.hangout_link.starts_with("https://") { return item.hangout_link.clone() }
-    for e in item.conference_data.entry_points {
+    for e in (std.json.decode<Conference>(item.conference_data.encode()) ?? Conference {}).entry_points {
         if e.entry_point_type == "video" && e.uri.starts_with("https://") { return e.uri.clone() }
     }
     if item.location.starts_with("https://") && !item.location.contains(" ") { item.location.clone() } else { "" }

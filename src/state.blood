@@ -3,7 +3,7 @@ namespace dcalendar
 @derive(Eq) pub enum Msg {
     Today, Week(i64), Show { account: u64, cal: u64 }, Panel, Settings, SignIn, CopySignIn, SignInPlain, Cancel, Reload, Keys, Remove(u64), Undo, Join { link: str }, Web { link: str }, JoinOnce { link: str }, Restart, KeepOld, WhatsNew, Choose(Choices), Turn(Page), CheckUpdates, Menu(str), Along(i64), Back(BackMsg)
     View(View), Day(i64), WeekOf(i64), Mini(i64)
-    Details { id: str, day: u64 }, CloseDetails, Copy { link: str }, Edit(EditStep), Reply(ReplyStep), EventMenu(MenuStep), With(Deed), Paste
+    Details { id: str, day: u64 }, CloseDetails, Copy { link: str }, Edit(EditStep), Reply(ReplyStep), Decide(Decision), EventMenu(MenuStep), With(Deed), Paste
     Search, Type(str), Look(u64), Step(i64), Pick(u64)
     Next, ShowAll
     Tick
@@ -100,6 +100,7 @@ pub fn visible_in(s: State, first: i64, ahead: bool = false) -> Vec<Event> {
     if ahead { return out }
     hands_on(s, mut out, first)
     in_doubt(s, mut out, first)
+    waiting_on(s, mut out, first)
     if draft_in(s, first) is .Some(e) { out.push(e.clone()) }
     for e in mut out { e.half = s.half() }
     out
@@ -236,6 +237,7 @@ pub fn arrived(mut s: State, id: u64, first: i64, now_s: i64, move got: Result<L
         .Ok(loaded) => {
             let Loaded { calendars, events, failed, later, ahead, writes } = move loaded
             s.accounts[i].reads_only = !writes
+            if s.edit.settling is .Some(c) && c.email == s.accounts[i].login.email { s.edit.settling = .None }
             later.insert(0, move events) catch { std.NotFound {} => return }
             let old = std.mem.take(mut s.accounts[i].calendars)
             let same = calendars.len() == old.len()
@@ -271,6 +273,7 @@ pub fn arrived(mut s: State, id: u64, first: i64, now_s: i64, move got: Result<L
         }
     }
     reapply(mut s)
+    check_question(mut s)
     if unloaded && s.search is .Some(q) && q.waiting.contains(id) { search_again(mut s) }
 }
 
@@ -281,6 +284,7 @@ pub fn in_place(mut s: State, place: str) needs { std.sys.Clock } {
     if started { return }
     s.edit.last = .None
     s.edit.hold = .None
+    if s.edit.question is .Some(_) { end_question(mut s); s.edit.say("The time zone of this Mac changed, so nothing was changed in your calendar.") }
     renew_drafts(mut s, { old => .Some(in_zone(old.event)) })
     if s.edit.now.clone() is .Some(c) { s.edit.now = .Some(Change { hidden: true, ..c }) }
     for i in 0..s.accounts.len() {
@@ -315,6 +319,7 @@ pub fn sign_in_line(s: State) -> Option<(str, str, Msg)> {
 }
 
 pub fn notice(s: State) -> Option<(str, str, Msg)> {
+    if s.edit.question is .Some(c) { return .Some((question_words(s, c), "", .Tick)) }
     if s.sample { return if edit_line(s) is .Some(line) { .Some(line) } else { update_notice(s) } }
     if s.sign_in is .Waiting {
         let text = match s.way {
@@ -387,7 +392,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     if !(msg is .Tick | .Edit(.Hold { .. } | .Drag { .. })) { s.edit.hold = .None }
     let search = if msg == .Tick { Option<Search>.None } else { s.search.take() }
     if search is .Some(q) && q.waiting.len() > 0 { s.asks.push(.Find) }
-    if !again && !(msg is .Tick | .Undo | .Settings | .Cancel | .Keys | .Remove(_) | .WhatsNew | .Choose(_) | .Turn(_) | .CheckUpdates | .Menu(_) | .Along(_) | .Back(_)) { s.removed.clear() }
+    if !again && !(msg is .Tick | .Undo | .Settings | .Cancel | .Keys | .Remove(_) | .WhatsNew | .Choose(_) | .Turn(_) | .CheckUpdates | .Menu(_) | .Along(_) | .Back(_) | .Decide(_)) { s.removed.clear() }
     if !(msg is .Tick | .Edit(_) | .Day(_) | .Mini(_)) { leave_draft(mut s) }
     let way: Way = if msg is .CopySignIn || (msg is .SignInPlain && !(s.way is .Browser)) { .Copying } else { .Browser }
     match move msg {
@@ -405,6 +410,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Choose(c) => { if c.opens != s.choices.opens { s.to_morning = true }; s.choices = c; s.keep_mini(); s.asks.push(.SaveChoices) }
         .Mini(n) => { s.mini += n; if s.edit.draft is .Some(_) { s.details = before } }
         .Edit(step) => edit_step(mut s, step, before, mut cmds)
+        .Decide(d) => { s.details = before; decide(mut s, d) }
         .Reply(step) => reply_step(mut s, step, before, mut cmds)
         .Show { account, cal } => {
             choose(mut s.accounts[account], cal, !s.accounts[account].calendars[cal].shown)

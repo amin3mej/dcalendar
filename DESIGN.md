@@ -150,6 +150,16 @@ Pictures in `design/mac/`: `events-questions`, `events-question-dark`, `events-q
 - When the event changes in Google while the question is open, the question goes away and the line says so.
 - **Sizes:** 40 high, or 54 with a second line of 12 pt in `TEXT_2`. Buttons 28 high, Send 30. 8 between the buttons, and Cancel has no background. The widest question, with "This and all following", fits at 1180.
 
+- **Dates changed alone:** when All would take away something that dates have of their own (time, length, title, place, notes, color, reminder, busy or free, answer), the line asks once more: "Change all dates of “Team lunch”?", below it "2 dates were changed alone and will lose that. Undo is not possible.", with Change all and Cancel. Return does nothing there. After Change all the app reads the dates again, and asks again when they differ.
+- **Return** answers "Only this one" only after one second, and only when the key was released since the question came.
+- **All** is refused when the app cannot say exactly what comes out: guests at any date, details that it does not know, a new time from a date with its own time or length, every two weeks over the start of the week, a monthly or yearly event to another day, or two time zones in one event. The line then names Google Calendar.
+
+What the real Google does with All, tried on 2027-01-01:
+- A new time resets every date that was changed alone, and **brings back dates that were deleted alone**. Moving all back does not restore them. So the app writes the deleted dates into the same request as `EXDATE`, and then they stay deleted, also after Undo.
+- A new title, place or text replaces the own one of a date, and keeps its time and color. A new length keeps them too. Deleted dates stay deleted.
+- A deleted series comes back with "confirmed", with the dates that were moved or renamed alone. Dates that were deleted alone come back too, so Undo sends `EXDATE` here as well.
+- When a date lands on the same day and hour where one was deleted alone, Google keeps it hidden. The app refuses that move.
+
 ### Email to guests
 - **No email** is there when an event that already exists changes: time, place, text, guests, or delete. One short sentence says what can still happen. For a change: "Without an email, the change can still show up in their calendars." For a new guest: "Without an email, Jo may never see the event." For delete: "Without an email, it can just disappear from their calendars."
 - **A new event with guests has only Send and Cancel, no No email.** The owner decided this on 2027-01-01, because Google warns that events made without an email can be lost for some guests. In the form, the X and Escape are Cancel.
@@ -184,7 +194,7 @@ Pictures: `events-form-dark`, `events-form-light`, `events-form-small`, `events-
 - **Days:** an event of a day or longer has a row "Ends Fri, Jan 8". An end at 00:00 belongs to the day that starts then. A new start does not move the chosen last day. All day keeps every day, in both directions.
 - **Buttons:** Create or Save without guests. Send to 4 guests for a new event, and No email next to it for a change; then "Fewer options" goes away to make room. "Send to 5 people" when a removed guest also gets an email. The owner is never counted. A repeated event has "Save…", and the line at the bottom asks the rest.
 - **Guests:** at most 5 suggestions by name and address. Up, Down, Return. More than 6 guests become one line with the count, the answers and "Show all".
-- **Google Meet:** needs `conferenceDataVersion=1`. The link can come later: ask again, then show "No call yet" with Try again. Removing shows a line through it, with Keep, until Save.
+- **Google Meet:** needs `conferenceDataVersion=1`. The link can come later: ask again, then show "No call yet" with Try again. Removing shows a line through it, with Keep, until Save. Tried at the real Google on 2027-01-01: the link is there at once, Undo of removing brings back the same link, and a move, a new title, a delete and its Undo leave the call alone. Calls of other services stay, and only Google Calendar can remove them. A few seconds after making a call Google changes `etag` and `updated` of the event by itself, and nothing else. A new call for all dates replaces the own call of a date, so the line asks first.
 - **Repeat:** seven choices, and "Until", with no end as the first choice. Other repeats from Google are shown in words and cannot be changed here.
 
 ### Icons in the event details

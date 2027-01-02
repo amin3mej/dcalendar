@@ -105,11 +105,11 @@ pub fn in_doubt(s: State, mut all: Vec<Event>, first: i64) {
     }
 }
 
-pub fn event_name(e: Event) -> str { "${e.title}, ${e.range()}${if e.doubt is .None { "" } else { ", not clear" }}" }
+pub fn event_name(e: Event) -> str { "${e.title}, ${e.range()}${if e.doubt is .None { "" } else { ", ${e.doubt_word}" }}" }
 
 pub fn ghost(e: Event, w: f32, h: f32, mut v: ui.View<Msg>) { dashed(e, w, h, "${e.title}, the old place", "", mut v) }
 
-pub fn unclear(e: Event, w: f32, h: f32, mut v: ui.View<Msg>) { dashed(e, w, h, if e.all_day { "${e.title}, not clear" } else { event_name(e) }, "not clear", mut v) }
+pub fn unclear(e: Event, w: f32, h: f32, mut v: ui.View<Msg>) { dashed(e, w, h, if e.all_day { "${e.title}, ${e.doubt_word}" } else { event_name(e) }, e.doubt_word, mut v) }
 
 priv fn dashed(e: Event, w: f32, h: f32, label: str, more: str, mut v: ui.View<Msg>) {
     let c = ink(e.color ?? PLAIN, more == "")
@@ -126,6 +126,7 @@ priv fn dashed(e: Event, w: f32, h: f32, label: str, more: str, mut v: ui.View<M
         for (key, left, top, long, across) in [("top", 0.0f32, 0.0f32, w, true), ("bottom", 0.0, h - 1.0, w, true), ("left", 0.0, 0.0, h, false), ("right", w - 1.0, 0.0, h, false)] {
             v.col(key, ui.Box { h: .Hug, pad: ui.Insets { left, top, right: 0.0, bottom: 0.0 } }) { mut v => dashes(long, across, edge, mut v) }
         }
+        if e.was_end is .Some(end) && end > e.start && end < e.end { v.col("old-end", ui.Box { h: .Hug, pad: ui.Insets { left: 0.0, top: y_of(end - e.start) - 1.0, right: 0.0, bottom: 0.0 } }) { mut v => dashes(w, true, edge, mut v) } }
         if h < 20.0 && more == "" { return }
         let room = w - 20.0
         let both = if range == "" { more.clone() } else if more == "" { range.clone() } else { "${range} · ${more}" }

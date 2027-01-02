@@ -1,0 +1,54 @@
+namespace dcalendar
+
+priv fn App.cancels(a: App) -> u64 { a.asked_times("PATCH /events/lunch_ cancelled") }
+
+test "in the built app Return answers a question only after a moment, and never while the key is held down" {
+    provide { std.sys.Host } {
+        let a = App.new("2027-01-06T09:20:00Z")?
+        let doc = lunch_series("RRULE:FREQ=DAILY;COUNT=3").replace("2027-01-04", "2027-01-07")
+        a.world = .Some(World { calendars: r##"{"id":"me@example.com","summary":"Me","selected":true,"accessRole":"owner"}"##, rows: [row("me@example.com", "lunch", doc)], troubles: [], log: [], versions: 1, scope: scopes_asked(true) })
+        a.signed_in_as(["me"])
+        a.start()
+        a.sees("Lunch, 13:00–14:00")
+        a.tell("Lunch, 13:00–14:00")
+        a.sees("More")
+        a.tell("More")
+        a.tell("Delete")
+        a.write("return", "held")
+        a.tell("return")
+        a.sees("Delete “Lunch”?")
+        for _ in 0..4u64 { a.settle(); a.tell("return") }
+        a.must(a.shows("Delete “Lunch”?") && a.cancels() == 0, "a held key is no answer")
+        a.write("return", "")
+        a.settle()
+        a.tell("return")
+        a.sees("Deleted “Lunch”.")
+        a.must(a.cancels() == 1, "one date is deleted")
+        a.done()
+    }
+}
+
+test "after a change to all dates in another week, this week is read again at once, so no reminder comes for an old time" {
+    provide { std.sys.Host } {
+        let a = App.new("2027-01-06T09:20:00Z")?
+        a.world = .Some(World { calendars: r##"{"id":"me@example.com","summary":"Me","selected":true,"accessRole":"owner"}"##, rows: [row("me@example.com", "lunch", lunch_series("RRULE:FREQ=WEEKLY"))], troubles: [], log: [], versions: 1, scope: scopes_asked(true) })
+        a.signed_in_as(["me"])
+        a.start()
+        a.sees("Lunch, 13:00–14:00")
+        a.tell("Next week")
+        a.sees("Lunch, 13:00–14:00")
+        a.settle()
+        let before = a.asked_times("timeMin=2027-01-03")
+        a.tell("Lunch, 13:00–14:00")
+        a.sees("More")
+        a.tell("More")
+        a.tell("Delete")
+        a.sees("Delete “Lunch”?")
+        a.tell("All")
+        a.sees("Deleted all dates of “Lunch”.")
+        a.loses("Lunch, 13:00–14:00")
+        for _ in 0..40u64 { a.settle() }
+        a.must(a.asked_times("timeMin=2027-01-03") > before, "the week with the next reminders is read again")
+        a.done()
+    }
+}

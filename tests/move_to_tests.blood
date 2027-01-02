@@ -298,3 +298,26 @@ test "text that waits is saved at once when a move with a lost answer was found"
         } }
     }
 }
+
+test "an event with a new call moves, also when Google gave it another version in the meantime" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.calendars(HOMES.replace(r#""accessRole":"owner"}"#, r#""accessRole":"owner","conferenceProperties":{"allowedConferenceSolutionTypes":["hangoutsMeet"]}}"#))
+            let d = start()
+            defer d.r.close()
+            d.pull(3, 962, 962)
+            d.write_text("Talk")
+            d.click("More options")
+            d.click("Add Google Meet")
+            d.click("Create")
+            d.save()
+            Fake.touch("5eed1")
+            d.menu_of("Talk, 16:00–16:30")
+            d.click("Move to")
+            d.click("Move to Family")
+            d.save()
+            std.test.assert_eq("it is there: ${if edit_line(d.s) is .Some(l) { l.0 } else { "" }}", home_at_google("5eed1"), "family 5eed1 confirmed Talk")
+            assert Fake.shows("5eed1").contains("conferenceData")
+        } }
+    }
+}
