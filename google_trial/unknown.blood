@@ -3,7 +3,7 @@ namespace dcalendar
 pub fn unknown_steps(client: Client, a: TestAccount, calendar: str, seed: str) -> bool needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Problem } {
     let day = now_s() / 86400 + 1
     let monday = day - since_monday(day)
-    let (id, value) = ("${seed}m1", a.token.value.clone())
+    let (id, value) = ("${seed}n1", a.token.value.clone())
     let token = Option.Some(a.token.clone())
     let _ = plain_call(.Post, "/calendars/${part(calendar)}/events?sendUpdates=none", value, "{\"id\":\"${id}\",\"status\":\"tentative\",\"summary\":\"Odd\",\"description\":\"<b>Bring</b> a pen\",${at_body(day, 8, 9)},\"source\":{\"title\":\"Example\",\"url\":\"https://example.com/\"},\"extendedProperties\":{\"shared\":{\"other\":\"1\"},\"private\":{\"another\":\"2\"}}}")?
     let first = raw_event(calendar, id, value)?
@@ -25,7 +25,7 @@ pub fn unknown_steps(client: Client, a: TestAccount, calendar: str, seed: str) -
     app_undoes(client, mut s, mut token)
     let left = fields_apart(first, raw_event(calendar, id, value)?)
     tell("the app: after a delete and Undo it is tentative again, with every detail${if left.len() == 0 { "" } else { ", but not: ${std.text.join(left, " ")}. ${app_says(s)}" }}", gone && left.len() == 0) && good
-    tentative_date_step(client, a, calendar, "${seed}m2", day, monday)? && good
+    tentative_date_step(client, a, calendar, "${seed}n2", day, monday)? && good
 }
 
 priv fn tentative_date_step(client: Client, a: TestAccount, calendar: str, id: str, day: i64, monday: i64) -> bool needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Problem } {
