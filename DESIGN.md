@@ -209,7 +209,7 @@ Pictures: `events-answers`, `events-answers-week-dark`, `events-answers-week-lig
 ### Menus, moving and blocking time
 Pictures: `events-menu-dark`, `events-menu-light`, `events-menus-and-links`, `events-length-dark`, `events-block-dark`, `events-blocked-dark`, `events-blocked-light`.
 
-- Right-click menu: 224 wide, rows 28, radius 10, padding 4, `CONTROL` in dark and `POPOVER` in light. It stays 8 inside the window. Arrows, Return and Escape work. What is not possible is not in it.
+- Right-click menu: 224 wide, rows 28, radius 10, padding 4, `CONTROL` in dark and `POPOVER` in light. It stays 8 inside the window. Arrows, Return and Escape work. The right arrow opens the list of "Move to" and the left arrow closes it. What is not possible is not in it, with one exception: for your own event with guests, or a repeated one, a quiet line says that it can't move.
 - Keys for the event with open details: E, Command-C, Command-D, Delete. Command-V pastes. A copy has no guests and no call.
 - **Another calendar:** in the same account at once, with Undo. In another account it is a new event and then a delete, so never lose both. It asks only when a call is lost. With guests it is not possible. Google only moves normal events, no focus time or birthdays ([move](https://developers.google.com/workspace/calendar/api/v3/reference/events/move)).
 - **Blocked time:** an own private event called "Busy", without place, notes, guests or reminder. Both keep the address of the other in `extendedProperties.private`. The week shows one event with two bars, 3 wide and 2 apart. When the private calendar is hidden, the block shows as "Busy". Move, length and delete go to both, with one Undo.

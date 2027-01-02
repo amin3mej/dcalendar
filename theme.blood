@@ -19,6 +19,7 @@ pub const OPEN: Paint = Paint { dark: 0x35363D, light: 0xE5EDFE }
 pub const OPEN_ICON: Paint = Paint { dark: 0xF3F3F6, light: 0x155ED7 }
 pub const TRACK: Paint = Paint { dark: 0x2A2B31, light: 0xF0F0F3 }
 pub const SELECTED: Paint = Paint { dark: 0x505159, light: 0xE2E4E9 }
+pub const POINTED: Paint = Paint { dark: 0x4D4E56, light: 0xE2E4E9 }
 pub const HOVER: Paint = Paint { dark: 0x3C3D44, light: 0xE2E4E9 }
 pub const CHOSEN: Paint = Paint { dark: 0x505159, light: 0xFFFFFF }
 pub const EDGE: Paint = Paint { dark: 0x505159, light: 0xDEDFE3 }

@@ -125,7 +125,7 @@ test "one sign-in is enough for many runs, and a run leaves only two empty test 
         a.must(a.asked_times("revoke") == 0, "access is never revoked")
         if a.world.take() is .Some(w) {
             a.must(w.rows.filter({ r => field_of(r.doc, "status") == "confirmed" }).len() == 2, "only the events from before are still there")
-            a.must(w.rows.filter({ r => r.calendar == MADE[0] }).len() == 10, "both runs made five events")
+            a.must(w.rows.filter({ r => r.calendar == MADE[0] }).len() == 12, "both runs made six events")
         }
         a.done()
     }
@@ -271,6 +271,10 @@ test "the guard stops every request that is not for an event of the tests, befor
             (.Patch, "${ours}/${RUN}1?sendUpdates=none", "not json")
             (.Put, "${ours}/${RUN}1?sendUpdates=none", "{}")
             (.Post, "${ours}/${RUN}1/move?destination=primary&sendUpdates=none", "")
+            (.Post, "${ours}/${RUN}1/move?destination=me%40example.com&sendUpdates=none", "")
+            (.Post, "${ours}/${RUN}1/move?destination=${part(MADE[0])}&sendUpdates=all", "")
+            (.Post, "${ours}/mine/move?destination=${part(MADE[0])}&sendUpdates=none", "")
+            (.Post, "${main}/mine/move?destination=${part(MADE[0])}&sendUpdates=none", "")
             (.Post, "${ours}/quickAdd?text=x&sendUpdates=none", "")
             (.Post, "${ours}?sendUpdates=none", r#"{"summary":"no number"}"#)
             (.Delete, "${API}/calendars/${part(MADE[0])}", "")

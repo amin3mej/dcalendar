@@ -112,6 +112,8 @@ pub fn trial_steps(client: Client, login: Login, calendars: Vec<str>, seed: str,
     good = tell("create an event with notes that have spaces and empty lines, and get back every character", stored is .Saved { .. } && first_text == loose.notes) && good
     good = trial_undo_steps(client, spaced, ["change one word in notes with spaces and empty lines"], mut token)? && good
 
+    good = trial_move_steps(client, Job { id: "${seed}7", to: calendars[1].clone(), body: event_json(Event { id: "${seed}7", visibility: "private", transparency: "transparent", ..event.clone() }, .None, place), ..job.clone() }, mut token)? && good
+
     let own = Job { calendar: login.email.clone(), id: "${seed}4", body: event_json(Event { id: "${seed}4", ..event.clone() }, .None, place), ..job.clone() }
     let made = write(client, own, mut token)
     let mine = request(.Get, own, value, "", "")?
@@ -143,7 +145,28 @@ priv fn trial_change(client: Client, mut s: State, mut token: Option<Token>) -> 
 }
 
 priv fn trial_facts(item: EventItem) -> Vec<str> {
-    [item.status.clone(), item.summary.clone(), item.location.clone(), item.description.clone(), item.start.date.clone(), item.start.date_time.clone(), item.start.time_zone.clone(), item.end.date.clone(), item.end.date_time.clone(), item.end.time_zone.clone()]
+    [item.status.clone(), item.summary.clone(), item.location.clone(), item.description.clone(), item.start.date.clone(), item.start.date_time.clone(), item.start.time_zone.clone(), item.end.date.clone(), item.end.date_time.clone(), item.end.time_zone.clone(), item.visibility.clone(), item.transparency.clone()]
+}
+
+priv fn trial_move_steps(client: Client, job: Job, mut token: Option<Token>) -> bool needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Problem } {
+    let value = (token ?? return false).value.clone()
+    let there = Job { calendar: job.to.clone(), to: job.calendar.clone(), ..job.clone() }
+    let made = saved_etag(write(client, job, mut token))
+    let .Ok { item: first, .. } = request(.Get, job, value, "", "")? else { return tell("another calendar: create an event", false) }
+    let good = tell("create an event that is private and free", first.visibility == "private" && first.transparency == "transparent")
+    good = tell("another calendar: an old version is not moved", write(client, Job { act: .Move, etag: "\"0\"", ..job.clone() }, mut token) is .Now { .. } && request(.Get, job, value, "", "")? is .Ok { item, .. } && item.status == "confirmed") && good
+    let moved = write(client, Job { act: .Move, etag: made.clone(), ..job.clone() }, mut token)
+    let now = request(.Get, there, value, "", "")?
+    good = tell("another calendar: the event moves and keeps everything, also private and free, and the app may still change it", moved is .Saved { .. } && now is .Ok { item, simple } && simple && trial_facts(item) == trial_facts(first)) && good
+    good = tell("another calendar: after the move the app knows its newest version, for Undo", now is .Ok { item, .. } && item.etag == saved_etag(moved)) && good
+    let old = request(.Get, job, value, "", "")?
+    good = tell("another calendar: the old place has no event any more", !(old is .Ok { item, .. } && item.status == "confirmed")) && good
+    good = tell("another calendar: after a lost answer the app finds the event in the new place", write(client, Job { act: .Move, etag: made, lost: true, ..job.clone() }, mut token) is .Arrived { .. }) && good
+    let back = write(client, Job { act: .Move, etag: saved_etag(moved), ..there.clone() }, mut token)
+    let home = request(.Get, job, value, "", "")?
+    good = tell("another calendar: Undo brings it back as it was", back is .Saved { .. } && home is .Ok { item, simple } && simple && trial_facts(item) == trial_facts(first)) && good
+    let refusal = request(.Post, Job { act: .Move, ..job.clone() }, value, "\"0\"", "")?
+    tell("another calendar: Google itself also refuses to move an old version", refusal is .Status { code } && code == 412) && good
 }
 
 priv fn trial_undo_steps(client: Client, job: Job, names: [str], mut token: Option<Token>) -> bool needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Problem } {

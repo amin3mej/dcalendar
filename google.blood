@@ -29,7 +29,7 @@ pub struct Event {
     id: str = "", place: str = "", notes: str = "", guests: Vec<Guest> = [], series: str = ""
     mine: Option<Answer> = .None
     etag: str = "", simple: bool = false, creator: str = ""
-    doubt: Doubt = .None, whole: bool = false, untitled: bool = false, formatted: bool = false, raw: str = ""
+    doubt: Doubt = .None, whole: bool = false, untitled: bool = false, formatted: bool = false, raw: str = "", visibility: str = "", transparency: str = ""
     began: str = "", ended: str = "", began_zone: str = "", ended_zone: str = ""
     uid: str = "", alerts: Vec<i64> = [], default_alerts: bool = false, at: i64 = 0, until: i64 = 0
 }
@@ -73,7 +73,7 @@ priv struct EventPage { items: Vec<EventItem> = [], next_page_token: str = "" }
 @derive(std.Json) @std.Json(rename_all: "camelCase")
 priv struct EventItem {
     id: str = "", description: str = "", etag: str = "", recurring_event_id: str = "", recurrence: Vec<str> = [], creator: Creator = Creator {}
-    status: str = "", summary: str = "", color_id: str = "", event_type: str = "", hangout_link: str = "", location: str = ""
+    status: str = "", summary: str = "", color_id: str = "", event_type: str = "", hangout_link: str = "", location: str = "", visibility: str = "", transparency: str = ""
     start: When = When {}, end: When = When {}, attendees: Vec<Attendee> = [], conference_data: Conference = Conference {}
     reminders: Alerts = Alerts {}, @std.Json(rename: "iCalUID") uid: str = ""
 }
@@ -286,7 +286,7 @@ priv fn event_of(item: EventItem, cal: u64, first: i64, simple: bool = false) ->
         mine: if item.attendees.find_index({ a => a.me }) is .Some(i) { .Some(guest_of(item.attendees[i]).answer) } else { .None }
         etag: item.etag.clone(), creator: item.creator.email.clone()
         simple
-        whole, untitled: item.summary == "", formatted: item.description.contains("<"), raw: item.description.clone()
+        whole, untitled: item.summary == "", formatted: item.description.contains("<"), raw: item.description.clone(), visibility: item.visibility.clone(), transparency: item.transparency.clone()
         began: if whole { item.start.date.clone() } else { item.start.date_time.clone() }, ended: if whole { item.end.date.clone() } else { item.end.date_time.clone() }
         began_zone: item.start.time_zone.clone(), ended_zone: item.end.time_zone.clone()
         uid: item.uid.clone(), alerts: pop_ups(item.reminders.overrides), default_alerts: item.reminders.use_default, at, until

@@ -29,7 +29,9 @@ The Mac week view works, light or dark as the Mac is or as the owner chooses, wi
 - When an answer from Google gets lost, there is no Undo for that change.
 - Quitting with a half-typed event loses its text.
 - Notes with formatting can only be changed in Google Calendar. The field for notes shows six lines. Longer notes scroll with the cursor, not with the wheel, because Blood cannot do that yet.
-- An event cannot change to another calendar. Google documents no check of the version for that.
+- An event moves only to another calendar of the same account, from the right-click menu, not in the form. Events with guests and repeated events stay. Google does not document that it checks the version for a move, but it does, and `scripts/try-google` tests it.
+- A copied event keeps its title, time, place, notes, and if it is private or free. It gets the usual reminders of its calendar, and bold text in its notes becomes plain.
+- When the account of a copied event is removed, a paste goes to your usual calendar, which can be in another account.
 - Dragging works in the week, not in the month. For another week, use Edit.
 - While you drag in the grid, it does not scroll by itself.
 - Changing "this and all following" events of a repeated event is left out. Google needs two separate changes for it.

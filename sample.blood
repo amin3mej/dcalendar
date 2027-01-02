@@ -88,6 +88,7 @@ pub fn scene(name: str) -> State {
         "details-guests" => { strangers(mut s); return s }
         "update-newest" => { s.sample = false; s.version = "0.6.0"; s.checked_ns = 1; return s }
         "menu" => { s.menu = .Some(Menu { key: id_of(s, "Demo"), day: 4, x: 936.0, y: 552.0, at: 0, ring: ui.Rect { x: 827.0, y: 525.5, w: 178.0, h: 51.0 } }); return s }
+        "menu-move" => { s.menu = .Some(Menu { key: id_of(s, "Demo"), day: 4, x: 936.0, y: 552.0, at: 4, homes: true, home: 1, ring: ui.Rect { x: 827.0, y: 525.5, w: 178.0, h: 51.0 } }); return s }
         "menu-empty" => {
             s.copied = home_of(s, id_of(s, "Demo"), s.first())
             s.menu = .Some(Menu { on: s.first() + 5, minute: 960, x: 1060.0, y: 590.0, at: 0 })

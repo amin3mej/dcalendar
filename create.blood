@@ -9,7 +9,7 @@ priv const FORM_PAD: f32 = 18.0
 pub struct Draft {
     id: str, day: i64, start: i64, end: i64
     email: str, calendar: str
-    title: str = "", place: str = "", notes: str = "", whole: bool = false
+    title: str = "", place: str = "", notes: str = "", whole: bool = false, visibility: str = "", transparency: str = ""
     from: str = "", to: str = ""
     more: bool = false, drop: Drop = .None, pulling: bool = false, base: i64 = 0
     why: str = "", real: (i64, i64)
@@ -32,7 +32,7 @@ pub fn Draft.event(d: Draft) -> Event {
     let fresh = Event {
         day: d.day, start, end, title: d.name(), cal: 0, whole: d.whole, all_day: d.whole || end - start >= 1440
         id: d.id.clone(), place: d.place.trim(), notes: if d.notes.trim() == "" { "" } else { d.notes.clone() }, simple: true, creator: d.email.clone()
-        uid: "${d.id}@google.com", default_alerts: true
+        uid: "${d.id}@google.com", default_alerts: true, visibility: d.visibility.clone(), transparency: d.transparency.clone()
     }
     let .Some(c) = d.old else { return fresh }
     let e = c.event
@@ -73,6 +73,7 @@ pub fn draft_of(c: Change) -> Draft {
     let (start, end): (i64, i64) = if e.whole { (540, 570) } else { (e.start, e.end) }
     Draft {
         id: e.id.clone(), day: e.day, start, end, email: c.email.clone(), calendar: c.calendar.clone(), title: if e.untitled { "" } else { e.title.clone() }
+        visibility: e.visibility.clone(), transparency: e.transparency.clone()
         place: e.place.clone(), notes: e.notes.clone(), whole: e.whole, days: if e.whole { std.num.max(e.end / 1440, 1) } else { 1 }, nights: nights(start, end), from: clock(start), to: clock(end)
         more: e.whole || e.place != "" || e.notes != "", real: (start, end), old: .Some(c.clone())
     }
