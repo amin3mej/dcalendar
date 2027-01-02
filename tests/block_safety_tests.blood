@@ -98,11 +98,13 @@ test "an event that just changed in Google is not blocked, and no loose Busy sta
 
 test "a block that is not loaded or not there is never skipped without a word, and never made twice" {
     provide { std.sys.Host, ui.WindowHost } {
-        for (loaded, words) in [(false, "is not loaded"), (true, "was not found")] {
+        for (loaded, words, starts) in [(false, "is not loaded", Starts.Monday), (true, "was not found", Starts.Monday), (true, "was not found", Starts.Sunday)] {
             for delete in [false, true] {
                 provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
                     let d = quiet_desk()
                     defer d.r.close()
+                    d.s.start_weeks_on(starts)
+                    d.load()
                     let monday = d.s.first()
                     let work = d.s.accounts[0].calendars.find_index({ c => c.id == ME }) ?? 0
                     let rest = (d.s.accounts[0].weeks.lookup(monday) ?? []).filter({ e => e.cal != work })

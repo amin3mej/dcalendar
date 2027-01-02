@@ -79,7 +79,10 @@ pub fn opens(link: str) -> bool {
     rest == "" || ["/", "?", "#", ":"].any({ x => rest.starts_with(x) })
 }
 
-pub fn map_link(_s: State, place: str) -> str { if opens(place) { place.clone() } else { "https://www.google.com/maps/search/?api=1&query=${part(place)}" } }
+pub fn map_link(s: State, place: str) -> str {
+    if opens(place) { return place.clone() }
+    "${if s.choices.maps is .Apple { "https://maps.apple.com/?q=" } else { "https://www.google.com/maps/search/?api=1&query=" }}${part(place)}"
+}
 
 pub fn pieces(notes: str) -> Vec<(str, bool)> {
     let out: Vec<(str, bool)> = []

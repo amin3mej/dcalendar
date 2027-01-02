@@ -138,9 +138,13 @@ pub fn menu_of(s: State, name: str) -> Menu {
             for (text, hours, half) in [("System", Hours.System, s.mac_half), ("12-hour", Hours.Twelve, true), ("24-hour", Hours.Full, false)] { items.push(Item { text: text.clone(), hint: clock(870, half), on: c.hours == hours, msg: .Choose(Choices { hours, ..c.clone() }) }) }
             Menu { name: "Time format", top: ROW + 1.0, wide: 194.0, items }
         }
+        "starts" => {
+            for (text, starts) in [("Monday", Starts.Monday), ("Sunday", Starts.Sunday), ("Saturday", Starts.Saturday)] { items.push(Item { text: text.clone(), on: c.starts == starts, msg: .Choose(Choices { starts, ..c.clone() }) }) }
+            Menu { name: "Start week on", top: 3.0 * ROW + 18.0, wide: 130.0, items }
+        }
         "opens" => {
             for opens in 5..13i64 { items.push(Item { text: hour_name(opens, s.half()), on: c.opens == opens, msg: .Choose(Choices { opens, ..c.clone() }) }) }
-            Menu { name: "Week opens at", top: 2.0 * ROW + 17.0, wide: 130.0, items }
+            Menu { name: "Week opens at", top: 4.0 * ROW + 19.0, wide: 130.0, items }
         }
         "calendar" => {
             let all = writable(s)
@@ -148,6 +152,10 @@ pub fn menu_of(s: State, name: str) -> Menu {
             items.push(Item { text: "Last used", on: chosen is .None, msg: .Choose(Choices { email: "", calendar: "", ..c.clone() }) })
             for i in 0..all.len() { items.push(Item { text: all[i].1.name.clone(), hint: if s.accounts.len() > 1 && all[i].1.name != all[i].0 { all[i].0.clone() } else { "" }, on: chosen == .Some(i), msg: .Choose(Choices { email: all[i].0.clone(), calendar: all[i].1.id.clone(), ..c.clone() }) }) }
             Menu { name: "Calendar for new events", wide: 320.0, items }
+        }
+        "maps" => {
+            for (text, maps) in [("Google Maps", Maps.Google), ("Apple Maps", Maps.Apple)] { items.push(Item { text: text.clone(), on: c.maps == maps, msg: .Choose(Choices { maps, ..c.clone() }) }) }
+            Menu { name: "Open locations in", top: 2.0 * ROW + 17.0, wide: 160.0, items }
         }
         "length" => {
             for minutes in LENGTHS { items.push(Item { text: length(minutes), on: c.length == minutes, msg: .Choose(Choices { length: minutes, ..c.clone() }) }) }
@@ -229,12 +237,16 @@ priv fn shortcuts_page(mut v: ui.View<Msg>) {
 
 priv fn view_page(s: State, mut v: ui.View<Msg>) {
     let c = s.choices
+    switch_row("weekends", "Weekends", c.weekends, .Choose(Choices { weekends: !c.weekends, ..c.clone() }), mut v)
+    rule("l0", mut v)
     switch_row("declined", "Declined events", c.declined, .Choose(Choices { declined: !c.declined, ..c.clone() }), mut v)
     rule("l1", mut v)
     switch_row("numbers", "Week numbers", c.week_numbers, .Choose(Choices { week_numbers: !c.week_numbers, ..c.clone() }), mut v)
     v.spacer("g1", fixed(1.0), fixed(16.0))
-    menu_row(s, "opens", mut v)
+    menu_row(s, "starts", mut v)
     rule("l2", mut v)
+    menu_row(s, "opens", mut v)
+    rule("l3", mut v)
     let parts: Vec<(str, bool, Msg)> = []
     for months in 0..4i64 { parts.push((if months == 0 { "None" } else { "${months}" }, c.months == months, .Choose(Choices { months, ..c.clone() }))) }
     parts_row("months", "Months in the left panel", parts, mut v)
@@ -343,7 +355,7 @@ pub fn settings(s: State, mut v: ui.View<Msg>) {
                     v.spacer("g", fixed(1.0), fixed(if low { 10.0 } else { 11.0 }))
                     match page {
                         .View => view_page(s, mut v)
-                        .Events => { menu_row(s, "calendar", mut v); rule("l1", mut v); menu_row(s, "length", mut v) }
+                        .Events => { menu_row(s, "calendar", mut v); rule("l1", mut v); menu_row(s, "length", mut v); v.spacer("g1", fixed(1.0), fixed(16.0)); menu_row(s, "maps", mut v) }
                         .Reminders => reminders_page(s, mut v)
                         .Shortcuts => shortcuts_page(mut v)
                         .General => general_page(s, mut v)

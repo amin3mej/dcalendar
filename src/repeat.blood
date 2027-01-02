@@ -45,8 +45,6 @@ priv fn skipped(o: Often, day: i64) -> str {
     else { "" }
 }
 
-priv fn is_workday(day: i64) -> bool { std.i64.rem_floor(day + 3, 7) < 5 }
-
 pub struct Abroad { zone: str, by: i64 }
 
 pub const OTHER_DAY: str = "This event has another time zone, and there it is on another day. Choose its repeat in Google Calendar."
@@ -129,7 +127,7 @@ pub fn rule_of(lines: Vec<str>, first: i64) -> Rule needs { std.sys.Clock } {
         }
     }
     let date = std.time.civil_from_days(first)
-    let own_day = days == "" || days == DAY_NAMES[std.i64.rem_floor(first + 3, 7).to_u64()]
+    let own_day = days == "" || days == DAY_NAMES[since_monday(first).to_u64()]
     let own_date = dates == "" || dates == "${day_number(date)}"
     let sorted = days.split(",")
     let workdays = sorted.len() == 5 && WORKDAYS.split(",").all({ d => sorted.contains(d) })
@@ -190,7 +188,7 @@ priv fn Draft.first(d: Draft) -> i64 { if d.rule.known && d.old is .Some(c) { d.
 pub fn Draft.repeat_problem(d: Draft) -> str {
     if d.old is .Some(c) && c.event.tie is .Some(_) && c.event.repeat != d.repeat { return "This event blocks time in another calendar. Remove that first, then it can repeat." }
     if d.old is .Some(c) && c.event.repeat == d.repeat && c.event.series != "" { return "" }
-    if d.repeat.often is .Weekday && !is_workday(d.first()) { return "Every weekday starts on a day from Monday to Friday." }
+    if d.repeat.often is .Weekday && is_weekend(d.first()) { return "Every weekday starts on a day from Monday to Friday." }
     if d.repeat.until is .Some(last) && last < d.first() { return "The repeat has to end after it starts." }
     ""
 }
@@ -233,7 +231,7 @@ pub fn repeat_rows(s: State, d: Draft, mut v: ui.View<Msg>) {
         v.col("repeats", ui.Box { h: .Hug, pad: under }) { mut v =>
             for i in 0..7u64 {
                 let o = CHOICES[i]
-                if (series && o is .Never) || (o is .Weekday && !is_workday(d.first())) { continue }
+                if (series && o is .Never) || (o is .Weekday && is_weekend(d.first())) { continue }
                 let on = d.repeat.often == o
                 let tap = v.style(ui.Style { radius: 7.0, bg: if on { .Some(rgb(HOVER)) } else { .None }, hover_bg: .Some(rgb(HOVER)), pressed_bg: .Some(rgb(HOVER)) })
                 v.row_ix(i, ui.Box { h: fixed(28.0), align: .Center, gap: 7.0, pad: ui.Insets.xy(7.0, 0.0), style: tap }) { mut v =>
