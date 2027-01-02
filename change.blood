@@ -412,7 +412,8 @@ priv const RENUMBERS_S: i64 = 300
 priv fn made_key(c: Change) -> str { "${c.email} ${c.calendar} ${if c.scope is .All { c.event.series.clone() } else { c.event.id.clone() }}" }
 
 priv fn known_answer(s: State, c: Change) -> str {
-    for (key, raw, until) in s.edit.made { if key == made_key(c) && s.edit.now_s < until { return raw.clone() } }
+    let seen = if c.scope is .All { c.series_etag.clone() } else { c.event.etag.clone() }
+    for (key, raw, until) in s.edit.made { if key == made_key(c) && s.edit.now_s < until && text_in(std.json.Value.parse(raw) ?? std.json.Value.Null, "etag") == seen { return raw.clone() } }
     ""
 }
 
