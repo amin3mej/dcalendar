@@ -197,6 +197,7 @@ pub fn leave_draft(mut s: State) {
 
 pub fn reopen(mut s: State) {
     let d = s.edit.unsaved.pop() ?? return
+    if d.old.clone() is .Some(c) && lasting(c.event.tie) is .None && change_of(s, key_of(c), s.week_of(c.event.day), .Update, { _, _, _ => true }) is .Some(now) { d.old = .Some(Change { event: Event { tie: now.event.tie.clone(), ..c.event.clone() }, ..c }) }
     s.edit.draft = .Some(d)
     show_draft(mut s, .None)
 }

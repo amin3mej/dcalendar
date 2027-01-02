@@ -299,3 +299,50 @@ test "an own event that you declined keeps its block" {
         std.test.assert_eq("together", d.shown(), ["Dentist 3 16:00–17:00, two bars"])
     } } }
 }
+
+priv fn Desk.half_a_minute(mut d: Desk) needs { ui.WindowHost } {
+    d.s.edit.now_s += 30
+    let_undo_end(mut d.s)
+    d.settle()
+}
+
+test "a form that waited knows when its block was removed or made, so the event can repeat or not" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for removed in [true, false] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                Fake.calendars(WORK_AND_HOME)
+                Fake.add("home-123", TEETH)
+                let d = start()
+                defer d.r.close()
+                if removed { d.block(); d.click("Close"); d.half_a_minute() }
+                d.edit("Dentist, 16:00–17:00")
+                d.repeat("Does not repeat", "Every week")
+                d.type_key(ui.engine.HOST_KEY_ESCAPE)
+                if removed { d.click("Dentist, 16:00–17:00"); d.step("Remove the blocked time") } else { d.block() }
+                d.click("Close")
+                d.half_a_minute()
+                d.click("Open")
+                d.click("Save")
+                std.test.assert_eq("removed ${removed}: ${d.line()}", d.says("This event blocks time in another calendar."), !removed)
+                d.save()
+                std.test.assert_eq("repeats, removed ${removed}", Fake.shows("teeth").contains("RRULE"), removed)
+            } }
+        }
+    }
+}
+
+test "an older link stays when somebody made the block who is not in the app any more, and no second block is made" {
+    provide { std.sys.Host, ui.WindowHost } { provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+        let d = old_desk()
+        defer d.r.close()
+        Fake.change("5eed1", r#"{"creator":{"email":"old@example.com"}}"#)
+        d.load()
+        d.edit("Dentist, 16:00–17:00")
+        d.replace("Title", "Teeth")
+        d.click("Save")
+        d.save()
+        d.load()
+        std.test.assert_eq("together", d.shown(), ["Teeth 3 16:00–17:00, two bars"])
+        assert Fake.shows("teeth").contains("dcalendarBlock")
+    } } }
+}

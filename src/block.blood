@@ -106,7 +106,7 @@ pub fn blocks_in(s: State, e: Event) -> Option<Calendar> {
 
 priv fn without_link(s: State, c: Change) -> Change {
     let t = (c.old ?? c.event).tie.clone() ?? return c.clone()
-    if c.undoes || !(c.act is .Update) || !(c.task is .Alone) || !t.blocks || t.lone || partner(s, c.event.id, t) is .None { return c.clone() }
+    if c.undoes || !(c.act is .Update) || !(c.task is .Alone) || !t.blocks || t.lone || !(partner(s, c.event.id, t) is .Some(p) && p.event.creator == p.email) { return c.clone() }
     Change { event: Event { tie: .Some(Tie { lone: true, ..t }), ..c.event.clone() }, ..c.clone() }
 }
 
