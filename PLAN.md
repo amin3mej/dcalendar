@@ -8,6 +8,7 @@ The Mac week view works, light or dark as the Mac is or as the owner chooses, wi
 2. iPhone.
 
 ## Known limits
+- An event from another time zone gets no repeat when its first date is on another day there. The app looks only at the first date, so summer time can still move later dates to another day.
 - One account loads at a time. Give each its own worker if several accounts make a week feel slow.
 - Every all-day row is shown. Fold them if weeks with many all-day events get in the way.
 - A month day with more events than fit shows how many are left out. A click opens that week. Add a list of the day if that is too slow.
