@@ -21,102 +21,124 @@ The rule is: whatever Google allows an account to do with an event, the app lets
 - All dates of an event with different guests on some dates: L
 
 ## Known limits
-- When you change "this and all following" of a repeated event that somebody else made, the later dates are a new event that you made. A later delete of them no longer names the other person, and their own reminders on those dates can be lost.
+
+### Blocked time
+- Blocked time follows only changes made in Dcalendar. After a move in Google Calendar or on a phone, the event and its block show as two events with two times.
+- An event that repeats cannot block time in another calendar yet.
 - When somebody invites you and also shares their calendar with you, and you block time from the copy in their calendar, the block belongs to your invitation. It does not follow when you change that copy.
 - When the block of an event is not loaded, for example because its account is signed out, a change to the event does not say that the block stays. After the next load both show, with Match.
 - An event whose block is not loaded can move to another account. It is a new event there, so the block does not belong to it any more.
 - When an event changed in Google since the last load, its new block gets the old time. After the next load both show, with Match.
 - An older link to a block stays in a deleted event until Google empties its trash, because a delete changes only the status.
-- Blocked time follows only changes made in Dcalendar. After a move in Google Calendar or on a phone, the event and its block show as two events with two times.
-- An event that repeats cannot block time in another calendar yet.
 - The app looks for an older block only in the chosen calendar, and only for blocks of the account that makes the new one. So two of your own accounts that share a calendar can make two blocks, when the first one is not loaded.
 - When the account of the blocked time was removed from Dcalendar, the block stays at Google as it is. Sign in to that account again to change it.
 - A new time zone of the Mac in the second between the two requests can give the block another time than its event. Both then show.
-- An event from another time zone gets no repeat when its first date is on another day there. The app looks only at the first date, so summer time can still move later dates to another day.
+
+### Loading
 - One account loads at a time. Give each its own worker if several accounts make a week feel slow.
+- Loaded weeks stay in memory until the app quits, with their notes and guests. Closing the window no longer ends the app, so this can now be many days. Keep only the newest ones if the app gets too large.
+- A calendar with a problem is asked again after 1, 2, 4, 8 and then every 15 minutes. Without internet the app tries every minute.
+- Google is asked once for a whole month, with one request for each calendar. Ask for the months before and after in advance if moving feels slow.
+
+### Week and month
 - Every all-day row is shown. Fold them if weeks with many all-day events get in the way.
 - A month day with more events than fit shows how many are left out. A click opens that week. Add a list of the day if that is too slow.
-- Loaded weeks stay in memory until the app quits, with their notes and guests. Closing the window no longer ends the app, so this can now be many days. Keep only the newest ones if the app gets too large.
+- An empty week names the next event from weeks that were loaded in the last 20 minutes, and from the coming weeks that the reminders load. That is four weeks after this one.
+- In the month, nothing says that all calendars are hidden or that a month is empty.
+- An event that is marked as free still counts for "40 min free" and for the next event.
+
+### Reminders
 - Google does not tell apps the usual reminders of all-day events. Such an event only reminds when it has a reminder of its own.
 - An event that is new or changed in Google reminds after the next load, at most about 16 minutes later.
 - While another week or month is open, today is loaded too, every 15 minutes. That is one more request for each calendar.
 - When a reminder comes due while the Mac sleeps, it comes after waking: with a call until the event ends, without one until 10 minutes after the start. Several for the same event become one. Without internet it waits two minutes for Google first, because the event can have moved.
 - Events are not saved on the Mac. After a start without internet no reminder can come before Google answers. The menu says that today is not loaded.
 - macOS does not tell the app when a Focus hides its messages.
-- A calendar with a problem is asked again after 1, 2, 4, 8 and then every 15 minutes. Without internet the app tries every minute.
-- Google is asked once for a whole month, with one request for each calendar. Ask for the months before and after in advance if moving feels slow.
-- An empty week names the next event from weeks that were loaded in the last 20 minutes, and from the coming weeks that the reminders load. That is four weeks after this one.
-- In the month, nothing says that all calendars are hidden or that a month is empty.
+
+### Changes and Undo
 - Undo is for the last change only, for 10 seconds.
 - Only simple events can be changed for now: confirmed, in a calendar where you may change events, not an invitation, and with no detail that the app does not know. Everything else is read-only.
 - The line that says why an event cannot change does not name your second account when that one can change it. For an old event without a known organizer it speaks of a calendar that is not there.
 - When you set a question aside, the event can still arrive at Google later. For one hour the app knows it, and the same event typed again is not doubled. After a restart it has forgotten the question: then the same event typed again can be there twice.
 - The app saves one change at a time. While it is not clear if a change arrived, it writes nothing else until you try again or set it aside.
-- When a call has only a link that the app refuses, such as one with a user name in it, the details say that Google made no link.
 - When an answer from Google gets lost, there is no Undo for that change.
+
+### Event form
 - Quitting with a half-typed event loses its text.
 - Notes with formatting can only be changed in Google Calendar. The field for notes shows six lines. Longer notes scroll with the cursor, not with the wheel, because Blood cannot do that yet.
-- An event moves to another calendar only from the right-click menu, not in the form. Events with guests, repeated events, and events with blocked time stay. Google does not document that it checks the version for a move, but it does, and `scripts/try-google` tests it.
 - The form changes the reminders that show a message on the Mac. An own reminder by email always stays, and can only be removed in Google Calendar. Choosing an own reminder ends the usual ones of the calendar, also one by email.
 - "No reminder" on whole days comes back as the usual reminder when the event gets a time again in a later edit. Google's answer does not show the difference. The form shows what will be saved.
-- A copy of whole days, and whole days that go to another account, get the usual reminder of their calendar, because Google does not say if the original had one.
 - Google never says that a whole-day event has a usual reminder, so the form says "No reminder" for it.
-- An event that is marked as free still counts for "40 min free" and for the next event.
+
+### Copying, moving and dragging
+- An event moves to another calendar only from the right-click menu, not in the form. Events with guests, repeated events, and events with blocked time stay. Google does not document that it checks the version for a move, but it does, and `scripts/try-google` tests it.
+- A copy of whole days, and whole days that go to another account, get the usual reminder of their calendar, because Google does not say if the original had one.
+- When a move to another account was cut off and the new calendar is no longer shared with you at the next start, the app takes the new event for deleted and does not ask. Nothing is deleted.
+- Some seconds after Google makes a Meet link, it gives the event a new version by itself. When a move is cut off in that time, the app cannot tell this from a real change. Then it offers only the button that is still safe, or deletes nothing and says that it cannot tell.
 - A copied event keeps its title, time, place, notes, its reminder, and if it is private or free. Bold text in its notes becomes plain.
 - When the account of a copied event is removed, a paste goes to your usual calendar, which can be in another account.
+- Dragging works in the week, not in the month. For another week, use Edit.
+- While you drag in the grid, it does not scroll by itself.
+
+### Answers to an invitation
 - You can answer only invitations in the main calendar of an account. A calendar that somebody shares with you has no answer buttons, because the answer would be theirs.
 - An event shows an answer only in the main calendar of an account, because in every other calendar Google names the answer of that calendar's person. So an event that your partner declined looks like any other event in their calendar. It counts for "40 min free", and has Join and a line in the menu bar.
 - When you say No to an event that also stands in a shown calendar of your partner, the menu bar still lists that copy.
-- Search shows a repeated event once. When two accounts share calendars, that row can be the copy without your answer.
-- Undo of a new time and a call together for all dates is not possible once Google gave the event a new version. The line says so, and nothing is lost.
-- When all dates of a repeated event get a new time, dates that were changed alone lose that. Google does it. The line says so first, and then there is no Undo.
-- All dates of a repeated event with guests can change only when every date has the same guests. New guests for all dates need a series without dates that were changed alone, and have no Undo.
+- A note that was not sent yet stays with its event until the app quits.
+- Google does not document who gets an email after an answer with `externalOnly`. Other guests with another calendar could get one.
+
+### Guests and calls
 - A new time resets the answers of all guests, also with No email. Google does that, and Undo cannot bring them back.
 - A group address counts as one guest, because Google does not tell apps how many people are behind it.
 - The app cannot tell if an email arrived. It only knows what it asked Google to send.
+- The names of guests stay in memory and load again every hour and after each start. Nothing of them is saved.
+- The app reads at most 10,000 people from each list: your contacts, other contacts and the directory. In a larger company some names are missing. Ask Google for single addresses then.
+- An account that refused the contacts keeps a quiet "Sign in again to see names of guests" in Settings.
+- When an admin blocks the contacts, Google refuses the whole sign-in on its own page and tells the app nothing. After Cancel, the line, or the card of the first start, offers a sign-in without names.
+- When a call has only a link that the app refuses, such as one with a user name in it, the details say that Google made no link.
+
+### All dates of a repeated event
+- An event from another time zone gets no repeat when its first date is on another day there. The app looks only at the first date, so summer time can still move later dates to another day.
+- Undo of a new time and a call together for all dates is not possible once Google gave the event a new version. The line says so, and nothing is lost.
+- When all dates of a repeated event get a new time, dates that were changed alone lose that. Google does it. The line says so first, and then there is no Undo.
+- All dates of a repeated event with guests can change only when every date has the same guests. New guests for all dates need a series without dates that were changed alone, and have no Undo.
 - All dates of an event every two weeks can move only inside the week.
 - All dates cannot move onto a day where one date was deleted or changed alone. Google would hide the date that lands there. Another time of the day works.
 - All dates of a monthly or yearly event can change their time, but not their day. Google Calendar can do that.
 - All dates cannot change to whole days or back.
-- A note that was not sent yet stays with its event until the app quits.
-- Google does not document who gets an email after an answer with `externalOnly`. Other guests with another calendar could get one.
-- Dragging works in the week, not in the month. For another week, use Edit.
-- While you drag in the grid, it does not scroll by itself.
+
+### This and all following
+- When you change "this and all following" of a repeated event that somebody else made, the later dates are a new event that you made. A later delete of them no longer names the other person, and their own reminders on those dates can be lost.
 - When the app is closed in the middle of Undo of "this and all following", later dates that were changed alone can stay plain. Nothing is deleted.
 - "This and all following" does not change events with guests, and it does not change whole days into times or back. Google Calendar can do that.
 - After "This and all following" changed the time, a later date that had an own time keeps its old time.
 - When a change of "this and all following" is cut off while the app writes the dates that were changed alone, or in the middle of its Undo, the app cannot know who wrote last. Then it deletes nothing: both parts stay, and the line says so.
 - When the answer to the first request is lost, the app knows its new series only by Google's times and the reminders. Google gives the time of creation in whole seconds. So if somebody else changes that series less than two seconds after it was made, the app can take that change for its own, and Undo then deletes it.
 - When the answer to the first request is lost and the change also adds a call, the app can say "not clear", because Google fills in the call later by itself.
-- When a move to another account was cut off and the new calendar is no longer shared with you at the next start, the app takes the new event for deleted and does not ask. Nothing is deleted.
-- Some seconds after Google makes a Meet link, it gives the event a new version by itself. When a move is cut off in that time, the app cannot tell this from a real change. Then it offers only the button that is still safe, or deletes nothing and says that it cannot tell.
 - When the power fails while `unfinished.json` is written, the app does not ask at the next start, and the later dates can be there twice.
 - When somebody deletes the old series during a change that was cut off, the line says that it is changed, and the new series stays.
 - Undo of "this and all following" writes the old rule back and then each later date that was changed alone, because Google forgets those. In an endless series the app knows only the dates that Google lists, so an own change far in the future can be lost.
-- Tinted and clear Dock icons show as light or dark. Draw them when the owner uses that style.
-- The names of guests stay in memory and load again every hour and after each start. Nothing of them is saved.
-- The app reads at most 10,000 people from each list: your contacts, other contacts and the directory. In a larger company some names are missing. Ask Google for single addresses then.
-- An account that refused the contacts keeps a quiet "Sign in again to see names of guests" in Settings.
+
+### Search
+- Search shows a repeated event once. When two accounts share calendars, that row can be the copy without your answer.
 - Search asks Google for the addresses of people whose name matches, if they are five or fewer. With more, it finds them by name only in loaded weeks.
 - Search asks every account for people from the contacts of all accounts, because the owner wants that. So the address of a private contact also goes to Google with the logins of the other accounts.
-- When an admin blocks the contacts, Google refuses the whole sign-in on its own page and tells the app nothing. After Cancel, the line, or the card of the first start, offers a sign-in without names.
 - Search looks two years back and one year ahead. It asks Google once for each shown calendar after a pause of 0.3 seconds in typing.
 - Google does not document how it matches parts of words. Parts of words are only sure to match in weeks that are already loaded. Try it with a real calendar before changing this.
 - Search shows at most 50 coming and 50 past events.
-- Blood has no function for the name of a time zone, so `date` gives it.
-- Blood has no command to scroll the grid, so the app sets the offset on the open window.
-- Blood does not tell the app about light and dark, so `look.m` asks macOS. Drawing code does not know the mode either: every color carries both values, and `choose_colors` in `theme.blood` picks one in the finished frame. Look at it again with each new version of Blood.
-- The contrast check finds a missing pair of colors only on the screens in `SCENES` of `look_tests.blood`. Add each new sample screen there.
-- Shapes drawn with `canvas` need `in_mode(rgb(NAME), s.light)`, because Blood stores their colors in another form.
-- Blood only wraps text, so the app shortens a long title itself.
-- Blood keeps its Keychain service off workers, so `keychain.blood` declares the same C functions itself.
-- Blood cannot add an item to the macOS app menu, so `menu.m` adds ours to the menu that Blood makes. Look at [issue 4132](https://github.com/anomalyco/blood/issues/4132) with each new version of Blood.
+
+### Keys
 - Single letters do not work as keys with a keyboard layout without these letters. Add the other letters in `shortcuts.blood` if that gets in the way.
 - Only the first nine calendars, in the order of the panel, have a key.
 - A key that is held down repeats, because Blood does not tell the app about it. Only Command-J waits: two seconds without a press for the same call.
 - In the menu for the calendar of new events, the arrow keys can move to a line that is out of sight when there are more calendars than fit. Scroll to it, as search does, if that gets in the way.
+
+### Settings and the Dock icon
 - When macOS does not save `settings.json`, a choice works until the app quits and nobody is told. Say so in the line at the bottom if it ever happens.
 - Undo after removing an account ends at the next action. Give it more time if that is too short.
+- Tinted and clear Dock icons show as light or dark. Draw them when the owner uses that style.
+
+### Updates and releases
 - If the Mac turns off between the swap to a new version and its first window, and that version is broken too, an agent has to put the old one back. It is in `~/Library/Application Support/Dcalendar/Update/spare`.
 - The old version comes back only when the new one opens no window within 45 seconds. Other faults need a new release.
 - Updates are refused when Apple gives the developer certificate another name. An agent then installs once by hand, the only exception to the rule in AGENTS.md.
@@ -126,6 +148,18 @@ The rule is: whatever Google allows an account to do with an event, the app lets
 - After the first version from GitHub is installed, the app refuses versions signed on a Mac. When downloads fail then, an agent puts the app from the GitHub release into the update folder, under its version number.
 - Apple notarizes every version from GitHub since 0.13.1. Older ones open on another Mac only with a warning. The key for it and the certificate are secrets of the environment `production`. The certificate ends on 2028-01-31, and a new one of the same team needs no other change.
 - A later version cannot correct a line about an older one, because the lines are in the git tags.
+
+### Blood
+- Blood has no function for the name of a time zone, so `date` gives it.
+- Blood has no command to scroll the grid, so the app sets the offset on the open window.
+- Blood does not tell the app about light and dark, so `look.m` asks macOS. Drawing code does not know the mode either: every color carries both values, and `choose_colors` in `theme.blood` picks one in the finished frame. Look at it again with each new version of Blood.
+- The contrast check finds a missing pair of colors only on the screens in `SCENES` of `look_tests.blood`. Add each new sample screen there.
+- Shapes drawn with `canvas` need `in_mode(rgb(NAME), s.light)`, because Blood stores their colors in another form.
+- Blood only wraps text, so the app shortens a long title itself.
+- Blood keeps its Keychain service off workers, so `keychain.blood` declares the same C functions itself.
+- Blood cannot add an item to the macOS app menu, so `menu.m` adds ours to the menu that Blood makes. Look at [issue 4132](https://github.com/anomalyco/blood/issues/4132) with each new version of Blood.
+
+### Checks and tests
 - On GitHub, a pull request that changes only documents skips the `app` check, and such a push to `main` starts no check.
 - `scripts/try-google` ends with 0 when every step worked, 1 when one failed, and 3 when it could not run: no connection, Google is down, or the test login ended. Only 1 is a mistake in the app.
 - The logins of the two test accounts are in files that any program of the same Mac user can read. Google ends them after six months without a run. Then they need a new sign-in.
@@ -148,7 +182,7 @@ Measured, and not worth it:
 - A `google-client.json` in `~/Library/Application Support/Dcalendar` wins over the one in the app. A login belongs to one client. With another client in the secret, everybody must sign in again.
 - Until Google verifies the app, 100 accounts can sign in, over the whole life of the project. Then Google refuses new accounts. A verification needs the full privacy text on our domain, proof of the domain, a reason for each permission, and a video.
 - All users share the limits of one Google project: 10,000 requests in a minute.
-- Google only allows "In production" with a public home page, a privacy page and their domain on the Branding page. Ours are https://calendar.djawadi.dev/ and https://calendar.djawadi.dev/privacy. The text of the privacy page is in `PRIVACY.md`. Keep it true when the app changes what it does with Google data. Google wants the full privacy text on the same domain as the home page. So `site/public/privacy.html` has the same words as `PRIVACY.md`: change both together, and put the page online.
+- Google only allows "In production" with a public home page, a privacy page and their domain on the Branding page. Ours are https://calendar.djawadi.dev/ and https://calendar.djawadi.dev/privacy. The text of the privacy page is in `docs/privacy.md`. Keep it true when the app changes what it does with Google data. Google wants the full privacy text on the same domain as the home page. So `site/public/privacy.html` has the same words as `docs/privacy.md`: change both together, and put the page online.
 - At sign-in the app asks for two permissions that it needs, `calendar.calendarlist.readonly` (the list of calendars) and `calendar.events` (events in all calendars), and for two read permissions for names (optional), or three with an own `google-client.json`. Google wants the smallest permissions that are enough. Logins from 0.7.1 to 0.13.1 have the whole calendar (`auth/calendar`) and go on without a question. Every change goes through `request` in `write.blood`, which only knows the addresses of events, and the end-to-end tests fail on any other one.
 - `scripts/try-google` also asks for `calendar.calendars`, because it makes its own test calendars. That one gives no access to events, so the test still proves that the two permissions of the app are enough.
 - Ask for a new sign-in only when a feature needs more, like colors, free times or settings.

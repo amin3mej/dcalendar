@@ -4,9 +4,9 @@ A simple Mac calendar for Google Calendar, written in [Blood](https://github.com
 
 ![A week in Dcalendar, with sample events](design/app.png)
 
-I made it for one person: me. It shows my week, what is next and how long I am free, and I can join a call with one click. It does not try to do everything, and [GOALS.md](GOALS.md) says what stays out.
+I made it for one person: me. It shows my week, what is next and how long I am free, and I can join a call with one click. It does not try to do everything, and [docs/goals.md](docs/goals.md) says what stays out.
 
-You are welcome to use it too, and to read the code. It is free, and it comes as it is. [PRIVACY.md](PRIVACY.md) says what happens with your data.
+You are welcome to use it too, and to read the code. It is free, and it comes as it is. [docs/privacy.md](docs/privacy.md) says what happens with your data.
 
 ## Install
 
