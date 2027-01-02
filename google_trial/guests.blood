@@ -11,6 +11,7 @@ pub fn soon(calendar: str, id: str, token: str, want: (EventItem) -> bool) -> bo
     while std.sys.Clock.now() - start < 15_000_000_000 {
         let got = try read_item(calendar, id, token)
         if got is .Ok(e) && want(e) { return true }
+        if got is .Err(p) && why(p) == LIMIT { return false }
         std.time.sleep(std.time.millis(500))
     }
     false

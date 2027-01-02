@@ -14,7 +14,8 @@ export PATH="$HOME/.blood/bin:$PATH"
 scripts/check          # types, lint, links in the documents, tests, build, and a picture of the real app
 .build/dcalendar --sample  # the sample week; `--sample NAME` shows another screen, the names are in `SCENES` of `look_tests.blood`. Only `create-time` is missing there, because its button is pale on purpose. It follows the Mac; `--headless-render FILE` makes a dark picture, and a light one with `--light`
 scripts/check-lock     # proves that a build outside /Applications never asks for the real logins
-scripts/try-google     # tests the real Google with the two saved test accounts. No question and no browser needed
+scripts/try-google     # tests the real Google with the two saved test accounts, without the steps that send an email. No question and no browser needed
+scripts/try-google with-emails  # every step. Only for the release thread, once before a release
 scripts/app            # build .build/Dcalendar.app, with the icon and the number in the Dock
 gh workflow run release.yml -f bump=patch -f publish=true  # build, check, sign and publish the `main` of this moment on GitHub; `minor` for a new feature, and without `publish=true` nothing is published
 scripts/release patch  # only in an emergency: the same on this Mac, offered to the installed app
@@ -115,12 +116,13 @@ Tests are in `tests/`: every file that ends with `_tests.blood`. The rest of the
 - No comments of any kind in code: no `//`, `///`, `#`, `<!-- -->` or `shortcut:`. Only a shebang is allowed. This wins over the `ponytail` skill. Known limits go in the list in [docs/plan.md](docs/plan.md).
 - Only `/Applications/Dcalendar.app` uses the owner's calendars and logins. `scripts/try-google` uses only the two test accounts. Every other build shows the sample week, the fakes of the tests, or only the card that says to move it to Applications, whatever options it gets.
 - A change in how the app talks to Google runs `scripts/try-google` before the merge. Write only "passed" and the commit in the pull request. Every step in it runs on the fake too.
+- Agents run `scripts/try-google` without emails, because Google refuses invitations after too many of them. Only the release thread runs `scripts/try-google with-emails`, once before a release. A new step that invites a guest, or writes to an event with guests, goes with the steps with emails in `trial_run` and into the list `LEFT_OUT`.
 - A change in `update.blood`, `trial/`, `scripts/stage`, `scripts/app` or `scripts/release` runs `scripts/check-update` and `scripts/check-release` before the merge. GitHub cannot run them, because they need the signing certificate.
 - The version number lives only in the git tags (`v0.2.0`). `scripts/release` raises it, so never write it in a file or a pull request.
 - Every pull request text has a line of its own that starts with `What's new: ` and says in simple English what the owner can now see or do. Use more such lines for more news, and `What's new: nothing` when the owner can't notice the change. `scripts/release` stops without it, and the app shows the lines after the update.
 - A pull request with a big new feature may bring a picture for its news: a function in `news_pictures.blood`, found by the exact text of the line. Nobody has to. When the text does not match, or a newer version has other news, the app shows no picture.
 - Releases come from GitHub, with `.github/workflows/release.yml`, and one agent starts them. Pull requests with news that are merged within about an hour go out together. The app finds a new version within an hour. Merges can go on while a release runs, only a change in `.github/workflows` waits until it is done. Nobody copies an app into /Applications by hand.
-- Before a release starts, `scripts/try-google` runs on the newest `main`. 0 is good. 1 stops the release and goes to the chief of staff. 3 means that it could not run: try again later. After an hour of 3, release anyway if nothing in the release talks to Google in a new way.
+- Before a release starts, the release thread runs `scripts/try-google with-emails` once on the newest `main`. 0 is good. 1 stops the release and goes to the chief of staff. 3 means that it could not run: try again later. After an hour of 3, release anyway if nothing in the release talks to Google in a new way.
 - `scripts/release` on the owner's Mac is only for an emergency. Once the owner's app is a version from GitHub, it refuses versions signed on a Mac, and the script stops before it makes a tag.
 - The app restarts only after a click on Restart, and that button hides while something is being saved or can be undone. Work that saves in a new way must raise `saving` in `state.blood`, like the logins do.
 - No color outside `theme.blood`. No file over 800 lines.

@@ -12,7 +12,7 @@ if LC_ALL=C grep -aq google-logins .build/try-google || echo "$symbols" | grep -
 fi
 [ "${1:-}" != build ] || exit 0
 .build/try-google "$@"
-[ $# = 0 ] || exit 0
+case "${1:-}" in "" | with-emails) ;; *) exit 0 ;; esac
 if ! DCALENDAR_REAL_GOOGLE=1 BLOOD_NO_VERDICT_CACHE=1 blood test tests/google_app_tests.blood --tag google --show-output; then
     code=0
     .build/try-google || code=$?
@@ -20,3 +20,4 @@ if ! DCALENDAR_REAL_GOOGLE=1 BLOOD_NO_VERDICT_CACHE=1 blood test tests/google_ap
     exit $code
 fi
 echo "The window passed too."
+[ "${1:-}" = with-emails ] || .build/try-google left-out
