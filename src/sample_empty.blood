@@ -16,6 +16,10 @@ pub fn empty_scene(name: str) -> Option<State> {
         "start-stopped" => { s.accounts.clear(); s.stopped = true }
         "start-failed" => { s.accounts.clear(); s.sign_in = .Failed { why: "Google did not give access." } }
         "start-no-file" => { s.accounts.clear(); s.sign_in = .NoClient { why: NO_CLIENT } }
+        "install" | "install-open" | "install-drag" => {
+            s.accounts.clear()
+            s.install = match name { "install" => .Move, "install-open" => .Open, _ => .Drag }
+        }
         "offline-week" => s.accounts[0].problem = .Offline
         "signed-out-panel" => {
             s.panel = true
