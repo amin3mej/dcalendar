@@ -161,6 +161,8 @@ jobs:
           set -euo pipefail
           version=$(cat signed/version)
           [[ $version =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          last=$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)
+          [ "$(gh api "repos/$GH_REPO/compare/$last...$GITHUB_SHA" --jq .behind_by)" = 0 ] || { echo "$last is newer than this commit."; exit 1; }
           if tagged=$(gh api "repos/$GH_REPO/commits/v$version" --jq .sha 2>/dev/null); then
             [ "$tagged" = "$GITHUB_SHA" ] || { echo "v$version belongs to another commit."; exit 1; }
           else
