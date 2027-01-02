@@ -232,7 +232,7 @@ Pictures: `events-menu-dark`, `events-menu-light`, `events-menus-and-links`.
   - Events with guests, repeated events and events with blocked time stay.
 
 ## Blocked time
-Pictures: `events-block-dark`, `events-blocked-dark`, `events-blocked-light`.
+Pictures: `events-block-dark`, `events-blocked-dark`, `events-blocked-light`, `events-block-repeated-light`, `events-blocked-repeated-dark`.
 
 - **The block** is an own private event called "Busy", without place, notes, guests or reminder. The app writes nothing about it into the event, so nobody who can see the event learns where else its owner has a calendar.
 - **Look:** the week shows one event with two bars, 3 wide and 2 apart. When the private calendar is hidden, the block shows as "Busy", and its details say where it can change.
@@ -250,7 +250,7 @@ Pictures: `events-block-dark`, `events-blocked-dark`, `events-blocked-light`.
 - **A repeated event** (`--sample question-block`, `--sample blocked-repeat`): after "Block in Work" the line asks "Block the time of “Team lunch” in Work?" with Only this one, This and all following, All and Cancel. Return means Only this one. The last two make one repeated block, and the details then say "On all dates. Others see “Busy”."
   - **It follows:** a change to one date, to this and all following, or to all dates takes the block along, also the blocks of single dates, with one Undo. When this and all following makes a second event of the later dates, they get their own block. Remove takes it away on all dates.
   - **Words:** "“Team lunch” blocks time in Work on all dates." or "… from Thu, Jan 7 on." When the block could not follow: "“Team lunch” is changed on all dates. Its blocked time in Work is still as before.", with Try again.
-  - **Changed somewhere else,** such as on the phone: both times show, and one Match makes all dates of the block right. It has no Undo, because the event decides.
+  - **Changed somewhere else,** such as on the phone: both times show, and one Match makes all dates of the block right. It has no Undo, because the event decides. When only the date of the event is gone, the details of its "Busy" say "“Team lunch” is not there on this date.", also with Match.
   - **Cut off:** when the app was closed before the block could follow, the next start says "A change was cut off. The blocked time of “Team lunch” in Work may not fit.", with Match. The same line comes back after a block could not follow, until Match or the next change of this event makes it right.
   - **Time zone:** a repeated block has the time zone of its event, because Google needs it. So others can find out the zone, but nothing else. A single block has none.
 
