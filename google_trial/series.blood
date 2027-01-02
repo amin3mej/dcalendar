@@ -123,13 +123,13 @@ pub fn series_reminder_steps(client: Client, a: TestAccount, calendar: str, seed
     tell("a new title, place and notes for all replace the own ones of a date", fresh.summary == "New" && fresh.location == "New place" && fresh.description == "New notes") && good
 }
 
-priv fn change_now(a: TestAccount, calendar: str, id: str, body: str) -> bool needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Problem } {
+priv fn change_now(a: TestAccount, calendar: str, id: str, body: str) -> bool needs { http.Client, std.sys.Clock } fails { Problem } {
     let job = Job { act: .Update, login: a.login.clone(), calendar: calendar.clone(), id: id.clone() }
     for _ in 0..5u64 {
         if request(.Patch, job, a.token.value, read_item(calendar, id, a.token.value)?.etag, body)? is .Ok { .. } { return true }
         std.time.sleep(std.time.millis(1000))
     }
-    tell("Google takes a change that the test itself makes", false)
+    fail .Google { why: "Google did not take a change that the test itself makes." }
 }
 
 priv fn answered_dates(home: TestAccount, guest: TestAccount, id: str, status: str) -> u64 needs { http.Client } fails { Problem } {
