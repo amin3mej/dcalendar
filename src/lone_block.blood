@@ -151,6 +151,8 @@ priv fn blocked_as(job: Job, key: str, token: str) -> Option<Verdict> needs { ht
         let got = read<EventPage>(answer(try http.Client.execute(get(url, token)?))?.bytes())?
         for e in got.items {
             if e.status == "cancelled" || e.id == job.id || std.text.lower(e.creator.email) != std.text.lower(job.login.email) { continue }
+            let (since, day) = (e.extended_properties.own.dcalendar_block_from.clone(), ending_of(job.blocks.split(" ")[0]))
+            if since != "" && day.len() >= 8 && day[0..8] < since { continue }
             let on = if absolute(e, true) is .Some(x) { ", on ${short_day(std.time.civil_from_days(x.day))}" } else { "" }
             return .Some(.Refused { why: "There already is a block for it${on}." })
         }

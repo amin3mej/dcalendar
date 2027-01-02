@@ -27,6 +27,10 @@ The rule is: whatever Google allows an account to do with an event, the app lets
 - Blocked time follows only changes made in Dcalendar. After a move in Google Calendar or on a phone, the event and its block show as two events with two times.
 - Remove takes the block of a repeated event away on all dates, not on a single one.
 - When an event has blocks in two calendars and the app is closed while the first one follows, the next start offers Match only for that one. The details of the event offer it for the other.
+- A block that starts in a later week than the loaded ones does not follow a change of all dates, and the line says nothing. Its details there offer Match.
+- "This and all following" from a date that was moved alone to a later day blocks the dates after it, but not that one.
+- When all dates move to another day on the phone, a block from one date on keeps its old first day after Match. So it can have one date more or less.
+- When the later dates are deleted on the phone, the block of a single one of them can go to the date before after the next change of all dates. This needs an event that repeats every day.
 - When somebody splits a repeated event on the phone, the later dates are a new event without a block. The block ends with the old event after Match.
 - When all dates change, the app takes the blocks of single dates along in every calendar where it has loaded a block of this event. One in another calendar, in a week that is not loaded, stays as it is.
 - When a change of all dates deletes blocks of single dates and its first try was cut off, Undo may not bring all of them back.

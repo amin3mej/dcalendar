@@ -4,7 +4,7 @@ pub struct Change {
     act: Act, email: str, calendar: str, event: Event
     draft: Option<Draft> = .None, old: Option<Event> = .None
     scope: Scope = .Unasked, mail: Mail = .Unasked, to: str = "", undoes: bool = false, retyped: bool = false, people: bool = false
-    run: Run = Run {}, warn: str = "", home: str = "", twin: Option<OtherSide> = .None, mirrors: bool = false, drops: bool = false, blocking: Option<Blocking> = .None, by: i64 = 0, revive: str = "", heir: str = "", from: str = "", mark: str = ""
+    run: Run = Run {}, warn: str = "", home: str = "", twin: Option<OtherSide> = .None, mirrors: bool = false, drops: bool = false, later: bool = false, blocking: Option<Blocking> = .None, by: i64 = 0, revive: str = "", heir: str = "", from: str = "", mark: str = ""
     next: Vec<Change> = [], done: Vec<Change> = [], task: Task = .Alone, block: bool = false, after: bool = false, one_way: bool = false, named: str = "", place: str = "", told: str = "", note: str = ""
 }
 
@@ -347,7 +347,7 @@ pub fn next_job(mut s: State) -> Option<Job> needs { std.sys.Clock } {
     c.run.stage = .Sent
     s.edit.now = .Some(c.clone())
     reapply(mut s)
-    if blocks_cut(s, c) { google_answered(mut s, .Refused { why: "Another change was cut off. Finish or undo that one first." }); return .None }
+    if blocks_cut(s, c) { google_answered(mut s, .Refused { why: first_that(s) }); return .None }
     note_cut(mut s, c)
     let .Some(a) = s.accounts.find_index({ a => a.login.email == c.email }) else {
         google_answered(mut s, .Refused { why: "Its account was removed." })
@@ -428,7 +428,9 @@ priv fn take_answer(mut s: State, move got: Verdict) {
     let name = "“${c.event.title}”"
     if c.mirrors && got is .Saved { .. } {
         refresh_block(mut s, c)
-        s.edit.say("", if c.undoes || c.task is .Match { .Nothing } else { .Undo { back: Change { revive: if got is .Saved { raw, .. } { raw.clone() } else { "" }, ..back(c) } } })
+        let (raw, was) = if got is .Saved { etag, raw, .. } { (raw.clone(), if etag == "same" || !(c.task is .Make) { "" } else { etag.clone() }) } else { ("", "") }
+        let back = if was == "" { back(c) } else { Change { drops: false, from: was.clone(), task: .Make, ..back(c) } }
+        s.edit.say("", if c.undoes || c.task is .Match { .Nothing } else { .Undo { back: Change { revive: raw, ..back } } })
         return
     }
     if got is .Saved { etag, began, ended, raw, left } {

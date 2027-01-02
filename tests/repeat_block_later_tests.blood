@@ -1,0 +1,187 @@
+namespace dcalendar
+
+priv fn all_busy() -> Vec<str> needs { Fake } { let out = as_block(); for b in singles() { out.push(b.clone()) }; out.sort(); out }
+
+priv fn Desk.tell(d: Desk) -> str needs { Fake } { "line: ${d.line()} | shown: ${std.text.join(d.shown(), "; ")} | busy: ${std.text.join(all_busy(), ", ")} | events: ${std.text.join(lunches_at_home(), ", ")}" }
+
+priv fn Desk.nth_date(d: Desk, n: u64) -> Change needs { Fake, std.test.Asserts } {
+    let got = changeable(d.s, "${ME} home-123 ${times_of(AT_HOME, "lunch")[n].split(" ")[0]}", d.s.first())
+    assert got is .Some(_)
+    got ?? Change { act: .Update, email: "", calendar: "", event: Event { title: "", day: 0, start: 0, end: 0, cal: 0 } }
+}
+
+priv fn Desk.block_nth(mut d: Desk, n: u64, answer: str) needs { ui.WindowHost, http.Client, std.sys.Clock, std.sys.Fs, std.test.Asserts, Fake } {
+    s_ask_block(mut d, d.nth_date(n))
+    d.step(answer)
+}
+
+priv fn Desk.until_block(mut d: Desk) needs { ui.WindowHost, http.Client, std.sys.Clock, std.sys.Fs } { while !(d.s.edit.now is .Some(c) && c.mirrors) { if !d.save_one() { break } } }
+
+priv fn Desk.block_fails(mut d: Desk) needs { ui.WindowHost, http.Client, std.sys.Clock, std.sys.Fs, Fake } {
+    d.until_block()
+    let out: Vec<Trouble> = []
+    for _ in 0..20u64 { out.push(.NoConnection) }
+    Fake.trouble(out)
+    d.save()
+    Fake.trouble([])
+}
+
+priv fn daily_desk() -> Desk needs { ui.WindowHost, http.Client, std.sys.Clock, std.sys.Fs, std.test.Asserts, Fake } {
+    Fake.calendars(WORK_AND_HOME)
+    Fake.add(AT_HOME, lunch_series("RRULE:FREQ=DAILY;COUNT=5"))
+    start()
+}
+
+test "a new title for this and all following leaves no loose block" {
+    provide { std.sys.Host, ui.WindowHost } { provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+        let d = lunch_desk()
+        defer d.r.close()
+        d.block_nth(0, "All")
+        let c = d.nth_date(1)
+        save_change(mut d.s, Change { act: .Update, old: .Some(c.event.clone()), event: Event { title: "Brunch", ..c.event.clone() }, ..c })
+        d.settle()
+        d.step("This and all following")
+        std.test.assert_eq("${d.tell()} ${std.text.join(Fake.all(), " / ")}", visible(d.s).any({ e => e.title == "Busy" }), false)
+    } } }
+}
+
+test "All after this and all following blocks all dates" {
+    provide { std.sys.Host, ui.WindowHost } { provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+        let d = lunch_desk()
+        defer d.r.close()
+        d.block_nth(1, "This and all following")
+        d.block_nth(0, "All")
+        std.test.assert_eq(d.tell(), as_block(), as_event())
+    } } }
+}
+
+test "All after this and all following and Undo blocks all dates" {
+    provide { std.sys.Host, ui.WindowHost } { provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+        let d = lunch_desk()
+        defer d.r.close()
+        d.block_nth(1, "This and all following")
+        d.step("Undo")
+        std.test.assert_eq("gone: ${d.tell()}", all_busy().len(), 0)
+        d.block_nth(0, "All")
+        std.test.assert_eq(d.tell(), as_block(), as_event())
+    } } }
+}
+
+test "only this one works on a date before the block begins" {
+    provide { std.sys.Host, ui.WindowHost } { provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+        let d = lunch_desk()
+        defer d.r.close()
+        d.block_nth(1, "This and all following")
+        let was = all_busy().len()
+        d.block_nth(0, "Only this one")
+        std.test.assert_eq(d.tell(), all_busy().len(), was + 1)
+    } } }
+}
+
+test "a block from one date on keeps its dates when all dates move by a day" {
+    provide { std.sys.Host, ui.WindowHost } { for days in [-1i64, 1, 2] { provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+        let d = lunch_desk()
+        defer d.r.close()
+        d.block_nth(1, "This and all following")
+        let was = all_busy().len()
+        d.carry_nth("Lunch, 13:00–14:00", 1, days, 0)
+        d.step("All")
+        let (busy, events) = (all_busy(), lunches_at_home())
+        std.test.assert_eq("${days}, ${was} before: ${d.tell()}", busy, events.slice(1, events.len()))
+    } } } }
+}
+
+test "after a split whose block failed, Match in the details gives the later event its block too" {
+    provide { std.sys.Host, ui.WindowHost } { provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+        let d = lunch_desk()
+        defer d.r.close()
+        d.block_nth(0, "All")
+        d.carry_nth("Lunch, 13:00–14:00", 1, 0, 120)
+        d.click("This and all following")
+        d.block_fails()
+        d.s.edit.now_s += 600
+        d.load()
+        let before = d.tell()
+        let busy = visible(d.s).filter({ e => e.title == "Busy" })
+        std.test.assert_eq("a loose one: ${before}", busy.len() > 0, true)
+        d.s.details = .Some(Details { id: busy[0].id.clone(), day: busy[0].day.to_u64() })
+        d.settle()
+        d.step("Match the blocked time")
+        std.test.assert_eq("${before} THEN ${d.tell()} record ${d.s.cut.record is .Some(_)}", all_busy() == lunches_at_home() || d.s.cut.record is .Some(_), true)
+    } } }
+}
+
+test "after a split whose block failed, a change of the earlier event keeps the later block" {
+    provide { std.sys.Host, ui.WindowHost } { provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+        let d = lunch_desk()
+        defer d.r.close()
+        d.block_nth(0, "All")
+        d.carry_nth("Lunch, 13:00–14:00", 1, 0, 120)
+        d.click("This and all following")
+        d.block_fails()
+        d.s.edit.now_s += 600
+        d.load()
+        let before = d.tell()
+        d.carry_nth("Lunch, 13:00–14:00", 0, 0, -60)
+        d.step("All")
+        std.test.assert_eq("${before} THEN ${d.tell()} record ${d.s.cut.record is .Some(_)}", all_busy() == lunches_at_home() || d.s.cut.record is .Some(_), true)
+    } } }
+}
+
+test "a single block of a deleted date does not jump to another date after a cut-off delete" {
+    provide { std.sys.Host, ui.WindowHost } { provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+        let d = daily_desk()
+        defer d.r.close()
+        d.block_nth(2, "Only this one")
+        save_change(mut d.s, d.nth_date(2))
+        d.settle()
+        d.click("This and all following")
+        d.block_fails()
+        let said = d.line()
+        d.s.edit.now_s += 600
+        d.load()
+        let asked = (cut_line(d.s) ?? ("nothing", "", Msg.Tick)).0
+        d.step("Match")
+        std.test.assert_eq("${said} / ${asked} THEN ${d.tell()}", all_busy().len(), 0)
+    } } }
+}
+
+test "a single block of a date deleted on the phone does not jump to another date" {
+    provide { std.sys.Host, ui.WindowHost } { provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+        let d = daily_desk()
+        defer d.r.close()
+        d.block_nth(2, "Only this one")
+        assert change_it(AT_HOME, times_of(AT_HOME, "lunch")[2].split(" ")[0], r#"{"status":"cancelled"}"#)
+        d.load()
+        let before = d.tell()
+        d.carry_nth("Lunch, 13:00–14:00", 0, 0, 30)
+        d.step("All")
+        std.test.assert_eq("${before} THEN ${d.tell()}", all_busy().len(), 0)
+    } } }
+}
+
+test "the line is true when the block did not follow a delete of this and all following" {
+    provide { std.sys.Host, ui.WindowHost } { provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+        let d = lunch_desk()
+        defer d.r.close()
+        d.block_nth(0, "All")
+        save_change(mut d.s, d.nth_date(1))
+        d.settle()
+        d.click("This and all following")
+        d.block_fails()
+        std.test.assert_eq(d.tell(), d.says("on all dates"), false)
+    } } }
+}
+
+test "a block that Google refuses for good does not stop every other change for ever" {
+    provide { std.sys.Host, ui.WindowHost } { provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+        let d = lunch_desk()
+        defer d.r.close()
+        d.s.cut = Cut { record: .Some(Unfinished { kind: BLOCKS, was: CutSide { email: ME, calendar: AT_HOME, id: "other" }, now: CutSide { email: ME, calendar: ME, id: "otherb" }, ready: true }), fate: .Asking, seen: true }
+        d.settle()
+        d.step("Match")
+        std.test.assert_eq("no way on: ${d.line()}", d.shows("Match"), false)
+        d.block_nth(0, "All")
+        std.test.assert_eq(d.tell(), as_block(), as_event())
+    } } }
+}

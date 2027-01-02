@@ -37,14 +37,15 @@ pub fn only_ties(v: std.json.Value) -> bool {
     true
 }
 
-pub fn write_series_tie(mut w: std.json.Writer, series: str, from: str) {
+pub fn write_series_tie(mut w: std.json.Writer, series: str, from: str, mark: str, changes: bool) {
     w.key("extendedProperties")
     w.begin_object()
     w.key("private")
     w.begin_object()
     w.field_str(TIE_KEYS[1], series)
     w.field_str(TIE_KEYS[2], series)
-    if from != "" { w.field_str(TIE_KEYS[3], from) }
+    if from != "" { w.field_str(TIE_KEYS[3], from) } else if changes { w.field_null(TIE_KEYS[3]) }
+    if mark != "" { w.field_str(TIE_KEYS[4], mark) }
     w.end_object()
     w.end_object()
 }
@@ -170,20 +171,20 @@ priv fn done_word(c: Change) -> str {
 }
 
 priv fn along(c: Change) -> str {
-    match c.act { .Delete => "Its blocked time is deleted too.", .Restore => "Its blocked time is back too.", _ => if c.undoes { "Its blocked time too." } else { "Its blocked time moved along." } }
+    match c.act { .Delete => "Its blocked time is deleted too.", .Restore => "Its blocked time is back too.", _ => if c.undoes { "Its blocked time too." } else if c.later && c.by == 0 { "Its blocked time goes along." } else { "Its blocked time moved along." } }
 }
 
 priv fn task_words(c: Change) -> str { if c.task is .Over { over_words(c) } else if c.task is .Match { "The blocked time of “${c.named}” is ${if c.drops { "deleted" } else if c.undoes && !c.mirrors { "as it was" } else { "at the same time again" }}." } else if c.task is .Make { "“${c.named}” blocks time in ${c.place}${on_all(c)}." } else { "“${c.named}” no longer blocks time in ${c.place}${on_all(c)}." } }
 
-priv fn on_all(c: Change) -> str { if !c.mirrors { "" } else if c.from != "" && c.task is .Make { " from ${short_day(std.time.civil_from_days(c.event.day))} on" } else { " on all dates" } }
+priv fn on_all(c: Change) -> str { if !c.mirrors { "" } else if c.from != "" && c.from != ALL_DATES && c.task is .Make { " from ${short_day(std.time.civil_from_days((stamp_minutes(c.from) ?? 0) / 1440))} on" } else { " on all dates" } }
 
 priv fn failed_words(c: Change, why: str) -> str {
     match c.task {
-        .Make => "The time of “${c.named}” is not blocked${if c.mirrors { " in ${c.place}" } else { "" }}. ${why}"
+        .Make => if c.undoes && c.from != "" { "The blocked time of “${c.named}” is not changed. ${why}" } else { "The time of “${c.named}” is not blocked${if c.mirrors { " in ${c.place}" } else { "" }}. ${why}" }
         .Match => "The blocked time of “${c.named}” is not changed. ${why}"
         .Over => over_failed(c, why)
         .Remove => if c.block { "The blocked time of “${c.named}” is not removed. ${why}" } else { "${task_words(c)} Its details can still show the old one. ${why}" }
-        .Follow | .Alone => if c.mirrors { "“${c.named}” is ${done_word(c)}${if c.heir == "" { " on all dates" } else { " from that date on" }}. Its blocked time in ${c.place} ${if c.act is .Delete { "is still there" } else if c.act is .Restore { "is still deleted" } else { "is still as before" }}. ${why}" } else { "“${c.named}” is ${done_word(c)}, but not its blocked time. ${why}" }
+        .Follow | .Alone => if c.mirrors { "“${c.named}” is ${done_word(c)}${if c.later { " from that date on" } else { " on all dates" }}. Its blocked time in ${c.place} ${if c.act is .Delete { "is still there" } else if c.act is .Restore { "is still deleted" } else { "is still as before" }}. ${why}" } else { "“${c.named}” is ${done_word(c)}, but not its blocked time. ${why}" }
     }
 }
 
@@ -267,6 +268,7 @@ pub fn block_step(mut s: State, step: BlockStep, before: Option<Details>) {
                 s.ask(Change { act: .Update, old: .None, mail: .Silent, blocking: .Some(b), place, scope: .Unasked, ..c })
                 return
             }
+            if step is .Match && c.event.series != "" && cut_block(s, c) is .Some(_) { s.details = .Some(Details { block: .None, content_h: 0.0, ..d.clone() }); let _ = finish_block(mut s); return }
             let changes = match step { .Go => blocked(mut s, c, d.block ?? return), .Match => matched(s, c) ?? return, _ => unblocked(s, c) ?? return }
             s.details = .Some(Details { block: .None, content_h: 0.0, ..d.clone() })
             if chain(changes) is .Some(first) { begin_change(mut s, first) }

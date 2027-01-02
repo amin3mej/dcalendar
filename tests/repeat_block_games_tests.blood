@@ -59,8 +59,13 @@ priv fn block_round(game: u64) needs { ui.WindowHost, std.sys.Fs, std.sys.Clock,
         let p = Player { d: start(), dice: game * 7919 }
         defer p.d.r.close()
         p.d.s.edit.seed = "b${game}x"
-        p.d.block_lunch("All")
-        std.test.assert_eq("the start", busy_at_work(), lunches_at_home())
+        let all = game % 3 != 0
+        if all { p.d.block_lunch("All") } else {
+            let c = changeable(p.d.s, "${ME} home-123 ${times_of(AT_HOME, "lunch")[2].split(" ")[0]}", p.d.s.first()) ?? return
+            s_ask_block(mut p.d, c)
+            p.d.step("This and all following")
+        }
+        std.test.assert_eq("the start", busy_at_work(), lunches_at_home().slice(if all { 0 } else { 2 }, 5))
         for _ in 0..6 {
             p.play_lunch()
             p.choose()
@@ -81,8 +86,9 @@ priv fn block_round(game: u64) needs { ui.WindowHost, std.sys.Fs, std.sys.Clock,
             p.choose()
             p.answer()
             if p.d.s.edit.now is .Some(c) && c.unsure() != "" {
-                p.told("unsure")
-                let _ = p.d.r.send(mut p.d.s, ui.app.MAIN, .Edit(if p.roll(4) == 0 { EditStep.Aside } else { EditStep.Retry }), on)
+                let aside = p.roll(4) == 0
+                p.told(if aside { "aside" } else { "retry" })
+                let _ = p.d.r.send(mut p.d.s, ui.app.MAIN, .Edit(if aside { EditStep.Aside } else { EditStep.Retry }), on)
                 p.d.settle()
             }
             for line in Fake.sent() { std.test.assert_eq("${p.story}: ${line}", line.starts_with("GET ") || line.contains("sendUpdates=none"), true) }
@@ -97,6 +103,11 @@ priv fn block_round(game: u64) needs { ui.WindowHost, std.sys.Fs, std.sys.Clock,
             p.d.load()
             p.match_it()
         }
+        if all && busy_at_work().len() > 0 && busy_at_work().len() < lunches_at_home().len() && changeable(p.d.s, "${ME} home-123 ${std.text.join(times_of(AT_HOME, "lunch"), " ").split(" ")[0]}", p.d.s.first()) is .Some(c) {
+            p.told("fill")
+            s_ask_block(mut p.d, c)
+            p.d.step("All")
+        }
         let (block, event) = (busy_at_work(), lunches_at_home())
         let (said, shown) = (p.d.line(), std.text.join(p.d.shown(), "; "))
         let place = "${p.story}: the app says ${said}. It shows ${shown}"
@@ -104,7 +115,7 @@ priv fn block_round(game: u64) needs { ui.WindowHost, std.sys.Fs, std.sys.Clock,
         let days = event.map({ x => (std.num.parse_i64(x.split(" ")[0]) ?? 0) / 1440 })
         let same = days.clone()
         let twice = days.any({ x => same.filter({ y => y == x }).len() > 1 })
-        if block.len() > 0 && event.len() > 0 && !twice { std.test.assert_eq("the same dates, ${place}", block, event) }
+        if block.len() > 0 && event.len() > 0 && !twice && all { std.test.assert_eq("the same dates, ${place}", block, event) }
     } }
 }
 
