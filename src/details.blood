@@ -144,7 +144,7 @@ pub fn details(s: State, mut v: ui.View<Msg>) {
             }
         }
         arrow(side, x, y, wide, h, d.anchor, s.light, mut v)
-        if d.id == DRAFT && s.view is .Week && !e.all_day { handles(d.anchor, c, mut v) }
+        if d.id == DRAFT && s.view is .Week && !e.all_day && e.limit is .Free { handles(d.anchor, c, mut v) }
     }
 }
 

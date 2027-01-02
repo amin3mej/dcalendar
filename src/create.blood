@@ -295,6 +295,7 @@ pub fn edit_step(mut s: State, move step: EditStep, move before: Option<Details>
 }
 
 pub fn Draft.changed(move d: Draft, step: EditStep) -> Draft {
+    if !(limit(d) is .Free) && !(step is .Remind(_) | .Drop(_) | .Title(_) | .Free(_)) { return d }
     match step {
         .Title(title) => Draft { title: title.clone(), why: "", ..d }
         .Remind(alerts) => Draft { alerts: alerts.clone(), drop: .None, ..d }
