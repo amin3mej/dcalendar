@@ -358,6 +358,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     if msg is .Restart && !(notice(s) is .Some(n) && n.2 == .Restart) { return }
     if search_input(mut s, msg, mut cmds) { return }
     if msg is .JoinOnce { link } { s.pressed = link.clone(); return }
+    if msg is .Web { link } { if opens(link) { s.pressed = link.clone() }; return }
     if (msg is .SignIn | .SignInPlain) && s.sign_in is .Waiting { return }
     if (msg is .SignIn | .CopySignIn | .SignInPlain) && (s.sign_in is .Finishing || !(s.keys is .Ready | .Unsaved)) { return }
     let again = msg is .CopySignIn && s.sign_in is .Waiting
@@ -419,12 +420,11 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             s.asks.push(.SaveKeys)
         }
         .Join { link } => s.asks.push(.Open { link })
-        .Web { link } => { s.details = before; if opens(link) { s.asks.push(.Open { link }) } }
         .Restart => if s.update is .Ready { version } { s.chosen = version.clone(); cmds.quit() }
         .KeepOld => s.update = .No
         .WhatsNew => s.whats_new = if s.whats_new is .None { .Some(ALL_NEWS) } else { .None }
         .Details { id, day } => s.details = open_details(before, id, day)
-        .CloseDetails | .JoinOnce { .. } => ()
+        .CloseDetails | .JoinOnce { .. } | .Web { .. } => ()
         .Search => if search is .None { open_search(mut s, mut cmds) }
         .Pick(i) => open_hit(mut s, search, i)
         .Next => open_next(mut s)

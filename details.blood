@@ -243,7 +243,8 @@ priv fn content(s: State, monday: i64, e: Event, calendar: Calendar, c: Ink, cop
 
 priv fn web(text: str, link: str, mut v: ui.View<Msg>) {
     let blue = v.style(ui.Style { font: ui.Font { line_height: 18.0, ..ui.Font.sized(13.5, ui.FACE_REGULAR) }, color: .Some(rgb(LINK)) })
-    v.col("web", ui.Box { h: .Hug }) { mut v =>
+    let wide = std.num.min(v.measure_text(text, ui.Font.sized(13.5, ui.FACE_REGULAR)) + 1.0, WIDTH - 2.0 * PAD - TEXT_LEFT)
+    v.col("web", ui.Box { w: fixed(wide), h: .Hug }) { mut v =>
         v.on_click(.Web { link: link.clone() })
         v.describe_label(if text == link { "Open ${link}" } else { "${text}, open the map" })
         v.text("link", text, blue)
