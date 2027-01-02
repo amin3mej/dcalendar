@@ -87,6 +87,7 @@ pub fn scene(name: str) -> State {
         "keys" => { s.command = true; return s }
         "details-guests" => { strangers(mut s); return s }
         "update-newest" => { s.sample = false; s.version = "0.6.0"; s.checked_ns = 1; return s }
+        "unsaved" => { s.edit.unsaved.push(Draft { id: "sample", day: s.first() + 3, start: 960, end: 990, email: "sample@example.com", calendar: "personal", title: "Coffee with Sam", real: (960, 990) }); return s }
         "edit-long" => if changeable(s, id_of(s, "Dinner with parents"), s.first()) is .Some(c) {
             s.edit.draft = .Some(draft_of(Change { event: Event { end: c.event.start + 1500, all_day: true, ..c.event.clone() }, ..c.clone() }))
             show_draft(mut s, .None)

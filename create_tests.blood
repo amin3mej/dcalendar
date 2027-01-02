@@ -234,7 +234,9 @@ test "letters in the title are not shortcuts, and C does nothing" {
             d.write_text("z")
             assert d.s.week == 0 && d.s.edit.draft is .Some(x) && x.title == "cuzt"
             d.type_key(ui.engine.HOST_KEY_ESCAPE)
-            assert d.s.edit.draft is .None && d.s.details is .None && !d.says("is not saved")
+            assert d.s.edit.draft is .None && d.s.details is .None && d.shows("Your text for “cuzt” is not saved.")
+            d.click("Discard")
+            assert !d.says("is not saved")
             d.pull(3, 965, 965)
             d.type_key(ui.engine.HOST_KEY_ENTER)
             assert d.shows("Give the event a title first.")
