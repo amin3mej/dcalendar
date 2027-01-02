@@ -1,0 +1,214 @@
+namespace dcalendar
+
+priv const WITH_TEAM: str = r##"{"id":"me@example.com","summary":"My work","selected":true,"accessRole":"owner"},{"id":"home-123","summary":"Home","selected":true,"accessRole":"owner"},{"id":"team-1","summary":"Team","selected":true,"accessRole":"writer"}"##
+priv const NORAS: str = r#"{"id":"plan","status":"confirmed","summary":"Plan","eventType":"default","organizer":{"email":"team-1","self":true},"creator":{"email":"nora@example.com"},"start":{"dateTime":"2027-01-06T12:00:00+01:00"},"end":{"dateTime":"2027-01-06T13:00:00+01:00"}"#
+priv const PLAN: str = "Plan, 12:00–13:00"
+priv const ASKS: str = "Delete “Plan”? nora@example.com made it, in “Team”."
+
+priv fn team_desk(more: str) -> Desk needs { ui.WindowHost, http.Client, std.sys.Clock, std.sys.Fs, Fake } {
+    Fake.calendars(WITH_TEAM)
+    Fake.add("team-1", "${NORAS}${more}}")
+    start()
+}
+
+test "an event that somebody else made on a shared calendar changes like your own, and only its new title goes to Google" {
+    provide { std.sys.Host, ui.WindowHost } { provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+        let d = team_desk("")
+        defer d.r.close()
+        d.edit(PLAN)
+        d.replace("Title", "Plans")
+        d.click("Save")
+        d.save()
+        sent("the title", ["PATCH team-1/events/plan?sendUpdates=none [\"v1\"] {\"summary\":\"Plans\"}"])
+        d.step("Undo")
+        sent("the old title", ["PATCH team-1/events/plan?sendUpdates=none [\"v2\"] {\"summary\":\"Plan\"}"])
+        assert d.shows(PLAN) && Fake.shows("plan").contains("nora@example.com")
+    } } }
+}
+
+test "before a delete the line says who made the event and where, Return does nothing, and Undo brings it back" {
+    provide { std.sys.Host, ui.WindowHost } { provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+        let d = team_desk("")
+        defer d.r.close()
+        for answer in ["Return", "Cancel"] {
+            d.delete(PLAN)
+            std.test.assert_eq("${answer}: one question, two answers", d.shows(ASKS) && !d.shows("Only this one") && !d.shows("All"), true)
+            if answer == "Return" { for now in [1000i64, 9000] { arm_question(mut d.s, now, false) }; decide(mut d.s, .Return); assert d.s.edit.question is .Some(_) }
+            d.click("Cancel")
+            d.save()
+            sent("nothing after ${answer}", [])
+        }
+        d.delete(PLAN)
+        d.step("Delete")
+        assert cancelled("plan") && d.shows("Deleted “Plan”.")
+        d.step("Undo")
+        assert !cancelled("plan") && d.shows(PLAN)
+    } } }
+}
+
+test "after a failed delete of somebody else's event, Try again deletes it only once and never another version" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for changed in [false, true] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                let d = team_desk("")
+                defer d.r.close()
+                d.delete(PLAN)
+                Fake.trouble([.NoConnection])
+                d.click("Delete")
+                d.save()
+                std.test.assert_eq("not deleted: ${d.line()}", !cancelled("plan") && d.shows(PLAN), true)
+                if changed { Fake.change("plan", r#"{"location":"Room 4"}"#) }
+                let _ = Fake.sent()
+                d.click("Try again")
+                if d.s.edit.question is .Some(_) { assert d.shows(ASKS); d.click("Delete") }
+                d.save()
+                std.test.assert_eq("${d.line()}", (cancelled("plan"), Fake.sent().len()), (!changed, 1))
+            } }
+        }
+    }
+}
+
+test "an open menu cannot move somebody else's event to another calendar" {
+    provide { std.sys.Host, ui.WindowHost } { provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+        let d = team_desk("")
+        defer d.r.close()
+        d.menu_of(PLAN)
+        assert !d.shows("Move to")
+        let open = d.s.event_menu.clone() ?? return
+        d.type_key(ui.engine.HOST_KEY_ESCAPE)
+        move_into(mut d.s, open, ME)
+        d.save()
+        sent("nothing moves", [])
+    } } }
+}
+
+test "your own event on a shared calendar is deleted without that question" {
+    provide { std.sys.Host, ui.WindowHost } { provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+        Fake.calendars(WITH_TEAM)
+        Fake.add("team-1", "${NORAS.replace("nora@example.com", ME)}}")
+        let d = start()
+        defer d.r.close()
+        d.delete(PLAN)
+        assert d.s.edit.question is .None
+        d.save()
+        assert cancelled("plan")
+    } } }
+}
+
+test "with guests or a repeat there is still one question, it names who made the event, and only Send writes to guests" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for (button, mail) in [("No email", false), ("Send to 1 guest", true)] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                let d = team_desk(r#","attendees":[{"email":"sam@example.com","responseStatus":"accepted"}]"#)
+                defer d.r.close()
+                d.delete(PLAN)
+                std.test.assert_eq("the question", d.shows(ASKS), true)
+                d.click(button)
+                assert d.s.edit.question is .None
+                d.save()
+                let all = Fake.sent()
+                std.test.assert_eq("${button}: ${std.text.join(all, " ;; ")}", all.len() == 1 && has_mail(all) == mail && cancelled("plan"), true)
+            } }
+        }
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.calendars(WITH_TEAM)
+            Fake.add("team-1", lunch_series("RRULE:FREQ=DAILY;COUNT=1").replace("\"creator\":{\"email\":\"me@example.com\"}", "\"creator\":{\"email\":\"nora@example.com\"}"))
+            let d = start()
+            defer d.r.close()
+            d.delete("Lunch, 13:00–14:00")
+            assert d.says("nora@example.com made it, in “Team”.") && d.shows("Only this one")
+            for now in [1000i64, 9000] { arm_question(mut d.s, now, false) }
+            assert d.s.edit.armed
+            decide(mut d.s, .Return)
+            assert d.s.edit.question is .Some(_)
+            d.click("Only this one")
+            assert d.s.edit.question is .None
+        } }
+    }
+}
+
+test "blocking the time of somebody else's event writes nothing into it, and the block follows your own change" {
+    provide { std.sys.Host, ui.WindowHost } { provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+        let d = team_desk("")
+        defer d.r.close()
+        d.menu_of(PLAN)
+        assert d.shows("Edit") && !d.shows("Move to")
+        d.click("Block time in…")
+        d.step("Block in My work")
+        let asks = Fake.sent()
+        std.test.assert_eq("only the block: ${std.text.join(asks, " ;; ")}", asks.len() == 1 && asks[0].starts_with("POST me%40example.com/events") && !Fake.shows("plan").contains("extendedProperties"), true)
+        std.test.assert_eq("one event", d.shown(), ["Plan 2 12:00–13:00, two bars"])
+        d.click("Close")
+        d.delete(PLAN)
+        d.step("Delete")
+        std.test.assert_eq("both are gone: ${d.line()}", cancelled("plan") && cancelled("5eed1") && d.shown().len() == 0, true)
+        d.step("Undo")
+        std.test.assert_eq("both are back: ${d.line()}", d.shown(), ["Plan 2 12:00–13:00, two bars"])
+        for ask in Fake.sent() { std.test.assert_eq("nothing private in ${ask}", ask.contains("dcalendarBlock\""), false) }
+    } } }
+}
+
+priv const NORAS_BLOCK: str = r#"{"id":"norasblock","status":"confirmed","summary":"Busy","eventType":"default","organizer":{"self":true},"creator":{"email":"nora@example.com"},"start":{"dateTime":"2027-01-06T12:00:00+01:00"},"end":{"dateTime":"2027-01-06T13:00:00+01:00"},"extendedProperties":{"private":{"dcalendarBlockFor":"plan"}}}"#
+
+test "a block that somebody else made for their own event is never removed, and stays when the event goes" {
+    provide { std.sys.Host, ui.WindowHost } { provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+        Fake.add("home-123", NORAS_BLOCK)
+        let d = team_desk(r#","extendedProperties":{"private":{"dcalendarBlock":"home-123 norasblock"}}"#)
+        defer d.r.close()
+        d.menu_of(PLAN)
+        assert !d.says("Remove the block in")
+        d.type_key(ui.engine.HOST_KEY_ESCAPE)
+        d.click(PLAN)
+        assert d.shows("Blocks time in") && !d.shows("Remove the blocked time")
+        let open = d.s.details.clone()
+        for step in [BlockStep.Remove, .Match] { block_step(mut d.s, step, open) }
+        d.save()
+        sent("nothing", [])
+        d.click("Close")
+        d.delete(PLAN)
+        d.step("Delete")
+        std.test.assert_eq(d.line(), (cancelled("plan"), cancelled("norasblock"), d.says("Somebody else made its blocked time")), (true, false, true))
+    } } }
+}
+
+test "with the same calendar in two accounts, the block follows the event that shows" {
+    let team = Calendar { id: "team-1", name: "Team", color: PLAIN, writable: true }
+    let plan = Event { day: 2, start: 720, end: 780, title: "Plan", cal: 0, id: "plan", simple: true, creator: "nora@example.com" }
+    let busy = Event { title: "Busy", cal: 1, id: "block", creator: "b@example.com", tie: .Some(Tie { blocks: false, id: "plan" }), ..plan.clone() }
+    let a = Account { id: 1, login: Login { email: "a@example.com", refresh: "" }, calendars: [Calendar { shown: false, ..team.clone() }] }
+    let b = Account { id: 2, login: Login { email: "b@example.com", refresh: "" }, calendars: [team, Calendar { id: "b@example.com", name: "B", color: PLAIN, writable: true }] }
+    a.weeks.insert(0, [plan.clone()])
+    b.weeks.insert(0, [plan, busy])
+    let s = State { accounts: [a, b], ..owner() }
+    link_blocks(mut s)
+    for (i, linked) in [(0u64, false), (1, true)] { std.test.assert_eq("account ${i}", (s.accounts[i].weeks.lookup(0) ?? [])[0].tie is .Some(_), linked) }
+}
+
+test "this and all following of a repeated event that somebody else made, changed and deleted, each with Undo" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for deletes in [false, true] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                Fake.calendars(WITH_TEAM)
+                Fake.add("team-1", lunch_series(WEEK).replace("\"creator\":{\"email\":\"me@example.com\"}", "\"creator\":{\"email\":\"nora@example.com\"}"))
+                let d = start()
+                defer d.r.close()
+                let before = d.meals()
+                if deletes {
+                    let key = visible(d.s).filter({ e => e.title == "Lunch" && e.day == 3 })[0].id.clone()
+                    delete_event(mut d.s, key, d.s.first())
+                    d.settle()
+                    assert d.says("nora@example.com made it, in “Team”.")
+                    d.click("This and all following")
+                } else { d.an_hour_on() }
+                d.save()
+                d.load()
+                let after = d.meals()
+                std.test.assert_eq("changed: ${d.line()}", after != before && !has_mail(Fake.sent()), true)
+                d.undo_key()
+                d.save()
+                d.load()
+                std.test.assert_eq("as before: ${d.line()}", d.meals(), before)
+            } }
+        }
+    }
+}

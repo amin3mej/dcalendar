@@ -12,7 +12,7 @@ priv fn World.hold(mut w: World, calendar: str, doc: str) {
 
 priv fn trial_app(events: Vec<(str, str)>) -> App needs { std.sys.Host } fails { std.sys.IoError } {
     let a = App.new("")?
-    let w = World { calendars: r##"{"id":"me@example.com","summary":"Me","selected":true,"accessRole":"owner"},{"id":"shared@example.com","summary":"Shared","accessRole":"reader","hidden":true},{"id":"de.german#holiday@group.v.calendar.google.com","summary":"Holidays","accessRole":"reader"}"##, rows: [], troubles: [], log: [], versions: 0, scope: scopes_asked(true) }
+    let w = World { calendars: r##"{"id":"me@example.com","summary":"Me","selected":true,"accessRole":"owner"},{"id":"shared@example.com","summary":"Shared","accessRole":"reader","hidden":true},{"id":"de.german#holiday@group.v.calendar.google.com","summary":"Holidays","accessRole":"reader"}"##, rows: [], troubles: [], log: [], versions: 0, scope: "${scopes_asked(true)} ${SCOPE_TEST_CALENDARS} ${SCOPE_TEST_SHARING}" }
     for (calendar, doc) in events { w.hold(calendar, doc) }
     a.world = .Some(w)
     a
@@ -90,7 +90,7 @@ test "one sign-in is enough for many runs, and a run leaves only two empty test 
         a.must(code.contains("0"), "the sign-in works: ${code} ${said}")
         a.says_all(page, ["Done. The login of the main test account is saved on this Mac.", "me@example.com"])
         a.leaks_nothing(said)
-        for scope in "${scopes_asked(true)} ${SCOPE_TEST_CALENDARS}".split(" ") { a.must(a.read("visited").contains(part(scope)), "the sign-in asks for ${scope}") }
+        for scope in "${scopes_asked(true)} ${SCOPE_TEST_CALENDARS} ${SCOPE_TEST_SHARING}".split(" ") { a.must(a.read("visited").contains(part(scope)), "the sign-in asks for ${scope}") }
         a.must(a.writes() == 0, "the sign-in changes nothing at Google")
         a.must(allows("${a.folder}/test/logins") == 384 && allows("${a.folder}/test") == 448, "only the owner of the Mac can read the login")
         a.write("visited", "")
@@ -125,7 +125,7 @@ test "one sign-in is enough for many runs, and a run leaves only two empty test 
         a.must(a.asked_times("revoke") == 0, "access is never revoked")
         if a.world.take() is .Some(w) {
             a.must(w.rows.filter({ r => w.is_there(r) }).len() == 2, "only the events from before are still there")
-            a.must(w.rows.filter({ r => r.calendar == MADE[0] && !r.id.contains("_") }).len() == 72, "both runs made the same thirty-six events, not ${w.rows.filter({ r => r.calendar == MADE[0] && !r.id.contains("_") }).len()}")
+            a.must(w.rows.filter({ r => r.calendar == MADE[0] && !r.id.contains("_") }).len() == 76, "both runs made the same thirty-eight events, not ${w.rows.filter({ r => r.calendar == MADE[0] && !r.id.contains("_") }).len()}")
         }
         a.done()
     }
@@ -281,6 +281,13 @@ test "the guard stops every request that is not for an event of the tests, befor
             (.Delete, "${API}/calendars/me%40example.com", "")
             (.Post, "${API}/calendars/primary/clear", "")
             (.Post, "${API}/calendars/${part(MADE[0])}/acl", r#"{"role":"reader"}"#)
+            (.Post, "${API}/calendars/${part(MADE[0])}/acl", share_body("writer", "guest@example.com"))
+            (.Post, "${API}/calendars/${part(MADE[0])}/acl?sendNotifications=false", share_body("writer", "sam@example.com"))
+            (.Post, "${API}/calendars/${part(MADE[0])}/acl?sendNotifications=false", share_body("none", "me@example.com"))
+            (.Post, "${API}/calendars/${part(MADE[0])}/acl?sendNotifications=false", share_body("owner", "guest@example.com"))
+            (.Post, "${API}/calendars/${part(MADE[0])}/acl?sendNotifications=false", r#"{"role":"reader","scope":{"type":"default"}}"#)
+            (.Post, "${API}/calendars/${part("Me@example.com")}/acl?sendNotifications=false", share_body("writer", "guest@example.com"))
+            (.Post, "${API}/calendars/${part("sam@example.com")}/acl?sendNotifications=false", share_body("writer", "guest@example.com"))
             (.Post, "${API}/calendars", r#"{"summary":"Other"}"#)
             (.Patch, "${API}/users/me/calendarList/primary", r#"{"hidden":true}"#)
             (.Post, "https://oauth2.googleapis.com/revoke?token=r", "")
@@ -304,6 +311,7 @@ test "the guard stops every request that is not for an event of the tests, befor
                 (.Patch, "${guest}/${RUN}3_20270106T100000Z?sendUpdates=all", r#"{"attendees":[{"email":"guest@example.com","responseStatus":"accepted"}]}"#)
                 (.Patch, "${guest}/${RUN}3?sendUpdates=externalOnly", r#"{"attendees":[{"email":"guest@example.com","responseStatus":"declined"}]}"#)
                 (.Delete, "${guest}/${RUN}3?sendUpdates=none", "")
+                (.Post, "${API}/calendars/${part(MADE[0])}/acl?sendNotifications=false", share_body("writer", "guest@example.com"))
             ]
             for (method, url, body) in good {
                 let req = http.ClientRequest.new(method, url)
@@ -330,7 +338,7 @@ test "the steps with the guest account work on the fake, and leave nothing behin
         let _ = try std.sys.Fs.make_dir_all("${a.folder}/guest")
         let _ = try std.sys.write_text("${a.folder}/guest/logins", r#"[{"email":"e@example.com","refresh":"g","picks":[]}]"#)
         let (code, said) = a.runs()
-        a.must(code.contains("0") && said.contains("ok     the app: the guest answers Maybe with a note") && !said.contains("FAILED"), "every step works: ${code} ${said}")
+        a.must(code.contains("0") && said.contains("ok     the app: the guest answers Maybe with a note") && !said.contains("FAILED") && !said.contains("NOT TRIED"), "every step works: ${code} ${said}")
         a.leaks_nothing(said)
         a.must(a.asked.filter({ k => k.contains("sendUpdates=all") }).all({ k => !k.contains("sam@example.com") }), "only the two test accounts get something")
         a.done()

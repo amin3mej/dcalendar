@@ -86,10 +86,10 @@ test "dragging the lower edge changes the length" {
     }
 }
 
-test "events that are not yours to change cannot be dragged" {
+test "an invitation, which only its organizer changes, cannot be dragged" {
     provide { std.sys.Host, ui.WindowHost } {
         provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
-            Fake.add(ME, GYM.replace(r#""creator":{"email":"me@example.com"}"#, r#""creator":{"email":"sam@example.com"}"#))
+            Fake.add(ME, GYM.replace(r#""organizer":{"self":true},"creator":{"email":"me@example.com"}"#, r#""organizer":{"email":"sam@example.com"},"creator":{"email":"sam@example.com"}"#))
             let d = start()
             defer d.r.close()
             let at = d.carry("Gym, 18:00–19:00", 1, 0)

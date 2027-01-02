@@ -45,8 +45,9 @@ priv fn blocked_copy(s: State, event: str, calendar: str, block: str) -> Option<
         }
     }
     let own = all.any({ c => c.mine })
-    let at = all.find_index({ c => c.mine == own && !c.declined })?
-    .Some(all[at])
+    let fits = all.filter({ c => c.mine == own && !c.declined })
+    let at = fits.find_index({ c => s.accounts[c.account].calendars[c.cal].shown }) ?? 0
+    fits.get_cloned(at)
 }
 
 priv fn tie_up(mut weeks: Map<i64, Vec<Event>>, change: (Event) -> Option<Tie>) {
