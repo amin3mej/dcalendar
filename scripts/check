@@ -34,8 +34,21 @@ links() {
         }'
 }
 
+same_privacy() {
+    perl -0e '
+        sub words { local $_ = shift; s/^# //; s/\s+/ /g; s/^ | $//g; $_ }
+        ($page, $text) = map { open my $in, "<", $_ or die "$_: $!\n"; <$in> } @ARGV;
+        ($page) = $page =~ m{<main>(.*?)(?:<p><a[^>]*>Dcalendar</a></p>\s*)?</main>}s or die "$ARGV[0] has no text\n";
+        $page =~ s{<a href="([^"]*)">(.*?)</a>}{[$2]($1)}gs;
+        $page =~ s/<[^>]*>//g;
+        $page =~ s/&quot;/"/g; $page =~ s/&#39;/\x27/g; $page =~ s/&lt;/</g; $page =~ s/&gt;/>/g; $page =~ s/&amp;/&/g;
+        words($page) eq words($text) or die "$ARGV[0] and $ARGV[1] have different words\n";
+    ' site/public/privacy.html docs/privacy.md
+}
+
 code() {
     links
+    same_privacy
     blood build scripts/rules.blood -o .build/rules
     git ls-files -co --exclude-standard -z | xargs -0 .build/rules
     blood check

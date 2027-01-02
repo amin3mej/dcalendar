@@ -2,7 +2,7 @@
 
 This page is for everybody who uses Dcalendar from [its download page](https://github.com/amin3mej/dcalendar/releases/latest).
 
-Dcalendar uses the calendars and events in your Google accounts only to show them and to make the changes you ask for. It reads your contacts and the people you wrote with, only to show and find the names of guests. It cannot change them. If you use your own Google project, it also reads the company directory of a work account for this.
+Dcalendar uses the calendars and events in your Google accounts only to show them and to make the changes you ask for. It reads your contacts and the people you wrote with, only to show and find the names of guests. It cannot change them. If you use your own Google project, it also reads the company directory of a work account for this. When you search for a name, the app asks Google in each of your accounts for events with the people it finds in your contacts. So the email address of a contact from one account also goes to Google with the login of your other accounts.
 
 The app on your Mac talks directly to Google. I made the app, and I never get your calendars, events, contacts or logins. Google shows me only totals, like how many accounts signed in, and how many requests of each kind the app makes and how many fail. The app has no server of its own, no ads and no tracking. It does not sell Google data or share it with anyone else, except in the cases below.
 

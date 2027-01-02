@@ -102,10 +102,3 @@ pub fn over_aside(c: Change) -> str {
 }
 
 pub fn Change.uses(c: Change, email: str) -> bool { c.email == email || c.next.any({ n => n.email == email }) }
-
-pub fn go_button(mut v: ui.View<Msg>) {
-    v.row("go", ui.Box { w: .Hug, h: fixed(30.0), align: .Center, pad: ui.Insets.xy(15.0, 0.0), style: v.style(ui.Style { corners: .Capsule, bg: .Some(rgb(ACTION)) }) }) { mut v =>
-        v.on_click(.Decide(.Go))
-        v.text("t", "Move", v.style(font(13.5, ui.FACE_SEMIBOLD, ON_ACTION)))
-    }
-}

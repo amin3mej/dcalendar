@@ -213,7 +213,7 @@ Pictures: `06-move-event`, `events-length-dark`, `events-not-clear-move-dark`, `
 Pictures: `events-menu-dark`, `events-menu-light`, `events-menus-and-links`.
 
 - **Right-click menu:** 224 wide, rows 28, radius 10, padding 4, `CONTROL` in dark and `POPOVER` in light. It stays 8 inside the window. Arrows, Return and Escape work. The right arrow opens the list of "Move to" and the left arrow closes it. A list that is higher than the window scrolls, and follows the keys.
-- What is not possible is not in it, with one exception: for your own event with guests, or a repeated one, a quiet line says that it can't move.
+- What is not possible is not in it, with one exception: for your own event with guests, a repeated one, or one with blocked time, a quiet line says that it can't move.
 - "Answer" on an invitation opens Yes, Maybe and No next to it. An answer from there never sends a note that is still being written.
 - **Keys** for the event with open details: E, Command-C, Command-D, Delete. Command-V pastes. A copy has no guests and no call.
 - **Another calendar of the same account:** at once, with Undo. With guests it is not possible.
@@ -303,6 +303,6 @@ Main ideas, colors, words, and the rules for saving, guests and email are the sa
 - **Type:** month title 26 (24 for the longest month names), event title 16 semibold, hour labels 12. An hour is 60 high. Touch targets are at least 44.
 
 ## Not designed yet
-Ask the owner before inventing these: Mac Day view, and "This and all following" beyond its place in the line at the bottom.
+Ask the owner before inventing a Mac Day view.
 
 The app draws events that overlap next to each other. This was never designed on its own.

@@ -43,7 +43,7 @@ pub fn maker_words(s: State, c: Change) -> str {
     if !(c.act is .Delete) || c.undoes || by == "" || s.accounts.any({ a => std.text.lower(a.login.email) == std.text.lower(by) }) { return "" }
     let home = s.accounts.find_index({ a => a.login.email == c.email }) ?? return ""
     let who = shown_guest(s, home, Guest { name: by.clone(), address: by, answer: .Waiting })
-    "${short(if who.sure { who.name } else { who.address }, 30)} made it, in “${short(calendar_name(s, c.calendar), 24)}”."
+    "${short(if who.sure { who.name } else { who.address }, 30)} made it, in “${short(calendar_name(s, c.email, c.calendar), 24)}”."
 }
 
 pub fn lock_row(why: str, mut v: ui.View<Msg>) {

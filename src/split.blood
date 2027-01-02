@@ -262,14 +262,7 @@ priv fn old_back(job: Job, c: Change, x: Split, token: str) -> Verdict needs { h
         .Hidden { why } => return if c.run.lost { .Unsure { why } } else { .Refused { why } }
     }
     let series = match rule_back(job, c, token)? { .Ok(m) => m.clone(), .Err(v) => return v.clone() }
-    let left: u64 = 0
-    for (id, body) in c.run.rest {
-        match write_own(Job { id: id.clone(), body: body.clone(), act: .Update, all: .None, ..job.clone() }, series, token) {
-            .Done => ()
-            .Left => left += 1
-            .Stopped { why } => return .Unsure { why }
-        }
-    }
+    let left = match rest_back(job, c, series, token) { .Ok(n) => n, .Err(why) => return .Unsure { why } }
     match find_it(job, c.event.series, token) catch { p => return .Unsure { why: why(p) } } {
         .There { m } => .Step { split: Split { step: 2, ..x.clone() }, left, etag: m.item.etag.clone() }
         .Away => .Unsure { why: CHANGED_THERE }

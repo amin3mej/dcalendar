@@ -46,6 +46,16 @@ test "before a delete the line says who made the event and where, Return does no
     } } }
 }
 
+test "when two accounts give a shared calendar their own name, the question has the name from the account of the event" {
+    provide { std.sys.Host, ui.WindowHost } { provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+        let d = team_desk("")
+        defer d.r.close()
+        d.s.accounts.insert(0, Account { id: 9, login: Login { email: "sam@example.com", refresh: "s" }, calendars: [Calendar { id: "team-1", name: "Studio", color: 0x5AC1A6, writable: true }] }) catch { std.NotFound {} => () }
+        d.delete(PLAN)
+        std.test.assert_eq(d.line(), d.shows(ASKS), true)
+    } } }
+}
+
 test "after a failed delete of somebody else's event, Try again deletes it only once and never another version" {
     provide { std.sys.Host, ui.WindowHost } {
         for changed in [false, true] {

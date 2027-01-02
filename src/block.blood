@@ -230,7 +230,7 @@ priv fn in_utc(text: str) -> str { if instant(text) is .Some(at) { std.time.form
 priv fn blocked(mut s: State, c: Change, b: Blocking) -> Vec<Change> {
     let e = c.event
     let id = new_draft_id(mut s)
-    let (named, place) = (e.title.clone(), calendar_name(s, b.calendar))
+    let (named, place) = (e.title.clone(), calendar_name(s, b.email, b.calendar))
     let busy = Event { day: e.day, start: e.start, end: e.end, whole: e.whole, all_day: e.all_day, began: if e.whole { e.began.clone() } else { in_utc(e.began) }, ended: if e.whole { e.ended.clone() } else { in_utc(e.ended) }, title: "Busy", visibility: "private", cal: 0, id: id.clone(), simple: true, creator: b.email.clone(), uid: "${id}@google.com", tie: .Some(Tie { blocks: false, id: e.id.clone() }) }
     [Change { act: .Create, email: b.email.clone(), calendar: b.calendar.clone(), event: busy, block: true, task: .Make, named, place }]
 }
@@ -244,19 +244,23 @@ priv fn matched(s: State, c: Change) -> Option<Vec<Change>> {
 priv fn unblocked(s: State, c: Change) -> Option<Vec<Change>> {
     let e = c.event
     let t = e.tie.clone()?
-    let (named, place) = (e.title.clone(), calendar_name(s, t.calendar))
+    let there = partner(s, e.id, t)
+    let (named, place) = (e.title.clone(), calendar_name(s, if there is .Some(p) { p.email.clone() } else { "" }, t.calendar))
     let own = Change { act: .Update, event: Event { tie: .None, ..e.clone() }, old: .Some(e.clone()), mail: unseen(c), task: .Remove, named: named.clone(), place: place.clone(), ..c.clone() }
-    if partner(s, e.id, t) is .Some(p) {
+    if there is .Some(p) {
         let block = Change { act: .Delete, block: true, task: .Remove, named, place, ..p }
         return .Some(if t.lone { [block] } else { [block, own] })
     }
     if !t.lone && missing_block(s, e, t) == "was not found" { .Some([Change { task: .Alone, note: "Its blocked time was not found. If it is still in ${place}, delete it there.", ..own }]) } else { .None }
 }
 
-priv fn calendar_name(s: State, id: str) -> str {
-    for a in s.accounts { for c in a.calendars { if c.id == id { return c.name.clone() } } }
-    "another calendar"
+priv fn calendar_there(s: State, email: str, id: str) -> Option<Calendar> {
+    if calendar_of(s, email, id) is .Some(c) { return .Some(c.clone()) }
+    for a in s.accounts { for c in a.calendars { if c.id == id { return .Some(c.clone()) } } }
+    .None
 }
+
+priv fn calendar_name(s: State, email: str, id: str) -> str { if calendar_there(s, email, id) is .Some(c) { c.name.clone() } else { "another calendar" } }
 
 priv fn block_msg(move to: BlockStep) -> Msg { .Edit(.Block(to)) }
 
@@ -266,7 +270,7 @@ pub fn block_panel(s: State, d: Details, e: Event, b: Blocking, mut v: ui.View<M
     let all = places(s, d)
     let color = PLAIN
     for (email, c) in all { if email == b.email && c.id == b.calendar { color = c.color } }
-    let name = calendar_name(s, b.calendar)
+    let name = calendar_name(s, b.email, b.calendar)
     v.row("title", ui.Box { h: fixed(24.0), align: .Center }) { mut v => v.text("t", "Block this time in", v.style(font(15.0, ui.FACE_SEMIBOLD, TEXT))) }
     v.spacer("g1", fixed(1.0), fixed(9.0))
     v.row("pick", ui.Box { w: .Hug, h: fixed(26.0), align: .Center, gap: 7.0, pad: ui.Insets.xy(9.0, 0.0), style: v.style(ui.Style { bg: .Some(rgb(if b.open { SELECTED } else { CONTROL })), ..chip(mut v) }) }) { mut v =>
@@ -296,10 +300,8 @@ pub fn block_panel(s: State, d: Details, e: Event, b: Blocking, mut v: ui.View<M
     divider("line-2", mut v)
     v.row("end", ui.Box { h: fixed(30.0), align: .Center }) { mut v =>
         v.space()
-        v.row("go", ui.Box { w: .Hug, h: .Fill, align: .Center, pad: ui.Insets.xy(15.0, 0.0), style: v.style(ui.Style { corners: .Capsule, bg: .Some(rgb(ACTION)) }) }) { mut v =>
-            v.on_click(block_msg(.Go))
-            v.text("t", "Block in ${fitted(name, 13.5, ui.FACE_SEMIBOLD, 200.0, mut v)}", v.style(font(13.5, ui.FACE_SEMIBOLD, ON_ACTION)))
-        }
+        let text = "Block in ${fitted(name, 13.5, ui.FACE_SEMIBOLD, 200.0, mut v)}"
+        blue_button("go", text, block_msg(.Go), mut v)
     }
 }
 
@@ -322,8 +324,8 @@ pub fn block_rows(s: State, e: Event, day: i64, mine: bool, mut v: ui.View<Msg>)
     let calendar = if found is .Some(p) { p.calendar.clone() } else { t.calendar.clone() }
     let lost = if found is .Some(_) { "" } else { missing_block(s, Event { day, ..e.clone() }, t) }
     let other = if t.blocks && found is .Some(p) && !same_times(p.event, Event { day, ..e.clone() }) { time_there(p.event, day, s.half()) } else { "" }
-    let color = PLAIN
-    for a in s.accounts { for c in a.calendars { if c.id == calendar { color = c.color } } }
+    let there = calendar_there(s, if found is .Some(p) { p.email.clone() } else { "" }, calendar)
+    let color = if there is .Some(c) { c.color } else { PLAIN }
     divider("line-4", mut v)
     v.row("block", ui.Box { h: .Hug, pad: ui.Insets.xy(0.0, 8.0) }) { mut v =>
         symbol(mut v, "i", "lock", 18.0, 13.5, TEXT_2)
@@ -332,7 +334,7 @@ pub fn block_rows(s: State, e: Event, day: i64, mine: bool, mut v: ui.View<Msg>)
             v.row("where", ui.Box { h: .Hug, align: .Center, gap: 6.0 }) { mut v =>
                 v.text("t", if t.blocks { "Blocks time in" } else { "Blocked by an event in" }, words)
                 color_mark(color, mut v)
-                v.text("name", fitted(calendar_name(s, calendar), 13.5, ui.FACE_REGULAR, 120.0, mut v), words)
+                v.text("name", fitted(if there is .Some(c) { c.name.clone() } else { "another calendar" }, 13.5, ui.FACE_REGULAR, 120.0, mut v), words)
                 v.space()
                 if t.blocks && (mine || lone) && lost != "is not loaded" {
                     v.row("remove", ui.Box { w: .Hug, h: .Hug }) { mut v =>

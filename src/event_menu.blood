@@ -16,14 +16,8 @@ priv const ANSWERS_W: f32 = 140.0
 pub struct Copied { event: Event, email: str, calendar: str }
 
 priv fn home_of(s: State, key: str, monday: i64) -> Option<Copied> {
-    for a in s.accounts {
-        let .Some(events) = a.weeks.get_view(monday) else { continue }
-        for e in events {
-            let c = a.calendars[e.cal]
-            if event_key(a, c, e) == key { return .Some(Copied { event: Event { day: e.day + monday, ..e.clone() }, email: a.login.email.clone(), calendar: c.id.clone() }) }
-        }
-    }
-    .None
+    let c = change_of(s, key, monday, .Delete, { _, _, _ => true })?
+    .Some(Copied { event: c.event.clone(), email: c.email.clone(), calendar: c.calendar.clone() })
 }
 
 priv fn homes_of(s: State, c: Copied) -> Vec<Calendar> {

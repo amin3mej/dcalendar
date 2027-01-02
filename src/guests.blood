@@ -336,11 +336,14 @@ pub fn small_words(text: str, mut v: ui.View<Msg>) {
 }
 
 pub fn send_button(c: Change, move msg: Msg, mut v: ui.View<Msg>) {
-    let word = send_word(c)
-    v.row("send", ui.Box { w: .Hug, h: fixed(30.0), align: .Center, pad: ui.Insets.xy(15.0, 0.0), style: v.style(ui.Style { corners: .Capsule, bg: .Some(rgb(ACTION)) }) }) { mut v =>
+    blue_button("send", send_word(c), move msg, mut v)
+}
+
+pub fn blue_button(key: str, text: str, move msg: Msg, mut v: ui.View<Msg>) {
+    v.row(key, ui.Box { w: .Hug, h: fixed(30.0), align: .Center, pad: ui.Insets.xy(15.0, 0.0), style: v.style(ui.Style { corners: .Capsule, bg: .Some(rgb(ACTION)) }) }) { mut v =>
         v.on_click(move msg)
-        v.describe_label(word)
-        v.text("t", word, v.style(font(13.5, ui.FACE_SEMIBOLD, ON_ACTION)))
+        v.describe_label(text)
+        v.text("t", text, v.style(font(13.5, ui.FACE_SEMIBOLD, ON_ACTION)))
     }
 }
 
