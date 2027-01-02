@@ -13,7 +13,7 @@ fi
 [ "${1:-}" != build ] || exit 0
 .build/try-google "$@"
 [ $# = 0 ] || exit 0
-if ! DCALENDAR_REAL_GOOGLE=1 BLOOD_NO_VERDICT_CACHE=1 blood test google_app_tests.blood --tag google --show-output; then
+if ! DCALENDAR_REAL_GOOGLE=1 BLOOD_NO_VERDICT_CACHE=1 blood test tests/google_app_tests.blood --tag google --show-output; then
     code=0
     .build/try-google || code=$?
     [ $code = 3 ] || code=1
