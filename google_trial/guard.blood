@@ -121,7 +121,7 @@ priv fn judged(root: str, emails: bool, req: http.ClientRequest) -> str needs { 
     } catch { std.sys.IoError { .. } | std.Malformed { .. } => "the notes of the test cannot be read or written" }
 }
 
-pub const LIMIT: str = "Google's limit is reached (quotaExceeded). Do not run it again right away, because every try counts."
+pub const LIMIT: str = "Google's limit is reached (quotaExceeded). Do not run it again right away."
 
 pub layer Guarded(root: str, emails: bool): http.Client needs { http.Client, std.sys.Fs, std.sys.Stdio } {
     let over: std.sync.Shared<std.sync.Mutex<bool>> = std.sync.Shared.new(std.sync.Mutex.new(false))
