@@ -12,7 +12,7 @@ pub struct Route { ask: str, status: u16, body: str }
 
 pub linear struct App {
     folder: str, port: u16 = 0, routes: Vec<Route> = [], asked: Vec<str> = [], hold: str = ""
-    google: Option<std.os.Fd> = .None, held: Option<(std.os.Fd, str)> = .None, program: Option<std.sys.IoChild> = .None
+    google: Option<std.os.Fd> = .None, held: Option<(std.os.Fd, str)> = .None, world: Option<World> = .None, program: Option<std.sys.IoChild> = .None
 }
 
 @derive(Copy)
@@ -110,7 +110,26 @@ pub fn App.reply(mut a: App, move fd: std.os.Fd, asked: str) needs { std.sys.Hos
     let status: u16 = 404
     let body = "{}"
     for r in a.routes { if matches(asked, r.ask) { status = r.status; body = r.body.clone() } }
+    if a.world.take() is .Some(w) {
+        if !a.routes.any({ r => matches(asked, r.ask) }) {
+            let (code, text) = w.answer(asked_again(asked))
+            status = code
+            body = move text
+        }
+        a.world = .Some(w)
+    }
     let _ = try std.sys.Net.send(fd, "HTTP/1.1 ${status} X\r\nContent-Type: application/json\r\nContent-Length: ${body.len()}\r\nConnection: close\r\n\r\n${body}")
+}
+
+priv fn asked_again(asked: str) -> http.ClientRequest {
+    let words = asked.split(" ")
+    let at = words.find_index({ word => word == "HTTP/1.1" }) ?? 0
+    let method: http.Method = match words[at - 2] { "GET" => .Get, "PATCH" => .Patch, "DELETE" => .Delete, "PUT" => .Put, _ => .Post }
+    let body = std.text.join(words.slice(at + 2, words.len()), " ")
+    let req = http.ClientRequest.new(method, "https:/${words[at - 1]}")
+    if body.starts_with("{") { req = req.with_json_body(body) } else if body != "" { req = req.with_text_body(body) }
+    let version = words[at + 1].replace("if-match:", "")
+    if version == "" { req } else { req.with_header("If-Match", version) ?? http.ClientRequest.new(method, "") }
 }
 
 pub fn App.serve(mut a: App) needs { std.sys.Host } {
@@ -134,7 +153,7 @@ pub fn App.serve(mut a: App) needs { std.sys.Host } {
     let asked = "${header(text, "authorization")} ${text.lines()[0]} if-match:${header(text, "if-match")} ${body}"
     a.asked.push(asked.clone())
     let ask = text.lines()[0]
-    a.must(!ask.contains("/acl") && (ask.starts_with("GET ") || ask.contains("/oauth2.googleapis.com/token ") || (ask.contains("/calendar/v3/calendars/") && ask.contains("/events"))), "the app changes only events, never a calendar: ${ask}")
+    a.must(!ask.contains("/acl") && (ask.starts_with("GET ") || ask.contains("/oauth2.googleapis.com/token ") || (ask.contains("/calendar/v3/calendars/") && ask.contains("/events")) || (a.world is .Some(_) && ask.starts_with("POST /www.googleapis.com/calendar/v3/calendars HTTP"))), "the app changes only events, never a calendar: ${ask}")
     if a.hold == "" || !matches(asked, a.hold) { a.reply(move fd, asked); return }
     a.hold = ""
     if std.mem.replace(mut a.held, .Some((move fd, asked))) is .Some((old, _)) { std.sys.Net.close_quiet(move old) }
@@ -217,7 +236,7 @@ pub fn App.adds_account(mut a: App) needs { std.sys.Host } {
 
 pub fn App.asked_times(a: App, ask: str) -> u64 { a.asked.filter({ k => matches(k, ask) }).len() }
 
-pub fn App.browser(a: App, query: str, good_state: bool) -> str needs { std.sys.Host } {
+pub fn App.browser(mut a: App, query: str, good_state: bool) -> str needs { std.sys.Host } {
     let asked = a.read("visited").replace("?", "&")
     let port = std.num.parse_u64((std.url.query_param(asked, "redirect_uri") ?? "").replace("http://127.0.0.1:", "")) ?? 0
     let state = if good_state { std.url.query_param(asked, "state") ?? "" } else { "wrong" }
@@ -225,8 +244,14 @@ pub fn App.browser(a: App, query: str, good_state: bool) -> str needs { std.sys.
     let .Ok(fd) = move opened else { return "no answer" }
     defer std.sys.Net.close_quiet(move fd)
     let _ = try std.sys.Net.send(fd, "GET /?state=${state}&${query} HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\n\r\n")
+    let _ = try std.sys.Net.set_nonblocking(fd, true)
     let raw = std.bytes.Bytes.new()
-    while (std.sys.Net.recv_upto(fd, mut raw, 65536) ?? 0) > 0 { () }
+    let start = std.sys.Clock.now()
+    while std.sys.Clock.now() - start < PATIENCE_NS {
+        let more: Option<u64> = try std.sys.Net.recv_upto(fd, mut raw, 65536)
+        if more == .Some(0) { break }
+        if more is .None { a.serve(); std.time.sleep(std.time.millis(1)) }
+    }
     raw.to_str() ?? ""
 }
 
