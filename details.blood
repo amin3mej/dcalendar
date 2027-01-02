@@ -256,9 +256,9 @@ priv fn line(key: str, icon: str, mut v: ui.View<Msg>, body: (mut ui.View<Msg>) 
 
 priv fn day_number(d: std.time.Date) -> u8 { d.day }
 
-priv fn short_day(d: std.time.Date) -> str { "${std.time.weekday_short(std.time.weekday(d))}, ${std.time.month_short(d.month)} ${day_number(d)}" }
-
 pub fn long_day(d: std.time.Date) -> str { "${std.time.weekday_long(std.time.weekday(d))}, ${std.time.month_long(d.month)} ${day_number(d)}" }
+
+priv fn short_day(d: std.time.Date) -> str { "${std.time.weekday_short(std.time.weekday(d))}, ${std.time.month_short(d.month)} ${day_number(d)}" }
 
 priv fn when(first: i64, e: Event) -> (str, str) {
     let from = std.time.civil_from_days(first + e.day)

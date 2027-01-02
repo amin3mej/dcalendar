@@ -303,7 +303,7 @@ test "the buttons of the notice work while Settings is open, and its text does n
     assert o.s.accounts.len() == 2 && o.shows(sheet())
 }
 
-test "at the smallest window, Settings and the toolbar fit, and the last switch and the last calendar can be reached" {
+test "at the smallest window, Settings and the toolbar fit and the last calendar can be reached" {
     let s = scene("settings-many")
     s.settings = false
     let o = open_at(move s, 1180.0, 480.0)
