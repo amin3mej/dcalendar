@@ -31,7 +31,7 @@ pub fn once_more(mut s: State) {
         return
     }
     let alone = c.task is .Alone | .Follow
-    save_change(mut s, Change { body: "", undo: "", did: "", seen: "", series_etag: "", alone: 0, sends_to: [], note: "", next: if alone { [] } else { c.next.map({ n => n.clone() }) }, task: if alone { Task.Alone } else { c.task }, mail: if c.mail is .Send { .Unasked } else { c.mail }, ..clean })
+    save_change(mut s, Change { scope: if c.many() { .Unasked } else { c.scope }, rest: [], cut: "", left: 0, body: "", undo: "", did: "", seen: "", series_etag: "", alone: 0, sends_to: [], note: "", next: if alone { [] } else { c.next.map({ n => n.clone() }) }, task: if alone { Task.Alone } else { c.task }, mail: if c.mail is .Send { .Unasked } else { c.mail }, ..clean })
 }
 
 pub fn show_newest(mut s: State) {

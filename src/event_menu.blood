@@ -9,7 +9,7 @@ priv const ANSWERS_W: f32 = 140.0
 
 @derive(Copy, Eq) pub enum Deed { Open, Edit, Join, Copy, Duplicate, Move, Told, Block, Unblock, Answer, Delete, New, Paste }
 
-@derive(Eq) pub struct EventMenu { key: str = "", day: u64 = 0, on: i64 = 0, minute: i64 = 0, x: f32, y: f32, at: i64 = -1, homes: bool = false, home: i64 = -1, ring: ui.Rect = ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 } }
+@derive(Eq) pub struct EventMenu { key: str = "", day: u64 = 0, on: i64 = 0, minute: i64 = 0, x: f32, y: f32, at: i64 = -1, homes: bool = false, home: i64 = -1, moved: bool = false, ring: ui.Rect = ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 } }
 
 @derive(Eq) pub enum MenuStep { Show(EventMenu), Do(Deed), Move(i64), Enter, Close, Homes(bool), Into(str), Say(Answer) }
 
@@ -72,7 +72,7 @@ priv fn menu_rows(s: State, m: EventMenu) -> Vec<Vec<(Deed, str, str)>> {
     let .Some(h) = home_of(s, m.key, monday) else { return [] }
     let top: Vec<(Deed, str, str)> = [(.Open, "Open", "↩")]
     if mine { top.push((.Edit, "Edit", "E")) }
-    if h.event.link != "" && !h.event.declined() && !h.event.past(s.now()) { top.push((.Join, "Join call", if next_call(s) is .Some(e) && e.id == m.key && e.id == s.call { JOIN_KEY } else { "" })) }
+    if h.event.link != "" && !h.event.declined() && !h.event.past(s.minute()) { top.push((.Join, "Join call", if next_call(s) is .Some(e) && e.id == m.key && e.id == s.call { JOIN_KEY } else { "" })) }
     let middle: Vec<(Deed, str, str)> = [(.Copy, "Copy", "⌘C")]
     if mine { middle.push((.Duplicate, "Duplicate", "⌘D")) }
     let told = stays(s, h)
@@ -144,13 +144,13 @@ pub fn menu_step(mut s: State, move step: MenuStep, mut cmds: ui.Cmds<Msg>) {
     match move step {
         .Show(m) => { leave_draft(mut s); s.event_menu = .Some(move m) }
         .Close => ()
-        .Do(act) => if was is .Some(m) { if act is .Move | .Answer { s.event_menu = .Some(EventMenu { homes: true, home: 0, at: place_of(s, m, act), ..m.clone() }) } else { do_with(mut s, act, m, mut cmds) } }
-        .Homes(open) => if was is .Some(m) { s.event_menu = .Some(if open && !m.homes && opens_more(s, m) { EventMenu { homes: true, home: 0, ..m.clone() } } else { EventMenu { homes: m.homes && open, ..m.clone() } }) }
+        .Do(act) => if was is .Some(m) { if act is .Move | .Answer { s.event_menu = .Some(EventMenu { homes: true, home: 0, moved: true, at: place_of(s, m, act), ..m.clone() }) } else { do_with(mut s, act, m, mut cmds) } }
+        .Homes(open) => if was is .Some(m) { s.event_menu = .Some(if open && !m.homes && opens_more(s, m) { EventMenu { homes: true, home: 0, moved: true, ..m.clone() } } else { EventMenu { homes: m.homes && open, ..m.clone() } }) }
         .Into(to) => if was is .Some(m) { move_into(mut s, m, to) }
         .Say(answer) => if was is .Some(m) { answer_from_menu(mut s, details_of(m), answer) }
         .Move(by) => if was is .Some(m) && m.homes {
             let n = side_rows(s, m).len().to_i64()
-            s.event_menu = .Some(EventMenu { home: if n == 0 { -1 } else if m.home < 0 { if by > 0 { 0 } else { n - 1 } } else { std.i64.rem_floor(m.home + by, n) }, ..m.clone() })
+            s.event_menu = .Some(EventMenu { home: if n == 0 { -1 } else if m.home < 0 { if by > 0 { 0 } else { n - 1 } } else { std.i64.rem_floor(m.home + by, n) }, moved: true, ..m.clone() })
         } else if was is .Some(m) {
             let rows: Vec<Deed> = []
             for g in menu_rows(s, m) { for (act, _, _) in g { rows.push(act) } }
@@ -165,10 +165,14 @@ pub fn menu_step(mut s: State, move step: MenuStep, mut cmds: ui.Cmds<Msg>) {
             if m.home >= 0 && m.home < rows.len().to_i64() { s.event_menu = .Some(m.clone()); menu_step(mut s, rows[m.home.to_u64()].to.clone(), mut cmds) }
         } else if was is .Some(m) {
             let i: i64 = 0
-            for g in menu_rows(s, m) { for (act, _, _) in g { if i == std.num.max(m.at, 0) { if act is .Move | .Answer { s.event_menu = .Some(EventMenu { homes: true, home: 0, at: i, ..m.clone() }); return }; do_with(mut s, act, m, mut cmds); return }; i += 1 } }
+            for g in menu_rows(s, m) { for (act, _, _) in g { if i == std.num.max(m.at, 0) { if act is .Move | .Answer { s.event_menu = .Some(EventMenu { homes: true, home: 0, moved: true, at: i, ..m.clone() }); return }; do_with(mut s, act, m, mut cmds); return }; i += 1 } }
         }
     }
 }
+
+pub fn homes_id() -> ui.Id { ui.key("root").child("menu").child("homes").child("list").child("rows") }
+
+pub fn home_top(m: EventMenu, h: f32) -> f32 { std.num.max(m.home.to_f32() * MENU_ROW - (h - MENU_ROW) / 2.0, 0.0) }
 
 pub fn asks_menu(key: str, day: u64, mut v: ui.View<Msg>) {
     v.on_input_masked(ui.InputMask.of(.Down), { move e => if e.kind is .Down { button, .. } && button is .Right { ui.Reply.Send(Msg.EventMenu(.Show(EventMenu { key: key.clone(), day, x: e.rect.x + e.x, y: e.rect.y + e.y, ring: e.rect }))) } else { ui.Reply.Pass } })
@@ -257,7 +261,7 @@ priv fn side_list(s: State, m: EventMenu, x: f32, y: f32, back: ui.StyleId, mut 
     let account = if s.accounts.len() > 1 && rows.len() > 0 && rows[0].color is .Some(_) && changeable(s, m.key, monday_of(s, m.day)) is .Some(c) { c.email.clone() } else { "" }
     let wide = if rows.len() > 0 && rows[0].color is .None { ANSWERS_W } else { HOMES_W }
     let head: f32 = if account == "" { 0.0 } else { 24.0 }
-    let h = rows.len().to_f32() * MENU_ROW + 2.0 * MENU_PAD + head
+    let h = std.num.min(rows.len().to_f32() * MENU_ROW + 2.0 * MENU_PAD + head, v.height() - 16.0)
     let left = if x + MENU_W + wide + 6.0 <= v.width() { x + MENU_W - 2.0 } else { std.num.max(x - wide + 2.0, 8.0) }
     let top = std.f32.clamp(y - MENU_PAD - head, 8.0, std.num.max(v.height() - h - 8.0, 8.0))
     v.col("homes", ui.Box { pad: ui.Insets { left, top, right: 0.0, bottom: 0.0 } }) { mut v =>
@@ -265,17 +269,21 @@ priv fn side_list(s: State, m: EventMenu, x: f32, y: f32, back: ui.StyleId, mut 
             if account != "" {
                 v.row("account", ui.Box { h: fixed(24.0), align: .Center, pad: ui.Insets.xy(8.0, 0.0) }) { mut v => v.text("t", fitted(account, 12.0, ui.FACE_REGULAR, wide - 28.0, mut v), v.style(font(12.0, ui.FACE_REGULAR, TEXT_2))) }
             }
-            for i in 0..rows.len() {
-                let r = rows[i].clone()
-                let chosen = i.to_i64() == m.home
-                let tap = v.style(ui.Style { radius: 7.0, bg: if chosen { .Some(rgb(SELECTED)) } else { .None }, hover_bg: .Some(rgb(if chosen { SELECTED } else { POINTED })), pressed_bg: .Some(rgb(if chosen { SELECTED } else { POINTED })) })
-                v.row_at("home", i, ui.Box { h: fixed(MENU_ROW), align: .Center, gap: 8.0, pad: ui.Insets.xy(8.0, 0.0), style: tap }) { mut v =>
-                    v.on_click(.EventMenu(r.to.clone()))
-                    v.describe_label(r.label)
-                    if r.color is .Some(color) { v.rect("color", ui.Box { w: fixed(12.0), h: fixed(12.0), style: v.style(ui.Style { radius: 3.5, bg: .Some(rgb(ink(color, false).check)) }) }) }
-                    v.text("t", fitted(r.name, 13.0, ui.FACE_MEDIUM, 140.0, mut v), v.style(font(13.0, ui.FACE_MEDIUM, TEXT)))
-                    v.space()
-                    if r.on { symbol(mut v, "i", "checkmark", 12.0, 11.0, TEXT) }
+            v.scroll("rows", ui.Box { h: fixed(h - 2.0 * MENU_PAD - head) }) { mut v =>
+                v.col("all", ui.Box { h: .Hug }) { mut v =>
+                    for i in 0..rows.len() {
+                        let r = rows[i].clone()
+                        let chosen = i.to_i64() == m.home
+                        let tap = v.style(ui.Style { radius: 7.0, bg: if chosen { .Some(rgb(SELECTED)) } else { .None }, hover_bg: .Some(rgb(if chosen { SELECTED } else { POINTED })), pressed_bg: .Some(rgb(if chosen { SELECTED } else { POINTED })) })
+                        v.row_at("home", i, ui.Box { h: fixed(MENU_ROW), align: .Center, gap: 8.0, pad: ui.Insets.xy(8.0, 0.0), style: tap }) { mut v =>
+                            v.on_click(.EventMenu(r.to.clone()))
+                            v.describe_label(r.label)
+                            if r.color is .Some(color) { v.rect("color", ui.Box { w: fixed(12.0), h: fixed(12.0), style: v.style(ui.Style { radius: 3.5, bg: .Some(rgb(ink(color, false).check)) }) }) }
+                            v.text("t", fitted(r.name, 13.0, ui.FACE_MEDIUM, 140.0, mut v), v.style(font(13.0, ui.FACE_MEDIUM, TEXT)))
+                            v.space()
+                            if r.on { symbol(mut v, "i", "checkmark", 12.0, 11.0, TEXT) }
+                        }
+                    }
                 }
             }
         }

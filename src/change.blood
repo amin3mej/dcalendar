@@ -4,7 +4,7 @@ pub struct Change {
     act: Act, email: str, calendar: str, event: Event
     draft: Option<Draft> = .None, old: Option<Event> = .None
     undoes: bool = false, again: bool = false, sent: bool = false, lost: bool = false, unsure: str = "", body: str = "", hidden: bool = false, to: str = ""
-    scope: Scope = .Unasked, series_etag: str = "", undo: str = "", alone: u64 = 0, seen: str = "", did: str = "", tries: u64 = 0, mail: Mail = .Unasked, look: bool = false, click: bool = false, sends_to: Vec<str> = [], lent: bool = false, people: bool = false
+    scope: Scope = .Unasked, series_etag: str = "", undo: str = "", alone: u64 = 0, seen: str = "", did: str = "", tries: u64 = 0, mail: Mail = .Unasked, look: bool = false, click: bool = false, rest: Vec<(str, str)> = [], cut: str = "", left: u64 = 0, sends_to: Vec<str> = [], lent: bool = false, people: bool = false
     next: Vec<Change> = [], done: Vec<Change> = [], task: Task = .Alone, block: bool = false, after: bool = false, one_way: bool = false, named: str = "", place: str = "", told: str = "", note: str = ""
 }
 
@@ -68,14 +68,14 @@ priv fn settle_in(mut weeks: Map<i64, Vec<Event>>, c: Change, cal: u64, shown: O
 }
 
 priv fn show_result(mut s: State, c: Change) {
-    if c.scope is .All { return }
+    if c.many() { return }
     if c.act is .Move { settle(mut s, c, .None) }
     settle(mut s, c.there(), if c.act is .Delete { .None } else { .Some(c.event.clone()) })
 }
 
 priv fn put_back(mut s: State, c: Change) {
     for n in c.next { put_back(mut s, n) }
-    if c.scope is .All { return }
+    if c.many() { return }
     if c.act is .Move { settle(mut s, c.there(), .None) }
     settle(mut s, c, match c.act { .Create | .Restore => .None, .Update | .Answer => c.old.clone(), .Delete | .Move => .Some(c.event.clone()) })
 }
@@ -159,7 +159,7 @@ pub fn set_aside(mut s: State) {
     s.edit.say(match c.act {
         .Create => "“${c.event.title}” can still appear in Google Calendar for a while. If you create it again, it could be there twice."
         .Delete => "“${c.event.title}” may be deleted or not. Look in Google Calendar."
-        .Restore => "“${c.event.title}” may be back or not. Look in Google Calendar."
+        .Restore => "“${c.event.title}” may be back or not.${if c.scope is .Following { " Dates that were changed alone may have lost their changes." } else { "" }} Look in Google Calendar."
         .Update => "“${c.event.title}” may be changed or not. Look in Google Calendar."
         .Move => "“${c.event.title}” may be moved or not. Look in Google Calendar."
         .Answer => "Your answer to “${c.event.title}” may be sent or not. Look in Google Calendar."
@@ -297,7 +297,7 @@ pub fn mind_the_clock(mut s: State) needs { std.sys.Clock } {
 pub fn next_job(mut s: State) -> Option<Job> needs { std.sys.Clock } {
     let .Some(c) = s.edit.now.clone() else { return rule_job(mut s) }
     if c.sent || c.unsure != "" { return .None }
-    if c.act is .Create | .Update && c.body == "" && !(c.scope is .All) {
+    if c.act is .Create | .Update && c.body == "" && !c.many() {
         if !c.event.whole && (c.event.began == "" || c.event.ended == "") {
             let (from, to) = instants(c.event)
             c.event = Event { start: wall(c.event.day, from), end: wall(c.event.day, to), ..c.event.clone() }
@@ -309,7 +309,7 @@ pub fn next_job(mut s: State) -> Option<Job> needs { std.sys.Clock } {
         google_answered(mut s, .Refused { why: "It has guests, so choose first if they get an email." })
         return .None
     }
-    let click = c.click && c.sends_to == named_by(c) && (c.body != "" || !(c.scope is .All) || c.look)
+    let click = c.click && c.sends_to == named_by(c) && (c.body != "" || !c.many() || c.look)
     if click || c.look { c.click = false }
     c.lent = click
     c.sent = true
@@ -323,7 +323,7 @@ pub fn next_job(mut s: State) -> Option<Job> needs { std.sys.Clock } {
         google_answered(mut s, .Refused { why: "It may not be changed here." })
         return .None
     }
-    .Some(Job { act: c.act, login: s.accounts[a].login.clone(), calendar: c.calendar.clone(), id: c.event.id.clone(), etag: if c.act is .Create { "" } else { c.event.etag.clone() }, body: c.body.clone(), lost: c.lost, to: c.to.clone(), reply: if c.act is .Answer { .Some(c.event.clone()) } else { .None }, all: if c.scope is .All { .Some(c.clone()) } else { .None }, known: known_answer(s, c), guests: guest_edit(c), mail: c.mail, look: c.look, click, blocks: if c.act is .Create && !c.after && c.event.tie is .Some(t) && !t.blocks { t.id.clone() } else { "" }, abroad: abroad_of(s, c) })
+    .Some(Job { act: c.act, login: s.accounts[a].login.clone(), calendar: c.calendar.clone(), id: c.event.id.clone(), etag: if c.act is .Create { "" } else { c.event.etag.clone() }, body: c.body.clone(), lost: c.lost, to: c.to.clone(), reply: if c.act is .Answer { .Some(c.event.clone()) } else { .None }, all: if c.many() { .Some(c.clone()) } else { .None }, known: known_answer(s, c), guests: guest_edit(c), mail: c.mail, look: c.look, click, blocks: if c.act is .Create && !c.after && c.event.tie is .Some(t) && !t.blocks { t.id.clone() } else { "" }, abroad: abroad_of(s, c) })
 }
 
 priv const SIGN_IN_MORE: str = "Sign in once more, so that Dcalendar may change events."
@@ -356,12 +356,12 @@ priv fn take_answer(mut s: State, move got: Verdict) {
     let .Some(c) = s.edit.now.clone() else { return }
     if !c.sent || c.unsure != "" { return }
     if got is .NotSent { s.edit.now = .Some(Change { lost: false, look: false, ..c }); take_answer(mut s, .Refused { why: "Google does not have it, so nothing was sent." }); return }
-    if got is .Ready { etag, body, undo, alone, seen } {
-        let next = Change { sent: false, body: body.clone(), series_etag: etag.clone(), undo: undo.clone(), alone, seen: seen.clone(), tries: c.tries + 1, click: c.click || c.lent, lent: false, ..c }
+    if got is .Ready { etag, body, undo, alone, seen, rest } {
+        let next = Change { sent: false, scope: if c.scope is .Following && body.contains("\"status\"") { .All } else { c.scope }, body: body.clone(), series_etag: etag.clone(), undo: undo.clone(), rest: rest.clone(), alone, seen: seen.clone(), tries: c.tries + 1, click: c.click || c.lent, lent: false, ..c }
         if alone > 0 && seen != c.seen { s.edit.now = .None; s.edit.leaving = false; s.ask(Change { body: "", mail: if next.mail is .Send { .Unasked } else { next.mail }, click: false, ..next }) } else { s.edit.now = .Some(next) }
         return
     }
-    if got is .Refused { why } && why == SIGNED_OUT { for a in mut s.accounts { if a.login.email == c.email { a.problem = .SignedOut } } }
+    if (got is .Refused { why } && why == SIGNED_OUT) || (c.scope is .Following && got is .Unsure { why } && why == SIGNED_OUT) { for a in mut s.accounts { if a.login.email == c.email { a.problem = .SignedOut } } }
     let question = open_question(c, got)
     if question != "" {
         if c.act is .Delete && !c.lost { put_back(mut s, c) }
@@ -377,20 +377,21 @@ priv fn take_answer(mut s: State, move got: Verdict) {
     if !(got is .Refused { .. } | .NotAllowed) { s.edit.aside.retain({ a => a.0.event.id != c.event.id }) }
     if c.new_repeat() { ask_again(mut s, c.email); forget_other_weeks(mut s, c.email) }
     let name = "“${c.event.title}”"
-    if got is .Saved { etag, began, ended, raw } {
+    if got is .Saved { etag, began, ended, raw, left } {
+        if c.scope is .Following { c.left = left; if !c.undoes { c.cut = raw.clone() } }
         remember_answer(mut s, c, raw)
         let event = Event { etag: etag.clone(), ..c.event.clone() }
         if began != "" { event = Event { began: began.clone(), ended: ended.clone(), ..event } }
         if is_new_call(event.call) { event = event.with_made_call(raw) }
         if has_guests(c) { event.text = raw.clone() }
-        let done = Change { event: if c.scope is .All { Event { call: event.call.clone(), link: event.link.clone(), ..c.event.clone() } } else { event }, series_etag: etag.clone(), ..c.clone() }
-        if c.scope is .All { ask_again(mut s, c.email); forget_other_weeks(mut s, c.email); s.edit.settling = if c.undoes { .None } else { .Some(done.clone()) } }
+        let done = Change { event: if c.many() { Event { call: event.call.clone(), link: event.link.clone(), ..c.event.clone() } } else { event }, series_etag: etag.clone(), ..c.clone() }
+        if c.many() { ask_again(mut s, c.email); forget_other_weeks(mut s, c.email); s.edit.settling = if c.undoes { .None } else { .Some(done.clone()) } }
         if c.hidden || c.act is .Answer || has_guests(c) || c.event.call != (if c.old is .Some(old) { old.call.clone() } else { "" }) { ask_again(mut s, c.email) }
         if !c.hidden { show_result(mut s, done) }
         let here = s.accounts.any({ a => a.login.email == c.email })
         if c.act is .Move { take_along(mut s, c) }
-        let next: Option<Change> = if here && !c.hidden && !c.undoes && !c.lost && !(c.scope is .All && c.undo == "") && !(c.mail is .Send) { .Some(back(done)) } else { .None }
-        let words = if has_guests(c) && !(c.scope is .All) { mail_words(c) } else if c.scope is .All { all_words(c) } else { match c.act {
+        let next: Option<Change> = if here && !c.hidden && !c.undoes && !c.lost && !(c.many() && c.undo == "") && !(c.scope is .Following && raw == "") && !(c.mail is .Send) { .Some(back(done)) } else { .None }
+        let words = if has_guests(c) && !c.many() { mail_words(c) } else if c.many() { all_words(c) } else { match c.act {
             .Create => "Created ${name}."
             .Delete => "Deleted ${name}."
             .Restore => "${name} is back."
@@ -449,7 +450,7 @@ priv fn take_answer(mut s: State, move got: Verdict) {
         }
         .Stale => {
             put_back(mut s, c)
-            s.edit.say(if c.scope is .All && c.undoes && c.act is .Restore { "${name} is still deleted, because it has a new version in Google. Look in the trash of Google Calendar." } else if c.scope is .All && c.undoes { "“${(c.old ?? c.event).title}” has a new version in Google, so Undo was not possible. All dates keep your change." } else { "${name} changed in Google, so it was not ${match c.act { .Delete => "deleted", .Answer => "answered", .Move => "moved", _ => "changed" }}. The version from Google is not shown yet." })
+            s.edit.say(if c.scope is .Following && c.undoes { "The later dates of ${name} are still deleted, because it has a new version in Google." } else if c.many() && c.undoes && c.act is .Restore { "${name} is still deleted, because it has a new version in Google. Look in the trash of Google Calendar." } else if c.many() && c.undoes { "“${(c.old ?? c.event).title}” has a new version in Google, so Undo was not possible. All dates keep your change." } else { "${name} changed in Google, so it was not ${match c.act { .Delete => "deleted", .Answer => "answered", .Move => "moved", _ => "changed" }}. The version from Google is not shown yet." })
             if c.draft is .Some(d) { if c.repeats() && c.event.series != "" { s.edit.rule_asked = ""; keep(mut s, d.without_rule(), "Not saved. The repeat changed in Google, and you see the new one.") } else { keep(mut s, d, "Not saved. This event changed in Google.") } }
         }
         .Refused { .. } | .NotAllowed => {
@@ -495,12 +496,12 @@ pub fn renew_drafts(mut s: State, newer: (Change) -> Option<Event>) {
 
 priv const RENUMBERS_S: i64 = 300
 
-priv fn made_key(c: Change) -> str { "${c.email} ${c.calendar} ${if c.scope is .All { c.event.series.clone() } else { c.event.id.clone() }}" }
+priv fn made_key(c: Change) -> str { "${c.email} ${c.calendar} ${if c.many() { c.event.series.clone() } else { c.event.id.clone() }}" }
 
 priv fn version_in(raw: str) -> str { text_in(std.json.Value.parse(raw) ?? std.json.Value.Null, "etag") }
 
 priv fn known_answer(s: State, c: Change) -> str {
-    let seen = if c.scope is .All { c.series_etag.clone() } else { c.event.etag.clone() }
+    let seen = if c.many() { c.series_etag.clone() } else { c.event.etag.clone() }
     for (key, raw, until) in s.edit.made { if key == made_key(c) && s.edit.now_s < until && version_in(raw) == seen { return raw.clone() } }
     let text = if c.act is .Update { (c.old ?? c.event).text.clone() } else { c.event.text.clone() }
     if has_guests(c) && version_in(text) == seen { text } else { "" }

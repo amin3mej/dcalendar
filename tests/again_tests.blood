@@ -180,3 +180,25 @@ test "a long web address in the notes is one line with its whole host, and opens
         }
     }
 }
+
+test "Try again for many dates asks again which ones, and deletes only after the answer" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for choice in ["All", "This and all following"] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                Fake.add(ME, lunch_series("RRULE:FREQ=WEEKLY;BYDAY=MO,WE,FR"))
+                let d = start()
+                defer d.r.close()
+                d.delete("Lunch, 13:00–14:00")
+                Fake.trouble([Trouble.NoConnection])
+                d.step(choice)
+                std.test.assert_eq("nothing is deleted: ${d.line()}", d.lunches().len() == 3 && d.shows("Try again"), true)
+                let _ = Fake.sent()
+                d.step("Try again")
+                std.test.assert_eq("no request for ${choice}", Fake.sent().len(), 0)
+                assert d.shows("Only this one") && d.shows(choice)
+                d.step(choice)
+                std.test.assert_eq("now they are gone: ${d.line()}", d.lunches().len(), 0)
+            } }
+        }
+    }
+}

@@ -51,7 +51,7 @@ pub fn World.dates(w: World, calendar: str, id: str) -> Vec<Row> {
         if line.starts_with("EXDATE") { skipped.push(line); continue }
         for p in line.replace("RRULE:", "").split(";") {
             let pair = p.split("=")
-            match pair[0] { "COUNT" => count = std.num.parse_i64(pair[1]) ?? 0, "INTERVAL" => every = std.num.parse_i64(pair[1]) ?? 1, "UNTIL" => until = pair[1][0..8].clone(), "BYDAY" => days = pair[1].clone(), _ => () }
+            match pair[0] { "COUNT" => count = std.num.parse_i64(pair[1]) ?? 0, "INTERVAL" => every = std.num.parse_i64(pair[1]) ?? 1, "UNTIL" => until = pair[1].clone(), "BYDAY" => days = pair[1].clone(), _ => () }
         }
     }
     let monthly = rules.any({ line => line.contains("FREQ=MONTHLY") })
@@ -63,7 +63,7 @@ pub fn World.dates(w: World, calendar: str, id: str) -> Vec<Row> {
         let day = std.i64.div_floor(at, 1440)
         let monday = (std.i64.div_floor(from, 1440) + 3) / 7
         let fits = if days != "" { ((day + 3) / 7 - monday) % every == 0 && days.contains(DAY_NAMES[std.i64.rem_floor(day + 3, 7).to_u64()]) } else if daily { d % every == 0 } else if yearly { let (a, b) = (std.time.civil_from_days(day), std.time.civil_from_days(std.i64.div_floor(from, 1440))); a.day == b.day && a.month == b.month } else if monthly { std.time.civil_from_days(day).day == std.time.civil_from_days(std.i64.div_floor(from, 1440)).day } else { d % (7 * every) == 0 }
-        if !fits || stamp(at, true) > until { continue }
+        if !fits || stamp(at, true) > until[0..8] || (until.ends_with("Z") && at > (stamp_minutes(until) ?? 0) + 60) { continue }
         count -= 1
         if skipped.contains(stamp(at, whole)) { continue }
         let name = "${id}_${stamp(at, whole)}${if whole { "" } else { "Z" }}"
@@ -74,7 +74,9 @@ pub fn World.dates(w: World, calendar: str, id: str) -> Vec<Row> {
         let keep = std.json.object()
         if m.doc is .Object { keys, values } { for k in 0..keys.len() { if !(keys[k] is "recurrence" | "start" | "end" | "id") { keep.push(keys[k], values[k]) } } }
         let own = std.json.Value.parse("{\"id\":\"${name}\",\"recurringEventId\":\"${id}\",\"originalStartTime\":${when_text(at, whole)},\"start\":${when_text(at, whole)},\"end\":${when_text(at + to - from, whole)}}") ?? std.json.Value.Null
-        out.push(Row { calendar: calendar.clone(), id: name, version: m.version, doc: merged(keep.finish(), own, false) })
+        let doc = merged(keep.finish(), own, false)
+        for (key, v) in w.reminded { if key == "${calendar} ${name}" { doc = merged(doc, std.json.Value.parse("{\"reminders\":${v.encode()}}") ?? continue, false) } }
+        out.push(Row { calendar: calendar.clone(), id: name, version: m.version, doc })
     }
     out
 }
@@ -90,6 +92,7 @@ pub fn World.listed(w: World, calendar: str) -> Vec<Row> {
 
 pub fn World.drop_lost_dates(mut w: World, calendar: str, id: str) {
     let there = w.dates(calendar, id).map({ r => r.id.clone() })
+    for r in w.rows { if r.is_date_of(calendar, id) && !there.contains(r.id) && r.doc.get_view("reminders") is .Some(v) { w.reminded.push(("${calendar} ${r.id}", v.to_owned())) } }
     w.rows.retain({ r => !r.is_date_of(calendar, id) || there.contains(r.id) })
 }
 
