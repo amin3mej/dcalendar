@@ -2,7 +2,6 @@ namespace dcalendar
 
 pub const DRAFT: str = "draft"
 pub const FORM_W: f32 = 335.0
-priv const FORM_PAD: f32 = 18.0
 
 @derive(Copy, Eq) pub enum Drop { None, Calendars, Days, LastDay }
 

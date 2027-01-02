@@ -236,3 +236,10 @@ expect [ $won = 1 ]
 expect state "0.4.5 " "v0.3.0 v0.4.0 v0.4.1 v0.4.2 v0.4.3 v0.4.4 v0.4.5 "
 expect tidy
 echo "two releases at the same moment: one offers 0.4.5, the other stops"
+
+merge Sixth 6 "What's new: Sixth."
+git -C "$work/hub.git" -c user.name=test -c user.email=test@example.com tag -a v0.4.6 -m "Dcalendar 0.4.6" -m "- #6 Sixth
+What's new: Sixth." main
+expect env PACK="$work/pack-tagged" scripts/release patch > "$work/log" 2>&1
+expect [ "$(tr -s '\n' '|' < "$work/pack-tagged/notes")" = "Dcalendar 0.4.6|- #6 Sixth|What's new: Sixth.|" ]
+echo "tagged for GitHub but never published: the second try takes the text from the tag"

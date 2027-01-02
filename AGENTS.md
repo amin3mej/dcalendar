@@ -11,7 +11,7 @@ A simple calendar for one person, written in [Blood](https://github.com/anomalyc
 ```sh
 export PATH="$HOME/.blood/bin:$PATH"
 scripts/check          # types, lint, tests, build, and a picture of the real app
-.build/dcalendar             # the sample week; `--sample busy|panel|settings|settings-empty|settings-many|settings-copied|settings-nameless|details-guests|invitation|invitation-note|invitation-answered|settings-removed|settings-refused|settings-reminders|ask-reminders|reminders-blocked|start|waiting|offline|unloaded|unreadable|signed-out|signed-out-panel|offline-week|empty|empty-alone|hidden|start-copied|start-failed|mini|month|month-full|month-details|month-long|month-long-offline|month-panel|month-part|month-loading|month-offline|month-signed-out|search|search-month|search-many|search-open|search-none|search-part|search-offline|update|update-failed|update-newest|keys|keys-month|keys-panel|create|create-more|create-month|create-calendars|create-days|create-failed|create-clock|create-old-login|edit|edit-month|move|delete|deleted|unsure|unsure-move|whats-new|whats-new-many|whats-new-one|whats-new-bar|whats-new-create|settings-version|declined|month-declined|numbers|month-numbers|months-none|months-two|months-three|settings-general|settings-account|settings-again|settings-calendars` shows other states. It follows the Mac; `--headless-render FILE` makes a dark picture, and a light one with `--light`
+.build/dcalendar       # the sample week; `--sample NAME` shows another screen, the names are in `SCENES` of `look_tests.blood`. It follows the Mac; `--headless-render FILE` makes a dark picture, and a light one with `--light`
 scripts/check-lock     # proves that a build outside /Applications never asks for the real logins
 scripts/try-google     # tests the real Google with the two saved test accounts. No question and no browser needed
 scripts/app            # build .build/Dcalendar.app, with the icon and the number in the Dock
@@ -26,15 +26,14 @@ Tests are in `tests/`: every file that ends with `_tests.blood`. The rest of the
 
 - `main.blood`: window, main loop, and everything outside the window: clock, browser, and the workers
 - `state.blood`: what the app knows, and what each message changes
-- `week.blood`: the week view
-- `month.blood`: the month view, and how the app moves between weeks, months and dates
-- `mini.blood`: the small months at the top of the panel, one unless the owner chooses none, two or three
+- `week.blood`: the week view. `month.blood`: the month view, and how the app moves between weeks, months and dates
+- `mini.blood`: the small months at the top of the panel
 - `panel.blood`: accounts and calendars at the left, and the line for problems
+- `details.blood`: the panel of one event
 - `empty.blood`: the card of the first start, and the quiet line of a week without events or with every calendar hidden
-- `loaded.blood`: when a week was last loaded, and the words for it: “09:12”, “yesterday, 09:12”. Everything that says how old events are uses it
+- `loaded.blood`: when a week was last loaded, and the words for it. Everything that says how old events are uses it
 - `people.blood`: the names of guests: asks Google for contacts, and decides which name shows and if it is proven
-- `search.blood`: the search panel, its results and the jump to an event
-- `search_google.blood`: asks Google for matching events
+- `search.blood`: the search panel, its results and the jump to an event. `search_google.blood` asks Google for matching events
 - `whats_new.blood`: the panel with what is new after an update, and when it opens
 - `news_pictures.blood`: small pictures for big news, drawn with the parts of the app
 - `whats-new.txt`: what was new up to 0.5.0. Never add to it: `scripts/release` takes newer lines from the pull requests
@@ -51,21 +50,18 @@ Tests are in `tests/`: every file that ends with `_tests.blood`. The rest of the
 - `move.blood`: dragging an event to another time or length
 - `google_trial/`, with its steps in `google_trial/steps.blood`: the test program for the real Google. Only its `sign-in` opens the browser, so ask the owner first. `google_trial/guard.blood` stops every request that is not for the tests, and keeps the test logins in a file outside the repository
 - `google_trial/guests.blood`: the steps of that program with both test accounts: one invites, the other answers. `fake_guest_tests.blood` is the same for the fake Google
-- `signin.blood`: Google sign-in in the browser
-- `keychain.blood`: the saved logins
+- `signin.blood`: Google sign-in in the browser. `keychain.blood`: the saved logins
 - `update.blood`: takes a new version, and goes back to the old one when it does not start
 - `trial/`: the small program that `scripts/check-update` updates. It has no Keychain code
 - `theme.blood`: every color, dark and light, and how a Google color becomes one of ours
 - `look.m`: tells whether the Mac is light or dark, and wakes the window when that changes. It also tells whether Command is held
 - `menu.m`: adds About, Check for Updates, Settings and Services to the Dcalendar menu of macOS. Blood makes the rest of it. `fake_menu.m` is the menu bar of the end-to-end tests
-- `sample.blood`: the sample week from the design, and harder cases
-- `sample_month.blood`: the sample month from the design, and harder cases
-- `sample_choices.blood`: the sample week and month with other choices, and with declined events
-- `sample_empty.blood`: the first start and the empty states with sample data
-- `sample_search.blood`: the search panel with sample events
-- `sample_whats_new.blood`: the panel with what is new, with sample versions
+- `sample.blood` and `sample_*.blood`: the sample week and month from the design, and harder cases
 - `fake.blood`: the fake Google, logins, files, clock, browser, reminders, menu bar and login item behind `.build/dcalendar --headless-daemon --sample fake-google <folder> <port>`. It opens no window and cannot reach real data. Always keep `--sample` in it: an older build without the fakes then shows the sample week, not the real one
-- `e2e_tests.blood`: starts the built app with those fakes, and clicks and reads it from outside. `e2e_search_tests.blood` does the same for search, `e2e_shortcut_tests.blood` for the keys, `e2e_choices_tests.blood` for the choices, `e2e_guest_tests.blood` for the names of guests, `e2e_empty_tests.blood` for the first start and the empty states, `e2e_answer_tests.blood` for invitations, `e2e_whats_new_tests.blood` for what is new, `e2e_reminder_tests.blood` for reminders, `e2e_background_tests.blood` for the menu bar and the closed window. `e2e_driver_tests.blood` has the fake Google and the clicks for all
+- `e2e_*_tests.blood`: start the built app with those fakes, and click and read it from outside. `e2e_driver_tests.blood` has the fake Google and the clicks for all
+- `look_tests.blood`: light, dark and readable text on every screen in `SCENES`. `month_tests.blood` has `Desk`, the window for most other tests
+- Tests of changes, on the fake Google in `fake_google_tests.blood`: `simple` (which events may change, and trying again), `safety` (lost answers, other versions, Undo), `hands` (drags, typed times, edits), `messages` (the line at the bottom)
+- The other tests have the name of the part that they test
 - `scripts/rules.blood`: fails on comments, long files and colors outside `theme.blood`
 - `scripts/contrast.blood`: fails on text and icons that are hard to read on their background, in dark or light. New pairs go in its list
 - `scripts/toolchain`: installs the pinned Blood for CI. A new version needs its hashes there
@@ -83,6 +79,7 @@ Tests are in `tests/`: every file that ends with `_tests.blood`. The rest of the
 
 ## Rules
 - Use the `ponytail` skill for every change and `ponytail-review` for every review.
+- Agents may change the map and the commands in this file without asking. The rules here and the design need the owner's yes.
 - Every task is its own branch and pull request. Never push to `main`. Use the skills `file-pr`, `babysit-pr`, `leaving-pr-comments` and `takeover`.
 - Never start, restart or replace the owner's installed app. Test windows may open without asking, when they show only sample data, use no real login, never ask for a password and are closed afterwards: always start a build with `--sample`, also for `--help`. Do not take over the owner's mouse or keyboard.
 - Pull requests are merged with squash: one commit on `main`, with the title and text of the pull request. `scripts/release` finds the pull request by the number that GitHub adds to the title, so leave it there.
@@ -94,6 +91,7 @@ Tests are in `tests/`: every file that ends with `_tests.blood`. The rest of the
 - No comments of any kind in code: no `//`, `///`, `#`, `<!-- -->` or `shortcut:`. Only a shebang is allowed. This wins over the `ponytail` skill. Known limits go in the list in [PLAN.md](PLAN.md).
 - Only `/Applications/Dcalendar.app` uses the owner's calendars and logins. `scripts/try-google` uses only the two test accounts. Every other build shows the sample week or the fakes of the tests, whatever options it gets.
 - A change in how the app talks to Google runs `scripts/try-google` before the merge. Write only "passed" and the commit in the pull request. Every step in it runs on the fake too.
+- A change in `update.blood`, `trial/`, `scripts/stage`, `scripts/app` or `scripts/release` runs `scripts/check-update` and `scripts/check-release` before the merge. GitHub cannot run them, because they need the signing certificate.
 - The version number lives only in the git tags (`v0.2.0`). `scripts/release` raises it, so never write it in a file or a pull request.
 - Every pull request text has a line of its own that starts with `What's new: ` and says in simple English what the owner can now see or do. Use more such lines for more news, and `What's new: nothing` when the owner can't notice the change. `scripts/release` stops without it, and the app shows the lines after the update.
 - A pull request with a big new feature may bring a picture for its news: a function in `news_pictures.blood`, found by the exact text of the line. Nobody has to. When the text does not match, or a newer version has other news, the app shows no picture.

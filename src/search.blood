@@ -271,12 +271,12 @@ pub fn search(s: State, mut v: ui.View<Msg>) {
                     }
                 }
                 for i in 0..q.troubles.len() {
-                    let (text, button, msg) = q.troubles[i].clone()
+                    let (text, again, msg) = q.troubles[i].clone()
                     v.row_at("trouble", i, ui.Box { h: fixed(34.0), align: .Center, gap: 8.0, pad: ui.Insets { left: 10.0, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
                         v.describe_live_polite()
                         v.text("t", fitted(text, 13.0, ui.FACE_MEDIUM, SEARCH_W - 128.0, mut v), words)
                         v.space()
-                        search_button(button, msg, mut v)
+                        button("button", again, again, msg, mut v)
                     }
                 }
                 if q.text.trim() == "" { search_says("hint", "Finds titles, places, notes and guests ${reach(s.today)}.", mut v) }
@@ -291,14 +291,5 @@ pub fn search(s: State, mut v: ui.View<Msg>) {
                 }
             }
         }
-    }
-}
-
-priv fn search_button(text: str, msg: Msg, mut v: ui.View<Msg>) {
-    let words = v.style(font(12.5, ui.FACE_MEDIUM, TEXT))
-    let back = v.style(ui.Style { corners: .Capsule, bg: .Some(rgb(CONTROL)), hover_bg: .Some(rgb(SELECTED)), pressed_bg: .Some(rgb(SELECTED)) })
-    v.row("button", ui.Box { w: .Hug, h: fixed(28.0), align: .Center, pad: ui.Insets.xy(13.0, 0.0), style: back }) { mut v =>
-        v.on_click(msg.clone())
-        v.text("t", text, words)
     }
 }

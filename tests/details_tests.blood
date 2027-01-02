@@ -336,6 +336,12 @@ test "a long call address keeps its end, which says who controls it" {
     assert it.says("example.org") && !it.says("meet.google.com") && !it.says("Google Meet")
 }
 
+test "a call has the same name in the details as in a reminder" {
+    let it = with_google(1384.0, 852.0, google_event("call", "2027-01-06T11:00", "2027-01-06T12:00", r#","hangoutLink":"https://us02web.zoom.us/j/1""#))
+    it.click_on(timed_card(2, 0))
+    assert it.says("Zoom") && !it.says("zoom.us")
+}
+
 test "Copied is only said about the link that is on the clipboard" {
     let it = with_google(1384.0, 852.0, google_event("call", "2027-01-06T11:00", "2027-01-06T12:00", r#","hangoutLink":"https://meet.google.com/one""#))
     let copy = inside("call").child("copy")

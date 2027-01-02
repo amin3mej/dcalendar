@@ -21,8 +21,12 @@ pub fn told(e: Event, text: str) -> str { if e.declined() { "${text}, declined" 
 
 pub fn name_of(e: Event, key: str, text: str, pt: f32, face: u8, hex: Paint, mut v: ui.View<Msg>) {
     if !e.declined() { v.text(key, text, v.style(font(pt, face, hex))); return }
-    v.stack(key, ui.Box { w: fixed(v.measure_text(text, ui.Font.sized(pt, ui.FACE_MEDIUM))), h: .Hug }) { mut v =>
-        v.text("t", text, v.style(font(pt, ui.FACE_MEDIUM, hex)))
+    crossed_out(key, text, pt, ui.FACE_MEDIUM, hex, mut v)
+}
+
+pub fn crossed_out(key: str, text: str, pt: f32, face: u8, hex: Paint, mut v: ui.View<Msg>) {
+    v.stack(key, ui.Box { w: fixed(v.measure_text(text, ui.Font.sized(pt, face))), h: .Hug }) { mut v =>
+        v.text("t", text, v.style(font(pt, face, hex)))
         v.col("middle", ui.Box { h: .Fill, justify: .Center }) { mut v => v.rect("strike", ui.Box { h: fixed(1.0), style: v.style(ui.Style { bg: .Some(rgb(hex)) }) }) }
     }
 }

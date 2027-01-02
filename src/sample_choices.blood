@@ -11,7 +11,7 @@ priv const DECLINED: [Event; 5] = [
 priv const TEAM: [str; 16] = ["Design reviews", "Office holidays", "Support shifts", "Company events", "Launches", "Training", "Meeting rooms on the second floor of the new building in Amsterdam", "Interviews", "Time off, Product", "Time off, Design", "Birthdays", "Releases", "Team lunches", "Visitors", "Travel", "Sales calls"]
 
 priv fn settings_scene(name: str) -> State {
-    let s = scene("settings")
+    let s = scene("settings") ?? sample()
     let work = Account { id: 3, login: Login { email: "work@example.com", refresh: "" }, calendars: [Calendar { id: "1", name: "Meetings", color: event_color("7") ?? PLAIN }, Calendar { id: "2", name: "Product team", color: event_color("4") ?? PLAIN }, Calendar { id: "3", name: "Office holidays", color: PLAIN, shown: false }] }
     if name == "settings-calendars" {
         work.calendars.clear()

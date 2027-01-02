@@ -64,7 +64,7 @@ The Mac week view works, light or dark as the Mac is or as the owner chooses, wi
 - Undo after removing an account ends at the next action. Give it more time if that is too short.
 - If the Mac turns off between the swap to a new version and its first window, and that version is broken too, an agent has to put the old one back. It is in `~/Library/Application Support/Dcalendar/Update/spare`.
 - The old version comes back only when the new one opens no window within 45 seconds. Other faults need a new release.
-- Updates are refused when Apple gives the developer certificate another name. An agent then installs once by hand.
+- Updates are refused when Apple gives the developer certificate another name. An agent then installs once by hand, the only exception to the rule in AGENTS.md.
 - A message that Google signed an account out comes before a new version, so the new version waits until the owner signs in again.
 - What is new waits for a quiet moment, so without a connection it opens only when Google answers again.
 - A release on GitHub with a wrong signature is never offered, but the app downloads it again every hour, about 12 MB, until a good one replaces it.
