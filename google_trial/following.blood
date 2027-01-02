@@ -5,7 +5,7 @@ priv fn date_facts(all: Vec<EventItem>) -> Vec<str> {
 }
 
 priv fn near_dates(calendar: str, id: str, token: str, day: i64) -> Vec<EventItem> needs { http.Client } fails { Problem } {
-    let all = read<EventPage>(plain_call(.Get, "/calendars/${part(calendar)}/events/${part(id)}/instances?maxResults=2500&timeMax=${day_text(day + 60)}T00:00:00Z", token, "")?.bytes())?.items
+    let all = read<EventPage>(plain_call(.Get, "/calendars/${part(calendar)}/events/${part(id)}/instances?maxResults=2500&timeMax=${day_text(day + 60)}T00:00:00Z", token, "")?.bytes())?.items.filter({ e => e.status != "cancelled" })
     all.sort_by { (a: EventItem, b: EventItem) -> std.Ordering => a.id.cmp(b.id) }
     all
 }
