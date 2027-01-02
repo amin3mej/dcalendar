@@ -263,18 +263,11 @@ pub fn block_panel(s: State, d: Details, e: Event, b: Blocking, mut v: ui.View<M
     v.row("pick", ui.Box { w: .Hug, h: fixed(26.0), align: .Center, gap: 7.0, pad: ui.Insets.xy(9.0, 0.0), style: v.style(ui.Style { bg: .Some(rgb(if b.open { SELECTED } else { CONTROL })), ..chip(mut v) }) }) { mut v =>
         v.on_click(block_msg(.Drop))
         v.describe_label("Block in: ${name}")
-        v.rect("color", ui.Box { w: fixed(11.5), h: fixed(11.5), style: v.style(ui.Style { radius: 3.5, bg: .Some(rgb(ink(color, false).bar)) }) })
+        color_mark(color, mut v)
         v.text("t", fitted(name, 13.5, ui.FACE_MEDIUM, 220.0, mut v), words)
         symbol(mut v, "i", "chevron.down", 12.0, 9.5, TEXT_2)
     }
-    if b.open {
-        v.col("calendars", ui.Box { h: .Hug, pad: ui.Insets { left: 0.0, top: 6.0, right: 0.0, bottom: 0.0 } }) { mut v =>
-            for i in 0..all.len() {
-                let label = if s.accounts.len() > 1 && all[i].1.name != all[i].0 { "${all[i].1.name} (${all[i].0})" } else { all[i].1.name.clone() }
-                option_row(i, label, .Some(all[i].1.color), all[i].0 == b.email && all[i].1.id == b.calendar, block_msg(.Pick { email: all[i].0.clone(), calendar: all[i].1.id.clone() }), mut v)
-            }
-        }
-    }
+    if b.open { calendar_rows(s, all, (b.email.clone(), b.calendar.clone()), { email, calendar => block_msg(.Pick { email: email.clone(), calendar: calendar.clone() }) }, mut v) }
     divider("line-1", mut v)
     v.text("others", "Others see", quiet)
     v.spacer("g2", fixed(1.0), fixed(6.0))
@@ -329,7 +322,7 @@ pub fn block_rows(s: State, e: Event, day: i64, mine: bool, mut v: ui.View<Msg>)
         v.col("words", ui.Box { h: .Hug, gap: 7.0 }) { mut v =>
             v.row("where", ui.Box { h: .Hug, align: .Center, gap: 6.0 }) { mut v =>
                 v.text("t", if t.blocks { "Blocks time in" } else { "Blocked by an event in" }, words)
-                v.rect("color", ui.Box { w: fixed(11.5), h: fixed(11.5), style: v.style(ui.Style { radius: 3.5, bg: .Some(rgb(ink(color, false).bar)) }) })
+                color_mark(color, mut v)
                 v.text("name", fitted(calendar_name(s, calendar), 13.5, ui.FACE_REGULAR, 120.0, mut v), words)
                 v.space()
                 if t.blocks && (mine || lone) && lost != "is not loaded" {
