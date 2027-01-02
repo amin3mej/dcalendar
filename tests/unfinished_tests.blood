@@ -59,8 +59,6 @@ test "after the app was closed in the middle of Undo, Finish ends it well" { pro
 
 test "after the app was closed in the middle of a change, Undo ends it well" { provide { std.sys.Host, ui.WindowHost } { cut_off_games(false, false, 23) } }
 
-test "after the app was closed in the middle of Undo, its own Undo ends it well" { provide { std.sys.Host, ui.WindowHost } { cut_off_games(true, false, 17) } }
-
 test "when somebody changed a half in the meantime, nothing is deleted and the line says so" {
     provide { std.sys.Host, ui.WindowHost } {
         for (who, before_start, button) in [("5eed1", true, ""), ("lunch", true, "Undo"), ("5eed1", false, "Undo"), ("lunch", false, "Finish")] {
@@ -274,6 +272,35 @@ test "when the app was cut off while it wrote, a change by somebody else stays, 
                 defer d2.r.close()
                 sent("nothing is written, undo ${undoes}, ${ahead}, ${date}", [])
                 std.test.assert_eq("undo ${undoes}, ${ahead}, ${date}: ${d2.line()}", d2.says("Dcalendar cannot tell if it changed in Google since then. Delete one of them in Google Calendar.") && !d2.shows("Undo") && !d2.shows("Finish"), true)
+            } }
+        }
+    }
+}
+
+test "after an Undo that was cut off it offers only Finish, so a date of the old series that somebody changed is never ended again" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for changes in [false, true] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                add_meals()
+                let d = start()
+                defer d.r.close()
+                d.an_hour_on()
+                d.save()
+                d.undo_key()
+                let _ = d.save_one()
+                if changes { Fake.change_date("lunch", "lunch_20270107T130000Z", r#"{"description":"Bring bread"}"#) }
+                Fake.trouble([.NoConnection])
+                d.save()
+                Fake.trouble([])
+                assert d.s.cut.record is .Some(r) && r.ready && r.now.etag == ""
+                let d2 = d.restart()
+                defer d2.r.close()
+                std.test.assert_eq("changed ${changes}", (d2.shows("Finish"), d2.shows("Undo")), (true, false))
+                d2.click("Finish")
+                d2.save()
+                d2.load()
+                std.test.assert_eq("as before the change", d2.meals(), MEALS)
+                assert cancelled("5eed1") && Fake.shows("lunch_20270107T130000Z").contains("Bring bread") == changes
             } }
         }
     }
