@@ -12,7 +12,7 @@ A simple calendar for one person, written in [Blood](https://github.com/anomalyc
 ```sh
 export PATH="$HOME/.blood/bin:$PATH"
 scripts/check          # types, lint, links in the documents, tests, build, and a picture of the real app
-.build/dcalendar       # the sample week; `--sample NAME` shows another screen, the names are in `SCENES` of `look_tests.blood`. Only `create-time` is missing there, because its button is pale on purpose. It follows the Mac; `--headless-render FILE` makes a dark picture, and a light one with `--light`
+.build/dcalendar --sample  # the sample week; `--sample NAME` shows another screen, the names are in `SCENES` of `look_tests.blood`. Only `create-time` is missing there, because its button is pale on purpose. It follows the Mac; `--headless-render FILE` makes a dark picture, and a light one with `--light`
 scripts/check-lock     # proves that a build outside /Applications never asks for the real logins
 scripts/try-google     # tests the real Google with the two saved test accounts. No question and no browser needed
 scripts/app            # build .build/Dcalendar.app, with the icon and the number in the Dock

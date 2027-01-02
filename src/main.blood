@@ -76,7 +76,7 @@ priv fn move_first(app: str) -> u8 needs { ui.WindowHost, std.sys.Stdio, std.sys
     while r.next(mut s, shell, |_, s, mut v| { draw(s, mut v) }, on) {
         look(r, mut s)
         if !told { told = true; std.sys.Stdio.eprintln("Dcalendar is not in Applications.") }
-        if s.install is .Going { if move_home(app, HOME) && open_home(HOME) { r.request_quit() } else { s.install = .Drag } }
+        go_home(mut r, mut s, app, HOME)
     }
     if r.has_open_error(ui.app.MAIN) { 2 } else { 0 }
 }
