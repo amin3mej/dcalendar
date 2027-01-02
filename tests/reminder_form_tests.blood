@@ -389,7 +389,7 @@ test "what the other dates already have is never called changed, and Change all 
                 d.step(scope)
                 if scope == "All" {
                     std.test.assert_eq("nothing is sent for ${name}", Fake.sent().len(), 0)
-                    std.test.assert_eq("the line says why for ${name}", d.says("The other dates already have this.") && d.s.edit.draft is .Some(_), true)
+                    std.test.assert_eq("the line says why for ${name}", d.says("The other dates already have this ${if name == "Busy" { "choice of busy or free" } else { "reminder" }}.") && d.s.edit.draft is .Some(_), true)
                     d.click("Save")
                     d.step("Only this one")
                     std.test.assert_eq("then it works for ${name}", Fake.sent().len(), 1)

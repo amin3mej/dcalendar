@@ -56,6 +56,7 @@ priv fn settle(mut s: State, c: Change, shown: Option<Event>) {
     let .Some(cal) = s.accounts[i].calendars.find_index({ k => k.id == c.calendar }) else { return }
     settle_in(mut s.accounts[i].weeks, c, cal, shown)
     if !(c.act is .Delete | .Update | .Move && c.lost && s.edit.now is .Some(_)) { settle_in(mut s.accounts[i].soon, c, cal, shown) }
+    link_blocks(mut s)
     s.back.checked_ns = 0
 }
 
@@ -152,7 +153,7 @@ pub fn set_aside(mut s: State) {
     give_back_note(mut s, c)
     s.edit.now = .None
     ask_again(mut s, c.email)
-    if c.after || c.task is .Make | .Remove { s.edit.say(aside_words(c), .Warning); return }
+    if c.after || c.task is .Make | .Remove | .Match { s.edit.say(aside_words(c), .Warning); return }
     s.edit.say(match c.act {
         .Create => "“${c.event.title}” can still appear in Google Calendar for a while. If you create it again, it could be there twice."
         .Delete => "“${c.event.title}” may be deleted or not. Look in Google Calendar."
@@ -260,7 +261,7 @@ pub fn event_json(e: Event, before: Option<Event>, place: str) -> str needs { st
         if is_free(e) != is_free(old) { w.field_str("transparency", if is_free(e) { "transparent" } else { "opaque" }) }
         if !same_alerts(e, old) || e.whole != old.whole { write_alerts(mut w, e, true) }
         if e.call != old.call { write_call(mut w, e.call) }
-        if e.tie != old.tie { write_tie(mut w, e.tie) }
+        if lasting(e.tie) != lasting(old.tie) { write_tie(mut w, lasting(e.tie)) }
     } else {
         if e.tie is .Some(t) && !t.blocks { write_tie(mut w, e.tie) }
         if e.call != "" { write_call(mut w, e.call) }
@@ -320,7 +321,7 @@ pub fn next_job(mut s: State) -> Option<Job> needs { std.sys.Clock } {
         google_answered(mut s, .Refused { why: "It may not be changed here." })
         return .None
     }
-    .Some(Job { act: c.act, login: s.accounts[a].login.clone(), calendar: c.calendar.clone(), id: c.event.id.clone(), etag: if c.act is .Create { "" } else { c.event.etag.clone() }, body: c.body.clone(), lost: c.lost, to: c.to.clone(), reply: if c.act is .Answer { .Some(c.event.clone()) } else { .None }, all: if c.scope is .All { .Some(c.clone()) } else { .None }, known: known_answer(s, c), guests: guest_edit(c), mail: c.mail, look: c.look, click, abroad: abroad_of(s, c) })
+    .Some(Job { act: c.act, login: s.accounts[a].login.clone(), calendar: c.calendar.clone(), id: c.event.id.clone(), etag: if c.act is .Create { "" } else { c.event.etag.clone() }, body: c.body.clone(), lost: c.lost, to: c.to.clone(), reply: if c.act is .Answer { .Some(c.event.clone()) } else { .None }, all: if c.scope is .All { .Some(c.clone()) } else { .None }, known: known_answer(s, c), guests: guest_edit(c), mail: c.mail, look: c.look, click, blocks: if c.act is .Create && !c.after && c.event.tie is .Some(t) && !t.blocks { t.id.clone() } else { "" }, abroad: abroad_of(s, c) })
 }
 
 priv const SIGN_IN_MORE: str = "Sign in once more, so that Dcalendar may change events."
