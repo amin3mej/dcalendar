@@ -160,6 +160,7 @@ test "an account that was removed while its event was saved leaves no Undo behin
             let job = next_job(mut d.s)
             assert job is .Some(_)
             d.comma()
+            d.click("Account me@example.com")
             d.click("Remove me@example.com")
             google_answered(mut d.s, .Saved { etag: "v1" })
             d.settle()
