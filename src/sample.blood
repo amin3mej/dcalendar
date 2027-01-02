@@ -90,12 +90,12 @@ pub fn scene(name: str) -> State fails { NoScreen } {
         "unsure-move" => {
             hold(mut s, id_of(s, "Focus time"), 2, .All, .None)
             drag(mut s, .End, 2, -195)
-            if s.edit.now.clone() is .Some(c) { s.edit.now = .Some(Change { sent: true, lost: true, unsure: "No connection to Google.", ..c }) }
+            if s.edit.now.clone() is .Some(c) { s.edit.now = .Some(Change { run: Run { stage: .Unclear { why: "No connection to Google." }, lost: true }, ..c }) }
             return s
         }
         "unsure" => {
             delete_event(mut s, id_of(s, "Dinner with parents"), s.first())
-            if s.edit.now.clone() is .Some(c) { s.edit.now = .Some(Change { sent: true, lost: true, unsure: "No connection to Google.", ..c }) }
+            if s.edit.now.clone() is .Some(c) { s.edit.now = .Some(Change { run: Run { stage: .Unclear { why: "No connection to Google." }, lost: true }, ..c }) }
             return s
         }
         "deleted" => { delete_event(mut s, id_of(s, "Dinner with parents"), s.first()); return s }
@@ -222,7 +222,7 @@ priv fn lunch(mut s: State, name: str) {
     let e = c.event
     match name {
         "question-delete" => save_change(mut s, c)
-        "question-alone" => s.edit.question = .Some(Change { act: .Update, event: Event { start: 960, end: 1020, ..e.clone() }, old: .Some(e.clone()), scope: .All, alone: 2, ..c })
+        "question-alone" => s.edit.question = .Some(Change { act: .Update, event: Event { start: 960, end: 1020, ..e.clone() }, old: .Some(e.clone()), scope: .All, run: Run { alone: 2 }, ..c })
         "question-edit" => save_change(mut s, Change { act: .Update, event: Event { title: "Long lunch", ..e.clone() }, old: .Some(e.clone()), draft: .Some(draft_of(c, s.half())), ..c })
         "question-length" => save_change(mut s, Change { act: .Update, event: Event { end: 870, ..e.clone() }, old: .Some(e.clone()), ..c })
         _ => save_change(mut s, Change { act: .Update, event: Event { start: 960, end: 1020, ..e.clone() }, old: .Some(e.clone()), ..c })

@@ -304,7 +304,7 @@ test "a reminder and free for all dates of a repeated event go to every date, wi
                 assert d.shows("Save your changes to “Lunch”?")
                 d.click("All")
                 let _ = next_job(mut d.s)
-                d.s.edit.now = if d.s.edit.now is .Some(c) { .Some(Change { sent: false, ..c.clone() }) } else { .None }
+                d.s.edit.now = if d.s.edit.now is .Some(c) { .Some(Change { run: Run { stage: .Ready, ..c.run.clone() }, ..c.clone() }) } else { .None }
                 let _ = Fake.sent()
                 if lost { Fake.trouble([NO_TROUBLE, NO_TROUBLE, NO_TROUBLE, NO_TROUBLE, .LostAnswer]) }
                 d.save()

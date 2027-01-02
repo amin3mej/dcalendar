@@ -27,22 +27,22 @@ pub fn keep_unfinished(file: str, c: Cut, mut noted: str) -> bool needs { std.sy
 }
 
 pub fn note_split(mut s: State, c: Change) {
-    let .Some(x) = c.split else { return }
-    if c.body == "" && !c.undoes { return }
-    let old = CutSide { email: c.email.clone(), calendar: c.calendar.clone(), id: c.event.series.clone(), etag: c.series_etag.clone(), from: x.at }
+    let .Some(x) = c.run.split else { return }
+    if c.run.body == "" && !c.undoes { return }
+    let old = CutSide { email: c.email.clone(), calendar: c.calendar.clone(), id: c.event.series.clone(), etag: c.run.series_etag.clone(), from: x.at }
     let new = CutSide { email: c.email.clone(), calendar: c.calendar.clone(), id: x.id.clone(), etag: x.etag.clone() }
     let ready = if c.undoes { x.step > 1 } else { x.step > 2 }
     s.cut = Cut { record: .Some(if c.undoes { Unfinished { kind: SPLITS, was: new, now: old, ready } } else { Unfinished { kind: SPLITS, was: old, now: new, ready } }), fate: .Busy, draft: c.draft.clone() }
 }
 
-pub fn blocks_split(s: State, c: Change) -> bool { c.split is .Some(_) && !(s.cut.fate is .Busy) && s.cut.record is .Some(r) && s.accounts.any({ a => a.login.email == r.was.email }) }
+pub fn blocks_split(s: State, c: Change) -> bool { c.run.split is .Some(_) && !(s.cut.fate is .Busy) && s.cut.record is .Some(r) && s.accounts.any({ a => a.login.email == r.was.email }) }
 
 pub fn end_split(mut s: State, before: Option<Change>) {
-    if before is .Some(c) && c.split is .Some(_) && s.cut.fate is .Busy && s.edit.now is .None { s.cut = Cut {} }
+    if before is .Some(c) && c.run.split is .Some(_) && s.cut.fate is .Busy && s.edit.now is .None { s.cut = Cut {} }
 }
 
 pub fn leave_split(mut s: State, c: Change) -> bool {
-    if c.split is .None || s.cut.record is .None || !(s.cut.fate is .Busy) { return false }
+    if c.run.split is .None || s.cut.record is .None || !(s.cut.fate is .Busy) { return false }
     s.edit.now = .None
     s.cut.fate = .Look
     s.cut.seen = true

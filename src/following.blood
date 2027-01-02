@@ -6,7 +6,7 @@ pub struct Later { id: str, at: i64, was: i64, gone: bool, timed: bool = false, 
 
 pub fn Change.many(c: Change) -> bool { c.scope is .All | .Following }
 
-pub fn can_follow(c: Change) -> bool { c.act is .Delete | .Update && c.event.series != "" && c.scope is .Unasked && c.alone == 0 && !has_guests(c) }
+pub fn can_follow(c: Change) -> bool { c.act is .Delete | .Update && c.event.series != "" && c.scope is .Unasked && c.run.alone == 0 && !has_guests(c) }
 
 pub fn instant_of(w: When) -> Option<i64> {
     if w.date != "" { return wall_minutes(w) }
@@ -93,21 +93,21 @@ priv fn lines_body(lines: Vec<str>) -> str {
 }
 
 pub fn send_many(job: Job, c: Change, token: str) -> Verdict needs { http.Client, std.sys.Clock } fails { Problem } {
-    if c.split is .Some(x) && c.scope is .Following && (c.body != "" || c.undoes) { return send_split(job, c, x, token)? }
+    if c.run.split is .Some(x) && c.scope is .Following && (c.run.body != "" || c.undoes) { return send_split(job, c, x, token)? }
     if !(c.scope is .Following && c.undoes) {
         let got = send_all(job, c, token)?
         if c.scope is .Following && got is .Saved { etag, raw } && raw != "" {
             let read = try request(.Get, Job { id: c.event.series.clone(), ..job.clone() }, token, "", "")
             if read is .Ok(.Ok { item, raw: seen, .. }) {
                 let told = std.json.Value.parse(raw) ?? std.json.Value.Null
-                if item.etag == etag || (holds(Master { item: item.clone(), raw: seen.clone() }, c.body) && same_except(told, seen, " etag updated sequence conferenceData hangoutLink ")) { return .Saved { etag: item.etag.clone(), raw: seen.encode() } }
+                if item.etag == etag || (holds(Master { item: item.clone(), raw: seen.clone() }, c.run.body) && same_except(told, seen, " etag updated sequence conferenceData hangoutLink ")) { return .Saved { etag: item.etag.clone(), raw: seen.encode() } }
             }
         }
         return got
     }
     let series = match rule_back(job, c, token)? { .Ok(m) => m.clone(), .Err(v) => return v.clone() }
     let left: u64 = 0
-    for (id, body) in c.rest {
+    for (id, body) in c.run.rest {
         match write_own(Job { id: id.clone(), body: body.clone(), act: .Update, all: .None, ..job.clone() }, series, token) {
             .Done => ()
             .Left => left += 1
@@ -130,9 +130,9 @@ priv fn same_except(was: std.json.Value, now: std.json.Value, free: str) -> bool
 }
 
 priv fn rule_back(job: Job, c: Change, token: str) -> Result<Master, Verdict> needs { http.Client, std.sys.Clock } fails { Problem } {
-    let was = std.json.Value.parse(c.cut) ?? return .Err(.Stale)
+    let was = std.json.Value.parse(c.run.cut) ?? return .Err(.Stale)
     let series = Job { id: c.event.series.clone(), ..job.clone() }
-    let sent = c.lost
+    let sent = c.run.lost
     for _ in 0..MOST_TRIES {
         let now = match try request(.Get, series, token, "", "") {
             .Ok(.Ok { item, raw, .. }) => Master { item: item.clone(), raw: raw.clone() }
@@ -140,9 +140,9 @@ priv fn rule_back(job: Job, c: Change, token: str) -> Result<Master, Verdict> ne
             .Ok(.Lost { p }) => return .Err(stopped(sent, why(p)))
             .Err(p) => if p is .SignedOut && !sent { fail .SignedOut } else { return .Err(stopped(sent, why(p))) }
         }
-        if same_except(was, now.raw, " etag updated sequence recurrence ") && now.item.recurrence.len() > 0 && holds(now, c.body) { return .Ok(now) }
+        if same_except(was, now.raw, " etag updated sequence recurrence ") && now.item.recurrence.len() > 0 && holds(now, c.run.body) { return .Ok(now) }
         if !same_except(was, now.raw, " etag updated ") { return .Err(if sent { stopped(true, "It changed in Google.") } else { .Stale }) }
-        match try request(.Patch, series, token, now.item.etag, c.body) {
+        match try request(.Patch, series, token, now.item.etag, c.run.body) {
             .Ok(.Ok { item, .. }) => return .Ok(Master { item: item.clone(), raw: now.raw.clone() })
             .Ok(.Status { code }) => if code != 412 && code != 409 { return .Err(stopped(sent, why(refused(code)))) }
             .Ok(.Lost { .. }) => sent = true
@@ -206,10 +206,10 @@ priv fn write_own(job: Job, series: Master, token: str) -> Own needs { http.Clie
 
 pub fn following_words(c: Change) -> str {
     let name = "“${c.event.title}”"
-    if c.act is .Restore { return if c.left == 0 { "${name} is back, with all its dates." } else { "${name} is back. ${if c.left == 1 { "One date changed in Google in the meantime and stayed as it is there." } else { "${c.left} dates changed in Google in the meantime and stayed as they are there." }}" } }
+    if c.act is .Restore { return if c.run.left == 0 { "${name} is back, with all its dates." } else { "${name} is back. ${if c.run.left == 1 { "One date changed in Google in the meantime and stayed as it is there." } else { "${c.run.left} dates changed in Google in the meantime and stayed as they are there." }}" } }
     if c.act is .Update {
         if !c.undoes { return "Changed ${name} from ${short_day(std.time.civil_from_days(c.event.day))} on." }
-        return "${name} is as it was.${if c.left == 0 { "" } else if c.left == 1 { " One date changed in Google in the meantime and stayed as it is there." } else { " ${c.left} dates changed in Google in the meantime and stayed as they are there." }}"
+        return "${name} is as it was.${if c.run.left == 0 { "" } else if c.run.left == 1 { " One date changed in Google in the meantime and stayed as it is there." } else { " ${c.run.left} dates changed in Google in the meantime and stayed as they are there." }}"
     }
     "Deleted ${name} from ${short_day(std.time.civil_from_days(c.event.day))} on."
 }

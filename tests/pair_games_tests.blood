@@ -16,7 +16,6 @@ priv fn Player.agrees(mut p: Player) needs { std.test.Asserts } {
         let fits = match said.offer { .Undo => e.last is .Some(_) || e.thrown is .Some(_), .Again | .Show => e.again is .Some(_), _ => true }
         std.test.assert_eq("${p.story}: the button of “${said.text}” has something to do", fits, true)
     }
-    if e.now is .Some(c) { std.test.assert_eq("${p.story}: a change that is not clear was sent", c.unsure == "" || c.sent, true) }
 }
 
 priv fn Player.choose(mut p: Player) needs { ui.WindowHost, std.test.Asserts } {

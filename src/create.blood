@@ -202,8 +202,7 @@ pub fn reopen(mut s: State) {
 }
 
 priv fn save_draft(mut s: State, d: Draft, mail: Mail = .Unasked) -> str {
-    let click = mail is .Send
-    let to = named_by(d.change())
+    let permit: Permit = if mail is .Send { .Given { to: named_by(d.change()) } } else { .None }
     if s.edit.now is .Some(_) || s.edit.question is .Some(_) { return s.edit.blocked() }
     if d.title.trim() == "" && !(d.old is .Some(c) && c.event.untitled) { return "Give the event a title first." }
     if d.bad_time() != "" { return d.bad_time() }
@@ -213,14 +212,14 @@ priv fn save_draft(mut s: State, d: Draft, mail: Mail = .Unasked) -> str {
     s.edit.draft = .None
     if d.old is .Some(_) {
         let change = d.edits() ?? return ""
-        save_change(mut s, Change { draft: .Some(Draft { why: "", ..d.clone() }), mail, click, sends_to: to, ..change })
+        save_change(mut s, Change { draft: .Some(Draft { why: "", ..d.clone() }), mail, run: Run { permit }, ..change })
         return ""
     }
     s.edit.last_email = d.email.clone()
     s.edit.last_calendar = d.calendar.clone()
-    let fresh = Change { act: .Create, email: d.email.clone(), calendar: d.calendar.clone(), event: d.event(), draft: .Some(Draft { why: "", ..d.clone() }), mail, click, sends_to: to.clone() }
+    let fresh = Change { act: .Create, email: d.email.clone(), calendar: d.calendar.clone(), event: d.event(), draft: .Some(Draft { why: "", ..d.clone() }), mail, run: Run { permit: permit.clone() } }
     save_change(mut s, match set_aside_before(mut s, fresh.event, d.email, d.calendar) {
-        .Some(c) => if c.act is .Create { Change { event: Event { id: c.event.id.clone(), ..fresh.event.clone() }, again: true, lost: true, ..fresh } } else { Change { draft: fresh.draft.clone(), mail, click, sends_to: to, look: false, unsure: "", sent: false, again: true, lost: true, ..c } }
+        .Some(c) => if c.act is .Create { Change { event: Event { id: c.event.id.clone(), ..fresh.event.clone() }, retyped: true, run: Run { lost: true, permit }, ..fresh } } else { Change { draft: fresh.draft.clone(), mail, retyped: true, run: Run { stage: .Ready, look: false, lost: true, permit, ..c.run.clone() }, ..c } }
         .None => fresh
     })
     ""

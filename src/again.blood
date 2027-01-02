@@ -9,7 +9,7 @@ priv fn shows(mut s: State, c: Change, offer: Offer) {
 }
 
 pub fn offer_again(mut s: State, c: Change, got: Verdict) {
-    if s.edit.now is .Some(_) || s.edit.question is .Some(_) || c.undoes || c.hidden || c.draft is .Some(_) { return }
+    if s.edit.now is .Some(_) || s.edit.question is .Some(_) || c.undoes || c.run.hidden || c.draft is .Some(_) { return }
     if got is .Refused { why } && may_pass(why) { shows(mut s, Change { note: if c.act is .Answer { unsent_note(s, key_of(c)) ?? "" } else { c.note.clone() }, ..c.clone() }, .Again) }
     if got is .Now { event } && c.task is .Alone | .Follow && !c.after && ((c.act is .Update && !landed(c, event)) || c.act is .Delete | .Move | .Answer) { shows(mut s, Change { event: event.clone(), ..c.clone() }, .Show) }
 }
@@ -23,16 +23,15 @@ pub fn once_more(mut s: State) {
         if (unsent_note(s, key_of(c)) ?? "") != c.note { s.edit.say("Your note changed. Click your answer once more."); return }
         if c.note.trim() == c.event.note { drop_note(mut s, key_of(c)) }
     }
-    let clean = Change { sent: false, lost: false, unsure: "", look: false, tries: 0, click: false, lent: false, ..c.clone() }
     if c.after {
         s.edit.last = .None
-        s.edit.now = .Some(clean)
+        s.edit.now = .Some(Change { run: Run {}, ..c })
         reapply(mut s)
         return
     }
     let asks = c.many() || c.mail is .Send
     let alone = c.task is .Alone | .Follow
-    save_change(mut s, Change { scope: if asks { .Unasked } else { c.scope }, rest: [], cut: "", left: 0, split: .None, body: "", undo: "", did: "", seen: "", series_etag: "", alone: 0, sends_to: [], note: "", next: if alone { [] } else { c.next.map({ n => n.clone() }) }, task: if alone { Task.Alone } else { c.task }, mail: if asks { .Unasked } else { c.mail }, ..clean })
+    save_change(mut s, Change { run: Run {}, scope: if asks { .Unasked } else { c.scope }, note: "", next: if alone { [] } else { c.next.map({ n => n.clone() }) }, task: if alone { Task.Alone } else { c.task }, mail: if asks { .Unasked } else { c.mail }, ..c })
 }
 
 pub fn show_newest(mut s: State) {
