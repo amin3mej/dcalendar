@@ -2,12 +2,13 @@ namespace dcalendar
 
 @derive(Copy, Eq) pub enum Act { Create, Delete, Restore, Update, Answer }
 
-pub struct Job { act: Act, login: Login, calendar: str, id: str, etag: str = "", body: str = "", lost: bool = false, reply: Option<Event> = .None, all: Option<Change> = .None, known: str = "", guests: Option<GuestEdit> = .None, mail: Mail = .Unasked, look: bool = false }
+pub struct Job { act: Act, login: Login, calendar: str, id: str, etag: str = "", body: str = "", lost: bool = false, reply: Option<Event> = .None, all: Option<Change> = .None, known: str = "", guests: Option<GuestEdit> = .None, mail: Mail = .Unasked, look: bool = false, rule: bool = false }
 
 pub enum Verdict {
     Saved { etag: str, began: str = "", ended: str = "", raw: str = "" }
     Now { event: Event }
     Ready { etag: str, body: str, undo: str, alone: u64, seen: str }
+    Rule { series: str, rule: Option<Rule> }
     Gone
     NotSent
     Stale
@@ -97,7 +98,7 @@ priv fn read_after(job: Job, token: str, lost: Option<Problem>) -> Verdict needs
     let .Ok(.Ok { item, simple }) = try request(.Get, job, token, "", "") else { return unclear }
     if item.etag == "" || item.etag == job.etag { return unclear }
     if item.status == "cancelled" { return .Gone }
-    if item.recurrence.len() > 0 { return .Stale }
+    if item.recurrence.len() > 0 && !job.body.contains("\"recurrence\":[\"") { return .Stale }
     if absolute(item, simple) is .Some(event) { .Now { event } } else { .Stale }
 }
 
@@ -124,6 +125,7 @@ priv fn renumbered(job: Job, token: str) -> Option<str> needs { http.Client, std
 }
 
 priv fn send(job: Job, token: Token) -> Verdict needs { http.Client, std.sys.Clock } fails { Problem } {
+    if job.rule { return .Rule { series: job.id.clone(), rule: read_rule(job, token.value)? } }
     if !token.writes { return .NotAllowed }
     if job.all is .Some(c) { return send_all(job, c, token.value)? }
     if job.look { return look_for(job, token.value)? }
@@ -156,6 +158,6 @@ pub fn write(client: Client, job: Job, mut token: Option<Token>) -> Verdict need
     } catch { p => .Err(p) }
     match move got {
         .Ok(outcome) => outcome
-        .Err(p) => .Refused { why: why(p) }
+        .Err(p) => if job.rule { .Rule { series: job.id.clone(), rule: .None } } else { .Refused { why: why(p) } }
     }
 }

@@ -29,6 +29,7 @@ pub struct Event {
     id: str = "", place: str = "", notes: str = "", guests: Vec<Guest> = [], series: str = ""
     etag: str = "", simple: bool = false, creator: str = ""
     doubt: Doubt = .None, doubt_word: str = "not clear", was_end: Option<i64> = .None, whole: bool = false, untitled: bool = false, formatted: bool = false, raw: str = ""
+    repeat: Repeat = Repeat {}
     began: str = "", ended: str = "", began_zone: str = "", ended_zone: str = ""
     call: str = "", text: str = "", mine: Option<Answer> = .None, note: str = "", host: Option<Guest> = .None
 }

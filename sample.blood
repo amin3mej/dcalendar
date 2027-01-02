@@ -87,6 +87,7 @@ pub fn scene(name: str) -> State {
         "keys" => { s.command = true; return s }
         "question" | "question-alone" | "question-length" | "question-delete" | "question-edit" => { lunch(mut s, name); return s }
         "create-guests" | "create-names" | "edit-guests" | "edit-guests-changed" | "question-guests" | "question-guests-delete" | "question-guests-repeated" => { party(mut s, name); return s }
+        "create-repeat" | "create-until" | "create-ends" | "edit-repeat" | "edit-repeat-own" | "question-repeat" => { repeated(mut s, name); return s }
         "create-meet" | "edit-meet" | "edit-meet-gone" | "details-no-call" => { calls(mut s, name); return s }
         "details-guests" => { strangers(mut s); return s }
         "invitation" | "invitation-note" | "invitation-answered" => { invited(mut s, name); return s }
@@ -220,6 +221,27 @@ priv fn calls(mut s: State, name: str) {
     }
     let c = changeable(s, id_of(s, "Demo"), s.first()) ?? return
     s.edit.draft = .Some(Draft { call: if name == "edit-meet-gone" { "" } else { c.event.call.clone() }, ..draft_of(c) })
+    show_draft(mut s, .None)
+}
+
+priv fn repeated(mut s: State, name: str) {
+    if name.starts_with("create") {
+        draft_scene(mut s, "create-more")
+        if s.edit.draft.clone() is .Some(d) {
+            let until = if name == "create-until" { .Some(d.day + 77) } else { Option<i64>.None }
+            s.edit.draft = .Some(Draft { repeat: Repeat { often: .Week, until }, drop: match name { "create-repeat" => .Repeats, "create-ends" => .Until, _ => .None }, ..d })
+        }
+        return
+    }
+    let c = changeable(s, id_of(s, "Weekly planning"), s.first()) ?? return
+    let often: Often = if name == "edit-repeat-own" { .Other } else { .Week }
+    let d = draft_of(c).with_rule(Rule { repeat: Repeat { often }, first: c.event.day, words: "Every 2 weeks on Tuesday and Thursday", known: true })
+    if name == "question-repeat" {
+        let next = Draft { repeat: Repeat { often: .TwoWeeks }, ..d }
+        if next.edits() is .Some(c) { save_change(mut s, c.clone()) }
+        return
+    }
+    s.edit.draft = .Some(d)
     show_draft(mut s, .None)
 }
 

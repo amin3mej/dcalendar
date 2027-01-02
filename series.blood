@@ -199,7 +199,7 @@ pub fn later_rules(lines: Vec<str>, by: i64, days: i64, last: i64, zone: str) ->
     .Some(out)
 }
 
-priv fn prepared(c: Change, m: Master, moved_alone: bool, all: Alone) -> Verdict {
+priv fn prepared(c: Change, m: Master, moved_alone: bool, all: Alone) -> Verdict needs { std.sys.Clock } {
     let seen = "dates: ${all.seen}"
     let etag = m.item.etag.clone()
     let old = c.old ?? c.event
@@ -235,6 +235,13 @@ priv fn prepared(c: Change, m: Master, moved_alone: bool, all: Alone) -> Verdict
         write_call(mut w, e.call)
         write_call(mut back, if m.item.conference_data.is_null() { "" } else { m.item.conference_data.encode() })
     }
+    let lines = rule_lines(e.repeat, e.whole)
+    if c.repeats() {
+        if all.own.len() > 0 { return .Refused { why: "Some of its dates were changed or deleted alone. Change the repeat in Google Calendar." } }
+        let now = absolute(m.item, false) ?? return .Stale
+        if rule_of(rules, now.day).repeat != old.repeat { return .Stale }
+        if same_times(e, old) { write_lines(mut w, lines); write_lines(mut back, rules) }
+    }
     if !same_times(e, old) {
         if moved_alone { return .Refused { why: "This date got its own time or length before. Change another date to change all." } }
         if e.whole != old.whole { return .Refused { why: "Only Google Calendar can change all dates to whole days or back." } }
@@ -247,7 +254,7 @@ priv fn prepared(c: Change, m: Master, moved_alone: bool, all: Alone) -> Verdict
         write_when(mut w, "end", to + (e.day - old.day) * 1440 + e.end - old.end, m.item.end)
         write_when(mut back, "start", from, m.item.start)
         write_when(mut back, "end", to, m.item.end)
-        write_lines(mut w, if by == 0 { rules.clone() } else { later_rules(rules, by, days, all.last, m.item.start.time_zone) ?? return .Refused { why: ELSEWHERE } })
+        write_lines(mut w, if c.repeats() { lines.clone() } else if by == 0 { rules.clone() } else { later_rules(rules, by, days, all.last, m.item.start.time_zone) ?? return .Refused { why: ELSEWHERE } })
         write_lines(mut back, rules)
     }
     w.end_object()
@@ -280,7 +287,7 @@ priv fn holds(m: Master, body: str) -> bool {
     true
 }
 
-priv fn only_call(body: str) -> bool { (std.json.Value.parse(body) ?? std.json.Value.Null) is .Object { keys, .. } && keys.len() == 1 && keys[0] == "conferenceData" }
+priv fn only_call(body: str) -> bool { (std.json.Value.parse(body) ?? std.json.Value.Null) is .Object { keys, .. } && keys.len() == 1 && (keys[0] == "conferenceData" || keys[0] == "recurrence") }
 
 pub fn send_all(job: Job, c: Change, token: str) -> Verdict needs { http.Client, std.sys.Clock } fails { Problem } {
     if c.body == "" {

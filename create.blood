@@ -4,7 +4,7 @@ pub const DRAFT: str = "draft"
 pub const FORM_W: f32 = 335.0
 priv const FORM_PAD: f32 = 18.0
 
-@derive(Copy, Eq) pub enum Drop { None, Calendars, Days, LastDay }
+@derive(Copy, Eq) pub enum Drop { None, Calendars, Days, LastDay, Repeats, Until }
 
 pub struct Draft {
     id: str, day: i64, start: i64, end: i64
@@ -13,7 +13,7 @@ pub struct Draft {
     from: str = "", to: str = ""
     more: bool = false, drop: Drop = .None, pulling: bool = false, base: i64 = 0
     why: str = "", real: (i64, i64)
-    old: Option<Change> = .None, days: i64 = 1, nights: i64 = 0
+    old: Option<Change> = .None, days: i64 = 1, nights: i64 = 0, repeat: Repeat = Repeat {}, rule: Rule = Rule {}
 }
 
 @derive(Eq) pub enum EditStep {
@@ -22,7 +22,7 @@ pub struct Draft {
     Hold { key: str, day: u64, edge: Edge }, Drag { kind: ui.DragKind, days: i64, minutes: i64 }
     Stretch { top: bool, kind: ui.DragKind, by: i64 }
     Call(CallStep), Guest(GuestStep), Send, Silent, Title(str), Place(str), Notes(str), From(str), To(str)
-    Pick { email: str, calendar: str }, Drop(Drop)
+    Pick { email: str, calendar: str }, Drop(Drop), Often(Often), Endless
 }
 
 pub fn Draft.name(d: Draft) -> str { if d.title.trim() == "" { "New event" } else { d.title.trim() } }
@@ -31,12 +31,12 @@ pub fn Draft.event(d: Draft) -> Event {
     let (start, end): (i64, i64) = if d.whole { (0, d.days * 1440) } else { d.real }
     let fresh = Event {
         day: d.day, start, end, title: d.name(), cal: 0, whole: d.whole, all_day: d.whole || end - start >= 1440
-        id: d.id.clone(), place: d.place.trim(), notes: d.notes.trim(), simple: true, creator: d.email.clone()
+        id: d.id.clone(), place: d.place.trim(), notes: d.notes.trim(), simple: true, creator: d.email.clone(), repeat: d.repeat
     }
     let .Some(c) = d.old else { return d.with_people(d.with_call(fresh)) }
     let e = c.event
     let untitled = e.untitled && d.title.trim() == ""
-    let next = Event { day: d.day, start, end, whole: d.whole, all_day: fresh.all_day, title: if untitled || d.title == e.title { e.title.clone() } else { d.name() }, untitled, place: d.place.trim(), ..e.clone() }
+    let next = Event { day: d.day, start, end, whole: d.whole, all_day: fresh.all_day, title: if untitled || d.title == e.title { e.title.clone() } else { d.name() }, untitled, place: d.place.trim(), repeat: d.repeat, ..e.clone() }
     next = keep_known(next, e)
     if d.notes != e.notes { next = Event { notes: d.notes.trim(), raw: "", ..next } }
     d.with_people(d.with_call(next))
@@ -45,7 +45,7 @@ pub fn Draft.event(d: Draft) -> Event {
 pub fn Draft.edits(d: Draft) -> Option<Change> {
     let c = d.old.clone()?
     let (next, e) = (d.event(), c.event.clone())
-    if !same_times(next, e) || next.title != e.title || next.untitled != e.untitled || next.place != e.place || next.notes != e.notes || next.call != e.call || !same_people(next.guests, e.guests) {
+    if !same_times(next, e) || next.title != e.title || next.untitled != e.untitled || next.place != e.place || next.notes != e.notes || next.call != e.call || !same_people(next.guests, e.guests) || next.repeat != e.repeat {
         return .Some(Change { act: .Update, event: next, old: .Some(e), ..c })
     }
     .None
@@ -65,6 +65,8 @@ pub fn Draft.onto(d: Draft, now: Event) -> Draft {
         for g in d.guests { if !now_there.any({ o => o.key() == g.key() }) && !was.guests.any({ o => o.key() == g.key() }) { now_there.push(g.clone()) } }
         next.guests = now_there
     }
+    if d.rule.known { next = next.with_rule(d.rule) }
+    if d.repeat != was.repeat { next.repeat = d.repeat }
     if same_times(d.event(), old.event) { return next }
     Draft { day: d.day, start: d.start, end: d.end, whole: d.whole, days: d.days, nights: d.nights, from: d.from.clone(), to: d.to.clone(), real: d.real, ..next }
 }
@@ -79,7 +81,7 @@ pub fn draft_of(c: Change) -> Draft {
     Draft {
         id: e.id.clone(), day: e.day, start, end, email: c.email.clone(), calendar: c.calendar.clone(), title: if e.untitled { "" } else { e.title.clone() }
         place: e.place.clone(), notes: e.notes.clone(), call: e.call.clone(), guests: e.guests.clone(), whole: e.whole, days: if e.whole { std.num.max(e.end / 1440, 1) } else { 1 }, nights: nights(start, end), from: clock(start), to: clock(end)
-        more: e.whole || e.place != "" || e.notes != "" || e.call != "" || others(e.guests).len() > 0, real: (start, end), old: .Some(c.clone())
+        more: e.whole || e.place != "" || e.notes != "" || e.call != "" || others(e.guests).len() > 0 || e.series != "", real: (start, end), old: .Some(c.clone()), repeat: e.repeat
     }
 }
 
@@ -157,7 +159,7 @@ priv fn begin(mut s: State, day: i64, start: i64, end: i64, whole: bool) -> bool
 
 pub fn move_draft(mut s: State, day: i64, before: Option<Details>) {
     let .Some(d) = s.edit.draft.clone() else { return }
-    s.edit.draft = .Some(if d.drop is .LastDay { Draft { days: std.num.max(day - d.day + 1, 1), drop: .None, ..d } } else { Draft { day, drop: .None, real: (d.start, d.end), ..d } })
+    s.edit.draft = .Some(if d.drop is .Until { Draft { repeat: Repeat { until: .Some(day), ..d.repeat }, drop: .None, why: "", ..d } } else if d.drop is .LastDay { Draft { days: std.num.max(day - d.day + 1, 1), drop: .None, ..d } } else { Draft { day, drop: .None, real: (d.start, d.end), ..d } })
     show_draft(mut s, before)
 }
 
@@ -180,6 +182,7 @@ priv fn save_draft(mut s: State, d: Draft, mail: Mail = .Unasked) -> str {
     if !d.whole && (minute_from(d.from) is .None || minute_from(d.to) is .None) { return "Write the time like 16:00." }
     if !d.whole && d.end <= d.start { return "The event has to end after it starts." }
     if d.typed.trim() != "" { return "Choose the guest “${d.typed.trim()}” from the list, or empty the field." }
+    if d.repeat_problem() != "" { return d.repeat_problem() }
     if !s.accounts.any({ a => a.login.email == d.email }) { return "This account is no longer here. Choose another calendar." }
     s.edit.draft = .None
     if d.old is .Some(_) {
@@ -228,7 +231,7 @@ pub fn edit_step(mut s: State, move step: EditStep, move before: Option<Details>
             if !(kind is .Move) { show_draft(mut s, .None) }
         }
         .Call(on) => call_step(mut s, on, before)
-        .Edit => if s.edit.now is .Some(_) { s.details = before; s.edit.refuse() } else if before is .Some(d) && changeable(s, d.id, d.monday(s)) is .Some(c) { s.edit.draft = .Some(draft_of(c)); show_draft(mut s, .None) }
+        .Edit => if s.edit.now is .Some(_) { s.details = before; s.edit.refuse() } else if before is .Some(d) && changeable(s, d.id, d.monday(s)) is .Some(c) { s.edit.rule_asked = ""; s.edit.draft = .Some(draft_of(c)); show_draft(mut s, .None) }
         .Hold { key, day, edge } => hold(mut s, key, day, edge, before)
         .Drag { kind, days, minutes } => drag(mut s, kind, days, minutes)
         .Focus => { s.details = before; s.edit.focus = false; cmds.focus(title_id()) }
@@ -252,7 +255,7 @@ pub fn edit_step(mut s: State, move step: EditStep, move before: Option<Details>
         .Delete => if before is .Some(d) { { let held = s.edit.now is .Some(_); if held { s.details = .Some(d.clone()); s.edit.refuse() } else { delete_event(mut s, d.id, d.monday(s)) } } }
         _ => {
             s.details = before
-            if step is .Drop(_) && s.edit.draft is .Some(d) { s.mini = month_of(s, d.day) }
+            if step is .Drop(to) && s.edit.draft is .Some(d) { s.mini = month_of(s, if to is .Until && d.repeat.until is .Some(last) { last } else { d.day }) }
             if s.edit.draft.clone() is .Some(d) {
                 let next = d.clone().changed(step)
                 if next.start != d.start || next.end != d.end { next.real = (next.start, next.end) }
@@ -269,6 +272,8 @@ priv fn Draft.changed(move d: Draft, step: EditStep) -> Draft {
         .Notes(notes) => Draft { notes: notes.clone(), ..d }
         .More => Draft { more: true, ..d }
         .Whole => Draft { whole: !d.whole, ..d }
+        .Often(often) => d.changed_repeat(often)
+        .Endless => Draft { repeat: Repeat { often: d.repeat.often }, drop: .None, why: "", ..d }
         .Drop(drop) => Draft { drop: if d.drop == drop { .None } else { drop }, ..d }
         .Pick { email, calendar } => Draft { email: email.clone(), calendar: calendar.clone(), drop: .None, ..d }
         .From(text) => match minute_from(text) {
@@ -378,13 +383,18 @@ pub fn form(s: State, mut v: ui.View<Msg>) {
     if d.drop is .Days | .LastDay { v.col("days", ui.Box { h: .Hug, pad: ui.Insets { left: 0.0, top: 8.0, right: 0.0, bottom: 0.0 } }) { mut v => mini_month(s, 0, mut v) } }
     if d.more {
         v.col("more", ui.Box { h: .Hug, gap: 8.0, pad: ui.Insets { left: 0.0, top: 10.0, right: 0.0, bottom: 0.0 } }) { mut v =>
-            v.row("whole", ui.Box { h: fixed(26.0), align: .Center, gap: 12.0 }) { mut v =>
-                v.on_click(step(.Whole))
-                v.describe_switch(d.whole)
-                v.describe_label("All day")
-                symbol(mut v, "i", if d.whole { "checkmark.square.fill" } else { "square" }, 18.0, 14.0, if d.whole { LINK } else { TEXT_2 })
-                v.text("t", "All day", words)
+            v.row("days", ui.Box { h: fixed(26.0), align: .Center }) { mut v =>
+                v.row("whole", ui.Box { w: .Hug, h: .Fill, align: .Center, gap: 12.0 }) { mut v =>
+                    v.on_click(step(.Whole))
+                    v.describe_switch(d.whole)
+                    v.describe_label("All day")
+                    symbol(mut v, "i", if d.whole { "checkmark.square.fill" } else { "square" }, 18.0, 14.0, if d.whole { LINK } else { TEXT_2 })
+                    v.text("t", "All day", words)
+                }
+                v.space()
+                repeat_chip(d, mut v)
             }
+            repeat_rows(s, d, mut v)
             guest_rows(s, d, mut v)
             call_row(s, d, mut v)
             v.row("place", ui.Box { h: fixed(26.0), align: .Center, gap: 12.0 }) { mut v =>

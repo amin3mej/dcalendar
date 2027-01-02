@@ -22,7 +22,7 @@ pub struct Edits {
     stale: bool = false
     last_email: str = "", last_calendar: str = ""
     seed: str = "", drafts: u64 = 0, now_s: i64 = 0
-    notes: Vec<(str, str)> = [], made: Vec<(str, str, i64)> = []
+    notes: Vec<(str, str)> = [], made: Vec<(str, str, i64)> = [], rule_asked: str = ""
     nudged_s: i64 = 0, leaving: bool = false, focus: bool = false
 }
 
@@ -52,8 +52,8 @@ priv fn settle(mut s: State, c: Change, shown: Option<Event>) {
     let .Some(i) = s.accounts.find_index({ a => a.login.email == c.email }) else { return }
     let .Some(cal) = s.accounts[i].calendars.find_index({ k => k.id == c.calendar }) else { return }
     s.accounts[i].weeks.for_each_mut({ monday, mut events =>
-        events.retain({ e => e.cal != cal || e.id != c.event.id })
-        if shown is .Some(e) && touches(e, monday) { events.push(Event { cal, day: e.day - monday, ..e.clone() }) }
+        events.retain({ e => e.cal != cal || (e.id != c.event.id && !(c.new_repeat() && e.series == c.event.id)) })
+        if shown is .Some(e) && touches(e, monday) { events.push(Event { cal, day: e.day - monday, simple: e.simple && e.repeat.often is .Never, ..e.clone() }) }
     })
 }
 
@@ -182,7 +182,7 @@ priv fn times(mut w: std.json.Writer, e: Event, was_whole: Option<bool>, place: 
         } else {
             if was_whole == .Some(true) { w.field_null("date") }
             w.field_str("dateTime", if known != "" { known } else { std.time.format_rfc3339(std.time.Timestamp { ns: at * 1_000_000_000 }) })
-            if was_whole != .Some(false) && (zone != "" || here != "") { w.field_str("timeZone", if zone != "" { zone } else { here }) }
+            if (was_whole != .Some(false) || !(e.repeat.often is .Never)) && (zone != "" || here != "") { w.field_str("timeZone", if zone != "" { zone } else { here }) }
         }
         w.end_object()
     }
@@ -224,7 +224,8 @@ pub fn event_json(e: Event, before: Option<Event>, place: str) -> str needs { st
     w.begin_object()
     if before is .Some(old) {
         if e.title != old.title || e.untitled != old.untitled { w.field_str("summary", if e.untitled { "" } else { e.title }) }
-        if !same_times(e, old) { times(mut w, e, .Some(old.whole), place) }
+        if !same_times(e, old) || e.repeat != old.repeat { times(mut w, e, .Some(old.whole), place) }
+        if e.repeat != old.repeat { write_lines(mut w, rule_lines(e.repeat, e.whole)) }
         if e.place != old.place { w.field_str("location", e.place) }
         if e.notes != old.notes { w.field_str("description", if e.raw != "" { e.raw.clone() } else { html_text(e.notes) }) }
         if e.call != old.call { write_call(mut w, e.call) }
@@ -234,6 +235,7 @@ pub fn event_json(e: Event, before: Option<Event>, place: str) -> str needs { st
         w.field_str("id", e.id)
         w.field_str("summary", e.title)
         times(mut w, e, .None, place)
+        if !(e.repeat.often is .Never) { write_lines(mut w, rule_lines(e.repeat, e.whole)) }
         if e.place != "" { w.field_str("location", e.place) }
         if e.notes != "" { w.field_str("description", html_text(e.notes)) }
         w.key("reminders")
@@ -258,7 +260,7 @@ pub fn mind_the_clock(mut s: State) needs { std.sys.Clock } {
 }
 
 pub fn next_job(mut s: State) -> Option<Job> needs { std.sys.Clock } {
-    let c = s.edit.now.clone()?
+    let .Some(c) = s.edit.now.clone() else { return rule_job(mut s) }
     if c.sent || c.unsure != "" { return .None }
     if c.act is .Create | .Update && c.body == "" && !(c.scope is .All) {
         if !c.event.whole && (c.event.began == "" || c.event.ended == "") {
@@ -299,6 +301,7 @@ priv fn open_question(c: Change, got: Verdict) -> str {
 }
 
 pub fn google_answered(mut s: State, move got: Verdict) {
+    if got is .Rule { series, rule } { take_rule(mut s, series, rule.clone()); return }
     let .Some(c) = s.edit.now.clone() else { return }
     if !c.sent || c.unsure != "" { return }
     if got is .NotSent { s.edit.now = .Some(Change { lost: false, look: false, ..c }); google_answered(mut s, .Refused { why: "Google does not have it, so nothing was sent." }); return }
@@ -318,6 +321,7 @@ pub fn google_answered(mut s: State, move got: Verdict) {
     s.edit.hold = .None
     if s.loading { s.edit.stale = true }
     if !(got is .Refused { .. } | .NotAllowed) { s.edit.aside.retain({ a => a.0.event.id != c.event.id }) }
+    if c.new_repeat() { ask_again(mut s, c.email); forget_other_weeks(mut s, c.email) }
     let name = "“${c.event.title}”"
     if got is .Saved { etag, began, ended, raw } {
         remember_answer(mut s, c, raw)
@@ -391,7 +395,7 @@ pub fn google_answered(mut s: State, move got: Verdict) {
                 if c.undoes && !(got is .NotAllowed) { s.edit.last = .Some(Change { sent: false, ..c.clone() }) }
             }
         }
-        .Saved { .. } | .NotSent | .Ready { .. } | .Unsure { .. } => ()
+        .Saved { .. } | .NotSent | .Ready { .. } | .Rule { .. } | .Unsure { .. } => ()
     }
 }
 
@@ -418,7 +422,7 @@ priv fn known_answer(s: State, c: Change) -> str {
 priv fn remember_answer(mut s: State, c: Change, raw: str) {
     let key = made_key(c)
     let now = s.edit.now_s
-    let call = c.event.call != (if c.old is .Some(old) { old.call.clone() } else { "" }) && c.act is .Create | .Update
+    let call = (c.event.call != (if c.old is .Some(old) { old.call.clone() } else { "" }) || c.new_repeat()) && c.act is .Create | .Update
     let followed = s.edit.made.find_index({ m => m.0 == key && now < m.2 })
     let until = if call { now + RENUMBERS_S } else if followed is .Some(i) { s.edit.made[i].2 } else { 0 }
     s.edit.made.retain({ m => m.0 != key && now < m.2 })

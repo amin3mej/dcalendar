@@ -262,7 +262,7 @@ priv fn save_worker(file: str, saves: std.sync.Channel<Job>, news: std.sync.Chan
         let got: Result<Client, Problem> = try read_client(file)
         let outcome = match got {
             .Ok(client) => write(client, job, mut token)
-            .Err(p) => Verdict.Refused { why: why(p) }
+            .Err(p) => if job.rule { Verdict.Rule { series: job.id.clone(), rule: .None } } else { Verdict.Refused { why: why(p) } }
         }
         tokens.insert(job.login.refresh.clone(), token)
         let _ = news.send(.Written { got: outcome })
