@@ -45,6 +45,13 @@ priv fn merged(base: std.json.Value, over: std.json.Value, clean: bool) -> std.j
     built.finish()
 }
 
+priv fn with_label(doc: std.json.Value) -> Option<std.json.Value> {
+    let color = doc.get_view("colorId") ?? return .Some(doc.clone())
+    if color.is_null() { let out = std.json.object(); if doc is .Object { keys, values } { for i in 0..keys.len() { out.push(keys[i], values[i]) } }; out.push("eventLabelId", std.json.Value.Null); return .Some(out.finish()) }
+    let id = color.as_str() ?? ""
+    if id == "" { .None } else { .Some(merged(doc, std.json.Value.parse("{\"eventLabelId\":\"label-${id}\"}") ?? return .None, false)) }
+}
+
 priv fn without(doc: std.json.Value, gone: [str]) -> std.json.Value {
     let out = std.json.object()
     if doc is .Object { keys, values } { for i in 0..keys.len() { if !gone.to_vec().contains(keys[i]) { out.push(keys[i], values[i]) } } }
@@ -98,7 +105,7 @@ pub fn World.answer(mut w: World, req: http.ClientRequest) -> (u16, str) {
     let calendar = if parts.len() < 5 { "" } else { std.text.from_utf8_lossy(std.enc.percent_decode_bytes(std.bytes.of_str(parts[4])) ?? []) }
     let id = if parts.len() > 6 { parts[6].clone() } else { "" }
     let body = match req.body { .Json { data } => data.clone(), _ => "{}" }
-    let doc = std.json.Value.parse(body) ?? return (400, "{}")
+    let doc = with_label(std.json.Value.parse(body) ?? return (400, "{}")) ?? return (400, "{}")
     if parts.len() == 4 && req.method is .Post {
         w.made += 1
         let whole = "{\"id\":\"made${w.made}@group.calendar.google.com\",\"summary\":\"${field_of(doc, "summary")}\",\"selected\":true,\"accessRole\":\"owner\",\"conferenceProperties\":{\"allowedConferenceSolutionTypes\":[\"hangoutsMeet\"]}}"

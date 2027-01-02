@@ -47,9 +47,7 @@ priv fn side_rows(s: State, m: EventMenu) -> Vec<SideRow> {
     }
     if m.at >= 0 && m.at == place_of(s, m, .Paint) {
         let .Some(h) = home_of(s, m.key, monday_of(s, m.day)) else { return [] }
-        let calendar = PLAIN
-        for a in s.accounts { for c in a.calendars { if a.login.email == h.email && c.id == h.calendar { calendar = c.color } } }
-        return tint_rows(calendar, h.event.tint).map({ r => SideRow { name: r.1.clone(), label: "Color: ${r.1}", color: .Some(r.2), on: r.3, to: .Paint(r.0.clone()) } })
+        return tint_rows(color_of(s, h.email, h.calendar), h.event.tint).map({ r => SideRow { name: r.1.clone(), label: "Color: ${r.1}", color: .Some(r.2), on: r.3, to: .Paint(r.0.clone()) } })
     }
     if m.at < 0 || m.at != place_of(s, m, .Move) { return [] }
     let .Some(h) = home_of(s, m.key, monday_of(s, m.day)) else { return [] }
@@ -91,7 +89,7 @@ priv fn menu_rows(s: State, m: EventMenu) -> Vec<Vec<(Deed, str, str)>> {
     if told != "" { other.push((.Told, told, "")) } else if mine && own_event(s, m.key, monday) && (homes_of(s, h).any({ c => c.id != h.calendar }) || other_homes(s, h.email).len() > 0) { other.push((.Move, "Move to", "")) }
     if can_block(s, details_of(m)) { other.push((.Block, BLOCK_IN, "")) }
     if (own_event(s, m.key, monday) || is_lone(h.event)) && blocks_in(s, h.event) is .Some(place) { other.push((.Unblock, "Remove the block in", place.name)) }
-    if mine && can_paint(h.event) { other.push((.Paint, "Color", "")) }
+    if mine { other.push((.Paint, "Color", "")) }
     let out = if invite_of(s, details_of(m)) is .Some(_) { [top, [(Deed.Answer, "Answer", "")], middle] } else { [top, middle] }
     if other.len() > 0 { out.push(other) }
     if mine { out.push([(.Delete, "Delete", "⌫")]) }
@@ -101,7 +99,7 @@ priv fn menu_rows(s: State, m: EventMenu) -> Vec<Vec<(Deed, str, str)>> {
 pub fn left_out(e: Event, new: Event) -> str {
     let call = (e.link != "" || e.call != "") && new.call == "" && !(e.link != "" && "${new.place} ${new.raw} ${new.notes}".contains(e.link))
     let out: Vec<str> = []
-    for (there, name) in [(others(e.guests).len() > 0 && new.guests.len() == 0, "the guests"), (e.room, "the room"), (call, "the call"), (e.files, "the attachments"), (e.label != "", "the label"), (e.series != "" && new.repeat.often is .Never, "the repeat")] { if there { out.push(name.clone()) } }
+    for (there, name) in [(others(e.guests).len() > 0 && new.guests.len() == 0, "the guests"), (e.room, "the room"), (call, "the call"), (e.files, "the attachments"), (e.series != "" && new.repeat.often is .Never, "the repeat")] { if there { out.push(name.clone()) } }
     if out.len() == 0 { return "" }
     let last = out.pop() ?? ""
     if out.len() == 0 { "Without ${last}." } else { "Without ${std.text.join(out, ", ")} and ${last}." }

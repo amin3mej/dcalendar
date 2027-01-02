@@ -60,7 +60,10 @@ Google has no single request for it. Tried on 2027-01-02, without guests:
 - `created` has whole seconds only. In a new event that nobody touched, `updated` was less than one second later.
 - Google writes the parts of a rule in its own order, so compare them part by part.
 - `instances` lists 250 dates at a time if you do not ask for more, and the changed ones come last.
-- `eventLabelId` is taken together with `colorId`. Alone it is ignored without a word.
+- Every color is a label. Each calendar has its own list, `labelProperties.eventLabels` of `calendars.get`, with an id for each color. In the test calendars no label had a name. `calendarList` does not have the list. Tried on 2027-01-02:
+  - Writing `colorId` sets the `eventLabelId` of that color by itself, so every event with a color has one.
+  - `eventLabelId` alone is ignored without a word, and next to a `colorId` the color wins, also with an id of another calendar. Google asks for `eventLabelVersion=1` to write it, which the app does not use.
+  - `"colorId":null` takes color and label away. An empty text gets 400.
 
 ## Google Meet
 - It needs `conferenceDataVersion=1`. The link can come later: ask again.

@@ -135,7 +135,7 @@ pub fn list_in_view(s: State, scene: ui.Scene<Msg>) -> Option<f32> {
     let d = s.edit.draft?
     let (view, all) = (scene.rect_of(form_scroll_id())?, scene.rect_of(content_id())?)
     let more = content_id().child("more")
-    let list = match d.drop { .Alerts | .Free => more.child("choices"), .Repeats => more.child("repeats"), .Until => more.child("ends"), .Tints => more.child("tints"), .Days | .LastDay => content_id().child("days"), .Calendars | .None => return .Some(view.y - all.y) }
+    let list = match d.drop { .Alerts | .Free => more.child("choices"), .Repeats => more.child("repeats"), .Until => more.child("ends"), .Tints => if limit(d) is .Free { more.child("tints") } else { content_id().child("tints") }, .Days | .LastDay => content_id().child("days"), .Calendars | .None => return .Some(view.y - all.y) }
     let open = scene.rect_of(list)?
     let (under, room) = (open.y + open.h + 8.0 - view.y - view.h, open.y - 42.0 - view.y)
     .Some(view.y - all.y + std.num.max(std.num.min(under, room), 0.0))

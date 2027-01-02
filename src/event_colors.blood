@@ -8,21 +8,19 @@ pub fn tint_rows(calendar: u32, tint: str) -> Vec<(str, str, u32, bool)> {
     out
 }
 
-pub fn write_tint(mut w: std.json.Writer, tint: str) { if tint == "" { w.field_null("colorId") } else { w.field_str("colorId", tint) } }
+pub fn color_of(s: State, email: str, calendar: str) -> u32 { if calendar_of(s, email, calendar) is .Some(c) { c.color } else { PLAIN } }
 
-pub fn can_paint(e: Event) -> bool { e.label == "" }
+pub fn write_tint(mut w: std.json.Writer, tint: str) { if tint == "" { w.field_null("colorId") } else { w.field_str("colorId", tint) } }
 
 pub fn paint_event(mut s: State, key: str, monday: i64, tint: str) {
     let .Some(c) = changeable(s, key, monday) else { return }
-    if s.edit.refuses() || !can_paint(c.event) || c.event.tint == tint { return }
+    if s.edit.refuses() || c.event.tint == tint { return }
     if s.details is .Some(d) && d.id == key { s.details = .None }
     save_change(mut s, Change { act: .Update, event: Event { tint: tint.clone(), color: event_color(tint), ..c.event.clone() }, old: .Some(c.event.clone()), ..c.clone() })
 }
 
 pub fn color_row(s: State, d: Draft, mut v: ui.View<Msg>) {
-    if d.old is .Some(c) && !can_paint(c.event) { return }
-    let calendar = PLAIN
-    for a in s.accounts { for c in a.calendars { if a.login.email == d.email && c.id == d.calendar { calendar = c.color } } }
+    let calendar = color_of(s, d.email, d.calendar)
     let rows = tint_rows(calendar, d.tint)
     let now = rows.find_index({ r => r.3 }) ?? 0
     v.row("color", ui.Box { h: fixed(26.0), align: .Center }) { mut v =>
