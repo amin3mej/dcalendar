@@ -346,9 +346,8 @@ pub fn google_answered(mut s: State, move got: Verdict) {
     take_answer(mut s, move got)
     let .Some(c) = before else { return }
     if s.edit.now is .Some(_) || s.edit.question is .Some(_) { return }
-    if !(c.task is .Alone) { go_on(mut s, c, ok, why); offer_again(mut s, c, heard); return }
+    if !(c.task is .Alone) { go_on(mut s, c, ok, why) } else if ok && c.note != "" && s.edit.said.clone() is .Some(x) { s.edit.said = .Some(Said { text: "${x.text} ${c.note}", ..x }) }
     offer_again(mut s, c, heard)
-    if ok && c.note != "" && s.edit.said.clone() is .Some(x) { s.edit.said = .Some(Said { text: "${x.text} ${c.note}", ..x }) }
 }
 
 priv fn take_answer(mut s: State, move got: Verdict) {
@@ -396,7 +395,7 @@ priv fn take_answer(mut s: State, move got: Verdict) {
             .Delete => "Deleted ${name}."
             .Restore => "${name} is back."
             .Move => s.now_in(c)
-            .Update => if c.undoes { "${name} is as it was." } else if c.old is .Some(old) && !same_times(old, c.event) && !c.event.whole { "${name} is now on ${short_day(std.time.civil_from_days(c.event.day))}, ${if c.event.end - c.event.start >= 1440 { "${clock(c.event.start, s.half())}–${short_day(std.time.civil_from_days(c.event.day + c.event.end / 1440))}, ${clock(c.event.end, s.half())}" } else { clock_range(c.event.start, c.event.end, s.half()) }}." } else { "Changed ${name}." }
+            .Update => if c.undoes { "${name} is as it was." } else if c.old is .Some(old) && !same_times(old, c.event) && !c.event.whole { "${name} is now on ${on_words(c.event, s.half())}." } else { "Changed ${name}." }
             .Answer => answered_words(c)
         } }
         s.edit.say(words, if next is .Some(_) { .Undo } else { .Nothing })
@@ -415,18 +414,18 @@ priv fn take_answer(mut s: State, move got: Verdict) {
             settle(mut s, c, .Some(event.clone()))
             if other_guests(c, event) is .Some(next) { for n in c.next { put_back(mut s, n) }; s.ask(next); return }
             s.edit.say(match c.act {
-                .Move => "${name} changed in Google, so it was not moved. You see the version from Google."
+                .Move => "${name} changed in Google, so it was not moved.${if c.undoes { " You see the version from Google." } else { "" }}"
                 .Create => if same_event(event, c.event) && event.repeat == c.event.repeat { "${name} is saved." } else { "“${event.title}” is saved. Google has other details than you typed. You see the ones from Google." }
-                .Delete => "${name} changed in Google, so it was not deleted. You see the version from Google."
+                .Delete => "${name} changed in Google, so it was not deleted.${if c.undoes { " You see the version from Google." } else { "" }}"
                 .Restore => "“${event.title}” is in your calendar. You see the version from Google."
-                .Update => if landed(c, event) { "${name} is changed." } else { "${name} changed in Google, so your change was not saved. You see the version from Google." }
-                .Answer => "${name} changed in Google, so ${not_sent(c)}. You see the version from Google."
+                .Update => if landed(c, event) { "${name} is changed." } else { "${name} changed in Google, so your change was not saved.${if c.undoes { " You see the version from Google." } else { "" }}" }
+                .Answer => "${name} changed in Google, so ${not_sent(c)}.${if c.undoes { " You see the version from Google." } else { "" }}"
             })
             keep_text(mut s, c, event)
             if c.act is .Update && c.draft is .Some(d) && !landed(c, event) { 
                 let old = (c.old ?? c.event).notes.clone()
                 let both = event.notes != old && c.event.notes != old
-                keep(mut s, Draft { theirs: .Some(there_now(c.old ?? c.event, event, s.half())), ..d.onto(event) }, if both { "This event changed in Google, also its notes. Your notes replace the new ones." } else { "This event changed in Google. Your changes go into the new version." })
+                keep(mut s, Draft { theirs: .Some(c.old ?? c.event), ..d.onto(event) }, if both { "This event changed in Google, also its notes. Your notes replace the new ones." } else { "This event changed in Google. Your changes go into the new version." })
             }
         }
         .Arrived { event } => {
@@ -446,7 +445,7 @@ priv fn take_answer(mut s: State, move got: Verdict) {
                 .Move => "Google says that ${name} is deleted, so it was not moved."
                 .Answer => "Google says that ${name} is deleted, so ${not_sent(c)}."
             })
-            if (c.again || c.act is .Update) && c.draft is .Some(d) { keep(mut s, Draft { id: new_draft_id(mut s), old: .None, ..d.clone() }, "Google says that this event is deleted. Create makes a new one.") }
+            if (c.again || c.act is .Update) && c.draft is .Some(d) { keep(mut s, Draft { id: new_draft_id(mut s), old: .None, theirs: .None, ..d.clone() }, "Google says that this event is deleted. Create makes a new one.") }
         }
         .Stale => {
             put_back(mut s, c)

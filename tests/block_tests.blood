@@ -115,9 +115,9 @@ test "when only one of the two requests works, the line says so, both times show
             d.save()
             std.test.assert_eq("no block", d.says("The time of “Dentist” is not blocked. No connection to Google."), true)
             std.test.assert_eq("only the event", d.shown(), ["Dentist 3 16:00–17:00"])
-            d.click("Close")
             d.undo_key()
             d.save()
+            d.click("Close")
             d.block()
             std.test.assert_eq("and once more", d.shown(), ["Dentist 3 16:00–17:00, two bars"])
         } }

@@ -263,8 +263,10 @@ priv fn one_line_link(link: str, mut v: ui.View<Msg>) -> str {
     let room = WIDTH - 2.0 * PAD - TEXT_LEFT - 1.0
     let text = short_link(link)
     if v.measure_text(text, f) <= room { return text }
-    let start = if text.contains("://") { (text.find("://") ?? 0) + 3 } else { 0 }
-    let host = start + (text[start..text.len()].find("/") ?? return text) + 1
+    let start: u64 = if std.text.lower(text).starts_with("https://") { 8 } else if std.text.lower(text).starts_with("http://") { 7 } else { 0 }
+    let host = text.len()
+    for end in ["/", "?", "#"] { host = std.num.min(host, start + (text[start..text.len()].find(end) ?? text.len() - start) + 1) }
+    if host >= text.len() { return text }
     let tail = text.floor_char_boundary(text.len() - std.num.min(text.len() - host, 12))
     let end = tail
     while end > host {

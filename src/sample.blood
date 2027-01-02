@@ -72,9 +72,10 @@ pub fn scene(name: str) -> State {
             return s
         }
         "edit-changed" | "edit-changed-guests" => if changeable(s, id_of(s, "Dinner with parents"), s.first()) is .Some(c) {
-            let d = draft_of(c, s.half())
+            let seen = c.event.clone()
+            let d = draft_of(Change { event: Event { day: c.event.day + 1, start: 840, end: 900, ..c.event.clone() }, ..c }, s.half())
             let guests = if name == "edit-changed-guests" { [met("maya", .Yes)].to_vec() } else { [] }
-            s.edit.draft = .Some(Draft { title: "Dinner at home", guests, why: "This event changed in Google. Your changes go into the new version.", theirs: .Some("There it is now on Fri, Jan 8, 14:00–15:00."), ..d })
+            s.edit.draft = .Some(Draft { title: "Dinner at home", guests, why: "This event changed in Google. Your changes go into the new version.", theirs: .Some(seen), ..d })
             show_draft(mut s, .None)
             return s
         }
