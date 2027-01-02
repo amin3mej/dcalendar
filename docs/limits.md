@@ -3,6 +3,7 @@
 What Dcalendar does not do, or does in an unexpected way, and why that is fine for now. Read the part that you change, and add a new limit there.
 
 ## Blocked time
+- The block of a repeated event with more than 20 dates that were moved alone is not made or changed. Old dates count too.
 - Blocked time follows only changes made in Dcalendar. After a move in Google Calendar or on a phone, the event and its block show as two events with two times.
 - An event that repeats cannot block time in another calendar yet.
 - A block of Notion Calendar that lost its text in the notes, or that an older or newer version of Notion Calendar writes in another way, stays a second event.
@@ -42,7 +43,8 @@ What Dcalendar does not do, or does in an unexpected way, and why that is fine f
 
 ## Changes and Undo
 - Undo is for the last change only, for 10 seconds.
-- An event can change when it is in a calendar where you may change events and is not an invitation, a birthday or an event from Gmail. Everything else is read-only for now.
+- An event can change when it is in a calendar where you may change events and is not an invitation. Everything else is read-only for now.
+- Birthdays from Google Contacts and events from Gmail are only tried on the fake Google, because nobody can make them for a test. What they allow is from the documentation of Google.
 - Focus time and out of office are only tried on the fake Google, because the test accounts cannot have them. When Google does not allow a change there, the line says so. One that lets Google decline meetings stays closed, because nobody knows if a change makes Google decline again.
 - An event with details that the app does not know cannot move to another calendar yet, and "this and all following" is not possible for it, because a new copy would lose these details.
 - The line that says why an event cannot change does not name your second account when that one can change it. For an old event without a known organizer it speaks of a calendar that is not there.
@@ -63,6 +65,7 @@ What Dcalendar does not do, or does in an unexpected way, and why that is fine f
 - When a move to another account was cut off and the new calendar is no longer shared with you at the next start, the app takes the new event for deleted and does not ask. Nothing is deleted.
 - Some seconds after Google makes a Meet link, it gives the event a new version by itself. When a move is cut off in that time, the app cannot tell this from a real change. Then it offers only the button that is still safe, or deletes nothing and says that it cannot tell.
 - Command-V does nothing in the month. There, paste from the right-click menu of a day.
+- When you gave a color in Google a name of your own (a label), the app does not show that name. A copy or a move to another account takes only the color along, and does not say so, because the event does not tell if its label has a name. Only `calendars.get` has the list of labels, and the app may not ask for it: that needs the permission `calendar.calendars.readonly`, so a new sign-in for everybody and a new check by Google.
 - Dragging with Option does not make a copy. Use Command-D.
 - When the account of a copied event is removed, a paste goes to your usual calendar, which can be in another account.
 - Dragging works in the week, not in the month. For another week, use Edit.
@@ -148,7 +151,7 @@ What Dcalendar does not do, or does in an unexpected way, and why that is fine f
 
 ## Checks and tests
 - On GitHub, a pull request that changes only documents skips the `app` check, and such a push to `main` starts no check.
-- `scripts/try-google` ends with 0 when every step worked, 1 when one failed, and 3 when it could not run: no connection, Google is down, or the test login ended. Only 1 is a mistake in the app.
+- `scripts/try-google` ends with 0 when every step worked, 1 when one failed, and 3 when it could not run: no connection, Google is down, the test login ended, or Google's limit is reached ("quotaExceeded"). At that limit it stops at once. Google does not say how many invitations a test account may send, or when it may send again: its help says a few hours in one place and possibly a month in another. Only 1 is a mistake in the app.
 - The logins of the two test accounts are in files that any program of the same Mac user can read. Google ends them after six months without a run. Then they need a new sign-in.
 - The sign-in for a test account refuses every account with events in the last or next year. It cannot know an unused account of the owner, so its page shows the address.
 - When the answer to making a test calendar gets lost, an empty calendar "Dcalendar test" stays in the test account, and the next run makes another one.

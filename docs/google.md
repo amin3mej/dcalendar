@@ -12,7 +12,8 @@ Tried on 2027-01-02, with a test calendar that one test account shared with the 
 - An attachment, `source` and the fields of other apps stay as they are when a `PATCH` names only another field.
 - A guest can write a new title, time or place, but only into the own copy, also with `guestsCanModify`. The organizer does not get it. A guest who invites somebody does reach the organizer. With `guestsCanInviteOthers` off, Google says yes and does nothing.
 - When a guest deletes an invitation, the organizer sees "declined". `status` alone does not bring it back, the own answer in the same request does.
-- A birthday that was made by hand takes a new title, day and reminder, and no place or notes.
+- A birthday that was made by hand takes a new title, day and reminder, and no place or notes. Only all its dates together: every change to one date gets 400 `eventTypeRestriction`, also a delete. Busy or free and another repeat get the same.
+- An event from Gmail takes its color, reminders, visibility, busy or free, status, guests and extended properties ([event types](https://developers.google.com/workspace/calendar/api/guides/event-types)). Not tried.
 
 ## Emails to guests
 What Google writes, read on 2027-01-01:
@@ -59,7 +60,10 @@ Google has no single request for it. Tried on 2027-01-02, without guests:
 - `created` has whole seconds only. In a new event that nobody touched, `updated` was less than one second later.
 - Google writes the parts of a rule in its own order, so compare them part by part.
 - `instances` lists 250 dates at a time if you do not ask for more, and the changed ones come last.
-- `eventLabelId` is taken together with `colorId`. Alone it is ignored without a word.
+- Every color is a label. Each calendar has its own list, `labelProperties.eventLabels` of `calendars.get`, with an id for each color. In the test calendars no label had a name. `calendarList` does not have the list. Tried on 2027-01-02:
+  - Writing `colorId` sets the `eventLabelId` of that color by itself, so every event with a color has one.
+  - `eventLabelId` alone is ignored without a word, and next to a `colorId` the color wins, also with an id of another calendar. Google asks for `eventLabelVersion=1` to write it, which the app does not use.
+  - `"colorId":null` takes color and label away. An empty text gets 400.
 
 ## Google Meet
 - It needs `conferenceDataVersion=1`. The link can come later: ask again.
@@ -72,4 +76,12 @@ Google has no single request for it. Tried on 2027-01-02, without guests:
 
 ## Blocked time
 - Only the block knows about the two: it keeps the id of the event in `extendedProperties.private`. Nothing goes into the event, because these fields are private to a calendar and not to a person. Tried on 2027-01-02: everybody who may see the details of the events in that calendar gets them too, also with read access only. A guest does not get them, and neither does somebody who sees only free and busy. A private calendar can also be shared later.
+- A repeated block, tried on 2027-01-02:
+  - Every date of it has the hidden fields of its series, also a date that was changed or deleted alone.
+  - Two series with the same first date, zone and rule have the same endings in the numbers of their dates, such as `_20270111T130000Z`. A date keeps its ending when it is moved alone.
+  - A repeated event without a time zone is refused (400).
+  - `events?iCalUID=…&showDeleted=true` gives the series and only the dates that were changed or deleted alone, in one request. `privateExtendedProperty` does the same for a block.
+  - A new end keeps the dates that were changed alone. A new time resets them and brings deleted dates back, and the numbers of all dates change.
+  - A deleted series comes back with "confirmed" and a new time and rule in one request, with plain dates. Making it again with the same number answers 409.
+  - `q` finds a block of Notion Calendar by the words in its notes.
 - Older events can still have a link to their block, with the id of the other calendar. The app takes it out with the next change to that event, when it finds the block. Undo does not write it again.

@@ -107,7 +107,6 @@ test "what the new event would lose is said before, and nothing happens without 
             (OLD_MEET, true, "It gets a new Google Meet link. The old link stops.")
             (OLD_MEET, false, "It loses its Google Meet link.")
             (OTHER_CALL, true, "It loses the link to its call.")
-            (r#","eventLabelId":"label-1""#, true, "It loses its label.")
         ] {
             for goes in [false, true] {
                 provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {

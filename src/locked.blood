@@ -42,6 +42,15 @@ pub fn why_locked(s: State, d: Details) -> str {
     ""
 }
 
+pub fn limit_words(e: Event) -> str {
+    match e.origin {
+        .Mail => "Google made this event from an email, so only its reminder and busy or free can change."
+        .Birthday | .Date => "Its day changes in Google Contacts."
+        .Profile => "Its day changes in your Google Account."
+        _ => "Its day changes only in Google Calendar."
+    }
+}
+
 pub fn maker_words(s: State, c: Change) -> str {
     let by = c.event.creator.clone()
     if !(c.act is .Delete) || c.undoes || by == "" || s.accounts.any({ a => std.text.lower(a.login.email) == std.text.lower(by) }) { return "" }
