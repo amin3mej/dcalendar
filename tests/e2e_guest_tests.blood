@@ -248,6 +248,38 @@ test "when Google blocks the sign-in, Cancel offers one without names" {
     }
 }
 
+test "on the first start, Cancel offers a sign-in without names too" {
+    provide { std.sys.Host } {
+        let a = App.new("2027-01-06T09:20:00Z")?
+        a.start()
+        a.sees("Connect your Google Calendar")
+        a.must(!a.shows("Sign in without names"), "the offer comes only after Cancel")
+        a.tell("Sign in with Google")
+        a.gives("visited", "contacts.readonly")
+        a.tell("Cancel")
+        a.sees("Sign-in stopped")
+        a.write("visited", "")
+        a.account("new", WORK)
+        a.accept_sign_in("new", SCOPE_CALENDAR)
+        a.tell("Sign in without names")
+        a.gives("visited", "state=")
+        a.must(a.read("visited").contains("auth%2Fcalendar&") && !a.read("visited").contains("contacts") && !a.read("visited").contains("directory"), "the browser asks only for the calendars")
+        a.tell("Cancel")
+        a.sees("Connect your Google Calendar")
+        a.must(!a.shows("Sign in without names"), "after a sign-in without names there is nothing more to offer")
+        a.tell("Sign in with Google")
+        a.gives("visited", "contacts.readonly")
+        a.tell("Cancel")
+        a.write("visited", "")
+        a.tell("Sign in without names")
+        a.gives("visited", "state=")
+        let _ = a.browser("code=good", true)
+        a.gives("logins", "\"refresh\":\"new\"")
+        a.sees("Work")
+        a.done()
+    }
+}
+
 test "with a typed title, the app says why the sign-in failed or offers one without names, and the text comes back" {
     provide { std.sys.Host } {
         let a = App.new("2027-01-06T09:20:00Z")?

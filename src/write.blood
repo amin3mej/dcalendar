@@ -5,10 +5,10 @@ namespace dcalendar
 pub struct Job { act: Act, login: Login, calendar: str, id: str, etag: str = "", body: str = "", lost: bool = false, to: str = "", reply: Option<Event> = .None, all: Option<Change> = .None, known: str = "", guests: Option<GuestEdit> = .None, mail: Mail = .Unasked, look: bool = false, rule: bool = false, click: bool = false, blocks: str = "", abroad: Option<Abroad> = .None }
 
 pub enum Verdict {
-    Saved { etag: str, began: str = "", ended: str = "", raw: str = "" }
+    Saved { etag: str, began: str = "", ended: str = "", raw: str = "", left: u64 = 0 }
     Now { event: Event }
     Arrived { event: Event }
-    Ready { etag: str, body: str, undo: str, alone: u64, seen: str }
+    Ready { etag: str, body: str, undo: str, alone: u64, seen: str, rest: Vec<(str, str)> = [] }
     Rule { series: str, rule: Option<Rule> }
     Gone
     NotSent
@@ -166,7 +166,7 @@ priv fn send(job: Job, token: Token) -> Verdict needs { http.Client, std.sys.Clo
     if !token.writes { return .NotAllowed }
     if job.act is .Move { return move_over(job, token.value)? }
     if job.look { return if job.all is .Some(c) { look_all(c, token.value) } else { look_for(job, token.value)? } }
-    if job.all is .Some(c) { return send_all(job, c, token.value)? }
+    if job.all is .Some(c) { return send_many(job, c, token.value)? }
     if job.abroad is .Some(a) && other_day(job, a, token.value)? { return .Refused { why: OTHER_DAY } }
     if blocked_before(job, token.value)? is .Some(no) { return no.clone() }
     if job.guests is .Some(edit) { return send_guests(job, edit, token.value)? }

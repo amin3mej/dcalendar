@@ -314,3 +314,25 @@ test "the arrow keys step over the quiet line to Delete, in both directions" {
         } }
     }
 }
+
+test "a call that is over is not offered, and a coming one is, in the week and in the month" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let call = GYM.replace(r#""summary":"Gym""#, r#""summary":"Gym","hangoutLink":"https://meet.google.com/sample""#)
+            Fake.add(ME, call)
+            Fake.add(ME, call.replace(r#""id":"gym""#, r#""id":"swim""#).replace("Gym", "Swim").replace("2027-01-05", "2027-01-07"))
+            let d = start()
+            defer d.r.close()
+            for view in ["Week", "Month"] {
+                d.click(view)
+                d.load()
+                for (title, joins) in [("Gym", false), ("Swim", true)] {
+                    let name = d.spots().filter({ x => x.name.starts_with(title) })[0].name.clone()
+                    d.menu_of(name)
+                    std.test.assert_eq("${view}: Join call for ${title}", d.shows("Join call"), joins)
+                    d.type_key(ui.engine.HOST_KEY_ESCAPE)
+                }
+            }
+        } }
+    }
+}
