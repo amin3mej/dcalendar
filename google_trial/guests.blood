@@ -89,7 +89,7 @@ pub fn send_steps(client: Client, main: TestAccount, guest: TestAccount, seed: s
     good = series_send_steps(client, main, guest, seed, day)? && good
     let last = listed_event(home, id, value, day)?
     let gone = guest_change(client, main, .Delete, .None, last, .Send, mut token)
-    good = tell("the app: Send deletes the event at the guest too, without Undo", gone.edit.last is .None && read_item(home, id, value)?.status == "cancelled" && soon(away, id, theirs, { e => e.status == "cancelled" })) && good
+    good = tell("the app: Send deletes the event at the guest too, without Undo", gone.edit.last() is .None && read_item(home, id, value)?.status == "cancelled" && soon(away, id, theirs, { e => e.status == "cancelled" })) && good
     good
 }
 

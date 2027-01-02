@@ -22,7 +22,7 @@ pub fn Change.unsure(c: Change) -> str { if c.run.stage is .Unclear { why } { wh
 
 pub fn Change.there(c: Change) -> Change { if c.act is .Move { Change { calendar: c.to.clone(), to: c.calendar.clone(), ..c.clone() } } else { c.clone() } }
 
-@derive(Copy, Eq) pub enum Offer { Nothing, Warning, Undo, SignIn, Again, Show }
+pub enum Offer { Nothing, Warning, SignIn { back: Option<Change> }, Undo { back: Change }, Text { draft: Draft }, Again { change: Change, back: Option<Change> }, Show { change: Change } }
 
 pub struct Said { text: str, offer: Offer = .Nothing, until: i64 }
 
@@ -31,15 +31,21 @@ pub struct Edits {
     draft: Option<Draft> = .None
     unsaved: Vec<Draft> = []
     now: Option<Change> = .None
-    last: Option<Change> = .None, again: Option<Change> = .None
     said: Option<Said> = .None
-    hold: Option<Hold> = .None, unpulled: Option<Draft> = .None, thrown: Option<Draft> = .None, page: Option<Sheet> = .None, pages: u64 = 0, window: u64 = 1, aside: Vec<(Change, i64)> = []
+    hold: Option<Hold> = .None, unpulled: Option<Draft> = .None, page: Option<Sheet> = .None, pages: u64 = 0, window: u64 = 1, aside: Vec<(Change, i64)> = []
     stale: bool = false
     last_email: str = "", last_calendar: str = ""
     seed: str = "", drafts: u64 = 0, now_s: i64 = 0
     notes: Vec<(str, str)> = [], made: Vec<(str, str, i64)> = [], rule_asked: str = ""
     nudged_s: i64 = 0, leaving: bool = false, focus: bool = false, reveal: bool = false
 }
+
+pub fn Edits.last(e: Edits) -> Option<Change> {
+    let .Some(said) = e.said else { return .None }
+    match said.offer { .Undo { back } => .Some(back.clone()), .Again { back, .. } | .SignIn { back } => back.clone(), _ => .None }
+}
+
+pub fn Edits.held(e: Edits) -> Option<Change> { if e.said is .Some(said) && said.offer is .Again { change, .. } | .Show { change } { .Some(change.clone()) } else { e.last() } }
 
 pub fn Edits.busy(e: Edits) -> bool { e.now is .Some(c) && c.unsure() == "" }
 
@@ -107,25 +113,18 @@ priv fn back(c: Change) -> Change {
 }
 
 priv fn begin_change(mut s: State, move c: Change) {
-    s.edit.last = .None
-    s.edit.again = .None
     s.edit.said = .None
-    s.edit.thrown = .None
     s.edit.now = .Some(with_block(s, c))
     reapply(mut s)
 }
 
-pub fn Edits.say(mut e: Edits, move text: str, offer: Offer = .Nothing) {
-    if !(offer is .Undo) { e.last = .None }
-    e.thrown = .None
-    e.again = .None
-    let until = e.now_s + if offer is .Undo || text.len() < 60 { 10 } else { 20 }
+pub fn Edits.say(mut e: Edits, move text: str, move offer: Offer = .Nothing) {
+    let until = e.now_s + if offer is .Undo { .. } | .Text { .. } || text.len() < 60 { 10 } else { 20 }
     e.said = .Some(Said { text, offer, until })
 }
 
 pub fn let_undo_end(mut s: State) {
-    let .Some(said) = s.edit.said else { s.edit.last = .None; s.edit.again = .None; return }
-    if s.edit.now_s >= said.until { s.edit.said = .None; s.edit.last = .None; s.edit.again = .None; s.edit.thrown = .None }
+    if s.edit.said is .Some(said) && s.edit.now_s >= said.until { s.edit.said = .None }
 }
 
 pub fn save_change(mut s: State, move c: Change) {
@@ -154,8 +153,8 @@ pub fn delete_event(mut s: State, key: str, monday: i64) { if s.edit.now is .Non
 
 pub fn undo_change(mut s: State) {
     let_undo_end(mut s)
-    if s.edit.thrown.take() is .Some(d) { s.edit.unsaved.push(d); s.edit.said = .None; return }
-    if s.edit.now is .None && s.edit.last.clone() is .Some(c) { begin_change(mut s, c) }
+    if s.edit.said is .Some(said) && said.offer is .Text { draft } { s.edit.unsaved.push(draft.clone()); s.edit.said = .None; return }
+    if s.edit.now is .None && s.edit.last() is .Some(c) { begin_change(mut s, c) }
 }
 
 pub fn try_again(mut s: State) { if s.edit.now.clone() is .Some(c) && c.unsure() != "" { s.edit.now = .Some(Change { run: Run { stage: .Ready, look: c.mail is .Send, ..c.run.clone() }, ..c }) } }
@@ -200,7 +199,7 @@ priv fn may_write(s: State, c: Change) -> bool {
 
 pub fn forget_account(mut s: State, email: str) {
     if s.edit.question is .Some(q) && q.email == email { end_question(mut s) }
-    if (s.edit.last is .Some(u) && u.email == email) || (s.edit.again is .Some(x) && x.email == email) { s.edit.last = .None; s.edit.again = .None; s.edit.said = .None }
+    if s.edit.held() is .Some(c) && c.email == email { s.edit.said = .None }
 }
 
 priv fn seconds(day: i64, minute: i64) -> i64 needs { std.sys.Clock } {
@@ -419,8 +418,7 @@ priv fn take_answer(mut s: State, move got: Verdict) {
             .Update => if c.undoes { "${name} is as it was." } else if c.old is .Some(old) && !same_times(old, c.event) && !c.event.whole { "${name} is now on ${on_words(c.event, s.half())}." } else { "Changed ${name}." }
             .Answer => answered_words(c)
         } }
-        s.edit.say(words, if next is .Some(_) { .Undo } else { .Nothing })
-        s.edit.last = next
+        s.edit.say(words, if next is .Some(x) { .Undo { back: x } } else { .Nothing })
         if !(c.act is .Delete) { renew_drafts(mut s, { old => if old.event.id == c.event.id && old.event.etag == c.event.etag && old.email == c.email && old.calendar == done.there().calendar { .Some(done.event.clone()) } else { .None } }) }
         keep_text(mut s, c, c.event)
         return
@@ -480,8 +478,7 @@ priv fn take_answer(mut s: State, move got: Verdict) {
                 keep(mut s, d, "Not saved. ${reason}")
             }
             if c.draft is .None || got is .NotAllowed {
-                s.edit.say(if c.act is .Answer && c.undoes { "Your answer to ${name} is not taken back. ${reason}" } else { "${if c.mail is .Send { "Nothing is sent. " } else { "" }}${name} ${match c.act { .Create => "is not saved", .Delete => "is not deleted", .Restore => "is not back", .Update => "is not changed", .Answer => "is not answered", .Move => "is not moved" }}. ${reason}" }, if got is .NotAllowed { .SignIn } else if c.undoes { .Undo } else { .Nothing })
-                if c.undoes && !(got is .NotAllowed) { s.edit.last = .Some(Change { run: Run { stage: .Ready, ..c.run.clone() }, ..c.clone() }) }
+                s.edit.say(if c.act is .Answer && c.undoes { "Your answer to ${name} is not taken back. ${reason}" } else { "${if c.mail is .Send { "Nothing is sent. " } else { "" }}${name} ${match c.act { .Create => "is not saved", .Delete => "is not deleted", .Restore => "is not back", .Update => "is not changed", .Answer => "is not answered", .Move => "is not moved" }}. ${reason}" }, if got is .NotAllowed { .SignIn { back: .None } } else if c.undoes { .Undo { back: Change { run: Run { stage: .Ready, ..c.run.clone() }, ..c.clone() } } } else { .Nothing })
             }
         }
         .Saved { .. } | .NotSent | .Dropped { .. } | .Halved { .. } | .Step { .. } | .Ready { .. } | .Rule { .. } | .Unsure { .. } => ()
@@ -559,7 +556,7 @@ priv fn keep_text(mut s: State, c: Change, now: Event) {
 }
 
 pub fn may_change_now(mut s: State, email: str) {
-    if s.edit.said is .Some(said) && said.offer is .SignIn { s.edit.said = .None }
+    if s.edit.said is .Some(said) && said.offer is .SignIn { .. } { s.edit.said = .None }
     if s.edit.now.clone() is .Some(c) && c.email == email && (c.unsure() == SIGN_IN_MORE || c.unsure() == SIGNED_OUT) { s.edit.now = .Some(Change { run: Run { stage: .Unclear { why: "You are signed in again." }, ..c.run.clone() }, ..c }) }
     let asks = "Not saved. ${SIGN_IN_MORE}"
     for d in mut s.edit.unsaved { if d.email == email && d.why == asks { d.why = "" } }
@@ -593,8 +590,8 @@ pub fn edit_line(s: State) -> Option<(str, str, Msg)> {
     }
     if s.stopped && (s.edit.draft is .Some(_) || s.edit.unsaved.len() > 0) && sign_in_line(s) is .Some(line) { return .Some(line) }
     if s.edit.draft is .Some(d) && s.accounts.any({ a => a.login.email == d.email && a.reads_only }) { return .Some(("Sign in once more to ${if d.old is .Some(_) { "change" } else { "create" }} events.", "Sign in", .SignIn)) }
-    if s.edit.said is .Some(said) && s.edit.now_s < said.until && !(said.offer is .Nothing | .Show && s.accounts.any({ a => a.problem is .SignedOut | .Offline })) {
-        return .Some(match said.offer { .Undo => (said.text.clone(), "Undo", .Edit(.Undo)), .Again => (said.text.clone(), "Try again", .Edit(.Again)), .Show => (said.text.clone(), "Show", .Edit(.Show)), .SignIn => (said.text.clone(), "Sign in", .SignIn), .Nothing | .Warning => (said.text.clone(), "", .Tick) })
+    if s.edit.said is .Some(said) && s.edit.now_s < said.until && !(said.offer is .Nothing | .Show { .. } && s.accounts.any({ a => a.problem is .SignedOut | .Offline })) {
+        return .Some(match said.offer { .Undo { .. } | .Text { .. } => (said.text.clone(), "Undo", .Edit(.Undo)), .Again { .. } => (said.text.clone(), "Try again", .Edit(.Again)), .Show { .. } => (said.text.clone(), "Show", .Edit(.Show)), .SignIn { .. } => (said.text.clone(), "Sign in", .SignIn), .Nothing | .Warning => (said.text.clone(), "", .Tick) })
     }
     if s.edit.unsaved.len() > 0 && s.edit.draft is .None { return .Some(("Your text for “${s.edit.unsaved[s.edit.unsaved.len() - 1].name()}” is not saved.", "Open", .Edit(.Open))) }
     .None

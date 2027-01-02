@@ -24,7 +24,7 @@ priv fn asked_by_app(a: TestAccount, calendar: str, item: EventItem, act: Act, d
 
 priv fn finish_app(client: Client, mut s: State, mut token: Option<Token>) -> bool needs { http.Client, std.sys.Clock } {
     while next_job(mut s) is .Some(job) { google_answered(mut s, write(client, job, mut token)) }
-    s.edit.now is .None && s.edit.question is .None && s.edit.last is .Some(_)
+    s.edit.now is .None && s.edit.question is .None && s.edit.last() is .Some(_)
 }
 
 priv fn app_says(s: State) -> str { (edit_line(s) ?? ("The app says nothing.", "", Msg.Tick)).0 }

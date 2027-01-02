@@ -146,7 +146,7 @@ test "Undo ends after ten seconds, also for Command-Z" {
             d.undo_key()
             d.save()
             sent("nothing", [])
-            assert !cancelled("5eed1") && !d.shows("Undo") && d.s.edit.last is .None
+            assert !cancelled("5eed1") && !d.shows("Undo") && d.s.edit.last() is .None
         } }
     }
 }
@@ -164,7 +164,7 @@ test "an account that was removed while its event was saved leaves no Undo behin
             d.click("Remove me@example.com")
             google_answered(mut d.s, .Saved { etag: "v1" })
             d.settle()
-            assert d.s.edit.last is .None && d.s.edit.now is .None
+            assert d.s.edit.last() is .None && d.s.edit.now is .None
         } }
     }
 }
@@ -193,7 +193,7 @@ test "an event that is saved while the Mac changes its time zone is loaded again
             d.load()
             google_answered(mut d.s, .Saved { etag: "v1" })
             d.settle()
-            assert job is .Some(_) && !d.says("Coffee with Sam, ") && d.s.edit.last is .None && next_load(d.s, 1001) == .Some(0)
+            assert job is .Some(_) && !d.says("Coffee with Sam, ") && d.s.edit.last() is .None && next_load(d.s, 1001) == .Some(0)
         } }
     }
 }

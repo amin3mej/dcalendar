@@ -124,7 +124,7 @@ pub fn do_with(mut s: State, act: Deed, m: EventMenu, mut cmds: ui.Cmds<Msg>) {
         .Block => block_step(mut s, .Ask, .Some(details_of(m)))
         .Unblock => { block_step(mut s, .Remove, .Some(details_of(m))); s.details = .None }
         .Join => if held is .Some(h) { s.asks.push(.Open { link: h.event.link.clone() }) }
-        .Copy => if held is .Some(h) { if s.edit.last is .None && s.edit.again is .None && s.edit.thrown is .None { s.edit.say("Copied “${h.event.title}”.") }; s.copied = .Some(h.clone()) }
+        .Copy => if held is .Some(h) { if s.edit.held() is .None && !(s.edit.said is .Some(said) && said.offer is .Text { .. }) { s.edit.say("Copied “${h.event.title}”.") }; s.copied = .Some(h.clone()) }
         .Duplicate => if held is .Some(h) { make_copy(mut s, h, h.event.day, h.event.start) }
         .New => if s.edit.question is .Some(_) { s.edit.refuse() } else if s.view is .Month { edit_step(mut s, .Day(m.on), .None, mut cmds) } else if begin(mut s, m.on, m.minute, std.num.min(m.minute + s.choices.length, 1440), false) { show_draft(mut s, .None) }
         .Paste => if s.copied is .Some(c) { make_copy(mut s, c, m.on, if s.view is .Month { c.event.start } else { m.minute }) }

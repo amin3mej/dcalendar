@@ -180,9 +180,7 @@ pub fn move_draft(mut s: State, day: i64, before: Option<Details>) {
 
 priv fn discard(mut s: State) {
     let d = s.edit.unsaved.pop() ?? return
-    s.edit.last = .None
-    s.edit.say("Your text for “${d.name()}” is deleted.", .Undo)
-    s.edit.thrown = .Some(d)
+    s.edit.say("Your text for “${d.name()}” is deleted.", .Text { draft: d })
 }
 
 pub fn leave_draft(mut s: State) {
@@ -190,7 +188,7 @@ pub fn leave_draft(mut s: State) {
     s.edit.draft = .None
     if s.details is .Some(open) && open.id == DRAFT { s.details = .None }
     if if d.old is .Some(_) { d.edits() is .Some(_) } else { "${d.title}${d.place}${d.notes}".trim() != "" || others(d.guests).len() > 0 } {
-        if s.edit.thrown.take() is .Some(_) { s.edit.said = .None }
+        if s.edit.said is .Some(said) && said.offer is .Text { .. } { s.edit.said = .None }
         s.edit.unsaved.push(Draft { pulling: false, drop: .None, ..d })
     }
 }

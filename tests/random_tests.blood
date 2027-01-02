@@ -139,12 +139,12 @@ pub fn Player.times_are_true(mut p: Player) needs { Fake, std.sys.Clock, std.tes
 
 pub fn Player.undo(mut p: Player) needs { ui.WindowHost } {
     if p.d.s.edit.now is .Some(_) { p.d.undo_key(); return }
-    if p.d.s.edit.said is .Some(said) && said.offer is .Again && p.d.s.edit.question is .None {
+    if p.d.s.edit.said is .Some(said) && said.offer is .Again { .. } && p.d.s.edit.question is .None {
         p.told("again")
         once_more(mut p.d.s)
         return
     }
-    if p.d.s.edit.last.clone() is .Some(c) {
+    if p.d.s.edit.last() is .Some(c) {
         p.told("undo-${c.event.title}")
         if c.act is .Delete { p.gone.push(c.event.title.clone()) }
     }

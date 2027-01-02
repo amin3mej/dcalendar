@@ -156,28 +156,26 @@ pub fn go_on(mut s: State, c: Change, ok: bool, why: str) {
     if !ok {
         for n in c.next { put_back(mut s, n) }
         if c.task is .Follow && !c.after { return }
-        let again = if c.undoes { s.edit.last.clone() } else if c.after && !c.one_way { chain(c.done) } else { Option<Change>.None }
-        s.edit.say(failed_words(c, why), if said.offer is .SignIn { .SignIn } else if again is .Some(_) { .Undo } else { .Warning })
-        s.edit.last = again
+        let again = if c.undoes { s.edit.last() } else if c.after && !c.one_way { chain(c.done) } else { Option<Change>.None }
+        s.edit.say(failed_words(c, why), if said.offer is .SignIn { .. } { .SignIn { back: again } } else if again is .Some(x) { .Undo { back: x } } else { .Warning })
         return
     }
     let told = if !(c.task is .Follow) { task_words(c) } else if c.after { c.told.clone() } else { said.text.clone() }
-    let one_way = c.one_way || s.edit.last is .None
+    let last = s.edit.last()
+    let one_way = c.one_way || last is .None
     let done: Vec<Change> = []
     if c.task is .Follow { for x in c.done { done.push(x.clone()) } }
-    if s.edit.last.clone() is .Some(u) { done.push(u) }
+    if last is .Some(u) { done.push(u.clone()) }
     if !(c.task is .Follow) { for x in c.done { done.push(x.clone()) } }
     if chain(c.next) is .Some(n) {
-        s.edit.last = .None
         s.edit.said = .None
         s.edit.now = .Some(Change { done, told, one_way, after: true, task: c.task, named: c.named.clone(), place: c.place.clone(), ..n })
         reapply(mut s)
         return
     }
-    let half = c.task is .Follow && c.act is .Delete && !c.one_way && s.edit.last is .None && done.len() > 0
+    let half = c.task is .Follow && c.act is .Delete && !c.one_way && last is .None && done.len() > 0
     let back = if c.undoes { Option<Change>.None } else if half { Option.Some(Change { task: .Alone, note: "Its blocked time did not come back.", ..done[0].clone() }) } else if one_way { Option<Change>.None } else { chain(done) }
-    s.edit.say(if c.task is .Follow { "${told} ${along(c)}" } else { told }, if back is .Some(_) { .Undo } else { .Nothing })
-    s.edit.last = back
+    s.edit.say(if c.task is .Follow { "${told} ${along(c)}" } else { told }, if back is .Some(x) { .Undo { back: x } } else { .Nothing })
 }
 
 priv fn places(s: State, d: Details) -> Vec<(str, Calendar)> { writable(s).filter({ p => !d.id.starts_with("${p.0} ${p.1.id} ") }) }

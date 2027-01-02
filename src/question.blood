@@ -12,7 +12,6 @@ pub fn must_ask(mut s: State, c: Change) -> bool {
     let mail_open = has_guests(c) && c.mail is .Unasked
     if !scope_open && !mail_open { return false }
     s.edit.said = .None
-    s.edit.last = .None
     s.ask(c)
     true
 }

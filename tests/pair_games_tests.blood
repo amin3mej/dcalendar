@@ -10,14 +10,6 @@ priv fn pair_doc(id: str, title: str, at: str) -> str {
 
 priv fn Player.lunches_left(p: Player) -> u64 { visible(p.d.s).filter({ e => e.title == "Lunch" && e.id != GHOST && e.id != DRAFT }).len() }
 
-priv fn Player.agrees(mut p: Player) needs { std.test.Asserts } {
-    let e = p.d.s.edit
-    if e.said is .Some(said) {
-        let fits = match said.offer { .Undo => e.last is .Some(_) || e.thrown is .Some(_), .Again | .Show => e.again is .Some(_), _ => true }
-        std.test.assert_eq("${p.story}: the button of “${said.text}” has something to do", fits, true)
-    }
-}
-
 priv fn Player.choose(mut p: Player) needs { ui.WindowHost, std.test.Asserts } {
     if p.d.s.edit.question is .None { return }
     let all = ["Only this one", "This and all following", "All", "Change all", "Cancel"].to_vec().filter({ n => p.d.shows(n) })
@@ -60,9 +52,9 @@ priv fn Player.touch(mut p: Player) needs { ui.WindowHost, std.test.Asserts } {
 priv fn Player.follow_up(mut p: Player) needs { ui.WindowHost } {
     let .Some(said) = p.d.s.edit.said.clone() else { return }
     if p.d.s.edit.now is .Some(_) || p.d.s.edit.question is .Some(_) { return }
-    let step: Option<EditStep> = match said.offer { .Again => .Some(.Again), .Show => .Some(.Show), .Undo => if p.roll(2) == 0 { .Some(.Undo) } else { .None }, _ => .None }
+    let step: Option<EditStep> = match said.offer { .Again { .. } => .Some(.Again), .Show { .. } => .Some(.Show), .Undo { .. } => if p.roll(2) == 0 { .Some(.Undo) } else { .None }, _ => .None }
     let .Some(next) = step else { return }
-    p.told("press-${match said.offer { .Again => "Try-again", .Show => "Show", _ => "Undo" }}")
+    p.told("press-${match said.offer { .Again { .. } => "Try-again", .Show { .. } => "Show", _ => "Undo" }}")
     let _ = p.d.r.send(mut p.d.s, ui.app.MAIN, .Edit(next.clone()), on)
     p.d.settle()
     if p.d.s.details is .Some(_) { p.d.type_key(ui.engine.HOST_KEY_ESCAPE) }
@@ -77,7 +69,6 @@ priv fn Player.pairs_are_right(mut p: Player) needs { Fake, std.test.Asserts } {
         let blocks = rows.filter({ r => r.ends_with(" confirmed Busy") && Fake.shows(r.split(" ")[1]).contains("\"dcalendarBlockFor\":\"${id}\"") }).len()
         std.test.assert_eq("${p.story}: ${title} has at most one block, not ${blocks}", blocks < 2 || p.free.len() > 0, true)
     }
-    p.agrees()
 }
 
 priv fn Player.somebody(mut p: Player) needs { Fake } {

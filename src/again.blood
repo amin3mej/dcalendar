@@ -2,29 +2,27 @@ namespace dcalendar
 
 priv fn may_pass(said: str) -> bool { said == why(Problem.Offline) || said == why(refused(429)) || said.starts_with("Google had a problem (5") }
 
-priv fn shows(mut s: State, c: Change, offer: Offer) {
-    let .Some(said) = s.edit.said.clone() else { return }
-    s.edit.said = .Some(Said { offer, until: s.edit.now_s + 20, ..said })
-    s.edit.again = .Some(c.clone())
-}
+priv fn shows(mut s: State, offer: Offer) { if s.edit.said.clone() is .Some(said) { s.edit.said = .Some(Said { offer: offer.clone(), until: s.edit.now_s + 20, ..said }) } }
 
 pub fn offer_again(mut s: State, c: Change, got: Verdict) {
     if s.edit.now is .Some(_) || s.edit.question is .Some(_) || c.undoes || c.run.hidden || c.draft is .Some(_) { return }
-    if got is .Refused { why } && may_pass(why) { shows(mut s, Change { note: if c.act is .Answer { unsent_note(s, key_of(c)) ?? "" } else { c.note.clone() }, ..c.clone() }, .Again) }
-    if got is .Now { event } && c.task is .Alone | .Follow && !c.after && ((c.act is .Update && !landed(c, event)) || c.act is .Delete | .Move | .Answer) { shows(mut s, Change { event: event.clone(), ..c.clone() }, .Show) }
+    if got is .Refused { why } && may_pass(why) {
+        let change = Change { note: if c.act is .Answer { unsent_note(s, key_of(c)) ?? "" } else { c.note.clone() }, ..c.clone() }
+        shows(mut s, .Again { change, back: s.edit.last() })
+    }
+    if got is .Now { event } && c.task is .Alone | .Follow && !c.after && ((c.act is .Update && !landed(c, event)) || c.act is .Delete | .Move | .Answer) { shows(mut s, .Show { change: Change { event: event.clone(), ..c.clone() } }) }
 }
 
 pub fn once_more(mut s: State) {
     let_undo_end(mut s)
     if s.edit.now is .Some(_) { s.edit.refuse(); return }
-    let .Some(c) = s.edit.again.take() else { return }
+    let c = if s.edit.said is .Some(said) && said.offer is .Again { change, .. } { change.clone() } else { return }
     s.edit.said = .None
     if c.act is .Answer {
         if (unsent_note(s, key_of(c)) ?? "") != c.note { s.edit.say("Your note changed. Click your answer once more."); return }
         if c.note.trim() == c.event.note { drop_note(mut s, key_of(c)) }
     }
     if c.after {
-        s.edit.last = .None
         s.edit.now = .Some(Change { run: Run {}, ..c })
         reapply(mut s)
         return
@@ -35,7 +33,7 @@ pub fn once_more(mut s: State) {
 }
 
 pub fn show_newest(mut s: State) {
-    let c = s.edit.again.take() ?? return
+    let c = if s.edit.said is .Some(said) && said.offer is .Show { change } { change.clone() } else { return }
     s.edit.said = .None
     s.settings = false
     go_to(mut s, key_of(c), c.event.day, c.event)

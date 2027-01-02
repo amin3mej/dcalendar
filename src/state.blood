@@ -282,8 +282,7 @@ pub fn in_place(mut s: State, place: str) needs { std.sys.Clock } {
     let started = s.place == ""
     s.place = place.clone()
     if started { return }
-    s.edit.last = .None
-    if s.edit.again.take() is .Some(_) { s.edit.said = .None }
+    if s.edit.held() is .Some(_) { s.edit.said = .None }
     s.edit.hold = .None
     if s.edit.question is .Some(_) { end_question(mut s); s.edit.say("The time zone of this Mac changed, so nothing was changed in your calendar.") }
     renew_drafts(mut s, { old => .Some(in_zone(old.event)) })
@@ -377,7 +376,7 @@ pub fn checked_words(s: State) -> str {
 }
 
 priv fn update_notice(s: State) -> Option<(str, str, Msg)> {
-    if s.edit.now is .Some(_) || s.edit.last is .Some(_) || s.edit.draft is .Some(_) || s.edit.unsaved.len() > 0 { return .None }
+    if s.edit.now is .Some(_) || s.edit.last() is .Some(_) || s.edit.draft is .Some(_) || s.edit.unsaved.len() > 0 { return .None }
     match s.update {
         .Ready { version } => if s.saving > 0 || s.asks.contains(.SaveKeys) { .None } else { .Some(("Dcalendar ${version} is ready.", "Restart", .Restart)) }
         .Failed { .. } => .Some(("The new version did not start. You still have the old one.", "OK", .KeepOld))

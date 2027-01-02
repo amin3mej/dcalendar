@@ -90,7 +90,6 @@ pub fn may_go_back(s: State) -> bool { s.cut.fate is .Asking && is_same(s.cut.no
 pub fn settle_cut(mut s: State, fate: Fate) {
     if !(if fate is .Finish { may_finish(s) } else { may_go_back(s) }) { return }
     s.edit.said = .None
-    s.edit.last = .None
     s.cut = Cut { fate, was: .Unseen, now: .Unseen, sent: false, removes: false, due_s: 0, ..s.cut.clone() }
 }
 
@@ -132,7 +131,7 @@ pub fn half_answered(mut s: State, got: Half) {
     match s.cut.fate {
         .Finish => if finishes { s.cut.removes = true } else { both_stay(mut s, r) }
         .Undo => if returns { s.cut.removes = true } else { both_stay(mut s, r) }
-        _ => if finishes || returns { s.cut.fate = .Asking; s.cut.seen = true; s.edit.said = .None; s.edit.last = .None } else { both_stay(mut s, r) }
+        _ => if finishes || returns { s.cut.fate = .Asking; s.cut.seen = true; s.edit.said = .None } else { both_stay(mut s, r) }
     }
 }
 

@@ -69,8 +69,7 @@ pub fn scene(name: str) -> State fails { NoScreen } {
         }
         "edit" => if changeable(s, id_of(s, "Dinner with parents"), s.first()) is .Some(c) { s.edit.draft = .Some(draft_of(c, s.half())); show_draft(mut s, .None); return s }
         "not-changed" => if changeable(s, id_of(s, "Dinner with parents"), s.first()) is .Some(c) {
-            s.edit.say("“Dinner with parents” is not changed. No connection to Google.", .Again)
-            s.edit.again = .Some(c.clone())
+            s.edit.say("“Dinner with parents” is not changed. No connection to Google.", .Again { change: c, back: .None })
             return s
         }
         "edit-changed" | "edit-changed-guests" => if changeable(s, id_of(s, "Dinner with parents"), s.first()) is .Some(c) {
