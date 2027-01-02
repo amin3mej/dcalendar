@@ -46,13 +46,14 @@ pub fn World.dates(w: World, calendar: str, id: str) -> Vec<Row> {
         }
     }
     let monthly = rules.any({ line => line.contains("FREQ=MONTHLY") })
+    let yearly = rules.any({ line => line.contains("FREQ=YEARLY") })
     let daily = rules.any({ line => line.contains("FREQ=DAILY") })
-    for d in 0..140i64 {
+    for d in 0..400i64 {
         if count == 0 { break }
         let at = from + d * 1440
         let day = std.i64.div_floor(at, 1440)
         let monday = (std.i64.div_floor(from, 1440) + 3) / 7
-        let fits = if days != "" { ((day + 3) / 7 - monday) % every == 0 && days.contains(DAY_NAMES[std.i64.rem_floor(day + 3, 7).to_u64()]) } else if daily { d % every == 0 } else if monthly { std.time.civil_from_days(day).day == std.time.civil_from_days(std.i64.div_floor(from, 1440)).day } else { d % (7 * every) == 0 }
+        let fits = if days != "" { ((day + 3) / 7 - monday) % every == 0 && days.contains(DAY_NAMES[std.i64.rem_floor(day + 3, 7).to_u64()]) } else if daily { d % every == 0 } else if yearly { let (a, b) = (std.time.civil_from_days(day), std.time.civil_from_days(std.i64.div_floor(from, 1440))); a.day == b.day && a.month == b.month } else if monthly { std.time.civil_from_days(day).day == std.time.civil_from_days(std.i64.div_floor(from, 1440)).day } else { d % (7 * every) == 0 }
         if !fits || stamp(at, true) > until { continue }
         count -= 1
         if skipped.contains(stamp(at, whole)) { continue }
@@ -73,7 +74,7 @@ pub fn World.listed(w: World, calendar: str) -> Vec<Row> {
     let out: Vec<Row> = []
     for r in w.rows {
         if r.calendar != calendar || r.id.contains("_") { continue }
-        if r.doc.get_view("recurrence") is .Some(_) && field_of(object_of(r.doc, "start"), "timeZone") != "" { if field_of(r.doc, "status") != "cancelled" { for d in w.dates(calendar, r.id) { out.push(d.clone()) } } } else { out.push(r.clone()) }
+        if list_of(r.doc, "recurrence").len() > 0 && field_of(object_of(r.doc, "start"), "timeZone") != "" { if field_of(r.doc, "status") != "cancelled" { for d in w.dates(calendar, r.id) { out.push(d.clone()) } } } else { out.push(r.clone()) }
     }
     out
 }
