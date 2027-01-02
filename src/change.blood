@@ -426,7 +426,7 @@ priv fn take_answer(mut s: State, move got: Verdict) {
         let event = Event { etag: etag.clone(), ..c.event.clone() }
         if began != "" { event = Event { began: began.clone(), ended: ended.clone(), ..event } }
         if is_new_call(event.call) { event = event.with_made_call(raw) }
-        if has_guests(c) { event.text = raw.clone() }
+        if has_guests(c) || event.call != "" { event.text = raw.clone() }
         let done = Change { event: if c.many() { Event { call: event.call.clone(), link: event.link.clone(), ..c.event.clone() } } else { event }, run: Run { series_etag: etag.clone(), ..c.run.clone() }, ..c.clone() }
         if c.many() { ask_again(mut s, c.email); forget_other_weeks(mut s, c.email); s.edit.settling = if c.undoes { .None } else { .Some(done.clone()) } }
         if c.run.hidden || c.act is .Answer || has_guests(c) || c.event.call != (if c.old is .Some(old) { old.call.clone() } else { "" }) { ask_again(mut s, c.email) }
@@ -544,7 +544,7 @@ priv fn known_answer(s: State, c: Change) -> str {
     let seen = if c.many() { c.run.series_etag.clone() } else { c.event.etag.clone() }
     for (key, raw, until) in s.edit.made { if key == made_key(c) && s.edit.now_s < until && version_in(raw) == seen { return raw.clone() } }
     let text = if c.act is .Update { (c.old ?? c.event).text.clone() } else { c.event.text.clone() }
-    if has_guests(c) && version_in(text) == seen { text } else { "" }
+    if text != "" && version_in(text) == seen { text } else { "" }
 }
 
 priv fn remember_answer(mut s: State, c: Change, raw: str) {
