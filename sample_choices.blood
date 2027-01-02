@@ -1,11 +1,11 @@
 namespace dcalendar
 
 priv const DECLINED: [Event; 5] = [
-    Event { day: 1, start: 870, end: 900, title: "Vendor intro", cal: 0, declined: true, id: "no-1" },
-    Event { day: 3, start: 720, end: 765, title: "Sales call", cal: 0, declined: true, id: "no-2" },
-    Event { day: 4, start: 660, end: 780, title: "Quarterly numbers with every team", cal: 2, declined: true, id: "no-3" },
-    Event { day: 5, start: 840, end: 850, title: "Quick check", cal: 1, declined: true, id: "no-4" },
-    Event { day: 2, start: 0, end: 2880, title: "Trade fair", cal: 1, all_day: true, declined: true, id: "no-5" },
+    Event { day: 1, start: 870, end: 900, title: "Vendor intro", cal: 0, mine: .Some(.No), id: "no-1" },
+    Event { day: 3, start: 720, end: 765, title: "Sales call", cal: 0, mine: .Some(.No), id: "no-2" },
+    Event { day: 4, start: 660, end: 780, title: "Quarterly numbers with every team", cal: 2, mine: .Some(.No), id: "no-3" },
+    Event { day: 5, start: 840, end: 850, title: "Quick check", cal: 1, mine: .Some(.No), id: "no-4" },
+    Event { day: 2, start: 0, end: 2880, title: "Trade fair", cal: 1, all_day: true, mine: .Some(.No), id: "no-5" },
 ]
 
 priv const TEAM: [str; 16] = ["Design reviews", "Office holidays", "Support shifts", "Company events", "Launches", "Training", "Meeting rooms on the second floor of the new building in Amsterdam", "Interviews", "Time off, Product", "Time off, Design", "Birthdays", "Releases", "Team lunches", "Visitors", "Travel", "Sales calls"]
