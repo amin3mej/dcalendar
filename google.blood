@@ -37,7 +37,7 @@ pub struct Event {
 
 @derive(Copy, Eq) pub enum Answer { Yes, No, Maybe, Waiting }
 
-pub struct Guest { name: str, answer: Answer, address: str = "", named: bool = false }
+pub struct Guest { name: str, answer: Answer, address: str = "", named: bool = false, optional: bool = false }
 
 pub struct Calendar { id: str, name: str, color: u32, shown: bool = true, writable: bool = false, meets: bool = false }
 
@@ -81,7 +81,7 @@ priv struct Organizer { @std.Json(rename: "self") me: bool = false, email: str =
 priv struct When { date: str = "", date_time: str = "", time_zone: str = "" }
 
 @derive(std.Json) @std.Json(rename_all: "camelCase")
-priv struct Attendee { @std.Json(rename: "self") me: bool = false, response_status: str = "", display_name: str = "", email: str = "", comment: str = "", resource: bool = false }
+priv struct Attendee { @std.Json(rename: "self") me: bool = false, response_status: str = "", display_name: str = "", email: str = "", comment: str = "", resource: bool = false, optional: bool = false }
 
 @derive(std.Json) @std.Json(rename_all: "camelCase")
 priv struct Conference { entry_points: Vec<EntryPoint> = [] }
@@ -217,7 +217,7 @@ pub fn load(client: Client, login: Login, first: i64, mut token: Option<Token>, 
     Loaded { writes: t.writes, ..load_week(t.value, first, weeks)? }
 }
 
-priv const HARMLESS: str = " anyoneCanAddSelf colorId conferenceData created creator description end etag eventLabelId eventType guestsCanInviteOthers guestsCanModify guestsCanSeeOtherGuests hangoutLink htmlLink iCalUID id kind location organizer originalStartTime recurringEventId reminders sequence start status summary transparency updated visibility "
+priv const HARMLESS: str = " anyoneCanAddSelf attendees colorId conferenceData created creator description end etag eventLabelId eventType guestsCanInviteOthers guestsCanModify guestsCanSeeOtherGuests hangoutLink htmlLink iCalUID id kind location organizer originalStartTime recurringEventId reminders sequence start status summary transparency updated visibility "
 
 priv fn text_in(v: std.json.Value, key: str) -> str { (v.get_view(key) ?? std.json.Value.Null).as_str() ?? "" }
 
@@ -294,7 +294,7 @@ priv fn guest_of(a: Attendee) -> Guest {
     let written = one_line(a.display_name)
     let named = !a.me && written != "" && std.text.lower(written) != std.text.lower(address)
     let name = if a.me { "You" } else if named { written } else if address != "" { address.clone() } else { "Unnamed guest" }
-    Guest { name, address, named, answer: match a.response_status { "accepted" => .Yes, "declined" => .No, "tentative" => .Maybe, _ => .Waiting } }
+    Guest { name, address, named, optional: a.optional, answer: match a.response_status { "accepted" => .Yes, "declined" => .No, "tentative" => .Maybe, _ => .Waiting } }
 }
 
 priv fn call_link(item: EventItem) -> str {

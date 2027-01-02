@@ -2,13 +2,14 @@ namespace dcalendar
 
 @derive(Copy, Eq) pub enum Act { Create, Delete, Restore, Update, Answer }
 
-pub struct Job { act: Act, login: Login, calendar: str, id: str, etag: str = "", body: str = "", lost: bool = false, reply: Option<Event> = .None, all: Option<Change> = .None, seen: Option<Event> = .None }
+pub struct Job { act: Act, login: Login, calendar: str, id: str, etag: str = "", body: str = "", lost: bool = false, reply: Option<Event> = .None, all: Option<Change> = .None, seen: Option<Event> = .None, guests: Option<GuestEdit> = .None, mail: Mail = .Unasked, look: bool = false }
 
 pub enum Verdict {
     Saved { etag: str, began: str = "", ended: str = "" }
     Now { event: Event }
     Ready { etag: str, body: str, undo: str, alone: u64, seen: str }
     Gone
+    NotSent
     Stale
     Refused { why: str }
     NotAllowed
@@ -17,7 +18,7 @@ pub enum Verdict {
 
 priv const WRITE_TIMEOUT: http.ClientTimeout = http.ClientTimeout { connect_ms: 10_000, headers_ms: 15_000, total_ms: 20_000, idle_ms: 15_000 }
 
-priv enum Heard { Ok { item: EventItem, simple: bool }, Status { code: u16, reason: str = "" }, Lost { p: Problem } }
+priv enum Heard { Ok { item: EventItem, simple: bool, raw: std.json.Value }, Status { code: u16, reason: str = "" }, Lost { p: Problem } }
 
 pub const SIGNED_OUT: str = "Google signed you out."
 
@@ -52,10 +53,11 @@ priv fn request(method: http.Method, job: Job, token: str, etag: str, body: str)
 priv fn request_once(method: http.Method, job: Job, token: str, etag: str, body: str) -> Heard needs { http.Client } fails { Problem } {
     let events = "${API}/calendars/${part(job.calendar)}/events"
     let meets = if body.contains("\"conferenceData\":") { "conferenceDataVersion=1&" } else { "" }
+    let tells = if job.act is .Answer { "externalOnly" } else if job.mail is .Send { "all" } else { "none" }
     let url = match method {
         .Get => "${events}/${part(job.id)}"
-        .Post => "${events}?${meets}sendUpdates=none"
-        _ => "${events}/${part(job.id)}?${meets}sendUpdates=${if job.act is .Answer { "externalOnly" } else { "none" }}"
+        .Post => "${events}?${meets}sendUpdates=${tells}"
+        _ => "${events}/${part(job.id)}?${meets}sendUpdates=${tells}"
     }
     if job.calendar is "" | "." | ".." || job.id is "" | "." | ".." { return .Status { code: 404 } }
     if method is .Patch && etag == "" { return .Status { code: 412 } }
@@ -72,9 +74,9 @@ priv fn request_once(method: http.Method, job: Job, token: str, etag: str, body:
         let said = std.json.decode_bytes<Trouble403>(reply.bytes()) ?? Trouble403 {}
         return .Status { code: reply.status, reason: if said.error.errors.len() > 0 { said.error.errors[0].reason.clone() } else { "" } }
     }
-    if reply.bytes().len() == 0 { return .Ok { item: EventItem {}, simple: false } }
+    if reply.bytes().len() == 0 { return .Ok { item: EventItem {}, simple: false, raw: std.json.Value.Null } }
     let raw = std.json.decode_bytes<std.json.Value>(reply.bytes()) catch { std.json.Bad { .. } => return .Lost { p: .Google { why: UNREADABLE } } }
-    .Ok { item: std.json.decode_bytes<EventItem>(reply.bytes()) catch { std.json.Bad { .. } => return .Lost { p: .Google { why: UNREADABLE } } }, simple: is_simple(raw) }
+    .Ok { item: std.json.decode_bytes<EventItem>(reply.bytes()) catch { std.json.Bad { .. } => return .Lost { p: .Google { why: UNREADABLE } } }, simple: is_simple(raw), raw }
 }
 
 priv fn never_left(e: http.ClientError) -> bool {
@@ -105,20 +107,23 @@ priv fn touched_by_google(job: Job, token: str) -> Option<str> needs { http.Clie
     let .Ok(.Ok { item, .. }) = got else { return .None }
     if (item.status == "cancelled") != (job.act is .Restore) { return .None }
     let now = absolute(EventItem { status: "confirmed", ..item.clone() }, true)?
-    if same_event(now, seen) && has_call(seen.call, now.call) { .Some(item.etag.clone()) } else { .None }
+    if unchanged(now, seen) { .Some(item.etag.clone()) } else { .None }
 }
 
 priv fn send(job: Job, token: Token) -> Verdict needs { http.Client, std.sys.Clock } fails { Problem } {
     if !token.writes { return .NotAllowed }
     if job.all is .Some(c) { return send_all(job, c, token.value)? }
+    if job.look { return look_for(job, token.value)? }
+    if job.guests is .Some(edit) { return send_guests(job, edit, token.value)? }
     let heard = match job.act {
         .Create => request(.Post, job, token.value, "", job.body)?
-        .Delete => request(.Patch, job, token.value, job.etag, r#"{"status":"cancelled"}"#)?
+        .Delete => if job.mail is .Send { request(.Delete, job, token.value, job.etag, "")? } else { request(.Patch, job, token.value, job.etag, r#"{"status":"cancelled"}"#)? }
         .Restore => request(.Patch, job, token.value, job.etag, r#"{"status":"confirmed"}"#)?
         .Update => request(.Patch, job, token.value, job.etag, job.body)?
         .Answer => return send_answer(job, token.value)?
     }
     if heard is .Status { code, .. } && code == 412 && touched_by_google(job, token.value) is .Some(etag) { return send(Job { etag, seen: .None, ..job.clone() }, token)? }
+    if job.act is .Delete && job.mail is .Send && heard is .Ok { .. } { return .Saved { etag: "" } }
     let want = if job.act is .Delete { "cancelled" } else { "confirmed" }
     match heard {
         .Ok { item } => if item.etag != "" && item.status == want { .Saved { etag: item.etag.clone(), began: if item.start.date != "" { item.start.date.clone() } else { item.start.date_time.clone() }, ended: if item.end.date != "" { item.end.date.clone() } else { item.end.date_time.clone() } } } else { read_after(job, token.value, .Some(.Google { why: UNREADABLE })) }

@@ -85,6 +85,7 @@ pub fn scene(name: str) -> State {
         "deleted" => { delete_event(mut s, id_of(s, "Dinner with parents"), s.first()); return s }
         "keys" => { s.command = true; return s }
         "question" | "question-alone" | "question-length" | "question-delete" | "question-edit" => { lunch(mut s, name); return s }
+        "create-guests" | "create-names" | "edit-guests" | "edit-guests-changed" | "question-guests" | "question-guests-delete" | "question-guests-repeated" => { party(mut s, name); return s }
         "create-meet" | "edit-meet" | "edit-meet-gone" | "details-no-call" => { calls(mut s, name); return s }
         "details-guests" => { strangers(mut s); return s }
         "invitation" | "invitation-note" | "invitation-answered" => { invited(mut s, name); return s }
@@ -171,6 +172,36 @@ priv fn lunch(mut s: State, name: str) {
         "question-edit" => save_change(mut s, Change { act: .Update, event: Event { title: "Long lunch", ..e.clone() }, old: .Some(e.clone()), draft: .Some(draft_of(c)), ..c })
         "question-length" => save_change(mut s, Change { act: .Update, event: Event { end: 870, ..e.clone() }, old: .Some(e.clone()), ..c })
         _ => save_change(mut s, Change { act: .Update, event: Event { start: 960, end: 1020, ..e.clone() }, old: .Some(e.clone()), ..c })
+    }
+}
+
+priv fn party(mut s: State, name: str) {
+    let all = [met("maya", .Yes), met("daniel", .Maybe), met("nora", .Yes), met("jo", .Waiting)]
+    if name is "create-guests" | "create-names" {
+        s.edit.draft = .Some(Draft {
+            id: "sample", day: s.first() + 3, start: 960, end: 1020, from: "16:00", to: "17:00", real: (960, 1020), email: "sample@example.com", calendar: "work", title: "Prototype review", more: true
+            place: "Studio, 2nd floor", guests: if name == "create-guests" { all.to_vec() } else { [] }, typed: if name == "create-names" { "ma" } else { "" }
+        })
+        if name == "create-names" { s.accounts[0].names.insert("marco@example.net", Known { name: "Marco Rossi", source: .Own }); s.accounts[0].names.insert("emma.martens@example.org", Known { name: "Emma Martens", source: .Other }) }
+        show_draft(mut s, .None)
+        return
+    }
+    let title = if name == "question-guests-repeated" { "Weekly planning" } else { "Product sync" }
+    let events = s.accounts[0].weeks.lookup(s.first()) ?? []
+    for i in 0..events.len() { if events[i].title == title { events[i] = Event { simple: true, guests: all.to_vec(), series: if title == "Product sync" { "" } else { "weekly" }, ..events[i].clone() } } }
+    s.accounts[0].weeks.insert(s.first(), events)
+    let c = changeable(s, id_of(s, title), s.first()) ?? return
+    let e = c.event
+    match name {
+        "edit-guests" | "edit-guests-changed" => {
+            let d = draft_of(c)
+            let next = if name == "edit-guests" { Draft { title: "Product sync, new", ..d } } else { Draft { guests: [all[0].clone(), all[1].clone(), all[2].clone(), met("sam", .Waiting)], ..d } }
+            s.edit.draft = .Some(next)
+            show_draft(mut s, .None)
+        }
+        "question-guests-delete" => save_change(mut s, c)
+        "question-guests-repeated" => save_change(mut s, Change { act: .Update, event: Event { day: e.day + 4, start: 630, end: 690, ..e.clone() }, old: .Some(e.clone()), ..c })
+        _ => save_change(mut s, Change { act: .Update, event: Event { day: e.day + 1, start: 960, end: 1020, ..e.clone() }, old: .Some(e.clone()), ..c })
     }
 }
 

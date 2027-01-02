@@ -55,9 +55,9 @@ priv fn gone_lines(gone: Vec<i64>, like: When) -> Vec<str> {
     ["EXDATE;${if like.date != "" { "VALUE=DATE" } else { "TZID=${like.time_zone}" }}:${std.text.join(gone.map({ at => stamp(at, like.date != "") }), ",")}"]
 }
 
-priv struct Alone { starts: Vec<i64> = [], own: Vec<i64> = [], gone: Vec<i64> = [], lost: u64 = 0, last: i64 = 0, seen: str = "", guests: bool = false, strange: bool = false }
+priv struct Alone { starts: Vec<i64> = [], own: Vec<i64> = [], gone: Vec<i64> = [], lost: u64 = 0, last: i64 = 0, seen: str = "", guests: bool = false, mixed: bool = false, changed: bool = false, strange: bool = false }
 
-priv const ITS_OWN: str = " kind etag id htmlLink created updated sequence iCalUID recurringEventId originalStartTime recurrence start end creator organizer status attendeesOmitted "
+priv const ITS_OWN: str = " kind etag id htmlLink created updated sequence iCalUID recurringEventId originalStartTime recurrence start end creator organizer status attendees attendeesOmitted "
 
 priv fn length_of(item: EventItem) -> i64 { (wall_minutes(item.end) ?? 0) - (wall_minutes(item.start) ?? 0) }
 
@@ -86,6 +86,8 @@ priv fn loses(c: Change, details: Vec<str>, timed: bool, sized: bool, answered: 
     if e.day != old.day || e.start != old.start { timed || sized || details.len() > 0 } else { sized }
 }
 
+priv fn same_addresses(a: Vec<Attendee>, b: Vec<Attendee>) -> bool { a.len() == b.len() && a.all({ x => b.any({ y => std.text.lower(x.email) == std.text.lower(y.email) }) }) }
+
 priv fn changed_alone(c: Change, m: Master, token: str) -> Option<Alone> needs { http.Client } fails { Problem } {
     let out = Alone { guests: m.item.attendees.len() > 0, strange: !is_simple(m.raw, " recurrence ") }
     for line in m.item.recurrence {
@@ -110,9 +112,11 @@ priv fn changed_alone(c: Change, m: Master, token: str) -> Option<Alone> needs {
             let details = own_details(raw[i], m.raw)
             let answered = own_answer(e) != usual
             if e.attendees.len() > 0 { out.guests = true }
+            if !same_addresses(e.attendees, m.item.attendees) { out.mixed = true; details.push("attendees") }
             if !is_simple(raw[i]) { out.strange = true }
             if from == was && to - from == long && details.len() == 0 { continue }
             out.own.push(was)
+            out.changed = true
             out.seen.push(if c.act is .Answer { "${was} ${own_answer(e)}\n" } else { "${was} ${from} ${to} ${std.text.join(details.map({ k => "${k}=${if raw[i].get_view(k) is .Some(v) { v.encode() } else { "" }}" }), " ")}\n" })
             if loses(c, details, from != was, to - from != long, answered) { out.lost += 1 }
         }
@@ -205,7 +209,10 @@ priv fn prepared(c: Change, m: Master, moved_alone: bool, all: Alone) -> Verdict
         let me = m.item.attendees[i]
         return .Ready { etag, body: answer_json(me, e), undo: if all.lost > 0 { "" } else { answer_json(me, old.with_answer(guest_of(me).answer, me.comment.trim())) }, alone: all.lost, seen }
     }
-    if all.guests { return .Refused { why: "It has guests. Change all dates in Google Calendar." } }
+    if all.guests && c.mail is .Unasked { return .Refused { why: "It has guests. Change all dates in Google Calendar." } }
+    if all.mixed { return .Refused { why: "Some of its dates have other guests. Change all dates in Google Calendar." } }
+    let edit = guest_edit(c)
+    if edit is .Some(_) && all.changed { return .Refused { why: "Some of its dates were changed alone. Change the guests of all dates in Google Calendar." } }
     if all.strange { return .Refused { why: "One of its dates has details that Dcalendar does not know. Change all dates in Google Calendar." } }
     let rules = m.item.recurrence.clone()
     for line in gone_lines(all.gone, m.item.start) { rules.push(line.clone()) }
@@ -245,7 +252,9 @@ priv fn prepared(c: Change, m: Master, moved_alone: bool, all: Alone) -> Verdict
     }
     w.end_object()
     back.end_object()
-    .Ready { etag, body: w.finish(), undo: if all.lost > 0 { "" } else { back.finish() }, alone: all.lost, seen }
+    let body = w.finish()
+    if edit is .Some(x) { body = with_guests(body, m.raw, x) ?? return .Stale }
+    .Ready { etag, body, undo: if all.lost > 0 || edit is .Some(_) { "" } else { back.finish() }, alone: all.lost, seen }
 }
 
 priv fn holds(m: Master, body: str) -> bool {
@@ -256,6 +265,7 @@ priv fn holds(m: Master, body: str) -> bool {
         let v = want.get_view(key) ?? return false
         let same = match key {
             "attendeesOmitted" => true
+            "attendees" if !body.contains("\"attendeesOmitted\"") => { let sent = std.json.decode<Vec<Attendee>>(v.encode()) ?? []; same_addresses(sent, m.item.attendees) }
             "attendees" => m.item.attendees.any({ a => a.me && body.contains("\"responseStatus\":\"${a.response_status}\"") })
             "conferenceData" => has_call(if v.is_null() { "" } else { wanted_call(v.encode()) }, if m.item.conference_data.is_null() { "" } else { m.item.conference_data.encode() })
             "start" | "end" => {

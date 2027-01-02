@@ -9,7 +9,7 @@ test "only an event of which the app knows every field can be changed" {
             defer d.r.close()
             let odd = [
                 with(r#""recurrence":["RRULE:FREQ=WEEKLY"]"#),
-                with(r#""attendees":[]"#), with(r#""attendees":[{"email":"sam@example.com"}]"#), with(r#""attachments":[{"title":"plan"}]"#), with(r#""locked":false"#), with(r#""somethingNew":1"#)
+                with(r#""attendeesOmitted":true"#), with(r#""attachments":[{"title":"plan"}]"#), with(r#""locked":false"#), with(r#""somethingNew":1"#)
                 GYM.replace("\"default\"", "\"focusTime\""), GYM.replace("\"eventType\":\"default\",", ""), GYM.replace("confirmed", "tentative"), GYM.replace("\"status\":\"confirmed\",", "")
                 GYM.replace("{\"self\":true}", "{\"self\":false}"), GYM.replace("\"creator\":{\"email\":\"me@example.com\"}", "\"creator\":{}")
             ]

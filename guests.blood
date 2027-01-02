@@ -1,0 +1,304 @@
+namespace dcalendar
+
+@derive(Copy, Eq) pub enum Mail { Unasked, Silent, Send }
+
+@derive(Eq) pub enum GuestStep { Type(str), Add(str), Drop(str), Keep(str), Move(i64), Take, All }
+
+pub struct GuestEdit { added: Vec<Guest>, removed: Vec<str>, me: str }
+
+priv const MOST_SHOWN: u64 = 6
+priv const MOST_NAMES: u64 = 5
+
+pub fn Guest.is_me(g: Guest) -> bool { g.name == "You" && g.address == "" }
+
+pub fn Guest.key(g: Guest) -> str { std.text.lower(if g.address == "" { g.name } else { g.address }) }
+
+pub fn others(all: Vec<Guest>) -> Vec<Guest> { all.filter({ g => !g.is_me() }) }
+
+pub fn same_people(a: Vec<Guest>, b: Vec<Guest>) -> bool {
+    let (x, y) = (others(a), others(b))
+    x.len() == y.len() && x.all({ g => y.any({ o => o.key() == g.key() }) })
+}
+
+pub fn has_guests(c: Change) -> bool { !(c.act is .Answer) && (others(c.event.guests).len() > 0 || (c.old is .Some(old) && others(old.guests).len() > 0)) }
+
+pub fn reached(c: Change) -> u64 {
+    let all = others(c.event.guests)
+    if c.old is .Some(old) { for g in others(old.guests) { if !all.any({ o => o.key() == g.key() }) { all.push(g.clone()) } } }
+    all.len()
+}
+
+pub fn guest_edit(c: Change) -> Option<GuestEdit> {
+    let old = c.old?
+    if !(c.act is .Update) || same_people(old.guests, c.event.guests) { return .None }
+    let (was, now) = (others(old.guests), others(c.event.guests))
+    .Some(GuestEdit {
+        added: now.filter({ g => !was.any({ o => o.key() == g.key() }) })
+        removed: was.filter({ g => !now.any({ o => o.key() == g.key() }) }).map({ g => g.key() })
+        me: if c.calendar == c.email { c.email.clone() } else { "" }
+    })
+}
+
+priv fn write_guest(mut w: std.json.Writer, address: str, accepted: bool, optional: bool) {
+    w.begin_object()
+    w.field_str("email", address)
+    if accepted { w.field_str("responseStatus", "accepted") }
+    if optional { w.field_bool("optional", true) }
+    w.end_object()
+}
+
+pub fn write_guests(mut w: std.json.Writer, e: Event) {
+    if others(e.guests).len() == 0 { return }
+    w.key("attendees")
+    w.begin_array()
+    if e.guests.any({ g => g.is_me() }) { write_guest(mut w, e.creator, true, false) }
+    for g in others(e.guests) { write_guest(mut w, g.address, false, g.optional) }
+    w.end_array()
+}
+
+priv fn is_on(v: std.json.Value, key: str) -> bool { (v.get_view(key) ?? std.json.Value.Null).as_bool() == .Some(true) }
+
+pub fn with_guests(body: str, raw: std.json.Value, edit: GuestEdit) -> Option<str> {
+    let w = std.json.Writer.new()
+    let old: Vec<std.json.Value> = []
+    if raw.get_view("attendees") is .Some(.List { items }) { for i in 0..items.len() { old.push(items[i].clone()) } }
+    let kept = old.filter({ a => !edit.removed.contains(std.text.lower(text_in(a, "email"))) })
+    let people = kept.filter({ a => !is_on(a, "self") && !is_on(a, "resource") }).len() + edit.added.len()
+    w.begin_array()
+    for a in kept { if people > 0 || !is_on(a, "self") { w.raw(a.encode()) catch { std.json.Bad { .. } => return .None } } }
+    if people > 0 && edit.me != "" && !kept.any({ a => is_on(a, "self") }) { write_guest(mut w, edit.me, true, false) }
+    for g in edit.added { if !kept.any({ a => std.text.lower(text_in(a, "email")) == g.key() }) { write_guest(mut w, g.address, false, g.optional) } }
+    w.end_array()
+    let list = w.finish()
+    .Some(if body == "" || body == "{}" { "{\"attendees\":${list}}" } else { "${body[0..body.len() - 1]},\"attendees\":${list}}" })
+}
+
+pub fn send_guests(job: Job, edit: GuestEdit, token: str) -> Verdict needs { http.Client, std.sys.Clock } fails { Problem } {
+    let seen = job.seen ?? return .Stale
+    for _ in 0..3u64 {
+        let (item, raw) = match request(.Get, job, token, "", "")? {
+            .Ok { item, raw, .. } => (item.clone(), raw.clone())
+            .Status { code, reason } => return if code is 404 | 410 { .Gone } else { no(code, reason) }
+            .Lost { p } => return if job.lost { .Unsure { why: why(p) } } else { .Refused { why: why(p) } }
+        }
+        if item.status == "cancelled" { return .Gone }
+        let now = absolute(item, is_simple(raw)) ?? return .Stale
+        if item.etag != job.etag && !unchanged(now, seen) { return .Now { event: now } }
+        let body = with_guests(job.body, raw, edit) ?? return .Stale
+        match request(.Patch, job, token, item.etag, body)? {
+            .Ok { item: saved, .. } => return if saved.etag != "" && saved.status == "confirmed" { .Saved { etag: saved.etag.clone() } } else { read_after(job, token, .Some(.Google { why: UNREADABLE })) }
+            .Status { code, reason } => if code != 412 && code != 409 { return no(code, reason) }
+            .Lost { p } => return read_after(job, token, .Some(p.clone()))
+        }
+    }
+    .Refused { why: "This event is changing at Google. Try again in a moment." }
+}
+
+pub fn unchanged(now: Event, seen: Event) -> bool { same_event(now, seen) && same_people(now.guests, seen.guests) && has_call(seen.call, now.call) }
+
+pub fn look_for(job: Job, token: str) -> Verdict needs { http.Client, std.sys.Clock } fails { Problem } {
+    match request(.Get, job, token, "", "")? {
+        .Ok { item, simple, .. } => if item.status == "cancelled" { .Gone } else if item.etag == job.etag { .NotSent } else if absolute(item, simple) is .Some(event) { .Now { event } } else { .Stale }
+        .Status { code, .. } => if code is 404 | 410 { if job.act is .Delete { .Gone } else { .NotSent } } else { .Unsure { why: why(refused(code)) } }
+        .Lost { p } => .Unsure { why: why(p) }
+    }
+}
+
+priv fn people_word(n: u64, removed: bool) -> str { if removed { if n == 1 { "1 person" } else { "${n} people" } } else if n == 1 { "1 guest" } else { "${n} guests" } }
+
+pub fn send_word(c: Change) -> str { "Send to ${people_word(reached(c), guest_edit(c) is .Some(e) && e.removed.len() > 0)}" }
+
+pub fn quiet_word(c: Change) -> str {
+    if c.act is .Delete { return "Without an email, it can just disappear from their calendars." }
+    if guest_edit(c) is .Some(e) && e.added.len() > 0 {
+        let first = e.added[0]
+        let name = if first.name.contains("@") || first.name == "" { first.address.clone() } else { std.text.split_whitespace(first.name)[0].clone() }
+        return "Without an email, ${if e.added.len() == 1 { name } else { "new guests" }} may never see the event."
+    }
+    if c.old is .Some(old) && !same_times(old, c.event) { "Without an email, the new time can still show up in their calendars." } else { "Without an email, the change can still show up in their calendars." }
+}
+
+pub fn mail_words(c: Change) -> str {
+    let name = "“${(c.old ?? c.event).title}”"
+    let n = people_word(reached(c), guest_edit(c) is .Some(e) && e.removed.len() > 0)
+    let verb = if reached(c) == 1 { "gets" } else { "get" }
+    let times = c.old is .Some(old) && !same_times(old, c.event)
+    let what = match c.act { .Create => "Created ${name}.", .Delete => "Deleted ${name}.", .Restore => "${name} is back.", _ => if c.undoes { "${name} is as it was." } else if times { "${name} moved." } else { "Changed ${name}." } }
+    if !(c.mail is .Send) { return "${what} No email is sent." }
+    "${what} ${n} ${verb} ${match c.act { .Create => "an invitation", .Delete => "a cancellation", _ => if times && guest_edit(c) is .None { "the new time" } else { "an email" } }}."
+}
+
+priv fn is_address(text: str) -> bool {
+    let parts = text.split("@")
+    parts.len() == 2 && parts[0] != "" && parts[1].contains(".") && !parts[1].starts_with(".") && !parts[1].ends_with(".") && !text.contains(" ") && !text.contains(",") && !text.contains("<") && !text.contains(">")
+}
+
+pub fn suggested(s: State, d: Draft) -> Vec<Guest> {
+    let text = std.text.lower(d.typed.trim())
+    if text == "" { return [] }
+    let found: Vec<(Source, str, str)> = []
+    for a in s.accounts {
+        for address in a.names.keys() {
+            let .Some(k) = a.names.lookup(address) else { continue }
+            let fits = std.text.split_whitespace(std.text.lower(k.name)).any({ w => w.starts_with(text) }) || std.text.lower(k.name).starts_with(text) || address.starts_with(text)
+            let taken = address == std.text.lower(d.email) || d.guests.any({ g => g.key() == address }) || found.any({ f => f.2 == address })
+            if fits && !taken { found.push((k.source, k.name.clone(), address.clone())) }
+        }
+    }
+    found.sort_by { (a: (Source, str, str), b: (Source, str, str)) -> std.Ordering => (a.0, std.text.lower(a.1), a.2.clone()).cmp((b.0, std.text.lower(b.1), b.2.clone())) }
+    let new = is_address(text) && !d.guests.any({ g => g.key() == text }) && text != std.text.lower(d.email) && !found.any({ f => f.2 == text })
+    let out: Vec<Guest> = if new { [Guest { name: text.clone(), address: text, answer: .Waiting }] } else { [] }
+    for (_, name, address) in found { if out.len() < MOST_NAMES { out.push(Guest { name: name.clone(), address: address.clone(), answer: .Waiting }) } }
+    out
+}
+
+priv fn guest_field_id() -> ui.Id { details_id().child("scroll").child("content").child("more").child("guests").child("field") }
+
+pub fn guest_step(mut s: State, step: GuestStep, before: Option<Details>, mut cmds: ui.Cmds<Msg>) {
+    s.details = before.clone()
+    let d = s.edit.draft.clone() ?? return
+    let names = suggested(s, d)
+    let next = match step {
+        .Type(text) => Draft { typed: text.clone(), at: 0, why: "", ..d }
+        .Move(n) => Draft { at: if names.len() == 0 { 0 } else { std.i64.rem_floor(d.at.to_i64() + n, names.len().to_i64()).to_u64() }, ..d }
+        .All => Draft { all_guests: true, ..d }
+        .Drop(key) => Draft { guests: d.guests.filter({ g => g.key() != key }), ..d }
+        .Keep(key) => { let back = (d.old ?? return).event.guests.filter({ g => g.key() == key }); for g in d.guests { back.push(g.clone()) }; Draft { guests: back, ..d } }
+        .Add(_) | .Take => {
+            let pick: Option<u64> = match step { .Add(key) => names.find_index({ g => g.key() == key }), _ => if d.at < names.len() { .Some(d.at) } else { .None } }
+            let .Some(i) = pick else { s.edit.draft = .Some(Draft { why: "Write a full address, like sam@example.org.", ..d }); return }
+            let all = d.guests.clone()
+            all.push(names[i].clone())
+            cmds.focus(guest_field_id())
+            Draft { guests: all, typed: "", at: 0, why: "", ..d }
+        }
+    }
+    s.edit.draft = .Some(next)
+}
+
+pub fn Draft.with_people(d: Draft, e: Event) -> Event {
+    if d.old is .Some(c) { return if same_people(c.event.guests, d.guests) { e.clone() } else { Event { guests: d.guests.clone(), ..e.clone() } } }
+    let people: Vec<Guest> = if others(d.guests).len() > 0 && d.calendar == d.email { [Guest { name: "You", answer: .Yes }] } else { [] }
+    for g in others(d.guests) { people.push(g.clone()) }
+    Event { guests: people, ..e.clone() }
+}
+
+pub fn Draft.sends(d: Draft) -> bool {
+    if d.old is .Some(c) { return c.event.series == "" && (others(c.event.guests).len() > 0 || others(d.guests).len() > 0) && d.edits() is .Some(_) }
+    others(d.guests).len() > 0
+}
+
+pub fn Draft.change(d: Draft) -> Change { d.edits() ?? Change { act: .Create, email: d.email.clone(), calendar: d.calendar.clone(), event: d.event() } }
+
+priv fn face(name: str, mut v: ui.View<Msg>) {
+    let round = v.style(ui.Style { corners: .Circle, bg: .Some(rgb(CONTROL)) })
+    v.row("face", ui.Box { w: fixed(21.0), h: fixed(21.0), align: .Center, justify: .Center, style: round }) { mut v => v.text("t", initials(name), v.style(font(9.5, ui.FACE_SEMIBOLD, TEXT_2))) }
+}
+
+priv fn guest_row(s: State, d: Draft, i: u64, g: Guest, gone: bool, mut v: ui.View<Msg>) {
+    let words = v.style(font(13.5, ui.FACE_REGULAR, if gone { SOFT } else { TEXT }))
+    let quiet = v.style(font(13.0, ui.FACE_REGULAR, TEXT_2))
+    let small = v.style(font(11.5, ui.FACE_REGULAR, TEXT_2))
+    let home = s.accounts.find_index({ a => a.login.email == d.email }) ?? s.accounts.len()
+    let shown = shown_guest(s, home, g)
+    let fresh = d.old is .Some(c) && !c.event.guests.any({ o => o.key() == g.key() })
+    let name = fitted(shown.name, 13.5, ui.FACE_REGULAR, 150.0, mut v)
+    v.row_at("guest", i, ui.Box { h: if shown.sure || shown.address == "" { fixed(30.0) } else { fixed(38.0) }, align: .Center, gap: 8.0, pad: ui.Insets { left: 30.0, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+        v.describe_label("${shown.name}${if shown.address == "" || shown.address == shown.name { "" } else { ", ${shown.address}" }}${if gone { ", gets a cancellation" } else if fresh { ", gets an invitation" } else { "" }}")
+        face(shown.name, mut v)
+        v.col("who", ui.Box { h: .Hug, gap: 1.0 }) { mut v =>
+            v.stack("name", ui.Box { w: fixed(v.measure_text(name, ui.Font.sized(13.5, ui.FACE_REGULAR))), h: .Hug }) { mut v =>
+                v.text("t", name, words)
+                if gone { v.col("middle", ui.Box { h: .Fill, justify: .Center }) { mut v => v.rect("strike", ui.Box { h: fixed(1.0), style: v.style(ui.Style { bg: .Some(rgb(SOFT)) }) }) } }
+            }
+            if !shown.sure && shown.address != shown.name { v.text("address", fitted_end(shown.address, 150.0, mut v), small) }
+        }
+        if gone || fresh { v.text("gets", if gone { "Gets a cancellation" } else { "Gets an invitation" }, quiet) }
+        if g.is_me() { return }
+        v.row("x", ui.Box { w: fixed(24.0), h: fixed(24.0), align: .Center, justify: .Center, style: v.style(ui.Style { corners: .Circle, hover_bg: .Some(rgb(SELECTED)), pressed_bg: .Some(rgb(SELECTED)) }) }) { mut v =>
+            v.on_click(.Edit(.Guest(if gone { .Keep(g.key()) } else { .Drop(g.key()) })))
+            v.describe_label(if gone { "Keep ${shown.name}" } else { "Remove ${shown.name}" })
+            symbol(mut v, "i", if gone { "arrow.uturn.backward" } else { "xmark" }, 14.0, 11.0, TEXT_2)
+        }
+    }
+}
+
+priv fn counted(all: Vec<Guest>, a: Answer) -> u64 { all.filter({ g => g.answer == a }).len() }
+
+pub fn guest_rows(s: State, d: Draft, mut v: ui.View<Msg>) {
+    let quiet = v.style(font(13.0, ui.FACE_REGULAR, TEXT_2))
+    let words = v.style(font(13.5, ui.FACE_MEDIUM, TEXT))
+    let blue = v.style(font(13.5, ui.FACE_MEDIUM, LINK))
+    let all = others(d.guests)
+    let gone = if d.old is .Some(c) { others(c.event.guests).filter({ g => !all.any({ o => o.key() == g.key() }) }) } else { Vec<Guest>.new() }
+    let names = suggested(s, d)
+    v.row("guests", ui.Box { h: fixed(26.0), align: .Center, gap: 12.0 }) { mut v =>
+        symbol(mut v, "i", "person.2", 18.0, 13.0, TEXT_2)
+        input("field", "Add guests", d.typed, .Fill, mut v, { move t => .Edit(.Guest(.Type(t))) })
+        if d.typed.trim() != "" { v.on_key(.Enter, ui.Mods {}, .Edit(.Guest(.Take))) }
+        if names.len() > 0 { v.on_key(.Down, ui.Mods {}, .Edit(.Guest(.Move(1)))); v.on_key(.Up, ui.Mods {}, .Edit(.Guest(.Move(-1)))) }
+    }
+    if names.len() > 0 {
+        v.col("names", ui.Box { h: .Hug, pad: ui.Insets { left: 22.0, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+            for i in 0..names.len() {
+                let g = names[i]
+                let plain = g.name == g.address
+                let back = v.style(ui.Style { radius: 7.0, bg: if i == d.at { .Some(rgb(HOVER)) } else { .None }, hover_bg: .Some(rgb(HOVER)), pressed_bg: .Some(rgb(HOVER)) })
+                v.row_ix(i, ui.Box { h: fixed(if plain { 28.0 } else { 40.0 }), align: .Center, gap: 8.0, pad: ui.Insets.xy(8.0, 0.0), style: back }) { mut v =>
+                    v.on_click(.Edit(.Guest(.Add(g.key()))))
+                    v.describe_label("Add ${if plain { g.address.clone() } else { "${g.name}, ${g.address}" }}")
+                    if plain { v.text("t", fitted("Add ${g.address}", 13.5, ui.FACE_MEDIUM, 210.0, mut v), words) } else {
+                        face(g.name, mut v)
+                        v.col("who", ui.Box { h: .Hug, gap: 1.0 }) { mut v =>
+                            v.text("name", fitted(g.name, 13.5, ui.FACE_MEDIUM, 190.0, mut v), words)
+                            v.text("address", fitted_end(g.address, 190.0, mut v), v.style(font(12.0, ui.FACE_REGULAR, SOFT)))
+                        }
+                    }
+                    v.space()
+                    if i == d.at { symbol(mut v, "on", "return", 14.0, 11.5, TEXT_2) }
+                }
+            }
+        }
+    } else if d.typed.trim() != "" && !s.accounts.any({ a => a.names.len() > 0 }) {
+        v.col("no-names", ui.Box { h: .Hug, pad: ui.Insets { left: 30.0, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v => v.text("t", "Type a full address. To see names here, sign in again in Settings.", quiet) }
+    }
+    if all.len() > MOST_SHOWN && !d.all_guests {
+        v.row("many", ui.Box { h: fixed(30.0), align: .Center, pad: ui.Insets { left: 30.0, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+            v.text("t", "${all.len()} guests", words)
+            v.space()
+            v.row("show", ui.Box { w: .Hug, h: .Fill, align: .Center }) { mut v => v.on_click(.Edit(.Guest(.All))); v.text("t", "Show all", blue) }
+        }
+        if d.old is .Some(_) { v.col("answers", ui.Box { h: .Hug, pad: ui.Insets { left: 30.0, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v => v.text("t", "${counted(all, .Yes)} yes, ${counted(all, .Maybe)} maybe, ${counted(all, .No)} no, ${counted(all, .Waiting)} not answered", quiet) } }
+        return
+    }
+    if all.len() + gone.len() == 0 { return }
+    v.col("people", ui.Box { h: .Hug }) { mut v =>
+        for i in 0..all.len() { guest_row(s, d, i, all[i], false, mut v) }
+        for i in 0..gone.len() { guest_row(s, d, all.len() + i, gone[i], true, mut v) }
+    }
+}
+
+pub fn send_hint(d: Draft, mut v: ui.View<Msg>) {
+    let c = d.change()
+    let n = reached(c)
+    let text = if c.act is .Create { "The event is saved and ${if n == 1 { "1 guest gets" } else { "${n} guests get" }} an invitation when you click Send." } else { quiet_word(c) }
+    v.col("hint", ui.Box { h: .Hug, pad: ui.Insets { left: 0.0, top: 10.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+        v.text("t", text, v.style(ui.Style { font: ui.Font { line_height: 18.0, ..ui.Font.sized(13.0, ui.FACE_REGULAR) }, color: .Some(rgb(TEXT_2)) }))
+    }
+}
+
+pub fn send_button(c: Change, move msg: Msg, mut v: ui.View<Msg>) {
+    let word = send_word(c)
+    v.row("send", ui.Box { w: .Hug, h: fixed(30.0), align: .Center, pad: ui.Insets.xy(15.0, 0.0), style: v.style(ui.Style { corners: .Capsule, bg: .Some(rgb(ACTION)) }) }) { mut v =>
+        v.on_click(move msg)
+        v.describe_label(word)
+        v.text("t", word, v.style(font(13.5, ui.FACE_SEMIBOLD, ON_ACTION)))
+    }
+}
+
+pub fn quiet_button(move msg: Msg, mut v: ui.View<Msg>) {
+    v.row("silent", ui.Box { w: .Hug, h: fixed(28.0), align: .Center, pad: ui.Insets.xy(14.0, 0.0), style: v.style(ui.Style { corners: .Capsule, bg: .Some(rgb(SELECTED)), hover_bg: .Some(rgb(TRACK)), pressed_bg: .Some(rgb(TRACK)) }) }) { mut v =>
+        v.on_click(move msg)
+        v.text("t", "No email", v.style(font(13.5, ui.FACE_MEDIUM, TEXT)))
+    }
+}
