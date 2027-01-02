@@ -183,3 +183,32 @@ test "with the same calendar in two accounts, the block follows the event that s
     link_blocks(mut s)
     for (i, linked) in [(0u64, false), (1, true)] { std.test.assert_eq("account ${i}", (s.accounts[i].weeks.lookup(0) ?? [])[0].tie is .Some(_), linked) }
 }
+
+test "this and all following of a repeated event that somebody else made, changed and deleted, each with Undo" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for deletes in [false, true] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                Fake.calendars(WITH_TEAM)
+                Fake.add("team-1", lunch_series(WEEK).replace("\"creator\":{\"email\":\"me@example.com\"}", "\"creator\":{\"email\":\"nora@example.com\"}"))
+                let d = start()
+                defer d.r.close()
+                let before = d.meals()
+                if deletes {
+                    let key = visible(d.s).filter({ e => e.title == "Lunch" && e.day == 3 })[0].id.clone()
+                    delete_event(mut d.s, key, d.s.first())
+                    d.settle()
+                    assert d.says("nora@example.com made it, in “Team”.")
+                    d.click("This and all following")
+                } else { d.an_hour_on() }
+                d.save()
+                d.load()
+                let after = d.meals()
+                std.test.assert_eq("changed: ${d.line()}", after != before && !has_mail(Fake.sent()), true)
+                d.undo_key()
+                d.save()
+                d.load()
+                std.test.assert_eq("as before: ${d.line()}", d.meals(), before)
+            } }
+        }
+    }
+}

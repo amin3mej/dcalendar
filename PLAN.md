@@ -21,6 +21,8 @@ The rule is: whatever Google allows an account to do with an event, the app lets
 - All dates of an event with different guests on some dates: L
 
 ## Known limits
+- When you change "this and all following" of a repeated event that somebody else made, the later dates are a new event that you made. A later delete of them no longer names the other person, and their own reminders on those dates can be lost.
+- When somebody invites you and also shares their calendar with you, and you block time from the copy in their calendar, the block belongs to your invitation. It does not follow when you change that copy.
 - Blocked time follows only changes made in Dcalendar. After a move in Google Calendar or on a phone, the event and its block show as two events with two times.
 - An event that repeats cannot block time in another calendar yet.
 - The app looks for an older block of an invitation only in the chosen calendar, and only for blocks of the account that makes the new one. So two of your own accounts that share a calendar can make two blocks, when the first one is not loaded.
