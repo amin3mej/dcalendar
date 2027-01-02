@@ -196,7 +196,7 @@ test "the line about a hidden weekend never covers the name or the number of Fri
     provide { std.sys.Host, ui.WindowHost } {
         for (small, panel) in [(false, false), (false, true), (true, false), (true, true)] {
             for (name, starts) in [("no-weekends", Starts.Monday), ("month-no-weekends", Starts.Monday), ("sunday", Starts.Sunday), ("month-sunday", Starts.Sunday)] {
-                let s = scene(name)
+                let s = scene(name)?
                 s.choices.weekends = false
                 std.test.assert_eq("${name} starts on its day", s.choices.starts == starts, true)
                 s.panel = panel

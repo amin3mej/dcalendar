@@ -144,7 +144,7 @@ test "in 12-hour time, no time in the week or the month is cut, in every window 
     provide { std.sys.Host, ui.WindowHost } {
         for (small, panel) in [(false, false), (false, true), (true, false), (true, true)] {
             for name in ["week", "busy", "month-full", "declined"] {
-                let s = twelve(scene(name))
+                let s = twelve(scene(name)?)
                 let week = s.accounts[0].weeks.lookup(s.first()) ?? []
                 week.push(Event { day: 0, start: 660, end: 720, title: "Deep work", cal: 0, kind: .Focus, id: "deep" })
                 s.accounts[0].weeks.insert(s.first(), week)

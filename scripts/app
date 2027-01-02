@@ -6,6 +6,7 @@ app=$PWD/.build/Dcalendar.app
 plugin=$app/Contents/PlugIns/Dock.docktileplugin
 tmp=$PWD/.build/icon
 mkdir -p "$tmp"
+name=dcalendar-check-$(echo "$PWD" | cksum | cut -d " " -f 1)
 if [ -n "${VERSION:-}" ] && [ ! -f "${NEWS:-}" ]; then
     echo "Take scripts/release from main. This one does not collect what is new." >&2
     exit 1
@@ -21,7 +22,7 @@ fi
 blood build -o .build/dcalendar & build=$!
 swiftc -O -target "$(uname -m)-apple-macos15.0" -module-name Dock -emit-library -Xlinker -bundle \
     icon/dock.swift icon/day.swift -o "$tmp"/Dock & dock=$!
-swiftc -parse-as-library icon/check.swift icon/day.swift -o "$tmp"/dcalendar-check & check=$!
+swiftc -parse-as-library icon/check.swift icon/day.swift -o "$tmp/$name" & check=$!
 if [ ! -f "$tmp"/done ] || [ icon/draw.swift -nt "$tmp"/done ]; then
     swiftc icon/draw.swift -o "$tmp"/draw
     "$tmp"/draw "$tmp" "$(xcode-select -p)/../Applications/Icon Composer.app/Contents/Executables/ictool"
@@ -55,6 +56,6 @@ codesign --force --sign "${identity:--}" "$plugin"
 codesign --force --sign "${identity:--}" "$app"
 
 codesign --verify --deep --strict "$app"
-"$tmp"/dcalendar-check "$plugin" .build/dock.png
+"$tmp/$name" "$plugin" .build/dock.png
 trap - EXIT
 echo "Built $app. .build/dock.png shows its icon in the Dock today."
