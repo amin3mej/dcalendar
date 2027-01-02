@@ -145,6 +145,18 @@ pub fn do_with(mut s: State, act: Deed, m: EventMenu, mut cmds: ui.Cmds<Msg>) {
     }
 }
 
+pub fn delete_open(mut s: State, d: Details) {
+    let monday = d.monday(s)
+    if !s.edit.refuses() && changeable(s, d.id, monday) is .Some(_) { delete_event(mut s, d.id, monday); return }
+    s.details = .Some(d.clone())
+    if s.edit.taken() { return }
+    let .Some(h) = home_of(s, d.id, monday) else { return }
+    let cannot = "can’t be deleted here."
+    if s.edit.said is .Some(said) && !(said.offer is .Nothing) && !said.text.contains(cannot) { return }
+    let why = if h.event.tie is .Some(t) && !t.blocks && partner(s, h.event.id, t) is .Some(p) { "It blocks time for “${short(p.event.title, 40)}” in “${short(calendar_name(s, p.calendar), 24)}”." } else { why_locked(s, d) }
+    s.edit.say("“${short(h.event.title, 40)}” ${cannot} ${if why == "" { "Try again in a moment." } else { why }}", .Warning)
+}
+
 priv fn place_of(s: State, m: EventMenu, which: Deed) -> i64 {
     let i: i64 = 0
     for g in menu_rows(s, m) { for (act, _, _) in g { if act == which { return i }; i += 1 } }
@@ -209,10 +221,10 @@ pub fn menu_keys(s: State, mut v: ui.View<Msg>) {
     v.key(ui.KeyIn.Char { ch: 'c' }, command, .With(.Copy))
     v.key(ui.KeyIn.Char { ch: 'z' }, command, if s.removed.len() > 0 { .Undo } else { .Edit(.Undo) })
     if !writes_note(s, d) { v.key(ui.KeyIn.Char { ch: 'd' }, command, .With(.Duplicate)) }
+    if d.block is .None { for key in [ui.KeyIn.Backspace, ui.KeyIn.Delete] { v.key(key, ui.Mods {}, .With(.Delete)) } }
     if changeable(s, d.id, d.monday(s)) is .None { return }
     v.key(ui.KeyIn.Char { ch: 'e' }, ui.Mods {}, .With(.Edit))
     v.key(ui.KeyIn.Char { ch: 'E' }, ui.Mods {}, .With(.Edit))
-    for key in [ui.KeyIn.Backspace, ui.KeyIn.Delete] { v.key(key, ui.Mods {}, .With(.Delete)) }
 }
 
 pub fn event_menu(s: State, mut v: ui.View<Msg>) {

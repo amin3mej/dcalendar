@@ -3,7 +3,7 @@ namespace dcalendar
 @derive(Eq) pub enum Msg {
     Today, Week(i64), Show { account: u64, cal: u64 }, Panel, Settings, SignIn, CopySignIn, SignInPlain, Cancel, Reload, Keys, Remove(u64), Undo, Join { link: str }, Web { link: str }, JoinOnce { link: str }, Restart, KeepOld, WhatsNew, Choose(Choices), ChooseFile, TakeFile { path: str }, Turn(Page), CheckUpdates, Menu(str), Along(i64), Back(BackMsg)
     View(View), Day(i64), WeekOf(i64), Mini(i64), Whole
-    Details { id: str, day: u64 }, CloseDetails, Copy { link: str }, Edit(EditStep), Reply(ReplyStep), Decide(Decision), EventMenu(MenuStep), With(Deed), Paste
+    Details { id: str, day: u64 }, CloseDetails, Copy { link: str }, Install, Edit(EditStep), Reply(ReplyStep), Decide(Decision), EventMenu(MenuStep), With(Deed), Paste
     Search, Type(str), Look(u64), Step(i64), Pick(u64)
     Next, ShowAll
     Tick
@@ -37,7 +37,7 @@ pub struct Account {
 }
 
 pub struct State {
-    sample: bool = false
+    sample: bool = false, install: Install = .Done
     light: bool = false
     command: bool = false, mac_half: bool = false
     today: std.time.Date = std.time.Date { year: 1970, month: 1, day: 1 }
@@ -227,7 +227,7 @@ pub fn arrived(mut s: State, id: u64, first: i64, now_s: i64, move got: Result<L
     let stale = std.mem.replace(mut s.edit.stale, false)
     let .Some(i) = s.accounts.find_index({ a => a.id == id }) else { return }
     if stale || s.edit.hold is .Some(_) { s.accounts[i].asked_s = 0; return }
-    s.accounts[i].asked_s = now_s
+    if first == s.accounts[i].asked { s.accounts[i].asked_s = now_s }
     if s.accounts[i].asking_today { s.accounts[i].answered_s = now_s }
     s.back.checked_ns = 0
     let unloaded = s.accounts[i].calendars.len() == 0 && s.accounts[i].weeks.len() == 0
@@ -399,6 +399,7 @@ priv fn update_notice(s: State) -> Option<(str, str, Msg)> {
 }
 
 pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    if !(s.install is .Done) { if msg is .Install && s.install is .Move | .Open { s.install = .Going }; return }
     if msg is .Restart && !(notice(s) is .Some(n) && n.2 == .Restart) { return }
     if search_input(mut s, msg, mut cmds) { return }
     if msg is .JoinOnce { link } { s.pressed = link.clone(); return }
@@ -485,9 +486,9 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .WhatsNew => s.whats_new = if s.whats_new is .None { .Some(ALL_NEWS) } else { .None }
         .Details { id, day } => s.details = open_details(before, id, day)
         .EventMenu(step) => menu_step(mut s, step, mut cmds)
-        .With(deed) => if before is .Some(d) { do_with(mut s, deed, EventMenu { key: d.id.clone(), day: d.day, x: 0.0, y: 0.0 }, mut cmds); if deed is .Copy { s.details = .Some(Details { menu: false, ..d.clone() }) } }
+        .With(deed) => if before is .Some(d) { if deed is .Delete { delete_open(mut s, d); return }; do_with(mut s, deed, EventMenu { key: d.id.clone(), day: d.day, x: 0.0, y: 0.0 }, mut cmds); if deed is .Copy { s.details = .Some(Details { menu: false, ..d.clone() }) } }
         .Paste => paste(mut s)
-        .CloseDetails | .JoinOnce { .. } | .Web { .. } => ()
+        .CloseDetails | .Install | .JoinOnce { .. } | .Web { .. } => ()
         .Search => if search is .None { open_search(mut s, mut cmds) }
         .Pick(i) => open_hit(mut s, search, i)
         .Next => open_next(mut s)

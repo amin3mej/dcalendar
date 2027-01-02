@@ -40,7 +40,8 @@ pub fn main() -> u8 {
             let screen = scene(if name.starts_with("--") { "" } else { name.clone() }) catch { NoScreen { name } => { std.sys.Stdio.eprintln("There is no sample screen called ${name}."); return 2 } }
             return show(move screen, args.contains("--headless-render"))
         }
-        if args.contains("--headless-render") || !is_installed() { return show(sample(), args.contains("--headless-render")) }
+        if args.contains("--headless-render") { return show(sample(), true) }
+        if !is_installed() { return move_first(bundle_of(program())) }
         let updates = "${std.sys.Env.var("HOME") ?? ""}/Library/Application Support/Dcalendar/Update"
         provide { FolderUpdates(home("/Applications/Dcalendar.app", updates, ["-n"], 60_000, RELEASES, GITHUB)) } { live(args, false) }
     }
@@ -60,6 +61,22 @@ priv fn show(move s: State, still: bool) -> u8 needs { ui.WindowHost, std.sys.St
         follow(mut r, mut s)
         scroll(mut r, mut s)
         pretend(mut s)
+    }
+    if r.has_open_error(ui.app.MAIN) { 2 } else { 0 }
+}
+
+priv fn move_first(app: str) -> u8 needs { ui.WindowHost, std.sys.Stdio, std.sys.Clock, std.sys.Process, std.sys.Fs, std.sys.Random, Look } {
+    let s = State { sample: true, install: way_home(app, HOME) }
+    let zone: Option<(str, i64)> = .None
+    tell_time(mut s, mut zone)
+    let r = ui.app.Runner.open<ui.app.Main, Msg>()
+    defer r.close()
+    let told = false
+    look(r, mut s)
+    while r.next(mut s, shell, |_, s, mut v| { draw(s, mut v) }, on) {
+        look(r, mut s)
+        if !told { told = true; std.sys.Stdio.eprintln("Dcalendar is not in Applications.") }
+        go_home(mut r, mut s, app, HOME)
     }
     if r.has_open_error(ui.app.MAIN) { 2 } else { 0 }
 }
