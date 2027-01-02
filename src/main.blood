@@ -316,9 +316,8 @@ priv fn key_worker(keys: std.sync.Channel<KeyJob>, news: std.sync.Channel<News>)
 @derive(std.Json) priv struct ClientKeys { client_id: str, client_secret: str }
 
 pub fn read_client(file: str) -> Client needs { std.sys.Fs } fails { Problem } {
-    let missing = "The Google client file is missing or damaged."
-    let text = std.sys.Fs.read_text(file) catch { _ => fail .Google { why: missing } }
-    let keys = std.json.decode<ClientFile>(text) catch { std.json.Bad { .. } => fail .Google { why: missing } }
+    let text = std.sys.Fs.read_text(file) catch { _ => fail .Google { why: "This Mac has no google-client.json. Copy it from your other Mac into Library/Application Support/Dcalendar." } }
+    let keys = std.json.decode<ClientFile>(text) catch { std.json.Bad { .. } => fail .Google { why: "The file google-client.json is damaged. Copy it again into Library/Application Support/Dcalendar." } }
     Client { id: keys.installed.client_id.clone(), secret: keys.installed.client_secret.clone() }
 }
 

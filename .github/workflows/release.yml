@@ -65,7 +65,7 @@ jobs:
     needs: build
     if: github.ref == 'refs/heads/main'
     runs-on: macos-26
-    timeout-minutes: 15
+    timeout-minutes: 75
     environment: production
     permissions: {}
     steps:
@@ -92,18 +92,22 @@ jobs:
           [ "$code" = "./Contents/MacOS/Dcalendar ./Contents/PlugIns/Dock.docktileplugin/Contents/MacOS/Dock " ] || fail "Unexpected programs in the app: $code"
           curl -q -fsS --proto =https --retry 3 -o apple.cer https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer
           echo "$APPLE_HASH  apple.cer" | shasum -a 256 -c -
-      - name: Sign the app without starting it
+      - name: Sign and notarize without starting the app
         env:
           KEY: ${{ secrets.DEVELOPER_ID_KEY }}
           CERTIFICATE: ${{ secrets.DEVELOPER_ID_CERTIFICATE }}
+          NOTARY_KEY: ${{ secrets.NOTARY_KEY }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER: ${{ secrets.NOTARY_ISSUER }}
           TEAM: 63L4VWD38K
           APP_ID: dev.djawadi.dcalendar
         run: |
           set -euo pipefail
-          export -n KEY CERTIFICATE
+          export -n KEY CERTIFICATE NOTARY_KEY NOTARY_KEY_ID NOTARY_ISSUER
           umask 077
           fail() { echo "$*" >&2; exit 1; }
           [ -n "$KEY" ] && [ -n "$CERTIFICATE" ] || fail "The certificate is not in the environment production yet."
+          [ -n "$NOTARY_KEY" ] && [ -n "$NOTARY_KEY_ID" ] && [ -n "$NOTARY_ISSUER" ] || fail "The key for notarization is not in the environment production yet."
           version=$(cat unsigned/version)
           app=app/Dcalendar.app
           plugin=$app/Contents/PlugIns/Dock.docktileplugin
@@ -113,10 +117,20 @@ jobs:
           trap 'security delete-keychain "$keychain" 2>/dev/null || true; rm -rf "$room"' EXIT
           printf '%s\n' "$KEY" > "$room/key.pem"
           printf '%s\n' "$CERTIFICATE" > "$room/certificate.pem"
-          unset KEY
+          printf '%s\n' "$NOTARY_KEY" > "$room/notary.p8"
+          unset KEY NOTARY_KEY
+          notarize() {
+            answer=$(xcrun notarytool submit "$1" --key "$room/notary.p8" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER" --wait --timeout 30m --output-format json) || true
+            status=$(printf '%s' "$answer" | jq -r '.status // empty') || status=
+            echo "Apple says about ${1##*/}: ${status:-nothing}"
+            [ "$status" != Accepted ] || return 0
+            id=$(printf '%s' "$answer" | jq -r '.id // empty') || id=
+            [ -z "$id" ] || xcrun notarytool log "$id" --key "$room/notary.p8" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER" || true
+            fail "Apple did not accept ${1##*/}."
+          }
           /usr/bin/openssl pkcs12 -export -inkey "$room/key.pem" -in "$room/certificate.pem" -passout "pass:$password" -out "$room/both.p12"
           security create-keychain -p "$password" "$keychain"
-          security set-keychain-settings -lut 900 "$keychain"
+          security set-keychain-settings -lut 5400 "$keychain"
           security unlock-keychain -p "$password" "$keychain"
           security import apple.cer -k "$keychain" > /dev/null
           security import "$room/both.p12" -k "$keychain" -P "$password" -T /usr/bin/codesign > /dev/null
@@ -127,12 +141,30 @@ jobs:
           [[ $identity =~ ^[0-9A-F]{40}$ ]] || fail "There must be exactly one Developer ID Application certificate."
 
           signer="identifier \"$APP_ID\" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] /* exists */ and certificate leaf[field.1.2.840.113635.100.6.1.13] /* exists */ and certificate leaf[subject.OU] = \"$TEAM\""
-          codesign --force --timestamp --keychain "$keychain" --sign "$identity" "$plugin"
-          codesign --force --timestamp --keychain "$keychain" --sign "$identity" -r="designated => $signer" "$app"
+          codesign --force --timestamp --options runtime --keychain "$keychain" --sign "$identity" "$plugin"
+          codesign --force --timestamp --options runtime --keychain "$keychain" --sign "$identity" -r="designated => $signer" "$app"
           [ "$(codesign -d -r- "$app" 2>/dev/null)" = "designated => $signer" ] || fail "The app would not be accepted by the installed one."
           codesign --verify --deep --strict -R "=$signer" "$app"
           codesign -dvv "$app" 2>&1 | grep '^Timestamp=' || fail "The signature has no time stamp."
+
+          ditto -c -k --keepParent "$app" "$room/Dcalendar.zip"
+          notarize "$room/Dcalendar.zip"
+          xcrun stapler staple -q "$app"
+          codesign --verify --deep --strict -R "=$signer" "$app"
           tar --no-mac-metadata -czf "out/Dcalendar-$version.tar.gz" -C app Dcalendar.app
+
+          image=out/Dcalendar.dmg
+          mkdir "$room/disk"
+          ditto "$app" "$room/disk/Dcalendar.app"
+          ln -s /Applications "$room/disk/Applications"
+          for try in 1 2 3 4 5; do
+            hdiutil create -quiet -ov -fs HFS+ -format UDZO -volname Dcalendar -srcfolder "$room/disk" "$image" && break
+            [ "$try" -lt 5 ] || fail "The disk image could not be made."
+            sleep 10
+          done
+          codesign --force --timestamp --keychain "$keychain" --sign "$identity" "$image"
+          notarize "$image"
+          xcrun stapler staple -q "$image"
           cp unsigned/version unsigned/notes out/
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -141,8 +173,61 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  publish:
+  new-mac:
     needs: sign
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-26
+    timeout-minutes: 15
+    permissions: {}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: signed
+          path: signed
+      - name: Install it like somebody with a new Mac
+        run: |
+          set -euo pipefail
+          fail() { echo "$*" >&2; exit 1; }
+          from_a_browser() { xattr -w com.apple.quarantine "0083;$(printf %x "$(date +%s)");Safari;$(uuidgen)" "$1"; }
+          allowed() {
+            said=$(spctl -a -vv "$@" 2>&1) || { echo "$said" | grep -v '^origin='; fail "macOS would not open this."; }
+            echo "$said" | grep -v '^origin='
+            echo "$said" | grep -qx 'source=Notarized Developer ID' || fail "This is not notarized."
+          }
+          version=$(cat signed/version)
+          sudo spctl --global-enable 2>/dev/null || true
+          spctl --status
+
+          image=$PWD/signed/Dcalendar.dmg
+          from_a_browser "$image"
+          allowed -t open --context context:primary-signature "$image"
+          xcrun stapler validate -q "$image"
+          disk=$(mktemp -d)
+          hdiutil attach -quiet -nobrowse -readonly -mountpoint "$disk" "$image"
+          [ "$(readlink "$disk/Applications")" = /Applications ]
+          ditto "$disk/Dcalendar.app" /Applications/Dcalendar.app
+          hdiutil detach -quiet "$disk"
+          from_a_browser /Applications/Dcalendar.app
+          allowed -t exec /Applications/Dcalendar.app
+          xcrun stapler validate -q /Applications/Dcalendar.app
+          [ "$(plutil -extract CFBundleShortVersionString raw /Applications/Dcalendar.app/Contents/Info.plist)" = "$version" ]
+
+          mkdir update
+          tar -xzf "signed/Dcalendar-$version.tar.gz" -C update
+          allowed -t exec update/Dcalendar.app
+          xcrun stapler validate -q update/Dcalendar.app
+          diff -r update/Dcalendar.app /Applications/Dcalendar.app
+
+          xattr -d com.apple.quarantine /Applications/Dcalendar.app
+          /Applications/Dcalendar.app/Contents/MacOS/Dcalendar --headless-render picture.png --frames 2
+          test -s picture.png
+          open /Applications/Dcalendar.app
+          sleep 15
+          pgrep -f '^/Applications/Dcalendar.app/Contents/MacOS/Dcalendar' > /dev/null || fail "The app does not stay open."
+          echo "It opens and stays open."
+
+  publish:
+    needs: [sign, new-mac]
     if: inputs.publish && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -169,4 +254,4 @@ jobs:
             object=$(gh api "repos/$GH_REPO/git/tags" -f tag="v$version" -F message=@signed/notes -f object="$GITHUB_SHA" -f type=commit --jq .sha)
             gh api "repos/$GH_REPO/git/refs" -f ref="refs/tags/v$version" -f sha="$object" > /dev/null
           fi
-          gh release create "v$version" "signed/Dcalendar-$version.tar.gz" --verify-tag --latest --title "Dcalendar $version" --notes-file signed/notes
+          gh release create "v$version" "signed/Dcalendar-$version.tar.gz" signed/Dcalendar.dmg --verify-tag --latest --title "Dcalendar $version" --notes-file signed/notes
