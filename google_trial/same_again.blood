@@ -113,6 +113,28 @@ pub fn app_block_steps(client: Client, a: TestAccount, here: str, there: str, ba
         let _ = finish_app(client, mut s, mut token)
         let whole = (busy_times(there, id, value)?, busy_times(there, heir, value)?)
         good = tell("the app: and one block again with one Undo${if whole.0 == want && whole.1.len() == 0 { "" } else { ". ${app_says(s)} Got ${whole.0} and ${whole.1}" }}", whole.0 == want && whole.1.len() == 0) && good
+        if !(scope is .Following) { continue }
+
+        s = loaded_app(a, day, day)?
+        let next = date_change(s, a, here, id, 1, day, value)? ?? return tell("the app: may move all dates by a day", false)
+        save_change(mut s, Change { act: .Update, scope: .All, old: .Some(next.event.clone()), event: Event { day: next.event.day + 1, began: "", ended: "", ..next.event.clone() }, ..next })
+        let _ = finish_app(client, mut s, mut token)
+        let (days, blocks) = (real_times(here, id, from, value)?, busy_times(there, id, value)?)
+        good = tell("the app: after all dates moved by a day, the block starts a day later${if days == blocks && days != want { "" } else { ". ${app_says(s)} Wanted ${days}, got ${blocks}" }}", days == blocks && days != want) && good
+        undo_change(mut s)
+        let _ = finish_app(client, mut s, mut token)
+        good = tell("the app: and a day earlier with one Undo", busy_times(there, id, value)? == want) && good
+
+        s = loaded_app(a, day, day)?
+        let first = date_change(s, a, here, id, 0, day, value)? ?? return tell("the app: may block all dates after the later ones", false)
+        block_dates(mut s, Change { blocking: .Some(Blocking { email: a.login.email.clone(), calendar: there.clone() }), place: "The other one", ..first }, .All)
+        let _ = finish_app(client, mut s, mut token)
+        let (every, busy) = (real_times(here, id, 0, value)?, busy_times(there, id, value)?)
+        good = tell("the app: all after this and all following blocks all dates${if every == busy { "" } else { ". ${app_says(s)} Wanted ${every}, got ${busy}" }}", every == busy) && good
+        undo_change(mut s)
+        let _ = finish_app(client, mut s, mut token)
+        let short = busy_times(there, id, value)?
+        good = tell("the app: and only the later ones with one Undo${if short == want { "" } else { ". ${app_says(s)} Wanted ${want}, got ${short}" }}", short == want) && good
     }
     good
 }
