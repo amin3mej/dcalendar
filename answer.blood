@@ -1,0 +1,158 @@
+namespace dcalendar
+
+@derive(Eq) pub enum ReplyStep { Say(Answer), Noting, Note(str) }
+
+pub struct Invite { who: str, answer: Answer, note: str, typing: Option<str>, doubt: bool }
+
+pub fn may_answer(a: Account, c: Calendar, e: Event) -> bool { c.writable && c.id == a.login.email && e.mine is .Some(_) && e.host is .Some(_) }
+
+priv fn answerable(s: State, d: Details) -> Option<Change> { change_of(s, d.id, d.monday(s), .Answer, may_answer) }
+
+pub fn invite_of(s: State, d: Details) -> Option<Invite> {
+    let c = answerable(s, d)?
+    let home = s.accounts.find_index({ a => a.login.email == c.email })?
+    let host = shown_guest(s, home, c.event.host?)
+    let note = c.event.note.clone()
+    let text = unsent_note(s, d.id)
+    let typing: Option<str> = if d.noting || (text is .Some(x) && x.trim() != note) { .Some(text ?? note.clone()) } else { .None }
+    .Some(Invite { who: if host.sure { host.name } else { host.address }, answer: c.event.mine?, note, typing, doubt: s.edit.now is .Some(q) && q.unsure != "" && key_of(q) == d.id })
+}
+
+pub fn Event.with_answer(e: Event, answer: Answer, note: str) -> Event {
+    let guests = e.guests.map({ g => if g.name == "You" && g.address == "" { Guest { answer, ..g.clone() } } else { g.clone() } })
+    Event { mine: .Some(answer), note: note.clone(), guests, ..e.clone() }
+}
+
+pub fn reply_step(mut s: State, move step: ReplyStep, before: Option<Details>, mut cmds: ui.Cmds<Msg>) {
+    let .Some(d) = before else { return }
+    s.details = .Some(d.clone())
+    let .Some(c) = answerable(s, d) else { return }
+    match step {
+        .Noting => { s.details = .Some(Details { noting: true, ..d.clone() }); cmds.focus(note_id()) }
+        .Note(text) => keep_note(mut s, d.id, text)
+        .Say(answer) => {
+            let note = (unsent_note(s, d.id) ?? c.event.note).trim()
+            if s.edit.now is .Some(_) { s.edit.refuse(); return }
+            s.details = .Some(Details { noting: false, ..d.clone() })
+            drop_note(mut s, d.id)
+            if c.event.mine == .Some(answer) && note == c.event.note { return }
+            save_change(mut s, Change { event: c.event.with_answer(answer, note), old: .Some(c.event.clone()), ..c.clone() })
+        }
+    }
+}
+
+priv fn unsent_note(s: State, key: str) -> Option<str> {
+    let i = s.edit.notes.find_index({ n => n.0 == key }) ?? return .None
+    .Some(s.edit.notes[i].1.clone())
+}
+
+priv fn drop_note(mut s: State, key: str) { s.edit.notes.retain({ n => n.0 != key }) }
+
+pub fn keep_note(mut s: State, key: str, text: str) {
+    drop_note(mut s, key)
+    s.edit.notes.push((key.clone(), text.clone()))
+}
+
+pub fn give_back_note(mut s: State, c: Change) { if c.act is .Answer && !c.undoes && c.event.note != (c.old ?? c.event).note && unsent_note(s, key_of(c)) is .None { keep_note(mut s, key_of(c), c.event.note) } }
+
+pub fn not_sent(c: Change) -> str { if c.undoes { "your answer was not taken back" } else { "your answer was not sent" } }
+
+pub fn answer_name(a: Answer) -> str { match a { .Yes => "Yes", .No => "No", .Maybe => "Maybe", .Waiting => "Not answered" } }
+
+pub fn answered_words(c: Change) -> str {
+    let answer = c.event.mine ?? Answer.Waiting
+    let only = if c.event.series == "" { "" } else { ", only on ${short_day(std.time.civil_from_days(c.event.day))}" }
+    if answer is .Waiting { "Your answer to “${c.event.title}” is taken back${only}." } else { "You answered ${answer_name(answer)} to “${c.event.title}”${only}." }
+}
+
+priv fn status_of(a: Answer) -> str { match a { .Yes => "accepted", .No => "declined", .Maybe => "tentative", .Waiting => "needsAction" } }
+
+priv fn answer_json(me: Attendee, want: Event) -> str {
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.field_bool("attendeesOmitted", true)
+    w.key("attendees")
+    w.begin_array()
+    w.begin_object()
+    w.field_str("email", me.email)
+    w.field_str("responseStatus", status_of(want.mine ?? Answer.Waiting))
+    w.field_str("comment", want.note)
+    w.end_object()
+    w.end_array()
+    w.end_object()
+    w.finish()
+}
+
+priv fn holds_answer(item: EventItem, want: Event) -> bool { item.attendees.any({ a => a.me && a.response_status == status_of(want.mine ?? Answer.Waiting) && a.comment.trim() == want.note }) }
+
+pub fn send_answer(job: Job, token: str) -> Verdict needs { http.Client, std.sys.Clock } fails { Problem } {
+    let want = job.reply ?? return .Stale
+    for _ in 0..3u64 {
+        let (item, simple) = match request(.Get, job, token, "", "")? {
+            .Ok { item, simple } => (item.clone(), simple)
+            .Status { code, reason } => return if code is 404 | 410 { .Gone } else { no(code, reason) }
+            .Lost { p } => return .Refused { why: why(p) }
+        }
+        if item.status == "cancelled" { return .Gone }
+        if holds_answer(item, want) { return .Saved { etag: item.etag.clone() } }
+        let now = absolute(item, simple) ?? return .Stale
+        let .Some(i) = item.attendees.find_index({ a => a.me }) else { return .Now { event: now } }
+        if !same_times(now, want) { return .Now { event: now } }
+        match request(.Patch, job, token, item.etag, answer_json(item.attendees[i], want))? {
+            .Ok { item: saved } => if holds_answer(saved, want) { return .Saved { etag: saved.etag.clone() } } else { return .Unsure { why: "Google did not show it." } }
+            .Status { code, reason } => if code != 412 && code != 409 { return no(code, reason) }
+            .Lost { p } => {
+                let again = try request(.Get, job, token, "", "")
+                if again is .Ok(.Ok { item: seen, .. }) && holds_answer(seen, want) { return .Saved { etag: seen.etag.clone() } }
+                return .Unsure { why: why(p) }
+            }
+        }
+    }
+    .Refused { why: "This event is changing at Google. Try again in a moment." }
+}
+
+priv fn note_id() -> ui.Id { content_id().child("note").child("field") }
+
+pub fn answer_rows(i: Invite, mut v: ui.View<Msg>) {
+    let track = v.style(ui.Style { corners: .Capsule, bg: .Some(rgb(CONTROL)), pad: ui.Insets.all(2.0) })
+    let on = v.style(ui.Style { corners: .Capsule, bg: .Some(rgb(CHOSEN)) })
+    let off = v.style(ui.Style { corners: .Capsule, hover_bg: .Some(rgb(HOVER)), pressed_bg: .Some(rgb(HOVER)) })
+    let quiet = v.style(font(13.0, ui.FACE_REGULAR, TEXT_2))
+    let blue = v.style(font(13.5, ui.FACE_MEDIUM, LINK))
+    v.spacer("g-answer", fixed(1.0), fixed(8.0))
+    v.row("answer", ui.Box { h: fixed(30.0), align: .Center, style: track }) { mut v =>
+        for answer in [Answer.Yes, Answer.Maybe, Answer.No] {
+            let name = answer_name(answer)
+            let chosen = i.answer == answer
+            v.row(name, ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, style: if chosen { on } else { off } }) { mut v =>
+                v.on_click(.Reply(.Say(answer)))
+                v.describe_radio(chosen)
+                v.describe_label("Answer ${name}")
+                v.text("t", name, v.style(font(13.0, ui.FACE_MEDIUM, if chosen { TEXT } else { TEXT_2 })))
+            }
+        }
+    }
+    if i.doubt {
+        v.row("doubt", ui.Box { h: fixed(30.0), align: .Center, pad: ui.Insets { left: 0.0, top: 4.0, right: 0.0, bottom: 0.0 } }) { mut v => v.text("t", "Not clear if this answer was sent.", quiet) }
+        return
+    }
+    if i.typing is .Some(text) {
+        v.col("note", ui.Box { h: .Hug, pad: ui.Insets { left: 0.0, top: 8.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+            let box = v.style(ui.Style { radius: 8.0, bg: .Some(rgb(GRID)), border_w: 2.0, border: .Some(rgb(LINK)), color: .Some(rgb(TEXT)), pad: ui.Insets.xy(8.0, 0.0) })
+            v.field("field", "Note", text, ui.FieldSpec { h: fixed(29.0), font: .Some(ui.Font.sized(13.5, ui.FACE_REGULAR)), style: box }, { move t => .Reply(.Note(t)) })
+        }
+        let first = if i.who.contains("@") { i.who.clone() } else { std.text.split_whitespace(i.who)[0].clone() }
+        v.col("hint", ui.Box { h: .Hug, pad: ui.Insets { left: 0.0, top: 7.0, right: 0.0, bottom: 2.0 } }) { mut v => v.text("t", "Now click an answer. ${first} gets both.", quiet) }
+        return
+    }
+    v.row("noted", ui.Box { h: fixed(30.0), align: .Center, pad: ui.Insets { left: 0.0, top: 4.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+        if i.note != "" {
+            v.text("said", "“${fitted(i.note, 13.0, ui.FACE_REGULAR, 250.0, mut v)}”", quiet)
+            v.space()
+        }
+        v.row("write", ui.Box { w: .Hug, h: .Fill, align: .Center }) { mut v =>
+            v.on_click(.Reply(.Noting))
+            v.text("t", if i.note == "" { "Add a note" } else { "Change" }, blue)
+        }
+    }
+}

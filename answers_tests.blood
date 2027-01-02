@@ -1,13 +1,13 @@
 namespace dcalendar
 
-priv fn invited(id: str, title: str, hour: u64, answer: str) -> str {
+priv fn event_with_answer(id: str, title: str, hour: u64, answer: str) -> str {
     "{\"id\":\"${id}\",\"status\":\"confirmed\",\"summary\":\"${title}\",\"hangoutLink\":\"https://meet.google.com/sample\",\"start\":{\"dateTime\":\"2027-01-06T${hour}:00:00Z\"},\"end\":{\"dateTime\":\"2027-01-06T${hour}:45:00Z\"},\"attendees\":[{\"email\":\"sam@example.com\",\"responseStatus\":\"accepted\"},{\"self\":true,\"email\":\"me@example.com\",\"responseStatus\":\"${answer}\"}]}"
 }
 
 test "your own answer shows in the week, the month and search, and only a declined event has no Join" {
     provide { std.sys.Host, ui.WindowHost } {
         provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
-            for (id, title, hour, answer) in [("a", "Plan A", 11u64, "accepted"), ("b", "Plan B", 12, "tentative"), ("c", "Plan C", 13, "needsAction"), ("d", "Plan D", 14, "declined")] { Fake.add(ME, invited(id, title, hour, answer)) }
+            for (id, title, hour, answer) in [("a", "Plan A", 11u64, "accepted"), ("b", "Plan B", 12, "tentative"), ("c", "Plan C", 13, "needsAction"), ("d", "Plan D", 14, "declined")] { Fake.add(ME, event_with_answer(id, title, hour, answer)) }
             Fake.add(ME, GYM)
             let d = start()
             defer d.r.close()

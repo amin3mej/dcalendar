@@ -93,7 +93,7 @@ test "a click on an event shows everything Google sent, as plain text" {
     let more = r#","location":"Example Hall","hangoutLink":"https://meet.google.com/sample","attendees":[{"self":true,"email":"me@example.com","responseStatus":"accepted"},{"displayName":"Maya Patel","responseStatus":"declined"},{"email":"jo@example.com","responseStatus":"tentative"},{"displayName":"Nora","responseStatus":"something new"},{},{"displayName":"Room 4","resource":true}],"description":"<p>Bring <b>snacks</b> &amp; water   </p><script>alert(1)</script><ul><li>One</li><li><a href=\"https://example.com/plan\">Plan</a></li><li><a href=\"javascript:alert(2)\">Trap</a></li></ul>Ask <maya@example.com> or a < b <i"}"#
     let it = with_google(1384.0, 852.0, google_event("full", "2027-01-07T11:00", "2027-01-07T12:00", more[0..more.len() - 1]))
     it.click_on(timed_card(3, 0))
-    for text in ["Title full", "My work", "Thursday, January 7", "11:00–12:00", "Example Hall", "Google Meet", "5 guests", "You", "Accepted", "Maya Patel", "Declined", "jo@example.com", "Maybe", "Nora", "Awaiting reply", "Unnamed guest"] {
+    for text in ["Title full", "My work", "Thursday, January 7", "11:00–12:00", "Example Hall", "Google Meet", "5 guests", "You", "Accepted", "Maya Patel", "Declined", "jo@example.com", "Maybe", "Nora", "Not answered", "Unnamed guest"] {
         assert it.says(text)
     }
     assert it.says("Bring snacks & water\n\n• One\n• Plan") && it.says("Open https://example.com/plan") && it.says("• Trap\nAsk <maya@example.com> or a < b <i")

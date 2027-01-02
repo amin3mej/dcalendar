@@ -3,7 +3,7 @@ namespace dcalendar
 @derive(Eq) pub enum Msg {
     Today, Week(i64), Show { account: u64, cal: u64 }, Panel, Settings, SignIn, CopySignIn, SignInPlain, Cancel, Reload, Keys, Remove(u64), Undo, Join { link: str }, Web { link: str }, JoinOnce { link: str }, Restart, KeepOld, WhatsNew, Choose(Choices), Turn(Page), CheckUpdates, Back(BackMsg)
     View(View), Day(i64), WeekOf(i64), Mini(i64)
-    Details { id: str, day: u64 }, CloseDetails, Copy { link: str }, Edit(EditStep)
+    Details { id: str, day: u64 }, CloseDetails, Copy { link: str }, Edit(EditStep), Reply(ReplyStep)
     Search, Type(str), Look(u64), Step(i64), Pick(u64)
     Next, ShowAll
     Tick
@@ -406,6 +406,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Choose(c) => { s.choices = c; s.keep_mini(); s.asks.push(.SaveChoices) }
         .Mini(n) => { s.mini += n; if s.edit.draft is .Some(_) { s.details = before } }
         .Edit(step) => edit_step(mut s, step, before, mut cmds)
+        .Reply(step) => reply_step(mut s, step, before, mut cmds)
         .Show { account, cal } => {
             choose(mut s.accounts[account], cal, !s.accounts[account].calendars[cal].shown)
             s.asks.push(.SaveKeys)

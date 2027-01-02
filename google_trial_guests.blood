@@ -1,0 +1,54 @@
+namespace dcalendar
+
+pub fn read_item(calendar: str, id: str, token: str) -> EventItem needs { http.Client } fails { Problem } {
+    read<EventItem>(plain_call(.Get, "/calendars/${part(calendar)}/events/${part(id)}", token, "")?.bytes())?
+}
+
+pub fn at_body(day: i64, from: i64, to: i64) -> str { "\"start\":{\"dateTime\":\"${utc_text(day, from)}\",\"timeZone\":\"Europe/Amsterdam\"},\"end\":{\"dateTime\":\"${utc_text(day, to)}\",\"timeZone\":\"Europe/Amsterdam\"}" }
+
+pub fn soon(calendar: str, id: str, token: str, want: (EventItem) -> bool) -> bool needs { http.Client, std.sys.Clock } {
+    let start = std.sys.Clock.now()
+    while std.sys.Clock.now() - start < 15_000_000_000 {
+        let got = try read_item(calendar, id, token)
+        if got is .Ok(e) && want(e) { return true }
+        std.time.sleep(std.time.millis(500))
+    }
+    false
+}
+
+priv fn has_answer(e: EventItem, address: str, status: str, note: str) -> bool { e.attendees.any({ a => std.text.lower(a.email) == std.text.lower(address) && a.response_status == status && a.comment == note }) }
+
+pub fn answer_steps(client: Client, main: TestAccount, guest: TestAccount, seed: str) -> bool needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Problem } {
+    let day = now_s() / 86400 + 1
+    let id = "${seed}a1"
+    let (home, away) = (main.login.email.clone(), guest.login.email.clone())
+    let at = "/calendars/${part(home)}/events"
+    let _ = plain_call(.Post, "${at}?sendUpdates=all", main.token.value, "{\"id\":\"${id}\",\"summary\":\"Invited\",${at_body(day, 10, 11)},\"attendees\":[{\"email\":\"${home}\",\"responseStatus\":\"accepted\"},{\"email\":\"${away}\",\"optional\":true}]}")?
+    let good = tell("an invitation from the main account arrives at the guest account", soon(away, id, guest.token.value, { e => e.attendees.len() == 2 }))
+    let job = Job { act: .Answer, login: guest.login.clone(), calendar: away.clone(), id: id.clone() }
+    let token = Option.Some(guest.token.clone())
+    let first: Option<Event> = .None
+    for (answer, note) in [(Answer.Maybe, "Ten minutes late"), (Answer.Yes, ""), (Answer.No, ""), (Answer.Waiting, "")] {
+        let name = "the app: the guest answers ${answer_name(answer)}${if note == "" { "" } else { " with a note" }}, and the organizer sees it"
+        let .Ok { item, simple } = request(.Get, job, guest.token.value, "", "")? else { return tell(name, false) }
+        let seen = absolute(item, simple) ?? return tell(name, false)
+        if first is .None { first = .Some(seen.clone()) }
+        let got = write(client, Job { reply: .Some(seen.with_answer(answer, note)), ..job.clone() }, mut token)
+        let status = status_of(answer)
+        let there = soon(home, id, main.token.value, { e => has_answer(e, away, status, note) && has_answer(e, home, "accepted", "") })
+        good = tell("${name}${match got { .Saved { .. } => "", .Refused { why } | .Unsure { why } => ". The app says: ${why}", _ => ". The app says that it changed" }}", got is .Saved { .. } && there) && good
+    }
+    good = tell("the guest is still optional", page_text("${at}/${id}", main.token.value)?.contains("\"optional\"")) && good
+    let held = Job { act: .Update, login: main.login.clone(), calendar: home.clone(), id: id.clone() }
+    let _ = request(.Patch, held, main.token.value, read_item(home, id, main.token.value)?.etag, "{${at_body(day, 14, 15)}}")?
+    let moved = soon(away, id, guest.token.value, { e => wall_hour(e) != wall_hour_of(first) })
+    let late = write(client, Job { reply: .Some((first ?? return false).with_answer(.Yes, "")), ..job.clone() }, mut token)
+    good = tell("no answer goes out for a time that the guest did not see", moved && late is .Now { .. } && soon(home, id, main.token.value, { e => has_answer(e, away, "needsAction", "") })) && good
+    good
+}
+
+priv fn hour_at(text: str) -> i64 { (std.time.parse_rfc3339(text) ?? std.time.Timestamp { ns: 0 }).ns / 3_600_000_000_000 }
+
+priv fn wall_hour(e: EventItem) -> i64 { hour_at(e.start.date_time) }
+
+priv fn wall_hour_of(e: Option<Event>) -> i64 { if e is .Some(x) { hour_at(x.began) } else { 0 } }

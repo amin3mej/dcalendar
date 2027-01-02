@@ -85,7 +85,7 @@ priv fn dashes(long: f32, across: bool, color: Paint, mut v: ui.View<Msg>) {
 
 pub fn doubted(s: State) -> Option<(Event, Calendar)> {
     let c = s.edit.now.clone()?
-    if c.unsure == "" || c.hidden { return .None }
+    if c.unsure == "" || c.hidden || c.act is .Answer { return .None }
     for a in s.accounts { if a.login.email == c.email { for i in 0..a.calendars.len() {
         let k = a.calendars[i]
         if k.id == c.calendar && k.shown { return .Some((Event { id: key_of(c), cal: i, color: .Some(c.event.color ?? k.color), doubt: if c.act is .Delete { .Delete } else { .Change }, ..c.event.clone() }, k.clone())) }
