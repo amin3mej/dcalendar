@@ -64,8 +64,9 @@ test "a sign-in can be stopped, refused or incomplete, and adds nothing" {
         a.hold = "grant_type=authorization_code"
         let _ = a.browser("code=late", true)
         a.holds()
+        a.sees("Finishing the sign-in…")
         a.tell("Cancel")
-        a.must(a.shows("Connect your Google Calendar"), "the sign-in is stopped")
+        a.sees("Connect your Google Calendar")
         a.write("visited", "")
         a.release()
         a.tell("Sign in with Google")
