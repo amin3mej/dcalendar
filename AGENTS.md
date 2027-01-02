@@ -48,7 +48,7 @@ Tests are in `tests/`: every file that ends with `_tests.blood`. The rest of the
 - `change.blood`: the one change on its way to Google, its one Undo, and what the app says. `random_tests.blood` plays it in random orders
 - `answer.blood`: Yes, Maybe and No for an invitation, and the note to the organizer. It sends only the own answer, never the list of guests
 - `question.blood`: the question in the line at the bottom, "Only this one" or "All", and how the event looks until the answer
-- `guests.blood`: guests in the form, the list of names, and the rule that only a click on Send writes to them
+- `guests.blood`: guests in the form, the list of names, and the rule that only a click on Send writes to them. `tests/guests_safety_tests.blood` also plays it in random orders
 - `meet.blood`: Google Meet in the form and in the details: add, remove, keep, and try again when Google made no link
 - `series.blood`: a change to all dates of a repeated event. It first reads, then sends one request that is never computed twice
 - `block.blood`: blocks the time of an event in another calendar: the panel, the pair of events, and one change that the other follows, with one Undo

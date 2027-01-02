@@ -37,6 +37,7 @@ The Mac week view works, light or dark as the Mac is or as the owner chooses, wi
 - When all dates of a repeated event get a new time, dates that were changed alone lose that. Google does it. The line says so first, and then there is no Undo.
 - All dates of a repeated event with guests can change only when every date has the same guests. New guests for all dates need a series without dates that were changed alone, and have no Undo.
 - A new time resets the answers of all guests, also with No email. Google does that, and Undo cannot bring them back.
+- A group address counts as one guest, because Google does not tell apps how many people are behind it.
 - The app cannot tell if an email arrived. It only knows what it asked Google to send.
 - All dates of an event every two weeks can move only inside the week.
 - All dates cannot move onto a day where one date was deleted or changed alone. Google would hide the date that lands there. Another time of the day works.
