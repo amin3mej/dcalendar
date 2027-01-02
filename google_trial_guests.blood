@@ -60,12 +60,12 @@ pub fn send_steps(client: Client, main: TestAccount, guest: TestAccount, seed: s
     let (value, theirs) = (main.token.value.clone(), guest.token.value.clone())
     let token = Option.Some(main.token.clone())
     let friend = Guest { name: away.clone(), address: away.clone(), answer: .Waiting }
-    let fresh = Event { day, start: 1080, end: 1140, title: "Dinner", cal: 0, id: id.clone(), simple: true, creator: home.clone(), guests: [Guest { name: "You", answer: .Yes }, friend.clone()] }
+    let fresh = Event { day, start: 1080, end: 1140, title: "Dinner", cal: 0, id: id.clone(), simple: true, creator: home.clone(), guests: [Guest { name: "You", answer: .Yes }, friend] }
     let quiet = guest_change(client, main, .Create, .None, fresh, .Silent, mut token)
     let good = tell("the app: refuses to make an event with a guest without an email", app_says(quiet).contains("It has guests") && (try read_item(home, id, value)).is_err())
     let _ = guest_change(client, main, .Create, .None, fresh, .Send, mut token)
     good = tell("the app: Send makes the event, and the guest has it", soon(away, id, theirs, { e => e.attendees.len() == 2 })) && good
-    let was = event_now(home, id, value)?
+    let was = listed_event(home, id, value, day)?
     let moved = guest_change(client, main, .Update, .Some(was.clone()), Event { start: was.start + 60, end: was.end + 60, began: "", ended: "", ..was.clone() }, .Silent, mut token)
     let hour = hour_at(read_item(home, id, value)?.start.date_time)
     good = tell("the app: a new time without an email shows at the guest", hour == hour_at(was.began) + 1 && soon(away, id, theirs, { e => hour_at(e.start.date_time) == hour })) && good
@@ -74,18 +74,18 @@ pub fn send_steps(client: Client, main: TestAccount, guest: TestAccount, seed: s
     good = tell("the app: Undo without an email shows at the guest too", soon(away, id, theirs, { e => hour_at(e.start.date_time) == hour_at(was.began) })) && good
     let job = Job { act: .Answer, login: guest.login.clone(), calendar: away.clone(), id: id.clone() }
     let held = Option.Some(guest.token.clone())
-    let before = event_now(home, id, value)?
+    let before = listed_event(home, id, value, day)?
     let _ = write(client, Job { reply: .Some(event_now(away, id, theirs)?.with_answer(.Yes, "")), ..job }, mut held)
     let answered = soon(home, id, value, { e => has_answer(e, away, "accepted", "") })
     let _ = guest_change(client, main, .Update, .Some(before.clone()), Event { title: "Late dinner", ..before.clone() }, .Send, mut token)
     good = tell("the app: a new title goes out although the guest answered meanwhile, and the answer stays", answered && soon(away, id, theirs, { e => e.summary == "Late dinner" }) && has_answer(read_item(home, id, value)?, away, "accepted", "")) && good
-    let full = event_now(home, id, value)?
+    let full = listed_event(home, id, value, day)?
     let without = guest_change(client, main, .Update, .Some(full.clone()), Event { guests: [], ..full.clone() }, .Silent, mut token)
     good = tell("the app: remove the guest without an email", soon(away, id, theirs, { e => e.status == "cancelled" }) && read_item(home, id, value)?.attendees.len() == 0) && good
     undo_change(mut without)
     let _ = finish_app(client, mut without, mut token)
     good = tell("the app: Undo brings the guest back", soon(away, id, theirs, { e => e.status == "confirmed" }) && read_item(home, id, value)?.attendees.len() == 2) && good
-    let last = event_now(home, id, value)?
+    let last = listed_event(home, id, value, day)?
     let gone = guest_change(client, main, .Delete, .None, last, .Send, mut token)
     good = tell("the app: Send deletes the event at the guest too, without Undo", gone.edit.last is .None && read_item(home, id, value)?.status == "cancelled" && soon(away, id, theirs, { e => e.status == "cancelled" })) && good
     good
@@ -98,4 +98,11 @@ priv fn guest_change(client: Client, a: TestAccount, act: Act, old: Option<Event
     if s.edit.question is .Some(_) { decide(mut s, if mail is .Send { .Send } else { .Silent }) }
     let _ = finish_app(client, mut s, mut token)
     s
+}
+
+priv fn listed_event(calendar: str, id: str, token: str, day: i64) -> Event needs { http.Client, std.sys.Clock } fails { Problem } {
+    let monday = day - std.i64.rem_floor(day + 3, 7)
+    let week = load_week(token, monday)?
+    let i = week.events.find_index({ e => e.id == id && week.calendars[e.cal].id == calendar }) ?? fail .Google { why: UNREADABLE }
+    Event { day: week.events[i].day + monday, ..week.events[i].clone() }
 }

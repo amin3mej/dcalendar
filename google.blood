@@ -30,7 +30,7 @@ pub struct Event {
     etag: str = "", simple: bool = false, creator: str = ""
     doubt: Doubt = .None, doubt_word: str = "not clear", was_end: Option<i64> = .None, whole: bool = false, untitled: bool = false, formatted: bool = false, raw: str = ""
     began: str = "", ended: str = "", began_zone: str = "", ended_zone: str = ""
-    call: str = "", mine: Option<Answer> = .None, note: str = "", host: Option<Guest> = .None
+    call: str = "", text: str = "", mine: Option<Answer> = .None, note: str = "", host: Option<Guest> = .None
 }
 
 @derive(Copy, Eq) pub enum Doubt { None, Change, Delete }
@@ -187,12 +187,12 @@ pub fn load_week(token: str, first: i64, weeks: i64 = 1) -> Loaded needs { http.
             at += 1
             match try judged_page(move reply) {
                 .Ok(got) => {
-                    let (got, simple) = got
+                    let (got, simple, texts) = got
                     for k in 0..got.items.len() {
                         let item = got.items[k]
                         if item.attendees.any({ a => a.me && a.response_status == "declined" }) { continue }
-                        if event_of(item, i, first, simple[k]) is .Some(e) { events.push(e.clone()) }
-                        for w in 0..later.len() { if event_of(item, i, first + (w.to_i64() + 1) * 7, simple[k]) is .Some(e) { later[w].push(e.clone()) } }
+                        if event_of(item, i, first, simple[k]) is .Some(e) { events.push(Event { text: texts[k].clone(), ..e.clone() }) }
+                        for w in 0..later.len() { if event_of(item, i, first + (w.to_i64() + 1) * 7, simple[k]) is .Some(e) { later[w].push(Event { text: texts[k].clone(), ..e.clone() }) } }
                     }
                     if got.next_page_token != "" { more.push((i, got.next_page_token.clone())) }
                 }
@@ -228,13 +228,18 @@ pub fn is_simple(raw: std.json.Value, more: str = "") -> bool {
     text_in(raw, "status") == "confirmed" && text_in(raw, "eventType") == "default" && text_in(raw, "id") != "" && text_in(raw, "etag") != "" && (organizer.get_view("self") ?? std.json.Value.Null).as_bool() == .Some(true)
 }
 
-priv fn judged_page(move got: Result<http.ClientResponse, http.ClientError>) -> (EventPage, Vec<bool>) fails { Problem } {
+priv fn judged_page(move got: Result<http.ClientResponse, http.ClientError>) -> (EventPage, Vec<bool>, Vec<str>) fails { Problem } {
     let reply = answer(move got)?
     let page = read<EventPage>(reply.bytes())?
     let raw = read<RawPage>(reply.bytes())?.items
     let simple: Vec<bool> = []
-    for i in 0..page.items.len() { simple.push(raw.len() == page.items.len() && is_simple(raw[i])) }
-    (page, simple)
+    let texts: Vec<str> = []
+    for i in 0..page.items.len() {
+        let known = raw.len() == page.items.len() && is_simple(raw[i])
+        simple.push(known)
+        texts.push(if known && page.items[i].attendees.len() > 0 { raw[i].encode() } else { "" })
+    }
+    (page, simple, texts)
 }
 
 priv fn page_of(move got: Result<http.ClientResponse, http.ClientError>) -> EventPage fails { Problem } {

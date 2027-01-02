@@ -77,7 +77,7 @@ priv fn one_answer(old: std.json.Value, sent: std.json.Value) -> std.json.Value 
 }
 
 priv fn Row.text(r: Row) -> str {
-    let extra = std.json.Value.parse("{\"id\":\"${r.id}\",\"etag\":\"\\\"v${r.version}\\\"\"}") ?? return ""
+    let extra = std.json.Value.parse("{\"id\":\"${r.id}\",\"etag\":\"\\\"v${r.version}\\\"\",\"updated\":\"time ${r.version}\"}") ?? return ""
     merged(r.doc, extra, false).encode()
 }
 

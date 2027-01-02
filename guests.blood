@@ -74,7 +74,6 @@ pub fn with_guests(body: str, raw: std.json.Value, edit: GuestEdit) -> Option<st
 }
 
 pub fn send_guests(job: Job, edit: GuestEdit, token: str) -> Verdict needs { http.Client, std.sys.Clock } fails { Problem } {
-    let seen = job.seen ?? return .Stale
     for _ in 0..3u64 {
         let (item, raw) = match request(.Get, job, token, "", "")? {
             .Ok { item, raw, .. } => (item.clone(), raw.clone())
@@ -83,10 +82,10 @@ pub fn send_guests(job: Job, edit: GuestEdit, token: str) -> Verdict needs { htt
         }
         if item.status == "cancelled" { return .Gone }
         let now = absolute(item, is_simple(raw)) ?? return .Stale
-        if item.etag != job.etag && !unchanged(now, seen) { return .Now { event: now } }
+        if item.etag != job.etag && !only_renumbered(job.known, raw) { return .Now { event: now } }
         let body = with_guests(job.body, raw, edit) ?? return .Stale
         match request(.Patch, job, token, item.etag, body)? {
-            .Ok { item: saved, .. } => return if saved.etag != "" && saved.status == "confirmed" { .Saved { etag: saved.etag.clone() } } else { read_after(job, token, .Some(.Google { why: UNREADABLE })) }
+            .Ok { item: saved, raw: answer, .. } => return if saved.etag != "" && saved.status == "confirmed" { .Saved { etag: saved.etag.clone(), raw: answer.encode() } } else { read_after(job, token, .Some(.Google { why: UNREADABLE })) }
             .Status { code, reason } => if code != 412 && code != 409 { return no(code, reason) }
             .Lost { p } => return read_after(job, token, .Some(p.clone()))
         }
@@ -94,11 +93,28 @@ pub fn send_guests(job: Job, edit: GuestEdit, token: str) -> Verdict needs { htt
     .Refused { why: "This event is changing at Google. Try again in a moment." }
 }
 
-pub fn unchanged(now: Event, seen: Event) -> bool { same_event(now, seen) && same_people(now.guests, seen.guests) && has_call(seen.call, now.call) }
+pub fn same_invited(a: std.json.Value, b: std.json.Value) -> bool {
+    let (x, y) = (people_in(a), people_in(b))
+    x.len() == y.len() && x.all({ p => y.contains(p) })
+}
+
+priv fn people_in(v: std.json.Value) -> Vec<str> {
+    let out: Vec<str> = []
+    let .List { items } = v else { return out }
+    for i in 0..items.len() {
+        let one: Vec<str> = []
+        if items[i] is .Object { keys, values } { for k in 0..keys.len() { if !(keys[k] is "responseStatus" | "comment" | "additionalGuests") { one.push("${keys[k]}=${values[k].encode()}") } } }
+        one.sort()
+        out.push(std.text.join(one, " "))
+    }
+    out
+}
+
+pub fn still_same(seen: Event, now: Event) -> bool { seen.text != "" && now.text != "" && only_renumbered(seen.text, std.json.Value.parse(now.text) ?? std.json.Value.Null) }
 
 pub fn look_for(job: Job, token: str) -> Verdict needs { http.Client, std.sys.Clock } fails { Problem } {
     match request(.Get, job, token, "", "")? {
-        .Ok { item, simple, .. } => if item.status == "cancelled" { .Gone } else if item.etag == job.etag { .NotSent } else if absolute(item, simple) is .Some(event) { .Now { event } } else { .Stale }
+        .Ok { item, simple, raw } => if item.status == "cancelled" { .Gone } else if item.etag == job.etag || only_renumbered(job.known, raw) { .NotSent } else if absolute(item, simple) is .Some(event) { .Now { event } } else { .Stale }
         .Status { code, .. } => if code is 404 | 410 { if job.act is .Delete { .Gone } else { .NotSent } } else { .Unsure { why: why(refused(code)) } }
         .Lost { p } => .Unsure { why: why(p) }
     }
@@ -190,6 +206,17 @@ pub fn Draft.sends(d: Draft) -> bool {
 
 pub fn Draft.change(d: Draft) -> Change { d.edits() ?? Change { act: .Create, email: d.email.clone(), calendar: d.calendar.clone(), event: d.event() } }
 
+priv fn short_end(text: str, pt: f32, room: f32, mut v: ui.View<Msg>) -> str {
+    let f = ui.Font.sized(pt, ui.FACE_REGULAR)
+    if v.measure_text(text, f) <= room { return text.clone() }
+    for from in 1..text.len() {
+        if !text.is_char_boundary(from) { continue }
+        let cut = "…${text[from..text.len()]}"
+        if v.measure_text(cut, f) <= room { return cut }
+    }
+    ""
+}
+
 priv fn face(name: str, mut v: ui.View<Msg>) {
     let round = v.style(ui.Style { corners: .Circle, bg: .Some(rgb(CONTROL)) })
     v.row("face", ui.Box { w: fixed(21.0), h: fixed(21.0), align: .Center, justify: .Center, style: round }) { mut v => v.text("t", initials(name), v.style(font(9.5, ui.FACE_SEMIBOLD, TEXT_2))) }
@@ -202,7 +229,8 @@ priv fn guest_row(s: State, d: Draft, i: u64, g: Guest, gone: bool, mut v: ui.Vi
     let home = s.accounts.find_index({ a => a.login.email == d.email }) ?? s.accounts.len()
     let shown = shown_guest(s, home, g)
     let fresh = d.old is .Some(c) && !c.event.guests.any({ o => o.key() == g.key() })
-    let name = fitted(shown.name, 13.5, ui.FACE_REGULAR, 150.0, mut v)
+    let room: f32 = if gone { 88.0 } else if fresh { 92.0 } else { 200.0 }
+    let name = fitted(shown.name, 13.5, ui.FACE_REGULAR, room, mut v)
     v.row_at("guest", i, ui.Box { h: if shown.sure || shown.address == "" { fixed(30.0) } else { fixed(38.0) }, align: .Center, gap: 8.0, pad: ui.Insets { left: 30.0, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
         v.describe_label("${shown.name}${if shown.address == "" || shown.address == shown.name { "" } else { ", ${shown.address}" }}${if gone { ", gets a cancellation" } else if fresh { ", gets an invitation" } else { "" }}")
         face(shown.name, mut v)
@@ -211,7 +239,7 @@ priv fn guest_row(s: State, d: Draft, i: u64, g: Guest, gone: bool, mut v: ui.Vi
                 v.text("t", name, words)
                 if gone { v.col("middle", ui.Box { h: .Fill, justify: .Center }) { mut v => v.rect("strike", ui.Box { h: fixed(1.0), style: v.style(ui.Style { bg: .Some(rgb(SOFT)) }) }) } }
             }
-            if !shown.sure && shown.address != shown.name { v.text("address", fitted_end(shown.address, 150.0, mut v), small) }
+            if !shown.sure && shown.address != shown.name { v.text("address", short_end(shown.address, 11.5, room, mut v), small) }
         }
         if gone || fresh { v.text("gets", if gone { "Gets a cancellation" } else { "Gets an invitation" }, quiet) }
         if g.is_me() { return }
@@ -251,10 +279,10 @@ pub fn guest_rows(s: State, d: Draft, mut v: ui.View<Msg>) {
                         face(g.name, mut v)
                         v.col("who", ui.Box { h: .Hug, gap: 1.0 }) { mut v =>
                             v.text("name", fitted(g.name, 13.5, ui.FACE_MEDIUM, 190.0, mut v), words)
-                            v.text("address", fitted_end(g.address, 190.0, mut v), v.style(font(12.0, ui.FACE_REGULAR, SOFT)))
+                            v.text("address", short_end(g.address, 12.0, 200.0, mut v), v.style(font(12.0, ui.FACE_REGULAR, SOFT)))
                         }
                     }
-                    v.space()
+                    if plain { v.space() }
                     if i == d.at { symbol(mut v, "on", "return", 14.0, 11.5, TEXT_2) }
                 }
             }

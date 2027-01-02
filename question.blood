@@ -70,7 +70,7 @@ pub fn check_question(mut s: State) {
         if a.login.email != c.email { continue }
         for monday in a.weeks.keys() {
             if !touches(seen, monday) || a.partial.contains(monday) { continue }
-            let same = (a.weeks.lookup(monday) ?? []).any({ e => e.id == c.event.id && (e.etag == seen.etag || ((has_guests(c) || seen.call != "") && unchanged(Event { day: e.day + monday, ..e.clone() }, seen))) })
+            let same = (a.weeks.lookup(monday) ?? []).any({ e => e.id == c.event.id && (e.etag == seen.etag || still_same(seen, e)) })
             if same { return }
             if c.draft is .Some(d) { s.edit.question = .Some(Change { draft: .Some(Draft { why: "Not saved. This event changed in Google.", ..d.clone() }), ..c }) }
             end_question(mut s)

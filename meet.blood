@@ -33,6 +33,11 @@ pub fn Draft.with_call(d: Draft, e: Event) -> Event {
     if same { e.clone() } else { Event { call: d.call.clone(), link: if e.place.starts_with("https://") && !e.place.contains(" ") { e.place.clone() } else { "" }, ..e.clone() } }
 }
 
+pub fn Event.with_made_call(e: Event, raw: str) -> Event {
+    let item = std.json.decode<EventItem>(raw) catch { std.json.Bad { .. } => return e.clone() }
+    if item.conference_data.is_null() { e.clone() } else { Event { call: item.conference_data.encode(), link: call_link(item), ..e.clone() } }
+}
+
 pub fn without_wrong_call(s: State, d: Draft) -> Draft {
     if is_new_call(d.call) && !(can_meet(s, d.email, d.calendar) is .Some(c) && c.meets) { Draft { call: "", ..d.clone() } } else { d.clone() }
 }
@@ -76,7 +81,8 @@ pub fn call_row(s: State, d: Draft, mut v: ui.View<Msg>) {
     let home = can_meet(s, d.email, d.calendar)
     let place = d.place.trim()
     let elsewhere = d.call == "" && old.call == "" && place.starts_with("https://") && !place.contains(" ")
-    if d.call == "" && old.call == "" && !elsewhere {
+    let wrong = is_new_call(d.call) && home is .Some(c) && !c.meets
+    if (d.call == "" && old.call == "" && !elsewhere) || (wrong && old.call == "") {
         v.row("call", ui.Box { h: fixed(26.0), align: .Center, gap: 12.0 }) { mut v =>
             symbol(mut v, "i", "video.fill", 18.0, 13.0, TEXT_2)
             if home is .Some(c) && !c.meets { v.text("none", fitted("No Google Meet in “${c.name}”", 13.5, ui.FACE_MEDIUM, 250.0, mut v), soft); return }
@@ -127,7 +133,7 @@ pub fn call_row(s: State, d: Draft, mut v: ui.View<Msg>) {
 pub fn no_call(e: Event, mine: bool, mut v: ui.View<Msg>) {
     let words = v.style(font(13.5, ui.FACE_REGULAR, TEXT))
     let quiet = v.style(font(12.0, ui.FACE_REGULAR, TEXT_2))
-    let coming = is_new_call(e.call)
+    let coming = is_new_call(e.call) || is_pending(std.json.Value.parse(e.call) ?? std.json.Value.Null)
     v.row("no-call", ui.Box { h: fixed(40.0), align: .Center }) { mut v =>
         symbol(mut v, "i", "video.fill", 18.0, 13.0, TEXT_2)
         v.spacer("g", fixed(12.0), fixed(1.0))
