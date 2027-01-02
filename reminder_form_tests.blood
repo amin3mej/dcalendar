@@ -1,0 +1,194 @@
+namespace dcalendar
+
+priv const TEN: str = r#"{"id":"me@example.com","summary":"Me","selected":true,"accessRole":"owner","defaultReminders":[{"method":"popup","minutes":10}]}"#
+priv const MAILS: str = r#""reminders":{"useDefault":false,"overrides":[{"method":"email","minutes":1440},{"method":"popup","minutes":20}]}"#
+
+pub fn Desk.picks(mut d: Desk, chip: str, name: str) needs { ui.WindowHost, std.test.Asserts } {
+    d.click(chip)
+    d.click(name)
+}
+
+priv fn own(all: str) -> str { "\"reminders\":{\"useDefault\":false,\"overrides\":[${all}]}" }
+
+priv fn popup(m: i64) -> str { "{\"method\":\"popup\",\"minutes\":${m}}" }
+
+pub fn Desk.opens_gym(mut d: Desk) needs { ui.WindowHost, std.test.Asserts } {
+    d.click("Gym, 18:00–19:00")
+    d.click("Edit")
+    if d.shows("More options") { d.click("More options") }
+}
+
+test "a new event has the usual reminder of its calendar, or the one that you choose, and can be free" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.calendars(TEN)
+            let d = start()
+            defer d.r.close()
+            d.pull(3, 962, 962)
+            d.write_text("Coffee")
+            d.click("More options")
+            assert d.shows("Reminder: 10 min before") && d.shows("Busy or free: Busy")
+            d.click("Create")
+            d.save()
+            assert Fake.sent()[0].contains(r#""reminders":{"useDefault":true}}"#) && !Fake.shows("5eed1").contains("transparency")
+            d.pull(4, 962, 962)
+            d.write_text("Lunch")
+            d.click("More options")
+            d.picks("Reminder: 10 min before", "30 min before")
+            d.picks("Busy or free: Busy", "Free")
+            assert d.shows("Reminder: 30 min before") && d.shows("Busy or free: Free") && !d.shows("1 day before")
+            d.click("Create")
+            d.save()
+            let sent = Fake.sent()[0].clone()
+            std.test.assert_eq("its own reminder and free: ${sent}", sent.contains(own(popup(30))) && sent.contains(r#""transparency":"transparent""#), true)
+            d.pull(5, 962, 962)
+            d.write_text("Walk")
+            d.click("More options")
+            d.picks("Reminder: 10 min before", "1 day before")
+            d.picks("Reminder: 1 day before", "10 min before")
+            d.click("Create")
+            d.save()
+            assert Fake.sent()[0].contains(r#""reminders":{"useDefault":true}}"#)
+        } }
+    }
+}
+
+test "a change of only the reminder sends only that, keeps the one by email, and Undo brings back the old one" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.calendars(TEN)
+            Fake.add(ME, GYM.replace(r#""summary""#, "${MAILS},\"summary\""))
+            let d = start()
+            defer d.r.close()
+            d.opens_gym()
+            d.picks("Reminder: 20 min before", "1 hour before")
+            d.click("Save")
+            d.save()
+            sent("only the reminder", ["PATCH ${AT} [\"v1\"] {${own("{\"method\":\"email\",\"minutes\":1440},${popup(60)}")}}"])
+            assert d.shows("Changed “Gym”.") && visible(d.s)[0].alerts == [60]
+            d.undo_key()
+            d.save()
+            sent("the old ones", ["PATCH ${AT} [\"v2\"] {${MAILS}}"])
+            assert visible(d.s)[0].alerts == [20]
+            d.opens_gym()
+            d.picks("Reminder: 20 min before", "No reminder")
+            d.click("Save")
+            d.save()
+            sent("no message any more, the email stays", ["PATCH ${AT} [\"v3\"] {${own("{\"method\":\"email\",\"minutes\":1440}")}}"])
+            d.opens_gym()
+            d.picks("Reminder: No reminder", "10 min before")
+            d.click("Save")
+            d.save()
+            sent("back to the usual one of the calendar", ["PATCH ${AT} [\"v4\"] {\"reminders\":{\"useDefault\":true,\"overrides\":[]}}"])
+            d.undo_key()
+            d.save()
+            sent("and its Undo", ["PATCH ${AT} [\"v5\"] {${own("{\"method\":\"email\",\"minutes\":1440}")}}"])
+            d.opens_gym()
+            d.picks("Reminder: No reminder", "No reminder")
+            d.click("Save")
+            d.save()
+            sent("the same choice changes nothing", [])
+        } }
+    }
+}
+
+test "free and busy change alone, and come back with Undo" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, GYM)
+            let d = start()
+            defer d.r.close()
+            d.opens_gym()
+            d.picks("Busy or free: Free", "Busy")
+            d.click("Save")
+            d.save()
+            sent("busy", ["PATCH ${AT} [\"v1\"] {\"transparency\":\"opaque\"}"])
+            d.undo_key()
+            d.save()
+            sent("free again", ["PATCH ${AT} [\"v2\"] {\"transparency\":\"transparent\"}"])
+            assert is_free(visible(d.s)[0])
+        } }
+    }
+}
+
+test "whole days have their own reminders, and All day never keeps one that makes no sense" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.calendars(TEN)
+            Fake.add(ME, GYM.replace(r#""summary""#, "${MAILS},\"summary\""))
+            let d = start()
+            defer d.r.close()
+            d.opens_gym()
+            d.click("All day")
+            assert d.shows("Reminder: No reminder")
+            d.click("All day")
+            assert d.shows("Reminder: 20 min before")
+            d.click("Reminder: 20 min before")
+            d.click("No reminder")
+            d.click("All day")
+            assert d.shows("Reminder: No reminder")
+            d.click("Reminder: No reminder")
+            for row in ["No reminder", "The day before, 17:00", "The day before, 09:00", "7 days before, 09:00"] { std.test.assert_eq("the list has ${row}", d.shows(row), true) }
+            d.click("The day before, 09:00")
+            d.click("Save")
+            d.save()
+            assert Fake.sent()[0].contains(own("{\"method\":\"email\",\"minutes\":1440},${popup(900)}"))
+        } }
+    }
+}
+
+test "a chosen reminder survives a change in Google, and a lost answer is understood" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.calendars(TEN)
+            Fake.add(ME, GYM)
+            let d = start()
+            defer d.r.close()
+            d.opens_gym()
+            d.picks("Reminder: No reminder", "5 min before")
+            Fake.change("gym", r#"{"location":"Hall 2"}"#)
+            d.click("Save")
+            d.save()
+            assert d.says("This event changed in Google.") && d.shows("Reminder: 5 min before") && d.s.edit.draft is .Some(x) && x.place == "Hall 2"
+            let _ = Fake.sent()
+            Fake.trouble([.LostAnswer])
+            d.click("Save")
+            d.save()
+            assert Fake.sent()[0].contains(own(popup(5))) && d.shows("“Gym” is changed.") && d.s.edit.draft is .None
+        } }
+    }
+}
+
+test "an event that was whole days by mistake gets its reminder back, with Undo and with the form" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.calendars(TEN)
+            Fake.add(ME, GYM.replace(r#""summary""#, r#""reminders":{"useDefault":true},"summary""#))
+            let d = start()
+            defer d.r.close()
+            d.opens_gym()
+            d.click("All day")
+            d.click("Save")
+            d.save()
+            d.undo_key()
+            d.save()
+            assert Fake.shows("gym").contains(r#""useDefault":true"#)
+            d.opens_gym()
+            assert d.shows("Reminder: 10 min before")
+            d.click("All day")
+            d.click("Save")
+            d.save()
+            Fake.change("gym", r#"{"reminders":{"useDefault":false,"overrides":[]}}"#)
+            d.load()
+            d.click("Gym")
+            d.click("Edit")
+            if d.shows("More options") { d.click("More options") }
+            assert d.shows("Reminder: No reminder")
+            d.click("All day")
+            assert d.shows("Reminder: 10 min before")
+            d.click("Save")
+            d.save()
+            assert Fake.shows("gym").contains(r#""useDefault":true"#)
+        } }
+    }
+}

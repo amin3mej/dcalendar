@@ -45,6 +45,8 @@ priv fn Row.text(r: Row) -> str {
     merged(r.doc, extra, false).encode()
 }
 
+priv fn is_timed(v: std.json.Value) -> bool { field_of(v.get_view("start") ?? std.json.Value.Null, "dateTime") != "" }
+
 pub fn World.answer(mut w: World, req: http.ClientRequest) -> (u16, str) {
     let address = std.url.parse(req.url) ?? return (400, "{}")
     let path = address.path
@@ -103,7 +105,9 @@ pub fn World.answer(mut w: World, req: http.ClientRequest) -> (u16, str) {
         w.rows[i].doc = merged(w.rows[i].doc, std.json.Value.parse(r#"{"status":"cancelled"}"#) ?? return (500, ""), false)
         return (204, "")
     }
+    let before = is_timed(w.rows[i].doc)
     w.rows[i].doc = merged(w.rows[i].doc, doc, req.method is .Put)
+    if before != is_timed(w.rows[i].doc) && doc.get_view("reminders") is .None { w.rows[i].doc = merged(w.rows[i].doc, std.json.Value.parse(r#"{"reminders":{"useDefault":false,"overrides":[]}}"#) ?? return (500, ""), false) }
     (200, w.rows[i].text())
 }
 

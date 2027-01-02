@@ -30,7 +30,7 @@ pub fn trial_steps(client: Client, login: Login, calendars: Vec<str>, seed: str,
     let day = now_s() / 86400 + 1
     let calendar = calendars[0].clone()
     let place = "/zoneinfo/Europe/Amsterdam"
-    let event = Event { day, start: 600, end: 660, title: "Test one", cal: 0, id: "${seed}1", place: "Room 4", notes: "a < b & c" }
+    let event = Event { day, start: 600, end: 660, title: "Test one", cal: 0, id: "${seed}1", place: "Room 4", notes: "a < b & c", default_alerts: true }
     let job = Job { act: .Create, login: login.clone(), calendar: calendar.clone(), id: event.id.clone(), body: event_json(event, .None, place) }
     let at = "/calendars/${part(calendar)}/events"
     let good = true
@@ -97,7 +97,7 @@ pub fn trial_steps(client: Client, login: Login, calendars: Vec<str>, seed: str,
     let abroad = Event { id: "${seed}3", title: "Test three", ..event.clone() }
     let third = Job { id: "${seed}3", body: event_json(abroad, .None, "/zoneinfo/America/New_York"), ..job.clone() }
     good = tell("create an event in another time zone", write(client, third, mut token) is .Saved { .. }) && good
-    good = trial_undo_steps(client, third, ["move to another day and time", "change the length", "change only the start", "edit the title, the place and the notes", "edit to two whole days"], mut token)? && good
+    good = trial_undo_steps(client, third, ["move to another day and time", "change the length", "change only the start", "edit the title, the place and the notes", "edit to two whole days", "choose an own reminder", "choose no reminder", "make it free"], mut token)? && good
 
     let lines = Event { id: "${seed}5", notes: "a < b & c\nsecond line", ..event.clone() }
     let long = Job { id: lines.id.clone(), body: event_json(lines, .None, place), ..job.clone() }
@@ -145,7 +145,7 @@ priv fn trial_change(client: Client, mut s: State, mut token: Option<Token>) -> 
 }
 
 priv fn trial_facts(item: EventItem) -> Vec<str> {
-    [item.status.clone(), item.summary.clone(), item.location.clone(), item.description.clone(), item.start.date.clone(), item.start.date_time.clone(), item.start.time_zone.clone(), item.end.date.clone(), item.end.date_time.clone(), item.end.time_zone.clone(), item.visibility.clone(), item.transparency.clone()]
+    [item.status.clone(), item.summary.clone(), item.location.clone(), item.description.clone(), item.start.date.clone(), item.start.date_time.clone(), item.start.time_zone.clone(), item.end.date.clone(), item.end.date_time.clone(), item.end.time_zone.clone(), item.visibility.clone(), item.transparency.replace("opaque", ""), "${item.reminders.use_default} ${std.text.join(pop_ups(item.reminders.overrides).map({ m => "${m}" }), " ")} ${std.text.join(by_mail(item.reminders.overrides).map({ m => "${m}" }), " ")}"]
 }
 
 priv fn trial_move_steps(client: Client, job: Job, mut token: Option<Token>) -> bool needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Problem } {
@@ -186,13 +186,16 @@ priv fn trial_undo_steps(client: Client, job: Job, names: [str], mut token: Opti
             "change only the start" => Option.Some(Change { event: Event { start: old.start + 15, began: "", ..old.clone() }, old: .Some(old.clone()), ..held })
             "change one word in notes with spaces and empty lines" => Draft { notes: old.notes.replace("Two", "Three"), ..form }.edits()
             "edit the title, the place and the notes" => Draft { title: "Test four", place: "Room 5", notes: "c < d & e\nsecond line", ..form }.edits()
+            "choose an own reminder" => Draft { alerts: .Some([30]), ..form }.edits()
+            "choose no reminder" => Draft { alerts: .Some([]), ..form }.edits()
+            "make it free" => Draft { transparency: "transparent", ..form }.edits()
             _ => Draft { whole: true, days: 2, ..form }.edits()
         }
         let change = next ?? return tell(name, false)
         save_change(mut s, change.clone())
         let done = trial_change(client, mut s, mut token)
         let changed = request(.Get, job, value, "", "")?
-        let right = changed is .Ok { item: now, simple: known } && absolute(now, known) is .Some(event) && event.simple && !event.formatted && same_event(event, change.event)
+        let right = changed is .Ok { item: now, simple: known } && absolute(now, known) is .Some(event) && event.simple && !event.formatted && same_event(event, change.event) && same_alerts(event, change.event) && is_free(event) == is_free(change.event)
         good = tell("the app: ${name}", done is .Saved { .. } && right) && good
         undo_change(mut s)
         let undone = trial_change(client, mut s, mut token)

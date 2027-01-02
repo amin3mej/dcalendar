@@ -36,9 +36,9 @@ priv const BUSY: [Event; 13] = [
 
 pub fn sample() -> State {
     let calendars = [
-        Calendar { id: "work", name: "Work", color: 0x9B97EF, writable: true },
-        Calendar { id: "personal", name: "Personal", color: 0x5AC1A6, writable: true },
-        Calendar { id: "family", name: "Family", color: 0xFFAD5C, writable: true },
+        Calendar { id: "work", name: "Work", color: 0x9B97EF, writable: true, alerts: [10] },
+        Calendar { id: "personal", name: "Personal", color: 0x5AC1A6, writable: true, alerts: [10] },
+        Calendar { id: "family", name: "Family", color: 0xFFAD5C, writable: true, alerts: [10] },
     ]
     let s = State { sample: true, today: std.time.Date { year: 2027, month: 1, day: 6 }, now_min: 620, zone: "CET", choices: Choices { reminders: true }, back: Background { allowed: ALLOWED } }
     let a = Account { id: 1, login: Login { email: "sample@example.com", refresh: "" }, calendars: calendars.to_vec() }
@@ -58,7 +58,7 @@ pub fn scene(name: str) -> State {
     if news_scene(name) is .Some(news) { return news.clone() }
     let s = sample()
     match name {
-        "create" | "create-more" | "create-month" | "create-calendars" | "create-days" | "create-failed" | "create-clock" | "create-old-login" | "create-time" | "create-notes" | "create-notes-long" => { s.accounts[0].reads_only = name == "create-old-login"; draft_scene(mut s, name); return s }
+        "create" | "create-more" | "create-month" | "create-calendars" | "create-days" | "create-failed" | "create-clock" | "create-old-login" | "create-time" | "create-notes" | "create-notes-long" | "create-reminder" | "create-free" => { s.accounts[0].reads_only = name == "create-old-login"; draft_scene(mut s, name); return s }
         "edit-month" => if changeable(s, id_of(s, "Dinner with parents"), s.first()) is .Some(c) {
             s.look_at(.Month)
             s.edit.draft = .Some(draft_of(c))
@@ -215,8 +215,8 @@ priv fn draft_scene(mut s: State, name: str) {
     let day = s.first() + 3
     s.edit.draft = .Some(Draft {
         id: "sample", day, start: 960, end: 990, from: "16:00", to: if name == "create-time" { "25:00" } else { "16:30" }, email: "sample@example.com", calendar: "personal", title: "Coffee with Sam"
-        more: name is "create-more" | "create-notes" | "create-notes-long", notes: if name == "create-notes" { "Show the new flow first.\nThen decide what goes into the demo on Friday." } else if name == "create-notes-long" { "One\nTwo\nThree\nFour\nFive\nSix\nSeven\nEight" } else { "" }, place: if name == "create-more" { "Corner café" } else { "" }
-        real: if name == "create-clock" { (1020, 1050) } else { (960, 990) }, drop: match name { "create-calendars" => .Calendars, "create-days" => .Days, _ => .None }
+        more: name is "create-more" | "create-notes" | "create-notes-long" | "create-reminder" | "create-free", notes: if name == "create-notes" { "Show the new flow first.\nThen decide what goes into the demo on Friday." } else if name == "create-notes-long" { "One\nTwo\nThree\nFour\nFive\nSix\nSeven\nEight" } else { "" }, place: if name == "create-more" { "Corner café" } else { "" }
+        real: if name == "create-clock" { (1020, 1050) } else { (960, 990) }, drop: match name { "create-calendars" => .Calendars, "create-days" => .Days, "create-reminder" => .Alerts, "create-free" => .Free, _ => .None }
         why: if name == "create-failed" { "Not saved. No connection to Google." } else { "" }
     })
     show_draft(mut s, .None)

@@ -135,7 +135,7 @@ test "All day keeps every day of a long event, and back again" {
             d.click("All day")
             d.click("Save")
             d.save()
-            sent("three whole days", ["PATCH ${AT} [\"v1\"] {\"start\":{\"date\":\"2027-01-05\",\"dateTime\":null,\"timeZone\":null},\"end\":{\"date\":\"2027-01-08\",\"dateTime\":null,\"timeZone\":null}}"])
+            sent("three whole days", ["PATCH ${AT} [\"v1\"] {\"start\":{\"date\":\"2027-01-05\",\"dateTime\":null,\"timeZone\":null},\"end\":{\"date\":\"2027-01-08\",\"dateTime\":null,\"timeZone\":null},\"reminders\":{\"useDefault\":false,\"overrides\":[]}}"])
         } }
     }
 }

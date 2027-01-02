@@ -17,7 +17,9 @@ pub fn Desk.command_key(mut d: Desk, letter: i64) needs { ui.WindowHost } {
     d.settle()
 }
 
-priv fn posted(title: str, from: str, to: str, id: str) -> str { "${COFFEE}${body(id, title, from, to, ",\"location\":\"Hall 1\",\"transparency\":\"transparent\"")}" }
+priv fn copied(id: str, title: str, from: str, to: str, more: str = "") -> str { body(id, title, from, to, more).replace("\"useDefault\":true", "\"useDefault\":false,\"overrides\":[]") }
+
+priv fn posted(title: str, from: str, to: str, id: str) -> str { "${COFFEE}${copied(id, title, from, to, ",\"location\":\"Hall 1\",\"transparency\":\"transparent\"")}" }
 
 test "a right click on your own event offers everything, and Copy, Paste and Duplicate make a new event with Undo" {
     provide { std.sys.Host, ui.WindowHost } {
@@ -67,7 +69,7 @@ test "the keys work on the open event, and Command-V pastes into the week that y
             d.load()
             d.command_key(118)
             d.save()
-            sent("the same weekday and time, a week later", ["${COFFEE}${body("5eed1", "Gym", "2027-01-12T17:00:00Z", "2027-01-12T18:00:00Z", ",\"transparency\":\"transparent\"")}"])
+            sent("the same weekday and time, a week later", ["${COFFEE}${copied("5eed1", "Gym", "2027-01-12T17:00:00Z", "2027-01-12T18:00:00Z", ",\"transparency\":\"transparent\"")}"])
             d.click("Gym, 18:00–19:00")
             d.type_key(101)
             assert d.s.edit.draft is .Some(x) && x.title == "Gym" && d.shows("Save")
@@ -98,7 +100,7 @@ test "an event that is not yours offers only what is possible, and a copy of it 
             std.test.assert_eq("${if d.s.menu is .Some(m) { "${m.at}" } else { "no menu" }} ${std.text.join(d.spots().map({ x => x.name.clone() }).filter({ n => n.contains("Gym") || n.contains("Cop") }), " / ")}", d.shows("Copied “Gym”.") && d.s.menu is .None, true)
             d.command_key(118)
             d.save()
-            sent("no guests, no call", ["${COFFEE}${body("5eed1", "Gym", "2027-01-06T17:00:00Z", "2027-01-06T18:00:00Z", ",\"transparency\":\"transparent\"")}"])
+            sent("no guests, no call", ["${COFFEE}${copied("5eed1", "Gym", "2027-01-06T17:00:00Z", "2027-01-06T18:00:00Z", ",\"transparency\":\"transparent\"")}"])
             d.menu_of("Gym, 18:00–19:00")
             d.type_key(ui.engine.HOST_KEY_ESCAPE)
             assert d.s.menu is .None && d.s.details is .None
@@ -136,7 +138,7 @@ test "a copy of a private event stays private, and its call stays out" {
             d.menu_of("Gym, 18:00–19:00")
             d.click("Duplicate")
             d.save()
-            sent("private and free, without the call", ["${COFFEE}${body("5eed1", "Gym", "2027-01-05T17:00:00Z", "2027-01-05T18:00:00Z", ",\"visibility\":\"private\",\"transparency\":\"transparent\"")}"])
+            sent("private and free, without the call", ["${COFFEE}${copied("5eed1", "Gym", "2027-01-05T17:00:00Z", "2027-01-05T18:00:00Z", ",\"visibility\":\"private\",\"transparency\":\"transparent\"")}"])
             d.s.edit.now_s += 30
             d.settle()
             Fake.forget("5eed1")

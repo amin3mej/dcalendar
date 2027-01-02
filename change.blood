@@ -235,6 +235,8 @@ pub fn event_json(e: Event, before: Option<Event>, place: str) -> str needs { st
         if !same_times(e, old) { times(mut w, e, .Some(old.whole), place) }
         if e.place != old.place { w.field_str("location", e.place) }
         if e.notes != old.notes { w.field_str("description", if e.raw != "" { e.raw.clone() } else { html_text(e.notes) }) }
+        if is_free(e) != is_free(old) { w.field_str("transparency", if is_free(e) { "transparent" } else { "opaque" }) }
+        if !same_alerts(e, old) || e.whole != old.whole { write_alerts(mut w, e, true) }
     } else {
         w.field_str("id", e.id)
         w.field_str("summary", e.title)
@@ -243,10 +245,7 @@ pub fn event_json(e: Event, before: Option<Event>, place: str) -> str needs { st
         if e.notes != "" { w.field_str("description", html_text(e.notes)) }
         if e.visibility != "" { w.field_str("visibility", e.visibility) }
         if e.transparency != "" { w.field_str("transparency", e.transparency) }
-        w.key("reminders")
-        w.begin_object()
-        w.field_bool("useDefault", true)
-        w.end_object()
+        write_alerts(mut w, e, false)
     }
     w.end_object()
     w.finish()
@@ -425,7 +424,7 @@ pub fn renew_drafts(mut s: State, newer: (Change) -> Option<Event>) {
 
 priv fn landed(c: Change, now: Event) -> bool {
     let (old, want) = ((c.old ?? c.event).clone(), c.event.clone())
-    (same_times(old, want) || same_times(want, now)) && (old.title == want.title || want.title == now.title) && (old.place == want.place || want.place == now.place) && (old.notes == want.notes || want.notes.trim() == now.notes.trim())
+    (same_times(old, want) || same_times(want, now)) && (old.title == want.title || want.title == now.title) && (old.place == want.place || want.place == now.place) && (old.notes == want.notes || want.notes.trim() == now.notes.trim()) && (same_alerts(old, want) || same_alerts(want, now)) && (is_free(old) == is_free(want) || is_free(want) == is_free(now))
 }
 
 priv fn keep(mut s: State, d: Draft, move why: str) {

@@ -31,7 +31,7 @@ pub struct Event {
     etag: str = "", simple: bool = false, creator: str = ""
     doubt: Doubt = .None, whole: bool = false, untitled: bool = false, formatted: bool = false, raw: str = "", visibility: str = "", transparency: str = ""
     began: str = "", ended: str = "", began_zone: str = "", ended_zone: str = ""
-    uid: str = "", alerts: Vec<i64> = [], default_alerts: bool = false, at: i64 = 0, until: i64 = 0
+    uid: str = "", alerts: Vec<i64> = [], mails: Vec<i64> = [], default_alerts: bool = false, at: i64 = 0, until: i64 = 0
 }
 
 @derive(Copy, Eq) pub enum Doubt { None, Change, Delete }
@@ -64,6 +64,8 @@ priv struct CalendarItem {
 priv struct Alerts { use_default: bool = false, overrides: Vec<Alert> = [] }
 
 priv fn pop_ups(all: Vec<Alert>) -> Vec<i64> { all.filter({ a => a.method == "popup" }).map({ a => a.minutes }) }
+
+priv fn by_mail(all: Vec<Alert>) -> Vec<i64> { all.filter({ a => a.method != "popup" }).map({ a => a.minutes }) }
 
 @derive(std.Json) @std.Json(rename_all: "camelCase")
 priv struct EventPage { items: Vec<EventItem> = [], next_page_token: str = "" }
@@ -289,7 +291,7 @@ priv fn event_of(item: EventItem, cal: u64, first: i64, simple: bool = false) ->
         whole, untitled: item.summary == "", formatted: item.description.contains("<"), raw: item.description.clone(), visibility: item.visibility.clone(), transparency: item.transparency.clone()
         began: if whole { item.start.date.clone() } else { item.start.date_time.clone() }, ended: if whole { item.end.date.clone() } else { item.end.date_time.clone() }
         began_zone: item.start.time_zone.clone(), ended_zone: item.end.time_zone.clone()
-        uid: item.uid.clone(), alerts: pop_ups(item.reminders.overrides), default_alerts: item.reminders.use_default, at, until
+        uid: item.uid.clone(), alerts: pop_ups(item.reminders.overrides), mails: by_mail(item.reminders.overrides), default_alerts: item.reminders.use_default, at, until
     })
 }
 

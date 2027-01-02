@@ -143,10 +143,10 @@ test "an event can become whole days and get its exact time and zone back with U
             d.click("January 7, 2027")
             d.click("Save")
             d.save()
-            sent("whole days", ["PATCH ${AT} [\"v1\"] {\"start\":{\"date\":\"2027-01-05\",\"dateTime\":null,\"timeZone\":null},\"end\":{\"date\":\"2027-01-08\",\"dateTime\":null,\"timeZone\":null}}"])
+            sent("whole days", ["PATCH ${AT} [\"v1\"] {\"start\":{\"date\":\"2027-01-05\",\"dateTime\":null,\"timeZone\":null},\"end\":{\"date\":\"2027-01-08\",\"dateTime\":null,\"timeZone\":null},\"reminders\":{\"useDefault\":false,\"overrides\":[]}}"])
             d.undo_key()
             d.save()
-            sent("undo", ["PATCH ${AT} [\"v2\"] {\"start\":{\"date\":null,\"dateTime\":\"2027-01-05T12:00:00-05:00\",\"timeZone\":\"America/New_York\"},\"end\":{\"date\":null,\"dateTime\":\"2027-01-05T18:00:00Z\",\"timeZone\":\"Europe/Amsterdam\"}}"])
+            sent("undo", ["PATCH ${AT} [\"v2\"] {\"start\":{\"date\":null,\"dateTime\":\"2027-01-05T12:00:00-05:00\",\"timeZone\":\"America/New_York\"},\"end\":{\"date\":null,\"dateTime\":\"2027-01-05T18:00:00Z\",\"timeZone\":\"Europe/Amsterdam\"},\"reminders\":{\"useDefault\":false,\"overrides\":[]}}"])
             d.load()
             assert d.all("Gym, 18:00–19:00").len() == 1
         } }

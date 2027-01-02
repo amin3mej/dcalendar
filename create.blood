@@ -4,12 +4,12 @@ pub const DRAFT: str = "draft"
 pub const FORM_W: f32 = 335.0
 priv const FORM_PAD: f32 = 18.0
 
-@derive(Copy, Eq) pub enum Drop { None, Calendars, Days, LastDay }
+@derive(Copy, Eq) pub enum Drop { None, Calendars, Days, LastDay, Alerts, Free }
 
 pub struct Draft {
     id: str, day: i64, start: i64, end: i64
     email: str, calendar: str
-    title: str = "", place: str = "", notes: str = "", whole: bool = false, visibility: str = "", transparency: str = ""
+    title: str = "", place: str = "", notes: str = "", whole: bool = false, visibility: str = "", transparency: str = "", alerts: Option<Vec<i64>> = .None, mails: Vec<i64> = []
     from: str = "", to: str = ""
     more: bool = false, drop: Drop = .None, pulling: bool = false, base: i64 = 0
     why: str = "", real: (i64, i64)
@@ -22,7 +22,7 @@ pub struct Draft {
     Hold { key: str, day: u64, edge: Edge }, Drag { kind: ui.DragKind, days: i64, minutes: i64 }
     Stretch { top: bool, kind: ui.DragKind, by: i64 }
     Title(str), Place(str), Notes(Written), From(str), To(str)
-    Pick { email: str, calendar: str }, Drop(Drop)
+    Pick { email: str, calendar: str }, Drop(Drop), Remind(Option<Vec<i64>>), Free(bool)
 }
 
 pub fn Draft.name(d: Draft) -> str { if d.title.trim() == "" { "New event" } else { d.title.trim() } }
@@ -32,13 +32,13 @@ pub fn Draft.event(d: Draft) -> Event {
     let fresh = Event {
         day: d.day, start, end, title: d.name(), cal: 0, whole: d.whole, all_day: d.whole || end - start >= 1440
         id: d.id.clone(), place: d.place.trim(), notes: if d.notes.trim() == "" { "" } else { d.notes.clone() }, simple: true, creator: d.email.clone()
-        uid: "${d.id}@google.com", default_alerts: true, visibility: d.visibility.clone(), transparency: d.transparency.clone()
+        uid: "${d.id}@google.com", visibility: d.visibility.clone()
     }
-    let .Some(c) = d.old else { return fresh }
+    let .Some(c) = d.old else { return with_alerts(fresh, d) }
     let e = c.event
     let untitled = e.untitled && d.title.trim() == ""
     let next = Event { day: d.day, start, end, whole: d.whole, all_day: fresh.all_day, title: if untitled || d.title == e.title { e.title.clone() } else { d.name() }, untitled, place: d.place.trim(), ..e.clone() }
-    next = keep_known(next, e)
+    next = with_alerts(keep_known(next, e), d)
     if d.notes != e.notes { next = Event { notes: fresh.notes.clone(), raw: "", ..next } }
     next
 }
@@ -46,7 +46,7 @@ pub fn Draft.event(d: Draft) -> Event {
 pub fn Draft.edits(d: Draft) -> Option<Change> {
     let c = d.old.clone()?
     let (next, e) = (d.event(), c.event.clone())
-    if !same_times(next, e) || next.title != e.title || next.untitled != e.untitled || next.place != e.place || next.notes != e.notes {
+    if !same_times(next, e) || next.title != e.title || next.untitled != e.untitled || next.place != e.place || next.notes != e.notes || !same_alerts(next, e) || is_free(next) != is_free(e) {
         return .Some(Change { act: .Update, event: next, old: .Some(e), ..c })
     }
     .None
@@ -60,6 +60,8 @@ pub fn Draft.onto(d: Draft, now: Event) -> Draft {
     if d.title != was.title { next.title = d.title.clone() }
     if d.place != was.place { next.place = d.place.clone() }
     if d.notes != was.notes { next.notes = d.notes.clone() }
+    if d.alerts != was.alerts { next.alerts = d.alerts.clone() }
+    if d.transparency != was.transparency { next.transparency = d.transparency.clone() }
     if same_times(d.event(), old.event) { return next }
     Draft { day: d.day, start: d.start, end: d.end, whole: d.whole, days: d.days, nights: d.nights, from: d.from.clone(), to: d.to.clone(), real: d.real, timed: d.timed, ..next }
 }
@@ -73,7 +75,7 @@ pub fn draft_of(c: Change) -> Draft {
     let (start, end): (i64, i64) = if e.whole { (540, 570) } else { (e.start, e.end) }
     Draft {
         id: e.id.clone(), day: e.day, start, end, email: c.email.clone(), calendar: c.calendar.clone(), title: if e.untitled { "" } else { e.title.clone() }
-        visibility: e.visibility.clone(), transparency: e.transparency.clone()
+        visibility: e.visibility.clone(), transparency: e.transparency.clone(), alerts: if e.default_alerts { .None } else { .Some(e.alerts.clone()) }, mails: e.mails.clone()
         place: e.place.clone(), notes: e.notes.clone(), whole: e.whole, days: if e.whole { std.num.max(e.end / 1440, 1) } else { 1 }, nights: nights(start, end), from: clock(start), to: clock(end)
         more: e.whole || e.place != "" || e.notes != "", real: (start, end), old: .Some(c.clone())
     }
@@ -275,16 +277,18 @@ pub fn edit_step(mut s: State, move step: EditStep, move before: Option<Details>
 priv fn Draft.changed(move d: Draft, step: EditStep) -> Draft {
     match step {
         .Title(title) => Draft { title: title.clone(), why: "", ..d }
+        .Remind(alerts) => Draft { alerts: alerts.clone(), drop: .None, ..d }
+        .Free(free) => Draft { transparency: if free { "transparent" } else { "" }, drop: .None, ..d }
         .Place(place) => Draft { place: place.clone(), ..d }
         .More => Draft { more: !d.more, ..d }
         .Whole => if d.whole {
             let (end, nights) = if d.timed is .Some((end, nights, days)) && days == d.days { (end, nights) }
                 else if d.days == 1 { ((d.end - 1) % 1440 + 1, 0i64) }
                 else { ((d.days - 1) * 1440 + d.end % 1440, d.days - 1) }
-            Draft { whole: false, nights, end, real: (d.start, end), ..d }
+            Draft { whole: false, alerts: d.alerts_for(false), nights, end, real: (d.start, end), ..d }
         } else {
             let days = if d.nights > 0 { (d.end - 1) / 1440 + 1 } else { 1 }
-            Draft { whole: true, days, timed: .Some((d.end, d.nights, days)), ..d }
+            Draft { whole: true, alerts: d.alerts_for(true), days, timed: .Some((d.end, d.nights, days)), ..d }
         }
         .Drop(drop) => Draft { drop: if d.drop == drop { .None } else { drop }, ..d }
         .Pick { email, calendar } => Draft { email: email.clone(), calendar: calendar.clone(), drop: .None, ..d }
@@ -319,8 +323,8 @@ priv fn Draft.bad_time(d: Draft) -> str {
     if d.whole { "" } else if minute_from(d.from) is .None || minute_from(d.to) is .None { "Write the time like 16:30." } else if d.end <= d.start { "The event has to end after it starts." } else { "" }
 }
 
-priv fn option_row(ix: u64, name: str, color: Option<u32>, chosen: bool, move msg: Msg, mut v: ui.View<Msg>) {
-    let tap = v.style(ui.Style { radius: 7.0, hover_bg: .Some(rgb(SELECTED)), pressed_bg: .Some(rgb(SELECTED)) })
+priv fn option_row(ix: u64, name: str, color: Option<u32>, chosen: bool, move msg: Msg, mut v: ui.View<Msg>, note: str = "") {
+    let tap = v.style(ui.Style { radius: 7.0, hover_bg: .Some(rgb(POINTED)), pressed_bg: .Some(rgb(POINTED)) })
     let words = v.style(font(13.0, ui.FACE_MEDIUM, TEXT))
     v.row_ix(ix, ui.Box { h: fixed(28.0), align: .Center, gap: 7.0, pad: ui.Insets.xy(7.0, 0.0), style: tap }) { mut v =>
         v.on_click(move msg)
@@ -329,6 +333,7 @@ priv fn option_row(ix: u64, name: str, color: Option<u32>, chosen: bool, move ms
         if color is .Some(c) { v.rect("color", ui.Box { w: fixed(11.5), h: fixed(11.5), style: v.style(ui.Style { radius: 3.5, bg: .Some(rgb(ink(c, false).bar)) }) }) }
         v.text("t", fitted(name, 13.0, ui.FACE_MEDIUM, 240.0, mut v), words)
         v.space()
+        if note != "" { v.text("note", note, v.style(font(13.0, ui.FACE_REGULAR, TEXT_2))) }
         if chosen { symbol(mut v, "on", "checkmark", 15.0, 11.0, TEXT_2) }
     }
 }
@@ -430,6 +435,7 @@ pub fn form(s: State, mut v: ui.View<Msg>) {
                 if d.old is .Some(c) && c.event.formatted && d.notes == c.event.notes { v.text("same", "These notes can only be changed in Google Calendar.", quiet) }
                 else { notes_field(s, mut v) }
             }
+            reminder_row(s, d, mut v)
         }
     }
     let shifted = !d.whole && d.real != (d.start, d.end)
