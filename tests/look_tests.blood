@@ -99,14 +99,24 @@ test "a chosen theme holds against the Mac at once, and Auto follows it again" {
     }
 }
 
+priv fn Desk.swap(mut d: Desk, move s: State) needs { ui.WindowHost, std.test.Asserts } {
+    d.r.invalidate(ui.app.MAIN)
+    d.r.wake_now()
+    let _ = d.r.next(mut d.s, shell, |_, _s, mut _v| { }, on)
+    std.test.assert_eq("the empty picture is drawn", d.spots().len(), 0)
+    d.s = s
+    d.settle()
+}
+
 priv fn readable(light: bool, from: u64, to: u64) needs { ui.WindowHost, std.test.Asserts } fails { NoScreen } {
+    let d = desk(sample(), false)
+    defer d.r.close()
     for i in from..to {
         let s = scene(SCENES[i])?
         s.light = light
-        let d = desk(s, false)
+        d.swap(s)
         let bad = d.unreadable()
         std.test.assert_eq("${SCENES[i]}: ${std.text.join(bad, "; ")}", bad.len(), 0)
-        d.r.close()
     }
 }
 
@@ -162,17 +172,17 @@ priv fn listed(pairs: [(str, str)], inks: Vec<str>, grounds: Vec<str>) -> bool {
 priv fn colors_known(quarter: u64) needs { ui.WindowHost, std.test.Asserts } fails { NoScreen } {
     let missing: Vec<str> = []
     let compared: u64 = 0
+    let d = desk(sample(), false)
+    defer d.r.close()
     for at in SCENES.len() * quarter / 4..SCENES.len() * (quarter + 1) / 4 {
         let scene_name = SCENES[at]
         let s = scene(scene_name)?
-        let dark = desk(s, false)
-        let on_dark = dark.pairs()
-        dark.r.close()
+        d.swap(s)
+        let on_dark = d.pairs()
         let t = scene(scene_name)?
         t.light = true
-        let light = desk(t, false)
-        let on_light = light.pairs()
-        light.r.close()
+        d.swap(t)
+        let on_light = d.pairs()
         std.test.assert_eq("${scene_name} has the same parts in both modes", on_light.len(), on_dark.len())
         for i in 0..on_dark.len() {
             let a = on_dark[i]
