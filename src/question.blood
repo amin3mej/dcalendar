@@ -57,7 +57,7 @@ pub fn decide(mut s: State, d: Decision) {
     s.edit.nudged_s = 0
     match d {
         .Cancel | .Which(_) => ()
-        .Silent | .Send => save_change(mut s, Change { scope: if c.event.series != "" && c.scope is .Unasked { s.edit.which } else { c.scope }, mail: if d is .Send { .Send } else { .Silent }, click: d is .Send, ..c })
+        .Silent | .Send => save_change(mut s, Change { scope: if c.event.series != "" && c.scope is .Unasked { s.edit.which } else { c.scope }, mail: if d is .Send { .Send } else { .Silent }, click: d is .Send, to: named_by(c), ..c })
         .Return | .One => save_change(mut s, Change { scope: .One, ..c })
         .All => save_change(mut s, Change { scope: .All, ..c })
     }

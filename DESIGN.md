@@ -180,7 +180,7 @@ What the real Google did, tried on 2027-01-01 and 2027-01-02 with a second test 
 5. Deleting all dates with Send takes them out of the calendar of the guest too.
 
 How the app sends:
-- `sendUpdates=all` comes only from a click on Send. The click gives the change one permit, and the request that writes takes it away. `src/write.blood` stops every such request without a permit, before it leaves the Mac. A change to an event with guests that nobody decided about is never written, whatever part of the app starts it. Undo never sends.
+- `sendUpdates=all` comes only from a click on Send. The click gives the change one permit for exactly the people that the button named, and the request that writes takes it away. `src/write.blood` stops every such request without a permit, before it leaves the Mac. A change to an event with guests that nobody decided about is never written, whatever part of the app starts it. Undo never sends.
 - Answers of guests give an event new versions all the time. So the app keeps the whole event as Google sent it, and goes on when nothing differs except these answers, `etag` and `updated`.
 - A new guest list is made from the newest one at Google, with only the changes of the owner. So answers, optional guests and rooms stay.
 - After a lost answer, Check again only looks at Google. It never sends, also for all dates.

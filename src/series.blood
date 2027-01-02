@@ -217,6 +217,7 @@ priv fn prepared(c: Change, m: Master, moved_alone: bool, all: Alone) -> Verdict
         return .Ready { etag, body: answer_json(me, e), undo: if all.lost > 0 { "" } else { answer_json(me, old.with_answer(guest_of(me).answer, me.comment.trim())) }, alone: all.lost, seen }
     }
     if all.guests && c.mail is .Unasked { return .Refused { why: "It has guests. Change all dates in Google Calendar." } }
+    if !same_people(old.guests, m.item.attendees.filter({ a => !a.resource }).map({ a => guest_of(a) })) { return .Stale }
     if all.mixed { return .Refused { why: "Some of its dates have other guests. Change all dates in Google Calendar." } }
     let edit = guest_edit(c)
     if edit is .Some(_) && all.answers { return .Refused { why: "Some guests answered only some of its dates. Change the guests of all dates in Google Calendar." } }
