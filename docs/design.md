@@ -217,7 +217,7 @@ Pictures: `06-move-event`, `events-length-dark`, `events-not-clear-move-dark`, `
 Pictures: `events-menu-dark`, `events-menu-light`, `events-menus-and-links`.
 
 - **Right-click menu:** 224 wide, rows 28, radius 10, padding 4, `CONTROL` in dark and `POPOVER` in light. It stays 8 inside the window. Arrows, Return and Escape work. The right arrow opens the list of "Move to" and the left arrow closes it. A list that is higher than the window scrolls, and follows the keys.
-- What is not possible is not in it, with one exception: for your own event with guests, or a repeated one, a quiet line says that it can't move.
+- What is not possible is not in it, with one exception: for your own event with guests, a repeated one, or one with blocked time, a quiet line says that it can't move.
 - "Answer" on an invitation opens Yes, Maybe and No next to it. An answer from there never sends a note that is still being written.
 - **Keys** for the event with open details: E, Command-C, Command-D, Backspace or Delete. Command-V pastes into the week, also while details are open. Command-D and Command-V wait while a note to the organizer is open.
 - **Backspace or Delete** on the open event is the same as Delete in its menus, with the same questions and the same Undo. The sign ⌫ stands next to Delete there, and in the list of shortcuts in Settings. It never answers a question, and after a delete no other event is selected, so holding the key deletes only one. In a field it only deletes letters, and while you choose a calendar for blocked time it does nothing. When the event can't be deleted, the line at the bottom says why, and the details stay open.
@@ -317,6 +317,6 @@ Main ideas, colors, words, and the rules for saving, guests and email are the sa
 - **Type:** month title 26 (24 for the longest month names), event title 16 semibold, hour labels 12. An hour is 60 high. Touch targets are at least 44.
 
 ## Not designed yet
-Ask the owner before inventing these: Mac Day view, and "This and all following" beyond its place in the line at the bottom.
+Ask the owner before inventing a Mac Day view.
 
 The app draws events that overlap next to each other. This was never designed on its own.

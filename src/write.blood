@@ -186,11 +186,14 @@ priv fn send(job: Job, token: Token) -> Verdict needs { http.Client, std.sys.Clo
     }
 }
 
+pub fn failed(job: Job, why: str) -> Verdict {
+    if job.half is .Some(_) { .Halved { half: .Hidden { why: why.clone() } } } else if job.rule { .Rule { series: job.id.clone(), rule: .None } } else { .Refused { why: why.clone() } }
+}
+
 pub fn write(client: Client, job: Job, mut token: Option<Token>) -> Verdict needs { http.Client, std.sys.Clock } {
     if job.twin is .Some(t) && t.token == "" {
         let other = fresh_token(client, t.login) catch { p => {
-            let why = if p is .SignedOut { "Google signed you out of ${t.login.email}." } else { why(p) }
-            return if job.half is .Some(_) { .Halved { half: .Hidden { why } } } else { .Refused { why } }
+            return failed(job, if p is .SignedOut { "Google signed you out of ${t.login.email}." } else { why(p) })
         } }
         return write(client, Job { twin: .Some(OtherSide { token: other.value, ..t.clone() }), ..job.clone() }, mut token)
     }
@@ -205,6 +208,6 @@ pub fn write(client: Client, job: Job, mut token: Option<Token>) -> Verdict need
     } catch { p => .Err(p) }
     match move got {
         .Ok(outcome) => outcome
-        .Err(p) => if job.half is .Some(_) { .Halved { half: .Hidden { why: why(p) } } } else if job.rule { .Rule { series: job.id.clone(), rule: .None } } else { .Refused { why: why(p) } }
+        .Err(p) => failed(job, why(p))
     }
 }

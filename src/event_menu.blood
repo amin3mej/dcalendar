@@ -16,14 +16,8 @@ priv const ANSWERS_W: f32 = 140.0
 pub struct Copied { event: Event, email: str, calendar: str }
 
 priv fn home_of(s: State, key: str, monday: i64) -> Option<Copied> {
-    for a in s.accounts {
-        let .Some(events) = a.weeks.get_view(monday) else { continue }
-        for e in events {
-            let c = a.calendars[e.cal]
-            if event_key(a, c, e) == key { return .Some(Copied { event: Event { day: e.day + monday, ..e.clone() }, email: a.login.email.clone(), calendar: c.id.clone() }) }
-        }
-    }
-    .None
+    let c = change_of(s, key, monday, .Delete, { _, _, _ => true })?
+    .Some(Copied { event: c.event.clone(), email: c.email.clone(), calendar: c.calendar.clone() })
 }
 
 priv fn homes_of(s: State, c: Copied) -> Vec<Calendar> {
@@ -158,7 +152,7 @@ pub fn delete_open(mut s: State, d: Details) {
     let .Some(h) = home_of(s, d.id, monday) else { return }
     let cannot = "can’t be deleted here."
     if s.edit.said is .Some(said) && !(said.offer is .Nothing) && !said.text.contains(cannot) { return }
-    let why = if h.event.tie is .Some(t) && !t.blocks && partner(s, h.event.id, t) is .Some(p) { "It blocks time for “${short(p.event.title, 40)}” in “${short(calendar_name(s, p.calendar), 24)}”." } else { why_locked(s, d) }
+    let why = if h.event.tie is .Some(t) && !t.blocks && partner(s, h.event.id, t) is .Some(p) { "It blocks time for “${short(p.event.title, 40)}” in “${short(calendar_name(s, p.email, p.calendar), 24)}”." } else { why_locked(s, d) }
     s.edit.say("“${short(h.event.title, 40)}” ${cannot} ${if why == "" { "Try again in a moment." } else { why }}", .Warning)
 }
 
