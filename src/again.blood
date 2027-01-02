@@ -1,6 +1,6 @@
 namespace dcalendar
 
-priv fn may_pass(said: str) -> bool { said == why(Problem.Offline) || said == why(refused(429)) || said.starts_with("Google had a problem (5") }
+priv fn may_pass(said: str) -> bool { said == why(Problem.Offline) || said == why(refused(429)) || said == LINK_WAITS || said.starts_with("Google had a problem (5") }
 
 priv fn shows(mut s: State, c: Change, offer: Offer) {
     let .Some(said) = s.edit.said.clone() else { return }

@@ -51,7 +51,7 @@ test "after Set aside, an older copy never replaces the newer event" {
 
 test "after Set aside and a change, more tries never make a second new event" {
     provide { std.sys.Host, ui.WindowHost } {
-        for third in [true] {
+        for third in [true, false] {
             provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
                 let d = two_desk("")
                 defer d.r.close()
@@ -66,7 +66,7 @@ test "after Set aside and a change, more tries never make a second new event" {
                 d.over()
                 d.save()
                 let words = d.line()
-                if !third { std.test.assert_eq("line: ${words} all: ${std.text.join(Fake.all(), " / ")}", !words.contains("is not moved"), true); continue }
+                if !third { std.test.assert_eq("both stay", (words, studios()), ("“Demo” is in Studio, but also still in Work. The two are not the same. Delete one of them, then move it again.", 1)); continue }
                 d.over()
                 d.save()
                 std.test.assert_eq("line: ${d.line()} all: ${std.text.join(Fake.all(), " / ")}", studios(), 1)
@@ -77,7 +77,7 @@ test "after Set aside and a change, more tries never make a second new event" {
 
 test "Undo of a half move says where the event is when it fails" {
     provide { std.sys.Host, ui.WindowHost } {
-        for how in ["aside"] {
+        for how in ["aside", "changed"] {
             provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
                 let d = two_desk("")
                 defer d.r.close()
@@ -91,7 +91,7 @@ test "Undo of a half move says where the event is when it fails" {
                 d.click("Undo")
                 d.save()
                 if how == "aside" { d.click("Set aside") }
-                std.test.assert_eq("${how}: before: ${before} after: ${d.line()} all: ${std.text.join(Fake.all(), " / ")}", d.line().contains("is not back in Work") || d.line().contains("is still in Studio. It may be in Work too"), false)
+                std.test.assert_eq("${how} after ${before}", (d.line(), alive("Demo").len()), (if how == "aside" { "“Demo” is in Work. It may be in Studio too. Look in Google Calendar." } else { "“Demo” is in Studio, but also still in Work. It changed in Google." }, 2))
             } }
         }
     }
@@ -112,7 +112,7 @@ test "a new time zone while the answer is lost does not leave two without a word
                 try_again(mut d.s)
                 d.save()
             }
-            std.test.assert_eq("line: ${d.line()} all: ${std.text.join(Fake.all(), " / ")}", alive("Demo").len() == 2 && d.line().contains("is not moved"), false)
+            std.test.assert_eq("one event", (d.line(), alive("Demo")), ("“Demo” is now in Studio.", ["studio-1"]))
         } }
     }
 }
@@ -127,7 +127,7 @@ test "without a new Google Meet link the old event stays" {
             d.over()
             d.click("Move")
             d.save()
-            std.test.assert_eq("line: ${d.line()} all: ${std.text.join(Fake.all(), " / ")}", d.line() == "“Demo” is now in Studio." && alive("Demo").len() == 1, false)
+            std.test.assert_eq("both stay", (d.line(), alive("Demo").len()), ("“Demo” is in Studio, but also still in Work. Google made no link for its call.", 2))
         } }
     }
 }
@@ -249,6 +249,82 @@ test "in Undo too the event is never gone, whichever request fails, and no secon
                     } }
                 }
             }
+        }
+    }
+}
+
+test "when the old event cannot be read, nothing is deleted without a comparison" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for code in [503u16, 403u16, 404u16] {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = two_desk("")
+            defer d.r.close()
+            Fake.calendars(ONLY_WORK)
+            Fake.change("demo", r#"{"visibility":"default"}"#)
+            d.load()
+            d.over()
+            Fake.trouble([Trouble.LateArrival])
+            d.save()
+            d.click("Set aside")
+            Fake.arrive()
+            Fake.change("demo", r#"{"visibility":"private","colorId":"11"}"#)
+            d.load()
+            d.over()
+            Fake.trouble([NO_TROUBLE, NO_TROUBLE, NO_TROUBLE, Trouble.Status { code }])
+            d.save()
+            std.test.assert_eq("${code} ${d.line()} all: ${std.text.join(Fake.all(), " / ")} new: ${Fake.shows(studio_id())}", alive("Demo").len(), 2)
+        } }
+        }
+    }
+}
+
+test "plain events of many kinds go over, and none stays twice" {
+    provide { std.sys.Host, ui.WindowHost } {
+        let log: Vec<str> = []
+        for (what, change) in [
+            ("space after the place", r#"{"location":"Hall 2 "}"#)
+            ("line after the place", r#"{"location":"Hall 2\n"}"#)
+            ("usual reminder", r#"{"reminders":{"useDefault":true}}"#)
+            ("no reminder", r#"{"reminders":{"useDefault":false,"overrides":[]}}"#)
+            ("no reminder, without a list", r#"{"reminders":{"useDefault":false}}"#)
+            ("spaces in the title", r#"{"summary":"Demo "}"#)
+            ("notes with lines", r#"{"description":" a\n\nb &amp; c <br> "}"#)
+            ("opaque, default", r#"{"transparency":"opaque","visibility":"default"}"#)
+            ("two zones", r#"{"end":{"dateTime":"2027-01-08T16:00:00+01:00","timeZone":"Asia/Tokyo"}}"#)
+            ("nothing", "{}")
+        ] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                let d = two_desk("")
+                defer d.r.close()
+                Fake.calendars(ONLY_WORK)
+                Fake.change("demo", change)
+                d.load()
+                let c = changeable(d.s, "${ME} ${ME} demo", d.s.first()) ?? return
+                go_over(mut d.s, c, other_homes(d.s, ME)[0])
+                d.save()
+                if d.line() != "“Demo” is now in Studio." && !what.starts_with("spaces in the title") || Fake.all().filter({ x => x.contains(" confirmed Demo") }).len() != 1 { log.push("${what}: ${d.line()}") }
+            } }
+        }
+        std.test.assert_eq(std.text.join(log, "\n"), log.len(), 0)
+    }
+}
+
+test "when one of the two is gone, the line names the only place where the event is" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for (what, want, left) in [("gone before the delete", "“Demo” is only in Work. Google no longer has it in Studio.", ME), ("gone after a lost delete", "“Demo” is only in Work. Google no longer has it in Studio.", ME), ("half, old gone", "“Demo” is only in Studio. Google no longer has it in Work.", "studio-1")] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                let d = two_desk("")
+                defer d.r.close()
+                Fake.calendars(ONLY_WORK)
+                d.over()
+                let _ = d.save_one()
+                if what == "gone after a lost delete" { Fake.trouble([NO_TROUBLE, NO_TROUBLE, Trouble.LateArrival]); d.save() }
+                if what == "half, old gone" { Fake.trouble([NO_TROUBLE, NO_TROUBLE, Trouble.Status { code: 403 }]); d.save(); Fake.change("demo", r#"{"status":"cancelled"}"#); d.click("Undo") } else { Fake.change(studio_id(), r#"{"status":"cancelled"}"#) }
+                if what == "gone after a lost delete" { d.click("Try again") }
+                d.save()
+                if d.shows("Set aside") { d.click("Set aside") }
+                std.test.assert_eq(what, (d.line(), alive("Demo")), (want.clone(), [left.clone()]))
+            } }
         }
     }
 }

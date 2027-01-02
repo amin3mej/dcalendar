@@ -47,7 +47,7 @@ priv fn way_of(key: str, email: str, calendar: str) -> str { "${key} > ${email} 
 pub fn forget_way(mut s: State, id: str) { s.edit.over.retain({ o => o.1 != id }) }
 
 priv fn same_copy(old: std.json.Value, now: EventItem, raw: std.json.Value, want: Event) -> bool {
-    for key in ["summary", "location", "description", "colorId"] { if text_in(old, key) != text_in(raw, key) { return false } }
+    for key in ["summary", "location", "description", "colorId"] { if (if key == "location" { text_in(old, key).trim() != text_in(raw, key).trim() } else { text_in(old, key) != text_in(raw, key) }) { return false } }
     if text_in(old, "transparency").replace("opaque", "") != text_in(raw, "transparency").replace("opaque", "") || text_in(old, "visibility").replace("default", "") != text_in(raw, "visibility").replace("default", "") { return false }
     for key in ["start", "end"] {
         let (a, b) = (old.get_view(key) ?? std.json.Value.Null, raw.get_view(key) ?? std.json.Value.Null)
@@ -57,34 +57,46 @@ priv fn same_copy(old: std.json.Value, now: EventItem, raw: std.json.Value, want
     (want.whole || now.reminders.use_default == want.default_alerts) && (want.default_alerts || (pop_ups(all) == in_order(want.alerts.clone()) && by_mail(all) == in_order(want.mails.clone())))
 }
 
+pub const NO_TWIN: str = "Google no longer has it in the other calendar."
+
+pub const LINK_WAITS: str = "Its new Google Meet link is not ready yet."
+
 pub fn twin_trouble(job: Job, t: OtherSide, token: str) -> str needs { http.Client, std.sys.Clock } fails { Problem } {
-    let gone = "Google no longer has it in the other calendar."
+    let waits = false
     for turn in 0..3u64 {
         let (item, raw) = match try request(.Get, Job { act: .Update, login: t.login.clone(), calendar: t.calendar.clone(), id: t.event.id.clone() }, t.token, "", "") {
             .Ok(.Ok { item, raw, .. }) => (item.clone(), raw.clone())
-            .Ok(.Status { code }) => return if code is 404 | 410 { gone } else { why(refused(code)) }
+            .Ok(.Status { code }) => return if code is 404 | 410 { NO_TWIN } else { why(refused(code)) }
             .Ok(.Lost { p }) => return why(p)
             .Err(p) => return if p is .SignedOut { "Google signed you out of ${t.login.email}." } else { why(p) }
         }
-        if item.status != "confirmed" { return gone }
+        if item.status != "confirmed" { return NO_TWIN }
         if !t.same { return "" }
-        if is_new_call(t.event.call) && item.hangout_link == "" { if turn < 2 { std.time.sleep(std.time.millis(1000)) }; continue }
-        let .Ok { item: here, raw: old } = request(.Get, job, token, "", "")? else { return "" }
-        return if here.status != "confirmed" || (here.etag != job.etag && !only_renumbered(job.known, old)) || same_copy(old, item, raw, t.event) { "" } else { "The two are not the same." }
+        if is_new_call(t.event.call) && item.hangout_link == "" { waits = is_pending(item.conference_data); if turn < 2 { std.time.sleep(std.time.millis(1000)) }; continue }
+        let (here, old) = match request(.Get, job, token, "", "")? {
+            .Ok { item, raw, .. } => (item.clone(), raw.clone())
+            .Status { code } => return why(refused(code))
+            .Lost { p } => return why(p)
+        }
+        return if here.status != "confirmed" || (here.etag != job.etag && !only_renumbered(job.known, old)) || same_copy(old, item, raw, t.event) { "" } else { "The two are not the same. Delete one of them, then move it again." }
     }
-    "Google made no link for its call."
+    if waits { LINK_WAITS } else { "Google made no link for its call." }
 }
 
 priv fn is_half(c: Change) -> bool { c.undoes && !c.after && c.act is .Delete }
 
 pub fn over_words(c: Change) -> str { if is_half(c) { "“${c.named}” is only in ${c.home} again." } else if c.undoes { "“${c.named}” is back in ${c.home}." } else { "“${c.named}” is now in ${c.place}." } }
 
+priv fn over_only(c: Change) -> str { let (one, other) = if c.undoes { (c.place.clone(), c.home.clone()) } else { (c.home.clone(), c.place.clone()) }; "“${c.named}” is only in ${one}. Google no longer has it in ${other}." }
+
 pub fn over_failed(c: Change, why: str) -> str {
+    if why == NO_TWIN { return over_only(c) }
     if is_half(c) || (c.after && !c.undoes) { return "“${c.named}” is in ${c.place}, but also still in ${c.home}. ${why}" }
     if c.after { "“${c.named}” is back in ${c.home}, but also still in ${c.place}. ${why}" } else if c.undoes { "“${c.named}” is not back in ${c.home}. ${why}" } else { "“${c.named}” is not moved. ${why}" }
 }
 
 pub fn over_aside(c: Change) -> str {
+    if c.unsure == NO_TWIN { return over_only(c) }
     let (sure, other) = if is_half(c) || (c.after && c.undoes) || (!c.after && !c.undoes) { (c.home.clone(), c.place.clone()) } else { (c.place.clone(), c.home.clone()) }
     "“${c.named}” is in ${sure}. It may be in ${other} too. Look in Google Calendar."
 }

@@ -158,8 +158,9 @@ pub fn go_on(mut s: State, c: Change, ok: bool, why: str) {
     let said = s.edit.said.clone() ?? Said { text: "", until: 0 }
     if !ok {
         for n in c.next { put_back(mut s, n) }
+        if c.task is .Over { for a in mut s.accounts { a.asked_s = 0 } }
         if c.task is .Follow && !c.after { return }
-        let again = if c.undoes { s.edit.last.clone() } else if c.after && !c.one_way { chain(c.done) } else { Option<Change>.None }
+        let again = if why == NO_TWIN { Option<Change>.None } else if c.undoes { s.edit.last.clone() } else if c.after && !c.one_way { chain(c.done) } else { Option<Change>.None }
         s.edit.say(failed_words(c, why), if said.offer is .SignIn { .SignIn } else if again is .Some(_) { .Undo } else { .Warning })
         s.edit.last = again
         return
