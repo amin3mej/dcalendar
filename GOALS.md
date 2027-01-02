@@ -11,6 +11,16 @@ A simple calendar for one person: its owner. It replaces Notion Calendar in dail
 6. Working from the keyboard on Mac.
 7. Answering an invitation with one click: Yes, Maybe or No, with Undo.
 
+## Chosen from Notion Calendar
+1. Reminders: a message from macOS before an event, with Join when it has a call.
+2. The next event in the Mac menu bar, with the rest of today and Join.
+3. Opening at login, so that 1 and 2 always work.
+4. Blocking time in another calendar: a private event shows as "Busy" at work.
+5. Adding a Google Meet call to an event.
+6. Duplicating, copying and pasting events.
+7. Moving an event to another calendar.
+8. Hiding weekends.
+
 ## Calendars
 - Google Calendar, with more than one Google account.
 - Google is the source of truth. A change in the app is saved to Google, and a change in Google shows up in the app.

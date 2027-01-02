@@ -27,3 +27,28 @@ test "in the built app Return answers a question only after a moment, and never 
         a.done()
     }
 }
+
+test "after a change to all dates in another week, this week is read again at once, so no reminder comes for an old time" {
+    provide { std.sys.Host } {
+        let a = App.new("2027-01-06T09:20:00Z")?
+        a.world = .Some(World { calendars: r##"{"id":"me@example.com","summary":"Me","selected":true,"accessRole":"owner"}"##, rows: [row("me@example.com", "lunch", lunch_series("RRULE:FREQ=WEEKLY"))], troubles: [], log: [], versions: 1, scope: scopes_asked(true) })
+        a.signed_in_as(["me"])
+        a.start()
+        a.sees("Lunch, 13:00–14:00")
+        a.tell("Next week")
+        a.sees("Lunch, 13:00–14:00")
+        a.settle()
+        let before = a.asked_times("timeMin=2027-01-03")
+        a.tell("Lunch, 13:00–14:00")
+        a.sees("More")
+        a.tell("More")
+        a.tell("Delete")
+        a.sees("Delete “Lunch”?")
+        a.tell("All")
+        a.sees("Deleted all dates of “Lunch”.")
+        a.loses("Lunch, 13:00–14:00")
+        for _ in 0..40u64 { a.settle() }
+        a.must(a.asked_times("timeMin=2027-01-03") > before, "the week with the next reminders is read again")
+        a.done()
+    }
+}
