@@ -115,7 +115,7 @@ priv fn series_send_steps(client: Client, main: TestAccount, guest: TestAccount,
 priv fn guest_change(client: Client, a: TestAccount, act: Act, old: Option<Event>, next: Event, mail: Mail, mut token: Option<Token>) -> State needs { http.Client, std.sys.Clock } {
     let mine = Calendar { id: a.login.email.clone(), name: "Main", color: PLAIN, writable: true }
     let s = State { today: std.time.civil_from_days(next.day), place: "/zoneinfo/Europe/Amsterdam", accounts: [Account { id: 1, login: a.login.clone(), calendars: [mine] }] }
-    save_change(mut s, Change { act, email: a.login.email.clone(), calendar: a.login.email.clone(), event: next.clone(), old: old.clone(), mail: if act is .Create { mail } else { .Unasked }, click: act is .Create && mail is .Send })
+    save_change(mut s, Change { act, email: a.login.email.clone(), calendar: a.login.email.clone(), event: next.clone(), old: old.clone(), mail: if act is .Create { mail } else { .Unasked }, click: act is .Create && mail is .Send, to: others(next.guests).map({ g => g.key() }) })
     if s.edit.question is .Some(_) { decide(mut s, if mail is .Send { .Send } else { .Silent }) }
     let _ = finish_app(client, mut s, mut token)
     s

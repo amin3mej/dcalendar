@@ -22,11 +22,14 @@ pub fn same_people(a: Vec<Guest>, b: Vec<Guest>) -> bool {
 
 pub fn has_guests(c: Change) -> bool { !(c.act is .Answer) && (others(c.event.guests).len() > 0 || (c.old is .Some(old) && others(old.guests).len() > 0)) }
 
-pub fn reached(c: Change) -> u64 {
-    let all = others(c.event.guests)
-    if c.old is .Some(old) { for g in others(old.guests) { if !all.any({ o => o.key() == g.key() }) { all.push(g.clone()) } } }
-    all.len()
+pub fn named_by(c: Change) -> Vec<str> {
+    let all = others(c.event.guests).map({ g => g.key() })
+    if c.old is .Some(old) { for g in others(old.guests) { if !all.contains(g.key()) { all.push(g.key()) } } }
+    all.sort()
+    all
 }
+
+pub fn reached(c: Change) -> u64 { named_by(c).len() }
 
 pub fn guest_edit(c: Change) -> Option<GuestEdit> {
     let old = c.old?
