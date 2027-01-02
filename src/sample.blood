@@ -87,12 +87,14 @@ pub fn scene(name: str) -> State {
         "keys" => { s.command = true; return s }
         "question" | "question-alone" | "question-length" | "question-delete" | "question-edit" => { lunch(mut s, name); return s }
         "create-guests" | "create-names" | "edit-guests" | "edit-guests-changed" | "question-guests" | "question-guests-delete" | "question-guests-repeated" => { party(mut s, name); return s }
-        "block" | "block-calendars" | "blocked" | "blocked-alone" => { blocking(mut s, name); return s }
+        "block" | "block-calendars" | "blocked" | "blocked-alone" | "blocked-apart" => { blocking(mut s, name); return s }
         "create-repeat" | "create-until" | "create-ends" | "edit-repeat" | "edit-repeat-own" | "question-repeat" => { repeated(mut s, name); return s }
         "create-meet" | "edit-meet" | "edit-meet-gone" | "details-no-call" => { calls(mut s, name); return s }
         "details-guests" => { strangers(mut s); return s }
         "invitation" | "invitation-note" | "invitation-answered" => { invited(mut s, name); return s }
         "update-newest" => { s.sample = false; s.version = "0.6.0"; s.checked_ns = 1; return s }
+        "menu-answer" => { invited(mut s, "invitation"); s.details = .None; s.event_menu = .Some(EventMenu { key: id_of(s, "Roadmap workshop"), day: 3, x: 750.0, y: 450.0, at: 1, homes: true, home: 0, ring: ui.Rect { x: 640.0, y: 421.5, w: 178.0, h: 103.0 } }); return s }
+        "menu-block" => { blocking(mut s, "blocked"); s.details = .None; s.event_menu = .Some(EventMenu { key: id_of(s, "Dentist"), day: 3, x: 750.0, y: 600.0, at: 5, ring: ui.Rect { x: 640.0, y: 577.5, w: 178.0, h: 51.0 } }); return s }
         "menu" => { s.event_menu = .Some(EventMenu { key: id_of(s, "Demo"), day: 4, x: 936.0, y: 552.0, at: 0, ring: ui.Rect { x: 827.0, y: 525.5, w: 178.0, h: 51.0 } }); return s }
         "menu-move" => { s.event_menu = .Some(EventMenu { key: id_of(s, "Demo"), day: 4, x: 936.0, y: 552.0, at: 4, homes: true, home: 1, ring: ui.Rect { x: 827.0, y: 525.5, w: 178.0, h: 51.0 } }); return s }
         "menu-empty" => {
@@ -259,7 +261,7 @@ priv fn blocking(mut s: State, name: str) {
         if !tied && title == "School fair" { continue }
         let id = std.text.lower(title).replace(" ", "")
         events.push(Event { day, start, end, title: title.clone(), place: place.clone(), cal: 1, id: id.clone(), simple: true, creator: "sample@example.com", tie: if tied { Option.Some(Tie { blocks: true, calendar: "work", id: "b${id}" }) } else { Option<Tie>.None } })
-        if tied { events.push(Event { day, start, end, title: "Busy", cal: 0, id: "b${id}", simple: true, creator: "sample@example.com", tie: .Some(Tie { blocks: false, id }) }) }
+        if tied { let later = if name == "blocked-apart" && title == "Dentist" { 60i64 } else { 0 }; events.push(Event { day, start: start + later, end: end + later, title: "Busy", cal: 0, id: "b${id}", simple: true, creator: "sample@example.com", tie: .Some(Tie { blocks: false, id }) }) }
     }
     s.accounts[0].weeks.insert(s.first(), events)
     if name == "blocked-alone" { s.accounts[0].calendars[1].shown = false }
