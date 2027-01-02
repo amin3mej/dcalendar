@@ -56,7 +56,7 @@ pub fn move_over_steps(client: Client, main: TestAccount, other: TestAccount, he
     good = tell("the app: and the new one is gone${if read_item(there, new, theirs)?.status == "cancelled" { "" } else { ". ${app_says(s)}" }}", read_item(there, new, theirs)?.status == "cancelled") && good
     let _ = request(.Patch, Job { act: .Update, login: main.login.clone(), calendar: here.clone(), id: old.clone() }, mine, text_in(back, "etag"), r#"{"reminders":{"useDefault":false,"overrides":[{"method":"popup","minutes":120}]}}"#)?
     good = tell("the app: a changed reminder gives the event a new version", read_item(here, old, mine)?.etag != text_in(back, "etag")) && good
-    for (way, more, last) in [("Undo", "", "7"), ("Finish", ",${call.replace("REQUEST", "${seed}cut")}", "8")] { good = cut_move_steps(client, main, other, here, "${seed}${last}", way, more, day, monday)? && good }
+    for (way, last) in [("Undo", "7"), ("Finish", "8")] { good = cut_move_steps(client, main, other, here, "${seed}${last}", way, day, monday)? && good }
     good
 }
 
@@ -72,10 +72,10 @@ priv fn going_over(main: TestAccount, other: TestAccount, here: str, id: str, se
     .Some(move s)
 }
 
-priv fn cut_move_steps(client: Client, main: TestAccount, other: TestAccount, here: str, seed: str, way: str, more: str, day: i64, monday: i64) -> bool needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Problem } {
+priv fn cut_move_steps(client: Client, main: TestAccount, other: TestAccount, here: str, seed: str, way: str, day: i64, monday: i64) -> bool needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Problem } {
     let (old, new, there) = ("${seed}m9", "${seed}m1", other.login.email.clone())
     let (mine, theirs) = (main.token.value.clone(), other.token.value.clone())
-    let _ = plain_call(.Post, "/calendars/${part(here)}/events?conferenceDataVersion=1&sendUpdates=none", mine, "{\"id\":\"${old}\",\"summary\":\"Is cut off\",\"start\":{\"dateTime\":\"${utc_text(day, 10)}\"},\"end\":{\"dateTime\":\"${utc_text(day, 11)}\"}${more}}")?
+    let _ = plain_call(.Post, "/calendars/${part(here)}/events?conferenceDataVersion=1&sendUpdates=none", mine, "{\"id\":\"${old}\",\"summary\":\"Is cut off\",\"start\":{\"dateTime\":\"${utc_text(day, 10)}\"},\"end\":{\"dateTime\":\"${utc_text(day, 11)}\"}}")?
     let s = going_over(main, other, here, old, "${seed}m", day, monday)? ?? return tell("the app: may move the event that is cut off", false)
     decide(mut s, .Go)
     let token = Option.Some(other.token.clone())
@@ -84,8 +84,8 @@ priv fn cut_move_steps(client: Client, main: TestAccount, other: TestAccount, he
     s = State { cut: Cut { record: s.cut.record.clone() }, accounts: s.accounts.clone(), place: s.place.clone(), today: s.today }
     s.edit.now_s = now_s()
     both_accounts(client, mut s, main, other)
-    let offers = if way == "Undo" { may_go_back(s) } else { may_finish(s) }
-    let good = tell("the app: after a move was cut off it offers ${way}${if way == "Finish" { if may_go_back(s) { ", and Undo" } else { ", but not Undo" } } else { "" }}${if offers { "" } else { ". ${app_says(s)}" }}", offers)
+    let offers = may_go_back(s) && may_finish(s)
+    let good = tell("the app: after a move was cut off it offers Finish and Undo${if offers { "" } else { ". ${app_says(s)}" }}", offers)
     settle_cut(mut s, if way == "Undo" { .Undo } else { .Finish })
     both_accounts(client, mut s, main, other)
     let found = (read_item(here, old, mine)?.status, read_item(there, new, theirs)?.status)

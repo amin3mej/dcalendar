@@ -69,6 +69,7 @@ The Mac week view works, light or dark as the Mac is or as the owner chooses, wi
 - When the answer to the first request is lost, the app knows its new series only by Google's times and the reminders. Google gives the time of creation in whole seconds. So if somebody else changes that series less than two seconds after it was made, the app can take that change for its own, and Undo then deletes it.
 - When the answer to the first request is lost and the change also adds a call, the app can say "not clear", because Google fills in the call later by itself.
 - When a move to another account was cut off and the new calendar is no longer shared with you at the next start, the app takes the new event for deleted and does not ask. Nothing is deleted.
+- Some seconds after Google makes a Meet link, it gives the event a new version by itself. When a move is cut off in that time, the app cannot tell this from a real change. Then it offers only the button that is still safe, or deletes nothing and says that it cannot tell.
 - When the power fails while `unfinished.json` is written, the app does not ask at the next start, and the later dates can be there twice.
 - When somebody deletes the old series during a change that was cut off, the line says that it is changed, and the new series stays.
 - Undo of "this and all following" writes the old rule back and then each later date that was changed alone, because Google forgets those. In an endless series the app knows only the dates that Google lists, so an own change far in the future can be lost.
