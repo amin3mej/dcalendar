@@ -297,7 +297,7 @@ test "the arrow keys step over the quiet line to Delete, in both directions" {
             Fake.add(ME, lunch_series("RRULE:FREQ=WEEKLY;BYDAY=MO,WE,FR"))
             let d = start()
             defer d.r.close()
-            for (key, times) in [(ui.engine.HOST_KEY_DOWN, 5u64), (ui.engine.HOST_KEY_UP, 1)] {
+            for (key, times) in [(ui.engine.HOST_KEY_DOWN, 6u64), (ui.engine.HOST_KEY_UP, 1)] {
                 d.menu_of("Lunch, 13:00–14:00")
                 for _ in 0..times { d.type_key(key) }
                 d.type_key(ui.engine.HOST_KEY_ENTER)
@@ -308,7 +308,7 @@ test "the arrow keys step over the quiet line to Delete, in both directions" {
                 d.click("Cancel")
             }
             d.menu_of("Lunch, 13:00–14:00")
-            for _ in 0..6 { d.type_key(ui.engine.HOST_KEY_DOWN) }
+            for _ in 0..7 { d.type_key(ui.engine.HOST_KEY_DOWN) }
             d.type_key(ui.engine.HOST_KEY_ENTER)
             assert d.s.details is .Some(_)
         } }
