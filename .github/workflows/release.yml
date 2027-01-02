@@ -192,7 +192,7 @@ jobs:
           allowed() {
             said=$(spctl -a -vv "$@" 2>&1) || { echo "$said" | grep -v '^origin='; fail "macOS would not open this."; }
             echo "$said" | grep -v '^origin='
-            echo "$said" | grep -qx 'source=Notarized Developer ID' || fail "This is not notarized."
+            echo "$said" | grep -x 'source=Notarized Developer ID' > /dev/null || fail "This is not notarized."
           }
           version=$(cat signed/version)
           sudo spctl --global-enable 2>/dev/null || true
@@ -206,7 +206,6 @@ jobs:
           hdiutil attach -quiet -nobrowse -readonly -mountpoint "$disk" "$image"
           [ "$(readlink "$disk/Applications")" = /Applications ]
           ditto "$disk/Dcalendar.app" /Applications/Dcalendar.app
-          hdiutil detach -quiet "$disk"
           from_a_browser /Applications/Dcalendar.app
           allowed -t exec /Applications/Dcalendar.app
           xcrun stapler validate -q /Applications/Dcalendar.app
@@ -218,7 +217,7 @@ jobs:
           xcrun stapler validate -q update/Dcalendar.app
           diff -r update/Dcalendar.app /Applications/Dcalendar.app
 
-          xattr -d com.apple.quarantine /Applications/Dcalendar.app
+          xattr -dr com.apple.quarantine /Applications/Dcalendar.app
           /Applications/Dcalendar.app/Contents/MacOS/Dcalendar --headless-render picture.png --frames 2
           test -s picture.png
           open /Applications/Dcalendar.app
