@@ -125,6 +125,18 @@ priv fn Draft.at(move d: Draft, day: i64, start: i64, end: i64) -> Draft {
 
 priv fn title_id() -> ui.Id { details_id().child("sheet").child("head").child("title") }
 
+pub fn form_scroll_id() -> ui.Id { details_id().child("sheet").child("scroll") }
+
+pub fn list_in_view(s: State, scene: ui.Scene<Msg>) -> Option<f32> {
+    let d = s.edit.draft?
+    let (view, all) = (scene.rect_of(form_scroll_id())?, scene.rect_of(content_id())?)
+    let more = content_id().child("more")
+    let list = match d.drop { .Alerts | .Free => more.child("choices"), .Repeats => more.child("repeats"), .Until => more.child("ends"), .Days | .LastDay => content_id().child("days"), .Calendars | .None => return .Some(view.y - all.y) }
+    let open = scene.rect_of(list)?
+    let (under, room) = (open.y + open.h + 8.0 - view.y - view.h, open.y - 42.0 - view.y)
+    .Some(view.y - all.y + std.num.max(std.num.min(under, room), 0.0))
+}
+
 priv fn show_draft(mut s: State, before: Option<Details>) {
     let .Some(d) = s.edit.draft else { return }
     let (first, weeks) = s.span()
@@ -272,7 +284,7 @@ pub fn edit_step(mut s: State, move step: EditStep, move before: Option<Details>
         .Delete => if before is .Some(d) { { let held = s.edit.now is .Some(_); if held { s.details = .Some(d.clone()); s.edit.refuse() } else { delete_event(mut s, d.id, d.monday(s)) } } }
         _ => {
             s.details = before
-            if step is .Drop(to) && s.edit.draft is .Some(d) { s.mini = month_of(s, if to is .Until && d.repeat.until is .Some(last) { last } else { d.day }) }
+            if step is .Drop(to) && s.edit.draft is .Some(d) { s.edit.reveal = d.drop != to; s.mini = month_of(s, if to is .Until && d.repeat.until is .Some(last) { last } else { d.day }) }
             if s.edit.draft.clone() is .Some(d) {
                 let next = d.clone().changed(step)
                 if next.start != d.start || next.end != d.end { next.real = (next.start, next.end) }

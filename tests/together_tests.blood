@@ -185,3 +185,27 @@ test "the right-click menu blocks time by the same rules as the three dots" {
         } }
     }
 }
+
+test "a list that opens low in the form scrolls into view, with its chip, also in the smallest window" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for small in [false, true] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                let _ = try std.sys.write_text("client", r#"{"installed":{"client_id":"c","client_secret":"s"}}"#)
+                let d = desk(owner(), small)
+                defer d.r.close()
+                d.load()
+                let _ = begin(mut d.s, d.s.first() + 3, 600, 630, false)
+                if d.s.edit.draft.clone() is .Some(x) { d.s.edit.draft = .Some(Draft { title: "Coffee with Sam", more: true, ..x }) }
+                show_draft(mut d.s, .None)
+                d.settle()
+                for (chip, last) in [("Busy or free: Busy", "Free"), ("Reminder: No reminder", "At the start"), ("Repeat: Does not repeat", "Every day")] {
+                    d.click(chip)
+                    let foot = d.all("Create")[0].y
+                    let (top, row, high) = (d.all(chip)[0].y, d.all(last)[0].y, d.all(last)[0].h)
+                    std.test.assert_eq("${small} ${chip}: chip ${top}, row ${row} + ${high}, buttons ${foot}", top > 60.0 && row + high < foot && row > top, true)
+                    d.click(chip)
+                }
+            } }
+        }
+    }
+}

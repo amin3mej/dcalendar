@@ -26,7 +26,7 @@ pub struct Edits {
     last_email: str = "", last_calendar: str = ""
     seed: str = "", drafts: u64 = 0, now_s: i64 = 0
     notes: Vec<(str, str)> = [], made: Vec<(str, str, i64)> = [], rule_asked: str = ""
-    nudged_s: i64 = 0, leaving: bool = false, focus: bool = false
+    nudged_s: i64 = 0, leaving: bool = false, focus: bool = false, reveal: bool = false
 }
 
 pub fn Edits.busy(e: Edits) -> bool { e.now is .Some(c) && c.unsure == "" }

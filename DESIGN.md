@@ -199,7 +199,7 @@ Pictures: `events-form-dark`, `events-form-light`, `events-form-small`, `events-
 - Title and buttons stay in place, only the middle scrolls. At 1180x480 the form is 464 high.
 - Rows are 36 high, guests 30, list rows 28, suggestions 40. Icon 18, then 12. Fields and chips 26 high, radius 7, `CONTROL`. Quiet text on `CONTROL` or `HOVER` is `SOFT`, on `SELECTED` it is `TEXT`.
 - Notes grow from 1 to 6 lines, then they scroll. Return makes a new line there, Command-Return saves. With guests, Command-Return does nothing.
-- A list opens inside the form, below its chip. Only one is open.
+- A list opens inside the form, below its chip. Only one is open. The middle of the form scrolls so that the list and its chip are in view.
 - **Reminder:** No reminder, at the start, 5, 10 and 30 minutes, 1 hour, 1 day. A new event shows the usual reminder of its calendar. For whole days: the day before at 17:00 or 09:00, or 7 days before. The choice of a time does not go along to whole days.
 - **Typed text is never lost without a way back.** Escape, the X and a click outside close the form at once, without a question. When something was typed, the line at the bottom says "Your text for … is not saved." with Open and Discard. Discard has Undo for 10 seconds, also with Command-Z. For an event with guests, Cancel throws it away.
 - **Days:** an event of a day or longer has a row "Ends Fri, Jan 8". An end at 00:00 belongs to the day that starts then. A new start does not move the chosen last day. All day keeps every day, in both directions.
