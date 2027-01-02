@@ -80,7 +80,7 @@ priv fn loses(c: Change, details: Vec<str>, timed: bool, sized: bool, answered: 
     if !(c.act is .Update) { return false }
     let old = c.old ?? c.event
     let e = c.event
-    let texts = [("summary", e.title != old.title || e.untitled != old.untitled), ("location", e.place != old.place), ("description", e.notes != old.notes), ("conferenceData", e.call != old.call)]
+    let texts = [("summary", e.title != old.title || e.untitled != old.untitled), ("location", e.place != old.place), ("description", e.notes != old.notes), ("conferenceData", e.call != old.call), ("reminders", !same_alerts(e, old)), ("transparency", is_free(e) != is_free(old))]
     if texts.any({ t => t.1 && details.contains(t.0) }) { return true }
     if same_times(e, old) { return false }
     if e.day != old.day || e.start != old.start { timed || sized || details.len() > 0 } else { sized }
@@ -246,6 +246,15 @@ priv fn prepared(c: Change, m: Master, moved_alone: bool, all: Alone) -> Verdict
         write_call(mut w, e.call)
         write_call(mut back, if m.item.conference_data.is_null() { "" } else { m.item.conference_data.encode() })
     }
+    if is_free(e) != is_free(old) {
+        w.field_str("transparency", if is_free(e) { "transparent" } else { "opaque" })
+        back.field_str("transparency", if m.item.transparency == "" { "opaque" } else { m.item.transparency })
+    }
+    if !same_alerts(e, old) {
+        let was = Event { default_alerts: m.item.reminders.use_default, alerts: pop_ups(m.item.reminders.overrides), mails: by_mail(m.item.reminders.overrides), ..old.clone() }
+        write_alerts(mut w, Event { mails: was.mails.clone(), default_alerts: e.default_alerts && was.mails.len() == 0, ..e.clone() }, true)
+        write_alerts(mut back, was, true)
+    }
     let lines = rule_lines(e.repeat, e.whole)
     if c.repeats() {
         if all.own.len() > 0 { return .Refused { why: "Some of its dates were changed or deleted alone. Change the repeat in Google Calendar." } }
@@ -291,6 +300,11 @@ priv fn holds(m: Master, body: str) -> bool {
             "start" | "end" => {
                 let when = std.json.decode<When>(v.encode()) ?? When {}
                 wall_minutes(when) == wall_minutes(if key == "start" { m.item.start } else { m.item.end })
+            }
+            "transparency" => text_in(m.raw, key).replace("opaque", "") == (v.as_str() ?? "").replace("opaque", "")
+            "reminders" => {
+                let (want, now) = (std.json.decode<Alerts>(v.encode()) ?? return false, m.item.reminders.clone())
+                want.use_default == now.use_default && pop_ups(want.overrides) == pop_ups(now.overrides) && by_mail(want.overrides) == by_mail(now.overrides)
             }
             "recurrence" => m.item.recurrence.all({ line => body.contains(line) })
             _ => text_in(m.raw, key) == (v.as_str() ?? "")

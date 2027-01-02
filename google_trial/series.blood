@@ -85,6 +85,28 @@ pub fn series_steps(client: Client, a: TestAccount, calendar: str, seed: str) ->
     good
 }
 
+priv fn same_dates(all: Vec<EventItem>, want: Vec<EventItem>) -> bool { all.len() == want.len() && !all.any({ e => !want.any({ w => w.id == e.id && w.reminders.use_default == e.reminders.use_default && pop_ups(w.reminders.overrides) == pop_ups(e.reminders.overrides) && w.transparency.replace("opaque", "") == e.transparency.replace("opaque", "") }) }) }
+
+pub fn series_reminder_steps(client: Client, a: TestAccount, calendar: str, seed: str) -> bool needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Problem } {
+    let day = now_s() / 86400 + 1
+    let token = Option.Some(a.token.clone())
+    let value = a.token.value.clone()
+    let id = "${seed}b6"
+    let _ = plain_call(.Post, "/calendars/${part(calendar)}/events?sendUpdates=none", value, "{\"id\":\"${id}\",\"summary\":\"Reminders\",${at_body(day, 7, 8)},\"recurrence\":[\"RRULE:FREQ=DAILY;COUNT=3\"]}")?
+    let before = trial_dates(calendar, id, value)?
+    let s = asked_by_app(a, calendar, before[1], .Update, 0, 15, .One) ?? return tell("the app: asks before a reminder for all dates", false)
+    let c = s.edit.now.clone() ?? return false
+    let old = (c.old ?? c.event).clone()
+    s.edit.now = .Some(Change { event: Event { default_alerts: false, alerts: [30], transparency: "transparent", ..old.clone() }, scope: .All, body: "", sent: false, ..c })
+    let done = finish_app(client, mut s, mut token)
+    let after = trial_dates(calendar, id, value)?
+    let right = after.len() == 3 && after.all({ e => !e.reminders.use_default && pop_ups(e.reminders.overrides) == [30] && e.transparency == "transparent" }) && told_dates(after) == told_dates(before)
+    let good = tell("the app: an own reminder and free for all dates${if done && right { "" } else { ". ${app_says(s)}" }}", done && right)
+    undo_change(mut s)
+    let _ = finish_app(client, mut s, mut token)
+    tell("the app: Undo brings back the reminder and busy of all dates", same_dates(trial_dates(calendar, id, value)?, before)) && good
+}
+
 priv fn change_now(a: TestAccount, calendar: str, id: str, body: str) -> bool needs { http.Client, std.sys.Clock } fails { Problem } {
     let job = Job { act: .Update, login: a.login.clone(), calendar: calendar.clone(), id: id.clone() }
     request(.Patch, job, a.token.value, read_item(calendar, id, a.token.value)?.etag, body)? is .Ok { .. }

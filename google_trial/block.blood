@@ -26,7 +26,7 @@ pub fn block_steps(client: Client, a: TestAccount, here: str, there: str, seed: 
     if !made { return false }
     let text = (std.json.Value.parse(page_text("/calendars/${part(there)}/events/${tie.id}", value)?) ?? std.json.Value.Null).encode()
     good = tell("the blocked time is private and has no reminder, title or place of the event", text.contains("\"visibility\":\"private\"") && text.contains("\"useDefault\":false") && !text.contains("Dentist") && !text.contains("Mill Lane")) && good
-    let loaded = load_week(value, monday)?
+    let loaded = load_week(value, a.login.email, monday)?
     let pair = loaded.events.filter({ e => e.id == id || e.id == tie.id })
     good = tell("the app: may still change both after it loads them", pair.len() == 2 && pair.all({ e => e.simple && e.tie is .Some(_) })) && good
 
@@ -54,7 +54,7 @@ pub fn block_steps(client: Client, a: TestAccount, here: str, there: str, seed: 
     let free = event_now(here, id, value)?.tie is .None && read_item(there, tie.id, value)?.status == "cancelled" && read_item(here, id, value)?.status == "confirmed"
     good = tell("the app: Remove takes only the blocked time away${if free { "" } else { ". ${app_says(s)}" }}", free) && good
 
-    let rest = load_week(value, monday)?.events.filter({ e => e.id == id })
+    let rest = load_week(value, a.login.email, monday)?.events.filter({ e => e.id == id })
     if rest.len() != 1 { return tell("the app: finds the event after Remove", false) }
     let free_one = Event { day: rest[0].day + monday, ..rest[0].clone() }
     app_changes(client, mut s, .Update, .Some(free_one.clone()), Event { title: "Doctor", ..free_one.clone() }, mut token)

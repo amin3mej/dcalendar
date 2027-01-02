@@ -1,6 +1,6 @@
 namespace dcalendar
 
-priv fn quiet_desk() -> Desk needs { ui.WindowHost, http.Client, std.sys.Clock, std.sys.Fs, std.test.Asserts, Fake } {
+pub fn quiet_desk() -> Desk needs { ui.WindowHost, http.Client, std.sys.Clock, std.sys.Fs, std.test.Asserts, Fake } {
     let d = blocked_desk()
     d.click("Close")
     let _ = Fake.sent()
@@ -17,7 +17,7 @@ priv fn Desk.is(mut d: Desk, name: str, shown: Vec<str>, line: str) needs { std.
     std.test.assert_eq("${name}, line", d.line(), line)
 }
 
-test "a lost answer to a delete counts as done when the event is gone, for both, and Undo brings both back" {
+test "a lost answer to a delete counts as done when the event is gone, and Undo promises only what Google proved" {
     provide { std.sys.Host, ui.WindowHost } {
         for second in [false, true] {
             provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
@@ -27,10 +27,17 @@ test "a lost answer to a delete counts as done when the event is gone, for both,
                 if second { let _ = d.save_one() }
                 Fake.trouble([Trouble.LostAnswer])
                 d.save()
-                d.is("second ${second}", [], "Deleted “Dentist”. Its blocked time is deleted too.")
                 assert cancelled("teeth") && cancelled("5eed1")
-                d.step("Undo")
-                d.is("Undo, second ${second}", ["Dentist 3 16:00–17:00, two bars"], "“Dentist” is back. Its blocked time is back too.")
+                if !second {
+                    d.is("the first", [], "Google says that “Dentist” is deleted. Dcalendar cannot undo that. Look in the trash of Google Calendar. Its blocked time is deleted too.")
+                    assert !d.shows("Undo")
+                } else {
+                    d.is("the second", [], "Deleted “Dentist”. Its blocked time is deleted too.")
+                    d.step("Undo")
+                    d.is("Undo", ["Dentist 3 16:00–17:00"], "“Dentist” is back. Its blocked time did not come back.")
+                    d.click("Dentist, 16:00–17:00")
+                    assert d.shows("It was not found at this time.") && d.shows("Remove the blocked time")
+                }
             } }
         }
     }

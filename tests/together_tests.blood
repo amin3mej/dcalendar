@@ -1,0 +1,163 @@
+namespace dcalendar
+
+priv fn has_mail(all: Vec<str>) -> bool { all.any({ l => l.contains("sendUpdates=all") }) }
+
+test "a copy takes no guests, no block, no call and no repeat along, and writes to nobody" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, PARTY)
+            Fake.add(ME, lunch_series(DAILY, WITH_NORA))
+            let d = start()
+            defer d.r.close()
+            for event in ["Party, 13:00–14:00", "Lunch, 13:00–14:00"] {
+                d.menu_of(event)
+                d.click("Duplicate")
+                let _ = Fake.sent()
+                d.save()
+                let all = Fake.sent()
+                for word in ["attendees", "recurrence", "conferenceData", "extendedProperties", "sendUpdates=all", "maya", "nora"] { std.test.assert_eq("${event}, no ${word}: ${std.text.join(all, " ;; ")}", all.any({ l => l.contains(word) }), false) }
+            }
+        } }
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = quiet_desk()
+            defer d.r.close()
+            d.menu_of("Dentist, 16:00–17:00")
+            d.click("Duplicate")
+            d.save()
+            let all = Fake.sent()
+            std.test.assert_eq("no block: ${std.text.join(all, " ;; ")}", all.len() == 1 && !all[0].contains("extendedProperties"), true)
+        } }
+    }
+}
+
+test "an event with guests or a block never moves to another calendar" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, PARTY)
+            let d = quiet_desk()
+            defer d.r.close()
+            for (event, words) in [("Dentist, 16:00–17:00", "Events that block time can’t move"), ("Party, 13:00–14:00", "Events with guests can’t move")] {
+                d.menu_of(event)
+                std.test.assert_eq(words, d.shows(words) && !d.shows("Move to"), true)
+                let open = d.s.event_menu.clone() ?? return
+                d.type_key(ui.engine.HOST_KEY_ESCAPE)
+                for to in [ME, "home-123"] { move_into(mut d.s, open, to) }
+                d.save()
+                sent("nothing moves", [])
+            }
+        } }
+    }
+}
+
+test "only a new reminder asks nothing about email, and guests get nothing" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, PARTY)
+            let d = start()
+            defer d.r.close()
+            d.open_party()
+            let was = d.spots().filter({ p => p.name.starts_with("Reminder: ") })[0].name.clone()
+            d.picks(was, "At the start")
+            assert d.shows("Save") && !d.says("Send to") && !d.shows("No email")
+            d.click("Save")
+            d.save()
+            let all = Fake.sent()
+            std.test.assert_eq("${d.line()} ${std.text.join(all, " ;; ")}", all.len() == 1 && all[0].contains("sendUpdates=none") && all[0].contains("reminders") && !all[0].contains("attendees"), true)
+            d.step("Undo")
+            std.test.assert_eq("Undo writes to nobody too", mails(), [])
+            d.open_party()
+            d.picks(was, "At the start")
+            d.replace("Title", "Big party")
+            assert d.shows("Send to 2 guests") && d.shows("No email")
+        } }
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, lunch_series(DAILY, WITH_NORA))
+            let d = start()
+            defer d.r.close()
+            d.edit("Lunch, 13:00–14:00")
+            let was = d.spots().filter({ p => p.name.starts_with("Reminder: ") })[0].name.clone()
+            d.picks(was, "At the start")
+            d.click("Save")
+            assert d.shows("Only this one") && !d.says("Send to")
+            let _ = Fake.sent()
+            d.click("All")
+            d.save()
+            let all = Fake.sent()
+            std.test.assert_eq("${d.line()} ${std.text.join(all, " ;; ")}", all.len() == 1 && all[0].contains("/events/lunch?sendUpdates=none") && all[0].contains("\"minutes\":0"), true)
+        } }
+    }
+}
+
+test "all dates get the new repeat, the reminder and the title together, and Undo brings each back" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, lunch_series("RRULE:FREQ=WEEKLY", r#","reminders":{"useDefault":false,"overrides":[{"method":"popup","minutes":5}]}"#))
+            let d = start()
+            defer d.r.close()
+            d.edit("Lunch, 13:00–14:00")
+            d.repeat("Every week", "Every day")
+            d.picks("Reminder: 5 min before", "At the start")
+            d.picks("Busy or free: Busy", "Free")
+            d.replace("Title", "Long lunch")
+            d.click("Save")
+            let _ = Fake.sent()
+            d.step("Change all")
+            let now = Fake.shows("lunch")
+            std.test.assert_eq("${d.line()} ${now}", now.contains("FREQ=DAILY") && now.contains("\"minutes\":0") && now.contains("\"transparency\":\"transparent\"") && now.contains("Long lunch"), true)
+            d.step("Undo")
+            let then = Fake.shows("lunch")
+            std.test.assert_eq("${d.line()} ${then}", then.contains("FREQ=WEEKLY") && then.contains("\"minutes\":5}") && !then.contains("\"transparency\":\"transparent\"") && !then.contains("Long lunch"), true)
+        } }
+    }
+}
+
+test "a new event sends its guests, repeat, reminder and free time in one request, and only after Send" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = start()
+            defer d.r.close()
+            d.knows()
+            d.new_coffee()
+            d.repeat("Does not repeat", "Every week")
+            d.picks("Busy or free: Busy", "Free")
+            let was = d.spots().filter({ p => p.name.starts_with("Reminder: ") })[0].name.clone()
+            d.picks(was, "At the start")
+            d.type_into("Add guests", "maya")
+            d.type_key(ui.engine.HOST_KEY_ENTER)
+            d.post(ui.engine.EV_KEY, 1, ui.engine.HOST_KEY_ENTER.to_i64(), 0)
+            d.settle()
+            d.click("Close")
+            d.save()
+            sent("kept text sends nothing", [])
+            if d.shows("Open") {
+                d.click("Open")
+            }
+            assert d.shows("Send to 1 guest")
+            d.click("Send to 1 guest")
+            d.save()
+            let all = Fake.sent()
+            std.test.assert_eq(std.text.join(all, " ;; "), all.len() == 1 && has_mail(all) && ["maya@example.com", "RRULE:FREQ=WEEKLY", "\"minutes\":0", "\"transparency\":\"transparent\""].all({ w => all[0].contains(w) }), true)
+        } }
+    }
+}
+
+test "the block takes only the time along, never the reminder or free time of its event" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = quiet_desk()
+            defer d.r.close()
+            d.edit("Dentist, 16:00–17:00")
+            let was = d.spots().filter({ p => p.name.starts_with("Reminder: ") })[0].name.clone()
+            d.picks(was, "At the start")
+            d.picks("Busy or free: Busy", "Free")
+            d.replace("End", "17:30")
+            let _ = Fake.sent()
+            d.click("Save")
+            d.save()
+            let all = Fake.sent()
+            std.test.assert_eq(std.text.join(all, " ;; "), all.len() == 2 && all[0].contains("reminders") && all[0].contains("transparent") && !all[1].contains("reminders") && !all[1].contains("transparen") && all[1].contains("\"end\""), true)
+            d.load()
+            std.test.assert_eq("still one event", d.shown(), ["Dentist 3 16:00–17:30, two bars"])
+        } }
+    }
+}

@@ -1,6 +1,6 @@
 namespace dcalendar
 
-priv fn Desk.type_into(mut d: Desk, field: str, text: str) needs { ui.WindowHost, std.test.Asserts } { d.click(field); d.write_text(text) }
+pub fn Desk.type_into(mut d: Desk, field: str, text: str) needs { ui.WindowHost, std.test.Asserts } { d.click(field); d.write_text(text) }
 
 priv fn pass(n: u64) -> Vec<Trouble> { let out: Vec<Trouble> = []; for _ in 0..n { out.push(.Status { code: 0 }) }; out }
 

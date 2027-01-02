@@ -1,12 +1,13 @@
 namespace dcalendar
 
-@derive(Copy, Eq) pub enum Act { Create, Delete, Restore, Update, Answer }
+@derive(Copy, Eq) pub enum Act { Create, Delete, Restore, Update, Move, Answer }
 
-pub struct Job { act: Act, login: Login, calendar: str, id: str, etag: str = "", body: str = "", lost: bool = false, reply: Option<Event> = .None, all: Option<Change> = .None, known: str = "", guests: Option<GuestEdit> = .None, mail: Mail = .Unasked, look: bool = false, rule: bool = false, click: bool = false, abroad: Option<Abroad> = .None }
+pub struct Job { act: Act, login: Login, calendar: str, id: str, etag: str = "", body: str = "", lost: bool = false, to: str = "", reply: Option<Event> = .None, all: Option<Change> = .None, known: str = "", guests: Option<GuestEdit> = .None, mail: Mail = .Unasked, look: bool = false, rule: bool = false, click: bool = false, abroad: Option<Abroad> = .None }
 
 pub enum Verdict {
     Saved { etag: str, began: str = "", ended: str = "", raw: str = "" }
     Now { event: Event }
+    Arrived { event: Event }
     Ready { etag: str, body: str, undo: str, alone: u64, seen: str }
     Rule { series: str, rule: Option<Rule> }
     Gone
@@ -61,11 +62,11 @@ priv fn request_once(method: http.Method, job: Job, token: str, etag: str, body:
     let tells = if job.act is .Answer { "externalOnly" } else if job.mail is .Send { "all" } else { "none" }
     let url = match method {
         .Get => "${events}/${part(job.id)}"
-        .Post => "${events}?${meets}sendUpdates=${tells}"
+        .Post => if job.act is .Move { "${events}/${part(job.id)}/move?destination=${part(job.to)}&sendUpdates=none" } else { "${events}?${meets}sendUpdates=${tells}" }
         _ => "${events}/${part(job.id)}?${meets}sendUpdates=${tells}"
     }
     if job.calendar is "" | "." | ".." || job.id is "" | "." | ".." { return .Status { code: 404 } }
-    if method is .Patch && etag == "" { return .Status { code: 412 } }
+    if (method is .Patch || (method is .Post && job.act is .Move)) && etag == "" { return .Status { code: 412 } }
     let request = http.ClientRequest.new(method, url).with_timeout(WRITE_TIMEOUT).with_bearer(token) catch { _ => fail .SignedOut }
     if etag != "" { request = request.with_header("If-Match", etag) catch { _ => fail .Google { why: UNREADABLE } } }
     if body != "" { request = request.with_json_body(body) }
@@ -81,7 +82,8 @@ priv fn request_once(method: http.Method, job: Job, token: str, etag: str, body:
     }
     if reply.bytes().len() == 0 { return .Ok { item: EventItem {}, simple: false, raw: std.json.Value.Null } }
     let raw = std.json.decode_bytes<std.json.Value>(reply.bytes()) catch { std.json.Bad { .. } => return .Lost { p: .Google { why: UNREADABLE } } }
-    .Ok { item: std.json.decode_bytes<EventItem>(reply.bytes()) catch { std.json.Bad { .. } => return .Lost { p: .Google { why: UNREADABLE } } }, simple: is_simple(raw), raw }
+    let item = std.json.decode_bytes<EventItem>(reply.bytes()) catch { std.json.Bad { .. } => return .Lost { p: .Google { why: UNREADABLE } } }
+    .Ok { item: item.seen_in(job.calendar, job.login.email), simple: is_simple(raw), raw }
 }
 
 priv fn never_left(e: http.ClientError) -> bool {
@@ -101,10 +103,37 @@ priv fn read_after(job: Job, token: str, lost: Option<Problem>) -> Verdict needs
     let unclear: Verdict = if open { Verdict.Unsure { why: if lost is .Some(p) { why(p) } else { "Google did not show it." } } } else { .Stale }
     let .Ok(.Ok { item, simple }) = try request(.Get, job, token, "", "") else { return unclear }
     if item.etag == "" || item.etag == job.etag { return unclear }
-    if item.status == "cancelled" && open && job.act is .Delete { return .Saved { etag: item.etag.clone() } }
     if item.status == "cancelled" { return .Gone }
     if item.recurrence.len() > 0 && !job.body.contains("\"recurrence\":[\"") { return .Stale }
     if absolute(item, simple) is .Some(event) { .Now { event } } else { .Stale }
+}
+
+priv fn saved(item: EventItem, raw: std.json.Value) -> Verdict {
+    .Saved { raw: raw.encode(), etag: item.etag.clone(), began: if item.start.date != "" { item.start.date.clone() } else { item.start.date_time.clone() }, ended: if item.end.date != "" { item.end.date.clone() } else { item.end.date_time.clone() } }
+}
+
+priv fn found_there(job: Job, token: str, moved: bool) -> Option<Verdict> needs { http.Client, std.sys.Clock } {
+    let .Ok(.Ok { item, simple, raw }) = try request(.Get, Job { calendar: job.to.clone(), ..job.clone() }, token, "", "") else { return .None }
+    if item.status != "confirmed" || item.etag == "" { return .None }
+    .Some(if moved { saved(item, raw) } else { .Arrived { event: absolute(item, simple)? } })
+}
+
+priv fn move_over(job: Job, token: str) -> Verdict needs { http.Client, std.sys.Clock } fails { Problem } {
+    let hidden: Verdict = .Unsure { why: "Google did not show it." }
+    if job.lost && found_there(job, token, false) is .Some(there) { return there }
+    let etag = job.etag.clone()
+    match request(.Get, job, token, "", "")? {
+        .Lost { p } => return if job.lost { .Unsure { why: why(p) } } else { .Refused { why: why(p) } }
+        .Status { code, reason } => return if job.lost { hidden } else { no(code, reason) }
+        .Ok { item, raw, .. } => if item.status == "confirmed" && (item.etag == job.etag || only_renumbered(job.known, raw)) { etag = item.etag.clone() } else {
+            return if job.lost && item.status != "confirmed" { hidden } else { read_after(Job { lost: false, ..job.clone() }, token, .None) }
+        }
+    }
+    match request(.Post, job, token, etag, "")? {
+        .Ok { .. } => found_there(job, token, true) ?? hidden
+        .Lost { p } => found_there(job, token, false) ?? .Unsure { why: why(p) }
+        .Status { code, reason } => found_there(job, token, false) ?? if code == 412 { read_after(Job { lost: false, ..job.clone() }, token, .None) } else { no(code, reason) }
+    }
 }
 
 priv fn asked_for_call(call: std.json.Value) -> str { text_in(call.get_view("createRequest") ?? std.json.Value.Null, "requestId") }
@@ -135,6 +164,7 @@ priv fn renumbered(job: Job, token: str) -> Option<str> needs { http.Client, std
 priv fn send(job: Job, token: Token) -> Verdict needs { http.Client, std.sys.Clock } fails { Problem } {
     if job.rule { return .Rule { series: job.id.clone(), rule: read_rule(job, token.value)? } }
     if !token.writes { return .NotAllowed }
+    if job.act is .Move { return move_over(job, token.value)? }
     if job.look { return if job.all is .Some(c) { look_all(c, token.value) } else { look_for(job, token.value)? } }
     if job.all is .Some(c) { return send_all(job, c, token.value)? }
     if job.abroad is .Some(a) && other_day(job, a, token.value)? { return .Refused { why: OTHER_DAY } }
@@ -143,13 +173,13 @@ priv fn send(job: Job, token: Token) -> Verdict needs { http.Client, std.sys.Clo
         .Create => request(.Post, job, token.value, "", job.body)?
         .Delete => if job.mail is .Send { request(.Delete, job, token.value, job.etag, "")? } else { request(.Patch, job, token.value, job.etag, r#"{"status":"cancelled"}"#)? }
         .Restore => request(.Patch, job, token.value, job.etag, r#"{"status":"confirmed"}"#)?
-        .Update => request(.Patch, job, token.value, job.etag, job.body)?
+        .Update | .Move => request(.Patch, job, token.value, job.etag, job.body)?
         .Answer => return send_answer(job, token.value)?
     }
     if heard is .Status { code, .. } && code == 412 && renumbered(job, token.value) is .Some(etag) { return send(Job { etag, known: "", ..job.clone() }, token)? }
     let want = if job.act is .Delete { "cancelled" } else { "confirmed" }
     match heard {
-        .Ok { item, raw, .. } => if job.act is .Delete && raw.is_null() { .Saved { etag: "" } } else if item.etag != "" && item.status == want { .Saved { raw: raw.encode(), etag: item.etag.clone(), began: if item.start.date != "" { item.start.date.clone() } else { item.start.date_time.clone() }, ended: if item.end.date != "" { item.end.date.clone() } else { item.end.date_time.clone() } } } else { read_after(job, token.value, .Some(.Google { why: UNREADABLE })) }
+        .Ok { item, raw, .. } => if job.act is .Delete && raw.is_null() { .Saved { etag: "" } } else if item.etag != "" && item.status == want { saved(item, raw) } else { read_after(job, token.value, .Some(.Google { why: UNREADABLE })) }
         .Status { code, reason } => if code == 412 || code == 409 || (code == 410 && !(job.act is .Create)) { read_after(job, token.value, .None) } else { no(code, reason) }
         .Lost { p } => read_after(job, token.value, .Some(p.clone()))
     }

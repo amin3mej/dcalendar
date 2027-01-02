@@ -417,7 +417,7 @@ test "events stand at their true time and never cover each other" {
         let a = App.new("2027-01-06T09:20:00Z")?
         a.write("settings.json", r#"{"declined":false}"#)
         a.signed_in_as(["ana"])
-        a.account("ana", WORK)
+        a.account("ana", in_main(WORK, "home"))
         a.events("ana /work/ timeMin=2027-01-03", [
             item("Long", "2027-01-05T10:00:00+01:00", "2027-01-05T12:00:00+01:00", "")
             item("Early", "2027-01-05T10:00:00+01:00", "2027-01-05T10:30:00+01:00", "")
@@ -429,7 +429,7 @@ test "events stand at their true time and never cover each other" {
             item("Before midnight", "2027-01-06T23:30:00+01:00", "2027-01-06T23:55:00+01:00", "")
             item("At midnight", "2027-01-06T23:55:00+01:00", "2027-01-07T00:00:00+01:00", "")
         ])
-        a.events("ana /home/ timeMin=2027-01-03", [
+        a.events("ana /ana%40example.com/ timeMin=2027-01-03", [
             r#"{"summary":"Trip","start":{"date":"2027-01-05"},"end":{"date":"2027-01-08"}}"#
             item("Whole day", "2027-01-08T10:00:00+01:00", "2027-01-09T10:00:00+01:00", "")
             item("", "2027-01-08T12:00:00+01:00", "2027-01-08T13:00:00+01:00", "")
@@ -488,10 +488,10 @@ test "Join opens the call in the browser, and only a safe link" {
         a.must(a.read("screen").split("\n11:00|").len() == 3 && !a.read("screen").contains("\n11:00–12:00|"), "a narrow day shows only the start, and never cuts a time")
         a.tell("Mini month and calendars")
         a.tell("Join Call")
-        a.sees("Your browser did not open the call.")
+        a.sees("Your browser did not open the link.")
         a.write("browser", "")
         a.tell("Try again")
-        a.loses("Your browser did not open the call.")
+        a.loses("Your browser did not open the link.")
         a.gives("visited", "https://meet.example.com/a")
         a.tell("Call, 11:00–12:00")
         a.sees("Copy link")

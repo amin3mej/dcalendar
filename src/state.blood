@@ -1,9 +1,9 @@
 namespace dcalendar
 
 @derive(Eq) pub enum Msg {
-    Today, Week(i64), Show { account: u64, cal: u64 }, Panel, Settings, SignIn, CopySignIn, SignInPlain, Cancel, Reload, Keys, Remove(u64), Undo, Join { link: str }, JoinOnce { link: str }, Restart, KeepOld, WhatsNew, Choose(Choices), Turn(Page), CheckUpdates, Menu(str), Along(i64), Back(BackMsg)
+    Today, Week(i64), Show { account: u64, cal: u64 }, Panel, Settings, SignIn, CopySignIn, SignInPlain, Cancel, Reload, Keys, Remove(u64), Undo, Join { link: str }, Web { link: str }, JoinOnce { link: str }, Restart, KeepOld, WhatsNew, Choose(Choices), Turn(Page), CheckUpdates, Menu(str), Along(i64), Back(BackMsg)
     View(View), Day(i64), WeekOf(i64), Mini(i64)
-    Details { id: str, day: u64 }, CloseDetails, Copy { link: str }, Edit(EditStep), Reply(ReplyStep), Decide(Decision)
+    Details { id: str, day: u64 }, CloseDetails, Copy { link: str }, Edit(EditStep), Reply(ReplyStep), Decide(Decision), EventMenu(MenuStep), With(Deed), Paste
     Search, Type(str), Look(u64), Step(i64), Pick(u64)
     Next, ShowAll
     Tick
@@ -61,6 +61,7 @@ pub struct State {
     call: str = ""
     pressed: str = "", joined: str = "", joined_ns: u64 = 0
     keys: Keys = .Ready
+    event_menu: Option<EventMenu> = .None, copied: Option<Copied> = .None
     update: Update = .No
     chosen: str = ""
     checking: bool = false, checked_ns: u64 = 0, unreached: bool = false
@@ -340,7 +341,7 @@ pub fn notice(s: State) -> Option<(str, str, Msg)> {
     }
     if s.removed.len() > 0 { return .Some(("Removed ${s.removed[s.removed.len() - 1].1.login.email}.", "Undo", .Undo)) }
     if edit_line(s) is .Some(line) { return .Some(line) }
-    if s.unopened != "" { return .Some(("Your browser did not open the call.", "Try again", .Join { link: s.unopened.clone() })) }
+    if s.unopened != "" { return .Some(("Your browser did not open the link.", "Try again", .Join { link: s.unopened.clone() })) }
     if s.sign_in is .Failed { return sign_in_line(s) }
     if !s.accounts.any({ a => a.problem is .SignedOut }) && update_notice(s) is .Some(n) { return .Some(n) }
     if s.accounts.len() == 0 { return .Some(("Your calendars are not connected yet.", "Sign in with Google", .SignIn)) }
@@ -378,6 +379,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     if msg is .Restart && !(notice(s) is .Some(n) && n.2 == .Restart) { return }
     if search_input(mut s, msg, mut cmds) { return }
     if msg is .JoinOnce { link } { s.pressed = link.clone(); return }
+    if msg is .Web { link } { if opens(link) { s.pressed = link.clone() }; return }
     if (msg is .SignIn | .SignInPlain) && s.sign_in is .Waiting { return }
     if (msg is .SignIn | .CopySignIn | .SignInPlain) && (s.sign_in is .Finishing || !(s.keys is .Ready | .Unsaved)) { return }
     let again = msg is .CopySignIn && s.sign_in is .Waiting
@@ -387,6 +389,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     if !(msg is .Tick | .Menu(_) | .Along(_)) { s.menu = "" }
     let before = s.details.clone()
     if msg != .Tick { s.details = .None }
+    if !(msg is .Tick | .EventMenu(_)) { s.event_menu = .None }
     if !(msg is .Tick | .Edit(.Hold { .. } | .Drag { .. })) { s.edit.hold = .None }
     let search = if msg == .Tick { Option<Search>.None } else { s.search.take() }
     if search is .Some(q) && q.waiting.len() > 0 { s.asks.push(.Find) }
@@ -452,7 +455,10 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Back(back) => background(mut s, move back)
         .WhatsNew => s.whats_new = if s.whats_new is .None { .Some(ALL_NEWS) } else { .None }
         .Details { id, day } => s.details = open_details(before, id, day)
-        .CloseDetails | .JoinOnce { .. } => ()
+        .EventMenu(step) => menu_step(mut s, step, mut cmds)
+        .With(deed) => if before is .Some(d) { do_with(mut s, deed, EventMenu { key: d.id.clone(), day: d.day, x: 0.0, y: 0.0 }, mut cmds); if deed is .Copy { s.details = before } }
+        .Paste => paste(mut s)
+        .CloseDetails | .JoinOnce { .. } | .Web { .. } => ()
         .Search => if search is .None { open_search(mut s, mut cmds) }
         .Pick(i) => open_hit(mut s, search, i)
         .Next => open_next(mut s)

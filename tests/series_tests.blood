@@ -216,7 +216,7 @@ test "a repeated invitation can be answered once or for all dates" {
             Fake.add(ME, lunch_series("RRULE:FREQ=DAILY;COUNT=3", r#","attendees":[{"email":"me@example.com","self":true,"responseStatus":"needsAction"},{"email":"nora@example.com","responseStatus":"accepted"}]"#).replace(r#""organizer":{"self":true}"#, r#""organizer":{"email":"nora@example.com"}"#))
             let d = start()
             defer d.r.close()
-            d.click("Lunch, 13:00–14:00")
+            d.click("Lunch, 13:00–14:00, not answered")
             d.click("Answer Yes")
             assert d.shows("Say yes to “Lunch”?") && d.shows("Only this one, or all? Answer at the bottom.")
             d.step("All")

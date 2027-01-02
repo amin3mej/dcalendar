@@ -5,7 +5,7 @@ priv const PARTY_AT: str = "me%40example.com/events/party"
 
 pub fn Desk.knows(mut d: Desk) { for (who, name) in [("maya", "Maya Patel"), ("marco", "Marco Rossi"), ("nora", "Nora de Vries"), ("jo", "Jo Adams")] { d.s.accounts[0].names.insert("${who}@example.com", Known { name: name.clone(), source: .Own }) } }
 
-priv fn mails() -> Vec<str> needs { Fake } { Fake.sent().filter({ l => !l.contains("sendUpdates=none") }) }
+pub fn mails() -> Vec<str> needs { Fake } { Fake.sent().filter({ l => !l.contains("sendUpdates=none") }) }
 
 pub fn Desk.line(d: Desk) -> str { (edit_line(d.s) ?? ("nothing", "", Msg.Tick)).0 }
 

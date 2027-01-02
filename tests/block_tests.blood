@@ -29,7 +29,7 @@ test "blocked time is one event with two bars, tells others nothing, and one Und
             let asks = Fake.sent()
             std.test.assert_eq("two requests: ${std.text.join(asks, "\n")}", asks.len() == 2 && asks[0].starts_with("PATCH home-123/events/teeth") && asks[1].starts_with("POST me%40example.com/events?sendUpdates=none"), true)
             let busy = asks[1].clone()
-            std.test.assert_eq(busy, busy.contains(r#""summary":"Busy""#) && busy.contains(r#""visibility":"private""#) && busy.contains(r#""reminders":{"useDefault":false}"#), true)
+            std.test.assert_eq(busy, busy.contains(r#""summary":"Busy""#) && busy.contains(r#""visibility":"private""#) && busy.contains(r#""reminders":{"useDefault":false,"overrides":[]}"#), true)
             for secret in ["Dentist", "Mill Lane", "letter", "home-123", "Home"] { std.test.assert_eq("nothing about ${secret}", busy.contains(secret), false) }
             std.test.assert_eq("one event", d.shown(), ["Dentist 3 16:00–17:00, two bars"])
             std.test.assert_eq(std.text.join(d.spots().map({ x => x.name.clone() }), " / "), d.shows("“Dentist” blocks time in My work.") && d.shows("Blocks time in") && d.shows("Others see “Busy”."), true)

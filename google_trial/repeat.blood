@@ -53,7 +53,7 @@ pub fn repeat_steps(client: Client, a: TestAccount, calendar: str, seed: str) ->
     std.time.sleep(std.time.millis(4000))
     app_undoes(client, mut s, mut token)
     let back = read_item(calendar, once, value)?
-    let listed = load_week(value, day)?.events.filter({ e => e.id == once || e.series == once })
+    let listed = load_week(value, a.login.email, day)?.events.filter({ e => e.id == once || e.series == once })
     let alone = back.recurrence.len() == 0 && back.status == "confirmed" && listed.len() == 1 && listed[0].series == ""
     good = tell("the app: Undo makes it one event again${if alone { "" } else { ". ${app_says(s)} ${back.recurrence.len()} rules, ${back.status}, ${listed.len()} in the week, of a series: ${listed.any({ e => e.series != "" })}" }}", alone) && good
 

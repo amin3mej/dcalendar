@@ -157,7 +157,8 @@ pub fn go_on(mut s: State, c: Change, ok: bool, why: str) {
         reapply(mut s)
         return
     }
-    let back = if one_way || c.undoes { Option<Change>.None } else { chain(done) }
+    let half = c.task is .Follow && !c.one_way && s.edit.last is .None && done.len() > 0
+    let back = if c.undoes { Option<Change>.None } else if half { Option.Some(Change { task: .Alone, note: if c.act is .Delete { "Its blocked time did not come back." } else { "Its blocked time did not change." }, ..done[0].clone() }) } else if one_way { Option<Change>.None } else { chain(done) }
     s.edit.say(if c.task is .Follow { "${told} ${along(c)}" } else { told }, if back is .Some(_) { .Undo } else { .Nothing })
     s.edit.last = back
 }
@@ -199,7 +200,7 @@ priv fn blocked(mut s: State, c: Change, b: Blocking) -> Vec<Change> {
     let e = c.event
     let id = new_draft_id(mut s)
     let (named, place) = (e.title.clone(), calendar_name(s, b.calendar))
-    let busy = Event { day: e.day, start: e.start, end: e.end, whole: e.whole, all_day: e.all_day, began: if e.whole { e.began.clone() } else { in_utc(e.began) }, ended: if e.whole { e.ended.clone() } else { in_utc(e.ended) }, title: "Busy", cal: 0, id: id.clone(), simple: true, creator: b.email.clone(), uid: "${id}@google.com", tie: .Some(Tie { blocks: false, id: e.id.clone() }) }
+    let busy = Event { day: e.day, start: e.start, end: e.end, whole: e.whole, all_day: e.all_day, began: if e.whole { e.began.clone() } else { in_utc(e.began) }, ended: if e.whole { e.ended.clone() } else { in_utc(e.ended) }, title: "Busy", visibility: "private", cal: 0, id: id.clone(), simple: true, creator: b.email.clone(), uid: "${id}@google.com", tie: .Some(Tie { blocks: false, id: e.id.clone() }) }
     [
         Change { act: .Update, event: Event { tie: .Some(Tie { blocks: true, calendar: b.calendar.clone(), id }), ..e.clone() }, old: .Some(e.clone()), mail: unseen(c), task: .Make, named: named.clone(), place: place.clone(), ..c.clone() }
         Change { act: .Create, email: b.email.clone(), calendar: b.calendar.clone(), event: busy, block: true, task: .Make, named, place }

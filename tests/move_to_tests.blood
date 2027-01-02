@@ -1,0 +1,323 @@
+namespace dcalendar
+
+priv const HOMES: str = r##"{"id":"me@example.com","summary":"Me","selected":true,"accessRole":"owner"},{"id":"family","summary":"Family","backgroundColor":"#ffad5c","selected":true,"accessRole":"writer"},{"id":"holidays","summary":"Holidays","selected":true,"accessRole":"reader"},{"id":"old","summary":"Old","accessRole":"owner"}"##
+priv const TO_FAMILY: str = "POST me%40example.com/events/gym/move?destination=family&sendUpdates=none"
+priv const NO_TROUBLE: Trouble = .Status { code: 0 }
+
+priv fn home_at_google(id: str) -> str needs { Fake } { std.text.join(Fake.all().filter({ r => r.contains(" ${id} confirmed") }), ", ") }
+
+pub fn Desk.move_gym(mut d: Desk) needs { ui.WindowHost, std.test.Asserts } {
+    d.menu_of("Gym, 18:00–19:00")
+    d.click("Move to")
+    d.click("Move to Family")
+}
+
+pub fn Desk.home_shown(d: Desk) -> str {
+    let out: Vec<str> = []
+    for a in d.s.accounts { if a.weeks.get_view(d.s.first()) is .Some(events) { for e in events { out.push("${e.title} in ${a.calendars[e.cal].name}") } } }
+    std.text.join(out, ", ")
+}
+
+test "Move to another calendar sends one request without a message, and Undo brings the event back" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.calendars(HOMES)
+            Fake.add(ME, GYM)
+            let d = start()
+            defer d.r.close()
+            d.menu_of("Gym, 18:00–19:00")
+            d.click("Move to")
+            assert d.shows("Me, its calendar now") && d.shows("Move to Family") && !d.says("Holidays, ") && !d.shows("Move to Holidays") && !d.shows("Move to Old")
+            d.click("Move to Family")
+            assert d.home_shown() == "Gym in Family" && d.s.event_menu is .None
+            d.save()
+            sent("moved once, with the version", ["${TO_FAMILY} [\"v1\"] "])
+            assert home_at_google("gym") == "family gym confirmed Gym" && d.shows("“Gym” is now in Family.") && d.home_shown() == "Gym in Family"
+            d.undo_key()
+            assert d.home_shown() == "Gym in Me"
+            d.save()
+            sent("and back", ["POST family/events/gym/move?destination=me%40example.com&sendUpdates=none [\"v2\"] "])
+            assert home_at_google("gym") == "me@example.com gym confirmed Gym" && d.shows("“Gym” is now in Me.") && d.home_shown() == "Gym in Me"
+            d.load()
+            assert d.home_shown() == "Gym in Me"
+        } }
+    }
+}
+
+test "the keys open the list and choose a calendar, and the calendar it has changes nothing" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.calendars(HOMES)
+            Fake.add(ME, GYM)
+            let d = start()
+            defer d.r.close()
+            d.menu_of("Gym, 18:00–19:00")
+            for _ in 0..5 { d.type_key(ui.engine.HOST_KEY_DOWN) }
+            d.type_key(ui.engine.HOST_KEY_RIGHT)
+            assert d.shows("Move to Family")
+            d.type_key(ui.engine.HOST_KEY_DOWN)
+            d.type_key(ui.engine.HOST_KEY_RIGHT)
+            assert d.s.event_menu is .Some(m) && m.home == 1
+            d.type_key(ui.engine.HOST_KEY_ESCAPE)
+            assert !d.shows("Move to Family") && d.shows("Move to")
+            d.type_key(ui.engine.HOST_KEY_ENTER)
+            d.type_key(ui.engine.HOST_KEY_ENTER)
+            assert d.s.event_menu is .None && d.s.edit.now is .None
+            d.menu_of("Gym, 18:00–19:00")
+            for _ in 0..5 { d.type_key(ui.engine.HOST_KEY_DOWN) }
+            d.type_key(ui.engine.HOST_KEY_ENTER)
+            d.type_key(ui.engine.HOST_KEY_DOWN)
+            d.type_key(ui.engine.HOST_KEY_ENTER)
+            d.save()
+            assert home_at_google("gym") == "family gym confirmed Gym"
+        } }
+    }
+}
+
+test "an event that changed in Google is not moved, and you see its new version" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.calendars(HOMES)
+            Fake.add(ME, GYM)
+            let d = start()
+            defer d.r.close()
+            Fake.change("gym", r#"{"attendees":[{"email":"sam@example.com"}],"location":"Hall 2"}"#)
+            d.move_gym()
+            d.save()
+            sent("nothing is sent for an event with a new guest", [])
+            assert home_at_google("gym") == "me@example.com gym confirmed Gym" && d.home_shown() == "Gym in Me"
+            assert d.says("“Gym” changed in Google, so it was not moved.") && !d.shows("Undo")
+            Fake.forget("gym")
+            d.load()
+            Fake.add(ME, GYM)
+            d.load()
+            d.move_gym()
+            Fake.change("gym", r#"{"status":"cancelled"}"#)
+            d.save()
+            sent("nothing is sent for a deleted event", [])
+            assert d.says("Google says that “Gym” is deleted, so it was not moved.") && d.home_shown() == ""
+        } }
+    }
+}
+
+test "a lost answer is looked up in the new calendar before anything is sent again" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.calendars(HOMES)
+            Fake.add(ME, GYM)
+            let d = start()
+            defer d.r.close()
+            Fake.trouble([NO_TROUBLE, .LostAnswer])
+            d.move_gym()
+            d.save()
+            sent("one request", ["${TO_FAMILY} [\"v1\"] "])
+            assert d.says("“Gym” is now in Family.") && !d.shows("Undo") && d.home_shown() == "Gym in Family" && d.s.edit.now is .None
+            Fake.forget("gym")
+            Fake.add(ME, GYM)
+            d.load()
+            Fake.trouble([NO_TROUBLE, .LostAnswer, .NoConnection])
+            d.move_gym()
+            d.save()
+            assert d.says("It is not clear if “Gym” is moved.") && d.home_shown() == "Gym in Family" && d.says("not clear")
+            d.click("Try again")
+            Fake.trouble([.NoConnection, .NoConnection])
+            d.save()
+            assert d.says("It is not clear if “Gym” is moved.")
+            let _ = Fake.sent()
+            d.click("Try again")
+            d.save()
+            sent("it was there already", [])
+            assert d.says("“Gym” is now in Family.") && home_at_google("gym") == "family gym confirmed Gym"
+        } }
+    }
+}
+
+test "when the new place cannot be read after the move, Try again finds the event and sends nothing" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.calendars(HOMES)
+            Fake.add(ME, GYM)
+            let d = start()
+            defer d.r.close()
+            Fake.trouble([NO_TROUBLE, NO_TROUBLE, .NoConnection])
+            d.move_gym()
+            d.save()
+            assert d.says("It is not clear if “Gym” is moved.") && d.home_shown() == "Gym in Family"
+            let _ = Fake.sent()
+            d.click("Try again")
+            d.save()
+            sent("nothing more", [])
+            assert d.says("“Gym” is now in Family.") && home_at_google("gym") == "family gym confirmed Gym"
+        } }
+    }
+}
+
+test "a request that arrives late moves the event once, and Set aside shows it where it was" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.calendars(HOMES)
+            Fake.add(ME, GYM)
+            let d = start()
+            defer d.r.close()
+            Fake.trouble([NO_TROUBLE, .LateArrival])
+            d.move_gym()
+            d.save()
+            assert d.says("It is not clear if “Gym” is moved.")
+            d.click("Try again")
+            d.save()
+            assert d.says("“Gym” is now in Family.") && home_at_google("gym") == "family gym confirmed Gym" && !d.shows("Undo")
+            Fake.arrive()
+            assert home_at_google("gym") == "family gym confirmed Gym"
+            Fake.forget("gym")
+            Fake.add(ME, GYM)
+            d.load()
+            Fake.trouble([NO_TROUBLE, .LateArrival])
+            d.move_gym()
+            d.save()
+            d.click("Set aside")
+            assert d.says("“Gym” may be moved or not. Look in Google Calendar.") && d.home_shown() == "Gym in Me"
+            Fake.arrive()
+            d.load()
+            assert d.home_shown() == "Gym in Family"
+        } }
+    }
+}
+
+test "without a connection the event stays where it is, and the app says so" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.calendars(HOMES)
+            Fake.add(ME, GYM)
+            let d = start()
+            defer d.r.close()
+            let troubles: Vec<Vec<Trouble>> = [[.NoConnection], [NO_TROUBLE, .NoConnection], [.Status { code: 503 }], [NO_TROUBLE, .Status { code: 403 }]]
+            for trouble in troubles {
+                Fake.trouble(trouble)
+                d.move_gym()
+                d.save()
+                assert d.says("“Gym” is not moved.") && d.home_shown() == "Gym in Me" && home_at_google("gym") == "me@example.com gym confirmed Gym" && d.s.edit.now is .None
+            }
+        } }
+    }
+}
+
+test "events with guests and repeated events stay, and the menu says why" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.calendars(HOMES)
+            Fake.add(ME, GYM.replace(r#""creator""#, r#""attendees":[{"email":"sam@example.com"}],"creator""#))
+            Fake.add(ME, GYM.replace(r#""id":"gym""#, r#""id":"swim","recurringEventId":"s""#).replace("Gym", "Swim").replace("2027-01-05", "2027-01-06"))
+            let d = start()
+            defer d.r.close()
+            d.menu_of("Gym, 18:00–19:00")
+            assert d.shows("Events with guests can’t move") && !d.shows("Move to") && !d.shows("Delete")
+            d.click("Events with guests can’t move")
+            assert d.s.edit.now is .None
+            d.type_key(ui.engine.HOST_KEY_ESCAPE)
+            d.menu_of("Swim, 18:00–19:00")
+            assert d.shows("Repeated events can’t move") && !d.shows("Move to")
+            d.type_key(ui.engine.HOST_KEY_ESCAPE)
+            Fake.calendars(r#"{"id":"me@example.com","summary":"Me","selected":true,"accessRole":"owner"}"#)
+            Fake.add(ME, GYM.replace(r#""id":"gym""#, r#""id":"run""#).replace("Gym", "Run").replace("2027-01-05", "2027-01-07"))
+            d.load()
+            d.menu_of("Run, 18:00–19:00")
+            assert d.shows("Duplicate") && !d.shows("Move to")
+            d.type_key(ui.engine.HOST_KEY_ESCAPE)
+            d.menu_of("Gym, 18:00–19:00")
+            assert !d.says("can’t move")
+        } }
+    }
+}
+
+test "text that waits for an event goes with it to the new calendar" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.calendars(HOMES)
+            Fake.add(ME, GYM)
+            let d = start()
+            defer d.r.close()
+            d.click("Gym, 18:00–19:00")
+            d.click("Edit")
+            d.replace("Title", "Gym with Sam")
+            d.type_key(ui.engine.HOST_KEY_ESCAPE)
+            assert d.shows("Open")
+            d.move_gym()
+            d.save()
+            let _ = Fake.sent()
+            d.s.edit.now_s += 30
+            d.settle()
+            d.click("Open")
+            d.click("Save")
+            d.save()
+            sent("the new title, in the new calendar", ["PATCH family/events/gym?sendUpdates=none [\"v2\"] {\"summary\":\"Gym with Sam\"}"])
+            assert d.home_shown() == "Gym with Sam in Family"
+        } }
+    }
+}
+
+test "a late request that arrives just before the second one moves the event once, and the app finds it" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.calendars(HOMES)
+            Fake.add(ME, GYM)
+            let d = start()
+            defer d.r.close()
+            Fake.trouble([NO_TROUBLE, .LateArrival])
+            d.move_gym()
+            d.save()
+            let _ = Fake.sent()
+            d.click("Try again")
+            Fake.trouble([NO_TROUBLE, NO_TROUBLE, .Arrive])
+            d.save()
+            sent("the same request again", ["${TO_FAMILY} [\"v1\"] "])
+            assert d.says("“Gym” is now in Family.") && d.home_shown() == "Gym in Family" && home_at_google("gym") == "family gym confirmed Gym"
+        } }
+    }
+}
+
+test "text that waits is saved at once when a move with a lost answer was found" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.calendars(HOMES)
+            Fake.add(ME, GYM)
+            let d = start()
+            defer d.r.close()
+            d.click("Gym, 18:00–19:00")
+            d.click("Edit")
+            d.replace("Title", "Gym with Sam")
+            d.type_key(ui.engine.HOST_KEY_ESCAPE)
+            Fake.trouble([NO_TROUBLE, .LostAnswer])
+            d.move_gym()
+            d.save()
+            d.s.edit.now_s += 30
+            d.settle()
+            d.click("Open")
+            d.click("Save")
+            d.save()
+            assert d.says("Changed “Gym with Sam”.") && d.home_shown() == "Gym with Sam in Family"
+        } }
+    }
+}
+
+test "an event with a new call moves, also when Google gave it another version in the meantime" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.calendars(HOMES.replace(r#""accessRole":"owner"}"#, r#""accessRole":"owner","conferenceProperties":{"allowedConferenceSolutionTypes":["hangoutsMeet"]}}"#))
+            let d = start()
+            defer d.r.close()
+            d.pull(3, 962, 962)
+            d.write_text("Talk")
+            d.click("More options")
+            d.click("Add Google Meet")
+            d.click("Create")
+            d.save()
+            Fake.touch("5eed1")
+            d.menu_of("Talk, 16:00–16:30")
+            d.click("Move to")
+            d.click("Move to Family")
+            d.save()
+            std.test.assert_eq("it is there: ${if edit_line(d.s) is .Some(l) { l.0 } else { "" }}", home_at_google("5eed1"), "family 5eed1 confirmed Talk")
+            assert Fake.shows("5eed1").contains("conferenceData")
+        } }
+    }
+}

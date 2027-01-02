@@ -30,7 +30,7 @@ pub fn trial_steps(client: Client, login: Login, calendars: Vec<str>, seed: str,
     let day = now_s() / 86400 + 1
     let calendar = calendars[0].clone()
     let place = "/zoneinfo/Europe/Amsterdam"
-    let event = Event { day, start: 600, end: 660, title: "Test one", cal: 0, id: "${seed}1", place: "Room 4", notes: "a < b & c" }
+    let event = Event { day, start: 600, end: 660, title: "Test one", cal: 0, id: "${seed}1", place: "Room 4", notes: "a < b & c", default_alerts: true }
     let job = Job { act: .Create, login: login.clone(), calendar: calendar.clone(), id: event.id.clone(), body: event_json(event, .None, place) }
     let at = "/calendars/${part(calendar)}/events"
     let good = true
@@ -48,7 +48,7 @@ pub fn trial_steps(client: Client, login: Login, calendars: Vec<str>, seed: str,
     good = tell("Google says who made the event, and the app may change it", who is .Ok { item, simple } && item.creator.email != "" && simple) && good
 
     let monday = day - (day + 3) % 7
-    let week = load_week(value, monday)?
+    let week = load_week(value, login.email, monday)?
     good = tell("read the week: every calendar answers, and both test calendars can be changed", week.failed.len() == 0 && calendars.all({ id => week.calendars.any({ c => c.id == id && c.writable }) })) && good
     let seen = week.events.filter({ e => e.id == job.id && week.calendars[e.cal].id == calendar }).map({ e => Event { day: e.day + monday, ..e.clone() } })
     good = tell("read the week: the event is there once, as it was made", seen.len() == 1 && seen[0].simple && same_event(seen[0], event)) && good
@@ -97,7 +97,27 @@ pub fn trial_steps(client: Client, login: Login, calendars: Vec<str>, seed: str,
     let abroad = Event { id: "${seed}3", title: "Test three", ..event.clone() }
     let third = Job { id: "${seed}3", body: event_json(abroad, .None, "/zoneinfo/America/New_York"), ..job.clone() }
     good = tell("create an event in another time zone", write(client, third, mut token) is .Saved { .. }) && good
-    good = trial_undo_steps(client, third, mut token)? && good
+    good = trial_undo_steps(client, third, ["move to another day and time", "change the length", "change only the start", "edit the title, the place and the notes", "edit to two whole days", "choose an own reminder", "choose no reminder", "make it free"], mut token)? && good
+    if request(.Get, third, value, "", "")? is .Ok { item, .. } {
+        let mail = request(.Patch, third, value, item.etag, r#"{"reminders":{"useDefault":false,"overrides":[{"method":"email","minutes":1440},{"method":"popup","minutes":20}]}}"#)?
+        good = tell("give an event an own reminder by email", mail is .Ok { item: now, .. } && by_mail(now.reminders.overrides) == [1440]) && good
+        good = trial_undo_steps(client, third, ["edit to two whole days", "choose an own reminder"], mut token)? && good
+    }
+
+    let lines = Event { id: "${seed}5", notes: "a < b & c\nsecond line", ..event.clone() }
+    let long = Job { id: lines.id.clone(), body: event_json(lines, .None, place), ..job.clone() }
+    let saved = write(client, long, mut token)
+    let kept = request(.Get, long, value, "", "")?
+    good = tell("create an event with notes of two lines, and get exactly these lines back as plain text", saved is .Saved { .. } && kept is .Ok { item, simple } && absolute(item, simple) is .Some(e) && e.notes == lines.notes && !e.formatted) && good
+
+    let loose = Event { id: "${seed}6", notes: "One  \n\n\n\nTwo \n", ..event.clone() }
+    let spaced = Job { id: loose.id.clone(), body: event_json(loose, .None, place), ..job.clone() }
+    let stored = write(client, spaced, mut token)
+    let first_text = if request(.Get, spaced, value, "", "")? is .Ok { item, .. } { item.description.clone() } else { "" }
+    good = tell("create an event with notes that have spaces and empty lines, and get back every character", stored is .Saved { .. } && first_text == loose.notes) && good
+    good = trial_undo_steps(client, spaced, ["change one word in notes with spaces and empty lines"], mut token)? && good
+
+    good = trial_move_steps(client, Job { id: "${seed}7", to: calendars[1].clone(), body: event_json(Event { id: "${seed}7", visibility: "private", transparency: "transparent", ..event.clone() }, .None, place), ..job.clone() }, mut token)? && good
 
     let own = Job { calendar: login.email.clone(), id: "${seed}4", body: event_json(Event { id: "${seed}4", ..event.clone() }, .None, place), ..job.clone() }
     let made = write(client, own, mut token)
@@ -130,13 +150,39 @@ priv fn trial_change(client: Client, mut s: State, mut token: Option<Token>) -> 
 }
 
 priv fn trial_facts(item: EventItem) -> Vec<str> {
-    [item.status.clone(), item.summary.clone(), item.location.clone(), item.description.clone(), item.start.date.clone(), item.start.date_time.clone(), item.start.time_zone.clone(), item.end.date.clone(), item.end.date_time.clone(), item.end.time_zone.clone()]
+    [item.status.clone(), item.summary.clone(), item.location.clone(), item.description.clone(), item.start.date.clone(), item.start.date_time.clone(), item.start.time_zone.clone(), item.end.date.clone(), item.end.date_time.clone(), item.end.time_zone.clone(), item.visibility.clone(), item.transparency.replace("opaque", ""), "${item.reminders.use_default} ${std.text.join(pop_ups(item.reminders.overrides).map({ m => "${m}" }), " ")} ${std.text.join(by_mail(item.reminders.overrides).map({ m => "${m}" }), " ")}"]
 }
 
-priv fn trial_undo_steps(client: Client, job: Job, mut token: Option<Token>) -> bool needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Problem } {
+priv fn trial_move_steps(client: Client, job: Job, mut token: Option<Token>) -> bool needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Problem } {
+    let value = (token ?? return false).value.clone()
+    let there = Job { calendar: job.to.clone(), to: job.calendar.clone(), ..job.clone() }
+    let made = saved_etag(write(client, job, mut token))
+    let .Ok { item: first, .. } = request(.Get, job, value, "", "")? else { return tell("another calendar: create an event", false) }
+    let good = tell("create an event that is private and free", first.visibility == "private" && first.transparency == "transparent")
+    good = tell("another calendar: an old version is not moved", write(client, Job { act: .Move, etag: "\"0\"", ..job.clone() }, mut token) is .Now { .. } && request(.Get, job, value, "", "")? is .Ok { item, .. } && item.status == "confirmed") && good
+    let moved = write(client, Job { act: .Move, etag: made.clone(), ..job.clone() }, mut token)
+    let now = request(.Get, there, value, "", "")?
+    good = tell("another calendar: the event moves and keeps everything, also private and free, and the app may still change it", moved is .Saved { .. } && now is .Ok { item, simple } && simple && trial_facts(item) == trial_facts(first)) && good
+    good = tell("another calendar: after the move the app knows its newest version, for Undo", now is .Ok { item, .. } && item.etag == saved_etag(moved)) && good
+    let old = request(.Get, job, value, "", "")?
+    good = tell("another calendar: the old place has no event any more", !(old is .Ok { item, .. } && item.status == "confirmed")) && good
+    good = tell("another calendar: after a lost answer the app finds the event in the new place", write(client, Job { act: .Move, etag: made.clone(), lost: true, ..job.clone() }, mut token) is .Arrived { .. }) && good
+    let twice = request(.Post, Job { act: .Move, ..job.clone() }, value, made, "")?
+    let kept = request(.Get, there, value, "", "")?
+    good = tell("another calendar: the same move sent twice is refused, and the event stays", twice is .Status { code } && code == 412 && kept is .Ok { item, .. } && item.status == "confirmed" && item.etag == saved_etag(moved)) && good
+    let gone = request(.Patch, job, value, made, r#"{"status":"cancelled"}"#)?
+    good = tell("another calendar: a delete in the old place is refused", gone is .Status { code } && code == 412) && good
+    let back = write(client, Job { act: .Move, etag: saved_etag(moved), ..there.clone() }, mut token)
+    let home = request(.Get, job, value, "", "")?
+    good = tell("another calendar: Undo brings it back as it was", back is .Saved { .. } && home is .Ok { item, simple } && simple && trial_facts(item) == trial_facts(first)) && good
+    let refusal = request(.Post, Job { act: .Move, ..job.clone() }, value, "\"0\"", "")?
+    tell("another calendar: Google itself also refuses to move an old version", refusal is .Status { code } && code == 412) && good
+}
+
+priv fn trial_undo_steps(client: Client, job: Job, names: [str], mut token: Option<Token>) -> bool needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Problem } {
     let value = (token ?? return false).value.clone()
     let good = true
-    for name in ["move to another day and time", "change the length", "change only the start", "edit the title, the place and the notes", "edit to two whole days"] {
+    for name in names {
         let .Ok { item, simple } = request(.Get, job, value, "", "")? else { return tell(name, false) }
         let old = absolute(item, simple) ?? return tell(name, false)
         let login = Login { email: item.creator.email.clone(), refresh: "" }
@@ -148,14 +194,18 @@ priv fn trial_undo_steps(client: Client, job: Job, mut token: Option<Token>) -> 
             "move to another day and time" => Option.Some(Change { event: Event { day: old.day + 1, start: old.start + 45, end: old.end + 45, began: "", ended: "", ..old.clone() }, old: .Some(old.clone()), ..held })
             "change the length" => Option.Some(Change { event: Event { end: old.end + 45, began: "", ended: "", ..old.clone() }, old: .Some(old.clone()), ..held })
             "change only the start" => Option.Some(Change { event: Event { start: old.start + 15, began: "", ..old.clone() }, old: .Some(old.clone()), ..held })
-            "edit the title, the place and the notes" => Draft { title: "Test four", place: "Room 5", notes: "c < d & e", ..form }.edits()
+            "change one word in notes with spaces and empty lines" => Draft { notes: old.notes.replace("Two", "Three"), ..form }.edits()
+            "edit the title, the place and the notes" => Draft { title: "Test four", place: "Room 5", notes: "c < d & e\nsecond line", ..form }.edits()
+            "choose an own reminder" => Draft { alerts: .Some([30]), ..form }.edits()
+            "choose no reminder" => Draft { alerts: .Some([]), ..form }.edits()
+            "make it free" => Draft { transparency: "transparent", ..form }.edits()
             _ => Draft { whole: true, days: 2, ..form }.edits()
         }
         let change = next ?? return tell(name, false)
         save_change(mut s, change.clone())
         let done = trial_change(client, mut s, mut token)
         let changed = request(.Get, job, value, "", "")?
-        let right = changed is .Ok { item: now, simple: known } && absolute(now, known) is .Some(event) && event.simple && same_event(event, change.event)
+        let right = changed is .Ok { item: now, simple: known } && absolute(now, known) is .Some(event) && event.simple && !event.formatted && same_event(event, change.event) && same_alerts(event, change.event) && event.mails == change.event.mails && is_free(event) == is_free(change.event)
         good = tell("the app: ${name}", done is .Saved { .. } && right) && good
         undo_change(mut s)
         let undone = trial_change(client, mut s, mut token)
@@ -284,6 +334,7 @@ priv fn trial_run(root: str, client: Client) -> u8 needs { http.Client, std.sys.
         let calendars = test_calendars(main.folder, main.token.value)?
         let alone = trial_steps(client, main.login, calendars, seed, mut token)? && before
         alone = series_steps(client, main, calendars[0], seed)? && alone
+        alone = series_reminder_steps(client, main, calendars[0], seed)? && alone
         alone = own_date_steps(client, main, if accounts.len() > 1 { .Some(accounts[1].clone()) } else { .None }, calendars[0], seed)? && alone
         alone = meet_steps(client, main, calendars[0], seed)? && alone
         alone = repeat_steps(client, main, calendars[0], seed)? && alone

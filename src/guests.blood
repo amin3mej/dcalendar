@@ -22,6 +22,12 @@ pub fn same_people(a: Vec<Guest>, b: Vec<Guest>) -> bool {
 
 pub fn has_guests(c: Change) -> bool { !(c.act is .Answer) && (others(c.event.guests).len() > 0 || (c.old is .Some(old) && others(old.guests).len() > 0)) }
 
+pub fn only_reminder(c: Change) -> bool {
+    let .Some(old) = c.old else { return false }
+    let e = c.event
+    c.act is .Update && !same_alerts(e, old) && same_times(e, old) && e.title == old.title && e.untitled == old.untitled && e.place == old.place && e.notes == old.notes && e.call == old.call && is_free(e) == is_free(old) && same_people(e.guests, old.guests) && e.repeat == old.repeat && e.tie == old.tie
+}
+
 pub fn named_by(c: Change) -> Vec<str> {
     let all = others(c.event.guests).map({ g => g.key() })
     if c.old is .Some(old) { for g in others(old.guests) { if !all.contains(g.key()) { all.push(g.key()) } } }
@@ -225,7 +231,7 @@ pub fn Draft.with_people(d: Draft, e: Event) -> Event {
 }
 
 pub fn Draft.sends(d: Draft) -> bool {
-    if d.old is .Some(c) { return c.event.series == "" && (others(c.event.guests).len() > 0 || others(d.guests).len() > 0) && d.edits() is .Some(_) }
+    if d.old is .Some(c) { return c.event.series == "" && (others(c.event.guests).len() > 0 || others(d.guests).len() > 0) && d.edits() is .Some(next) && !only_reminder(next) }
     others(d.guests).len() > 0
 }
 
