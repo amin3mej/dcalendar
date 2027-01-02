@@ -198,3 +198,27 @@ test "a cut-off Undo of a move with a Google Meet link blames nobody for the new
         }
     }
 }
+
+test "a side with only a changed reminder is never deleted after the next start, although Google does not call it updated" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for (way, more) in [("Undo", ""), ("Undo", OLD_MEET), ("Finish", OLD_MEET)] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                let d = two_desk(more)
+                defer d.r.close()
+                Fake.calendars(ONLY_WORK)
+                d.to_studio()
+                if d.shows("Move") { d.click("Move") }
+                let _ = d.save_one()
+                let _ = next_job(mut d.s)
+                let who = if way == "Undo" { studio_id() } else { "demo" }
+                Fake.change(who, r#"{"created":"2027-01-06T09:20:00.000Z","updated":"2027-01-06T09:20:00.000Z","reminders":{"useDefault":false,"overrides":[{"method":"popup","minutes":120}]}}"#)
+                let d2 = d.closed()
+                defer d2.r.close()
+                let asked = d2.line()
+                settle_cut(mut d2.s, if way == "Undo" { .Undo } else { .Finish })
+                d2.save()
+                std.test.assert_eq("${way}: ${asked}, then ${homes(d2)}", Fake.all().any({ r => r.contains(" ${who} confirmed ") }) && !(if way == "Undo" { d2.shows("Undo") } else { d2.shows("Finish") }), true)
+            } }
+        }
+    }
+}

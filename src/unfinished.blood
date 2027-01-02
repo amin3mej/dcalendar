@@ -1,8 +1,10 @@
 namespace dcalendar
 
-@derive(Eq, std.Json) pub struct CutSide { email: str = "", calendar: str = "", id: str = "", etag: str = "", from: i64 = 0, call: bool = false }
+@derive(Eq, std.Json) pub struct MadeWith { whole: bool = false, usual: bool = false, alerts: Vec<i64> = [], mails: Vec<i64> = [] }
 
-@derive(Eq, std.Json) pub struct Unfinished { kind: str = "", was: CutSide = CutSide {}, now: CutSide = CutSide {}, ready: bool = false, undoes: bool = false, whole: bool = false, default_alerts: bool = false, alerts: Vec<i64> = [], mails: Vec<i64> = [] }
+@derive(Eq, std.Json) pub struct CutSide { email: str = "", calendar: str = "", id: str = "", etag: str = "", from: i64 = 0, call: bool = false, made: Option<MadeWith> = .None }
+
+@derive(Eq, std.Json) pub struct Unfinished { kind: str = "", was: CutSide = CutSide {}, now: CutSide = CutSide {}, ready: bool = false, undoes: bool = false }
 
 @derive(Copy, Eq) pub enum Fate { Busy, Look, Asking, Finish, Undo }
 
@@ -38,12 +40,14 @@ pub fn note_cut(mut s: State, c: Change) {
 }
 
 priv fn note_move(mut s: State, c: Change, t: OtherSide) {
-    let mine = CutSide { email: c.email.clone(), calendar: c.calendar.clone(), id: c.event.id.clone(), etag: if c.act is .Delete { c.event.etag.clone() } else { "" }, call: is_meet(c.event.call) }
-    let other = CutSide { email: t.login.email.clone(), calendar: t.calendar.clone(), id: t.event.id.clone(), etag: if c.next.len() > 0 { c.next[0].event.etag.clone() } else { t.event.etag.clone() }, call: is_meet(t.event.call) }
+    let new = (c.act is .Delete) == c.undoes
+    let mine = CutSide { email: c.email.clone(), calendar: c.calendar.clone(), id: c.event.id.clone(), etag: c.event.etag.clone(), call: is_meet(c.event.call), made: if new { Option<MadeWith>.Some(wanted(c.event)) } else { .None } }
+    let other = CutSide { email: t.login.email.clone(), calendar: t.calendar.clone(), id: t.event.id.clone(), etag: if c.next.len() > 0 { c.next[0].event.etag.clone() } else { t.event.etag.clone() }, call: is_meet(t.event.call), made: if new { Option<MadeWith>.None } else { .Some(wanted(t.event)) } }
     let (was, now) = if c.act is .Delete { (mine, other) } else { (other, mine) }
-    let new = if (c.act is .Delete) == c.undoes { c.event.clone() } else { t.event.clone() }
-    s.cut = Cut { record: .Some(Unfinished { kind: MOVES, was, now, ready: true, undoes: c.undoes, whole: new.whole, default_alerts: new.default_alerts, alerts: new.alerts.clone(), mails: new.mails.clone() }), fate: .Busy }
+    s.cut = Cut { record: .Some(Unfinished { kind: MOVES, was, now, ready: true, undoes: c.undoes }), fate: .Busy }
 }
+
+priv fn wanted(e: Event) -> MadeWith { MadeWith { whole: e.whole, usual: e.default_alerts, alerts: e.alerts.clone(), mails: e.mails.clone() } }
 
 priv fn noted(c: Change) -> bool { c.run.split is .Some(_) || c.task is .Over }
 
@@ -80,8 +84,9 @@ pub fn half_job(mut s: State) -> Option<Job> {
 priv fn twin_of(s: State, r: Unfinished) -> Option<OtherSide> {
     let finishes = s.cut.fate is .Finish
     let t = if finishes { r.now.clone() } else { r.was.clone() }
+    let w = t.made.clone() ?? MadeWith {}
     let a = s.accounts.find_index({ a => a.login.email == t.email && !(a.problem is .SignedOut) })?
-    .Some(OtherSide { login: s.accounts[a].login.clone(), calendar: t.calendar.clone(), event: Event { id: t.id.clone(), call: if t.call { NEW_CALL } else { "" }, whole: r.whole, default_alerts: r.default_alerts, alerts: r.alerts.clone(), mails: r.mails.clone(), title: "", day: 0, start: 0, end: 0, cal: 0 }, same: finishes != r.undoes })
+    .Some(OtherSide { login: s.accounts[a].login.clone(), calendar: t.calendar.clone(), event: Event { id: t.id.clone(), call: if t.call { NEW_CALL } else { "" }, whole: w.whole, default_alerts: w.usual, alerts: w.alerts.clone(), mails: w.mails.clone(), title: "", day: 0, start: 0, end: 0, cal: 0 }, same: finishes != r.undoes })
 }
 
 pub fn is_untouched(m: Master) -> bool {
@@ -89,10 +94,16 @@ pub fn is_untouched(m: Master) -> bool {
     last.ns / 1_000_000_000 - made.ns / 1_000_000_000 <= 1
 }
 
+priv fn as_made(w: MadeWith, m: Master) -> bool {
+    let all = m.item.reminders.overrides.clone()
+    if !is_untouched(m) { return false }
+    if w.usual { all.len() == 0 } else { (w.whole || !m.item.reminders.use_default) && pop_ups(all) == in_order(w.alerts.clone()) && by_mail(all) == in_order(w.mails.clone()) }
+}
+
 pub fn send_half(job: Job, side: CutSide, removes: bool, token: str) -> Half needs { http.Client, std.sys.Clock } fails { Problem } {
     let m = match find_it(job, side.id, token)? { .There { m } => m.clone(), .Away => return .Away, .Hidden { why } => return .Hidden { why } }
     if side.from != 0 && ended(m.item, side.from) { return .Away }
-    let same = if side.etag == "" { side.from == 0 && is_untouched(m) } else { m.item.etag == side.etag || (side.call && is_untouched(m)) }
+    let same = m.item.etag == side.etag || (if side.made is .Some(w) { as_made(w, m) } else { side.etag == "" && side.from == 0 && is_untouched(m) })
     if !removes {
         let at = side.from * 60
         return .There { title: if m.item.summary == "" { "No title" } else { m.item.summary.clone() }, same, day: if m.item.start.date != "" { side.from / 1440 } else { std.i64.div_floor(at + zone_s(at), 86400) } }

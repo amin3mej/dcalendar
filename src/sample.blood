@@ -100,16 +100,10 @@ pub fn scene(name: str) -> State fails { NoScreen } {
         "deleted" => { delete_event(mut s, id_of(s, "Dinner with parents"), s.first()); return s }
         "keys" => { s.command = true; return s }
         "question" | "question-alone" | "question-length" | "question-delete" | "question-edit" => { lunch(mut s, name); return s }
-        "question-cut" | "question-cut-move" => {
+        "question-cut" => {
             let day = s.first() + 1
-            if name == "question-cut-move" {
-                let there = Half.There { title: "Dinner with parents", same: true, day }
-                let sides = [0u64, 1].map({ i => CutSide { email: s.accounts[i].login.email.clone(), calendar: s.accounts[i].calendars[0].id.clone() } })
-                s.cut = Cut { record: .Some(Unfinished { kind: MOVES, was: sides[0].clone(), now: sides[1].clone(), ready: true }), fate: .Asking, was: there.clone(), now: there }
-                return s
-            }
             let there = Half.There { title: "Weekly planning", same: true, day }
-            s.cut = Cut { record: .Some(Unfinished { ready: true }), fate: .Asking, was: there.clone(), now: there }
+            s.cut = Cut { record: .Some(Unfinished { ready: true }), fate: .Asking, was: there.clone(), now: there, title: "Weekly planning" }
             return s
         }
         "create-guests" | "create-names" | "edit-guests" | "edit-guests-changed" | "question-guests" | "question-guests-delete" | "question-guests-repeated" => { party(mut s, name); return s }
@@ -122,13 +116,19 @@ pub fn scene(name: str) -> State fails { NoScreen } {
         "menu-answer" => { invited(mut s, "invitation"); s.details = .None; s.event_menu = .Some(EventMenu { key: id_of(s, "Roadmap workshop"), day: 3, x: 750.0, y: 450.0, at: 2, homes: true, home: 0, ring: ui.Rect { x: 640.0, y: 421.5, w: 178.0, h: 103.0 } }); return s }
         "menu-block" => { blocking(mut s, "blocked"); s.details = .None; s.event_menu = .Some(EventMenu { key: id_of(s, "Dentist"), day: 3, x: 750.0, y: 600.0, at: 5, ring: ui.Rect { x: 640.0, y: 577.5, w: 178.0, h: 51.0 } }); return s }
         "menu" => { s.event_menu = .Some(EventMenu { key: id_of(s, "Demo"), day: 4, x: 936.0, y: 552.0, at: 0, ring: ui.Rect { x: 827.0, y: 525.5, w: 178.0, h: 51.0 } }); return s }
-        "menu-move-over" | "question-over" => {
+        "menu-move-over" | "question-over" | "question-cut-move" => {
             let b = Account { id: 2, login: Login { email: "anna@studio.example", refresh: "" }, calendars: [Calendar { id: "studio", name: "Studio", color: 0x039BE5, writable: true, meets: true }] }
             b.weeks.insert(s.first(), [])
             s.accounts.push(move b)
             if name == "menu-move-over" { s.event_menu = .Some(EventMenu { key: id_of(s, "Demo"), day: 4, x: 936.0, y: 552.0, at: 4, homes: true, home: 3, ring: ui.Rect { x: 827.0, y: 525.5, w: 178.0, h: 51.0 } }); return s }
             let c = changeable(s, id_of(s, "Demo"), s.first()) ?? return s
             let places = other_homes(s, c.email)
+            if name == "question-cut-move" {
+                let there = Half.There { title: c.event.title.clone(), same: true, day: c.event.day }
+                let (was, now) = (CutSide { email: c.email.clone(), calendar: c.calendar.clone() }, CutSide { email: places[0].email.clone(), calendar: places[0].calendar.id.clone() })
+                s.cut = Cut { record: .Some(Unfinished { kind: MOVES, was, now, ready: true }), fate: .Asking, was: there.clone(), now: there, title: c.event.title.clone() }
+                return s
+            }
             go_over(mut s, Change { event: Event { call: "{\"conferenceSolution\":{\"key\":{\"type\":\"hangoutsMeet\"}}}", link: "https://meet.google.com/sample", ..c.event.clone() }, ..c }, places[0])
             return s
         }
