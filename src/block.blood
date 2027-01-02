@@ -64,7 +64,7 @@ priv fn partner_in(s: State, id: str, tie: Tie, ahead: bool) -> Option<Change> {
                 let .Some(back) = e.tie.clone() else { continue }
                 if back.blocks == tie.blocks || back.id != id || (ahead && !tie.lone && !back.lone) { continue }
                 found = .Some(Change { act: .Update, email: a.login.email.clone(), calendar: c.id.clone(), event: Event { day: e.day + monday, ..e.clone() } })
-                if may_change(a, c, e) { return found }
+                if is_mine(a, c, e) { return found }
             }
         }
     }

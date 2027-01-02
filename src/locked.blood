@@ -4,7 +4,7 @@ namespace dcalendar
 
 pub fn origin_of(item: EventItem) -> Origin {
     if item.locked { return .Locked }
-    if item.event_type is "outOfOffice" | "focusTime" && !google_allows(item) { return .Declines }
+    if declines_meetings(item) { return .Declines }
     if item.event_type == "fromGmail" { return .Mail }
     let day = item.birthday_properties
     if day.kind == "self" { return .Profile }

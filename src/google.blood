@@ -255,9 +255,12 @@ pub fn is_simple(raw: std.json.Value, more: str = "") -> bool {
     text_in(raw, "status") == "confirmed" && text_in(raw, "eventType") == "default" && text_in(raw, "id") != "" && text_in(raw, "etag") != "" && (organizer.get_view("self") ?? std.json.Value.Null).as_bool() == .Some(true)
 }
 
+pub fn declines_meetings(item: EventItem) -> bool {
+    [item.out_of_office_properties.auto_decline_mode.clone(), item.focus_time_properties.auto_decline_mode.clone()].to_vec().any({ m => !(m is "" | "declineNone") })
+}
+
 pub fn google_allows(item: EventItem) -> bool {
-    if [item.out_of_office_properties.auto_decline_mode.clone(), item.focus_time_properties.auto_decline_mode.clone()].to_vec().any({ m => !(m is "" | "declineNone") }) { return false }
-    item.organizer.me && item.id != "" && item.etag != "" && item.status is "confirmed" | "tentative" && item.event_type is "default" | "focusTime" | "outOfOffice" && !item.locked && !item.attendees_omitted && !item.end_time_unspecified
+    item.organizer.me && item.id != "" && item.etag != "" && item.status is "confirmed" | "tentative" && item.event_type is "default" | "focusTime" | "outOfOffice" && !item.locked && !declines_meetings(item) && !item.attendees_omitted && !item.end_time_unspecified
 }
 
 priv fn judged_page(move got: Result<http.ClientResponse, http.ClientError>) -> (EventPage, Vec<bool>, Vec<str>) fails { Problem } {
