@@ -92,7 +92,7 @@ priv fn back(c: Change) -> Change {
         .Create | .Restore => Change { act: .Delete, ..plain }
         .Delete => Change { act: .Restore, ..plain }
         .Move => plain.there()
-        .Update | .Answer => Change { event: Event { etag: c.event.etag.clone(), ..(c.old ?? c.event).clone() }, old: .Some(c.event.clone()), ..plain }
+        .Update | .Answer => Change { event: Event { etag: c.event.etag.clone(), tie: if lasting((c.old ?? c.event).tie) is .Some(t) && t.blocks { c.event.tie.clone() } else { (c.old ?? c.event).tie.clone() }, ..(c.old ?? c.event).clone() }, old: .Some(c.event.clone()), ..plain }
     }
 }
 
