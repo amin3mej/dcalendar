@@ -369,3 +369,30 @@ test "after a delete without an answer, the line never promises a place that the
         } }
     }
 }
+
+test "an event with a call from somewhere else also goes over, or changes, when Google gives it a new version by itself" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for (act, change, ends) in [
+            ("move", r#"{"updated":"2027-01-06T09:40:00.000Z"}"#, "“Demo” is now in Studio.")
+            ("move", r#"{"reminders":{"useDefault":true}}"#, "“Demo” is in Studio, but also still in Work. It changed in Google.")
+            ("move", r#"{"attachments":[{"fileUrl":"https://example.com/a"}]}"#, "“Demo” is in Studio, but also still in Work. It changed in Google.")
+            ("delete", r#"{"updated":"2027-01-06T09:40:00.000Z"}"#, "Deleted “Demo”.")
+            ("delete", r#"{"location":"Hall 3"}"#, "“Demo” changed in Google, so it was not deleted.")
+        ] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                let d = two_desk(OLD_MEET)
+                defer d.r.close()
+                Fake.calendars(ONLY_WORK)
+                if act == "move" {
+                    d.to_studio()
+                    d.click("Move")
+                    let _ = d.save_one()
+                } else { delete_event(mut d.s, "${ME} ${ME} demo", d.s.first()) }
+                Fake.change("demo", change)
+                d.save()
+                std.test.assert_eq("${act}, ${change}", d.line(), ends.clone())
+                std.test.assert_eq("the old event after ${act}, ${change}", cancelled("demo"), !ends.contains("changed in Google"))
+            } }
+        }
+    }
+}
