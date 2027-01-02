@@ -303,7 +303,7 @@ priv fn call(e: Event, c: Ink, copied: bool, mut v: ui.View<Msg>) {
         v.text("name", fitted_end(name, 125.0, mut v), words)
         v.space()
         copy_button(copied, .Copy { link: e.link.clone() }, mut v)
-        if e.declined { return }
+        if e.declined() { return }
         v.spacer("g2", fixed(14.0), fixed(1.0))
         v.row("join", ui.Box { w: fixed(60.0), h: fixed(27.0), align: .Center, justify: .Center, style: back }) { mut v =>
             v.on_click(.Join { link: e.link.clone() })

@@ -125,7 +125,7 @@ pub fn free_min(s: State, events: Vec<Event>) -> Option<i64> {
     let next: Option<i64> = .None
     for e in events {
         let left = e.day * 1440 + e.start - now
-        if e.id == DRAFT || e.id == GHOST || e.id == HELD || e.all_day || e.declined || e.past(now) || left + s.now_min >= 1440 { continue }
+        if e.id == DRAFT || e.id == GHOST || e.id == HELD || e.all_day || e.declined() || e.past(now) || left + s.now_min >= 1440 { continue }
         if left <= 0 { return .None }
         if next is .Some(n) && n <= left { continue }
         next = .Some(left)

@@ -1,10 +1,12 @@
 namespace dcalendar
 
+pub fn Event.declined(e: Event) -> bool { e.mine is .Some(.No) }
+
 pub fn Event.waits(e: Event) -> bool { e.mine is .Some(.Waiting) }
 
 pub fn Event.maybe(e: Event) -> bool { e.mine is .Some(.Maybe) }
 
-pub fn answer_words(e: Event) -> str { if e.declined { "Declined" } else if e.maybe() { "Maybe" } else if e.waits() { "Not answered" } else { "" } }
+pub fn answer_words(e: Event) -> str { if e.declined() { "Declined" } else if e.maybe() { "Maybe" } else if e.waits() { "Not answered" } else { "" } }
 
 pub fn outline(e: Event, c: Ink, plain: ui.Style) -> ui.Style { if e.waits() { ui.Style { border_w: 1.0, border: .Some(rgb(c.check)), ..plain } } else { plain } }
 

@@ -27,7 +27,6 @@ pub struct Event {
     link: str = "", kind: Kind = .Plain
     all_day: bool = false
     id: str = "", place: str = "", notes: str = "", guests: Vec<Guest> = [], series: str = ""
-    declined: bool = false
     mine: Option<Answer> = .None
     etag: str = "", simple: bool = false, creator: str = ""
     doubt: Doubt = .None, whole: bool = false, untitled: bool = false, formatted: bool = false, raw: str = ""
@@ -271,7 +270,6 @@ priv fn event_of(item: EventItem, cal: u64, first: i64, simple: bool = false) ->
         all_day: whole || to - from >= 1440
         id: item.id.clone(), place: item.location.trim(), notes: plain(item.description)
         guests: item.attendees.filter({ a => !a.resource }).map({ a => guest_of(a) }), series: item.recurring_event_id.clone()
-        declined: item.attendees.any({ a => a.me && a.response_status == "declined" })
         mine: if item.attendees.find_index({ a => a.me }) is .Some(i) { .Some(guest_of(item.attendees[i]).answer) } else { .None }
         etag: item.etag.clone(), creator: item.creator.email.clone()
         simple
