@@ -28,7 +28,7 @@ pub fn Attempt.receive(a: Attempt, head: str) -> Callback {
     if code == "" { .Denied } else { .Code { code } }
 }
 
-pub fn scopes_asked(names: bool, own: bool = true) -> str {
+pub fn scopes_asked(names: bool, own: bool) -> str {
     let asked = [SCOPE_CALENDARS, SCOPE_EVENTS].to_vec()
     for s in ASKED_FOR_NAMES { if names && (own || s != SCOPE_DIRECTORY) { asked.push(s.clone()) } }
     std.text.join(asked, " ")

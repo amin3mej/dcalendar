@@ -7,7 +7,7 @@ priv fn row(calendar: str, id: str, doc: str) -> Row { Row { calendar: calendar.
 priv fn invited_app() -> App needs { std.sys.Host } fails { std.sys.IoError } {
     let a = App.new("2027-01-06T09:20:00Z")?
     let theirs = INVITED.replace("\"plan\"", "\"theirs\"").replace("Planning", "Not mine").replace("2027-01-06T", "2027-01-07T").replace("me@example.com", "partner@example.com")
-    let w = World { calendars: r##"{"id":"me@example.com","summary":"Me","selected":true,"accessRole":"owner"},{"id":"partner@example.com","summary":"Partner","selected":true,"accessRole":"writer"}"##, rows: [row("me@example.com", "plan", INVITED), row("partner@example.com", "theirs", theirs)], troubles: [], log: [], versions: 1, scope: scopes_asked(true) }
+    let w = World { calendars: r##"{"id":"me@example.com","summary":"Me","selected":true,"accessRole":"owner"},{"id":"partner@example.com","summary":"Partner","selected":true,"accessRole":"writer"}"##, rows: [row("me@example.com", "plan", INVITED), row("partner@example.com", "theirs", theirs)], troubles: [], log: [], versions: 1, scope: scopes_asked(true, true) }
     a.world = .Some(w)
     a.signed_in_as(["me"])
     a.start()

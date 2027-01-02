@@ -12,7 +12,7 @@ priv fn World.hold(mut w: World, calendar: str, doc: str) {
 
 priv fn trial_app(events: Vec<(str, str)>) -> App needs { std.sys.Host } fails { std.sys.IoError } {
     let a = App.new("")?
-    let w = World { calendars: r##"{"id":"me@example.com","summary":"Me","selected":true,"accessRole":"owner"},{"id":"shared@example.com","summary":"Shared","accessRole":"reader","hidden":true},{"id":"de.german#holiday@group.v.calendar.google.com","summary":"Holidays","accessRole":"reader"}"##, rows: [], troubles: [], log: [], versions: 0, scope: scopes_asked(true) }
+    let w = World { calendars: r##"{"id":"me@example.com","summary":"Me","selected":true,"accessRole":"owner"},{"id":"shared@example.com","summary":"Shared","accessRole":"reader","hidden":true},{"id":"de.german#holiday@group.v.calendar.google.com","summary":"Holidays","accessRole":"reader"}"##, rows: [], troubles: [], log: [], versions: 0, scope: scopes_asked(true, true) }
     for (calendar, doc) in events { w.hold(calendar, doc) }
     a.world = .Some(w)
     a
@@ -90,7 +90,7 @@ test "one sign-in is enough for many runs, and a run leaves only two empty test 
         a.must(code.contains("0"), "the sign-in works: ${code} ${said}")
         a.says_all(page, ["Done. The login of the main test account is saved on this Mac.", "me@example.com"])
         a.leaks_nothing(said)
-        for scope in "${scopes_asked(true)} ${SCOPE_TEST_CALENDARS}".split(" ") { a.must(a.read("visited").contains(part(scope)), "the sign-in asks for ${scope}") }
+        for scope in "${scopes_asked(true, true)} ${SCOPE_TEST_CALENDARS}".split(" ") { a.must(a.read("visited").contains(part(scope)), "the sign-in asks for ${scope}") }
         a.must(a.writes() == 0, "the sign-in changes nothing at Google")
         a.must(allows("${a.folder}/test/logins") == 384 && allows("${a.folder}/test") == 448, "only the owner of the Mac can read the login")
         a.write("visited", "")

@@ -148,7 +148,9 @@ test "the client in the app neither asks for the company directory nor uses it, 
             if own { a.restart() } else { a.start() }
             a.opens_planning()
             a.sees(if own { "Jo Adams" } else { "jo@example.com" })
-            while a.asked_times("/otherContacts?") == 0 { a.settle() }
+            let since = std.sys.Clock.now()
+            while a.asked_times("/otherContacts?") == 0 && std.sys.Clock.now() - since < PATIENCE_NS { a.settle() }
+            a.must(a.asked_times("/otherContacts?") > 0, "the app asks for names")
             a.must((a.asked_times("/people:listDirectoryPeople?") > 0) == own, "only an own file uses the directory, also when the login has the permission")
             a.tell("escape")
             a.tell("Settings")
