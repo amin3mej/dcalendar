@@ -4,7 +4,7 @@ pub struct Change {
     act: Act, email: str, calendar: str, event: Event
     draft: Option<Draft> = .None, old: Option<Event> = .None
     scope: Scope = .Unasked, mail: Mail = .Unasked, to: str = "", undoes: bool = false, retyped: bool = false, people: bool = false
-    run: Run = Run {}, warn: str = "", home: str = "", twin: Option<OtherSide> = .None, mirrors: bool = false, drops: bool = false, blocking: Option<Blocking> = .None, by: i64 = 0, revive: str = "", heir: str = "", from: str = ""
+    run: Run = Run {}, warn: str = "", home: str = "", twin: Option<OtherSide> = .None, mirrors: bool = false, drops: bool = false, blocking: Option<Blocking> = .None, by: i64 = 0, revive: str = "", heir: str = "", from: str = "", mark: str = ""
     next: Vec<Change> = [], done: Vec<Change> = [], task: Task = .Alone, block: bool = false, after: bool = false, one_way: bool = false, named: str = "", place: str = "", told: str = "", note: str = ""
 }
 
@@ -99,7 +99,7 @@ priv fn settle_in(mut weeks: Map<i64, Vec<Event>>, c: Change, cal: u64, shown: O
 }
 
 priv fn show_result(mut s: State, c: Change) {
-    if c.many() { return }
+    if c.many() || c.mirrors { return }
     if c.act is .Move { settle(mut s, c, .None) }
     settle(mut s, c.there(), if c.act is .Delete { .None } else { .Some(c.event.clone()) })
 }
@@ -117,7 +117,7 @@ priv fn back(c: Change) -> Change {
     let split: Option<Split> = if c.run.split is .Some(x) { .Some(Split { step: 1, ..x.clone() }) } else { .None }
     let run = Run { body: c.run.undo.clone(), did: c.run.body.clone(), series_etag: c.run.series_etag.clone(), seen: c.run.seen.clone(), rest: c.run.rest.clone(), cut: c.run.cut.clone(), left: c.run.left, split }
     let plain = Change { run, undoes: true, draft: .None, next: [], done: [], after: false, told: "", note: "", task: match c.task { .Make => .Remove, .Remove => .Make, other => other }, ..c.clone() }
-    if c.mirrors { return Change { act: match c.act { .Delete => .Restore, .Restore => .Delete, other => other }, drops: c.drops != (c.task is .Make | .Remove), by: 0 - c.by, ..plain } }
+    if c.mirrors { return Change { act: match c.act { .Delete => .Restore, .Restore => .Delete, other => other }, drops: c.drops != (c.task is .Make | .Remove), by: 0 - c.by, mark: if c.mark == "" { "" } else { "${c.mark}u" }, ..plain } }
     match c.act {
         .Create | .Restore => Change { act: .Delete, ..plain }
         .Delete => Change { act: .Restore, ..plain }
@@ -365,7 +365,7 @@ pub fn next_job(mut s: State) -> Option<Job> needs { std.sys.Clock } {
         }
         twin = .Some(OtherSide { login: s.accounts[a].login.clone(), same: !c.undoes, ..t.clone() })
     }
-    .Some(Job { twin, act: c.act, login: s.accounts[a].login.clone(), calendar: c.calendar.clone(), id: c.event.id.clone(), etag: if c.act is .Create { "" } else { c.event.etag.clone() }, body: c.run.body.clone(), lost: c.run.lost, to: c.to.clone(), reply: if c.act is .Answer { .Some(c.event.clone()) } else { .None }, all: if c.many() { .Some(c.clone()) } else { .None }, known: known_answer(s, c), guests: guest_edit(c), mail: c.mail, look: c.run.look, click, blocks: if c.act is .Create && !c.after && c.event.tie is .Some(t) && !t.blocks { t.id.clone() } else { "" }, abroad: abroad_of(s, c) })
+    .Some(Job { twin, act: c.act, login: s.accounts[a].login.clone(), calendar: c.calendar.clone(), id: c.event.id.clone(), etag: if c.act is .Create { "" } else { c.event.etag.clone() }, body: c.run.body.clone(), lost: c.run.lost, to: c.to.clone(), reply: if c.act is .Answer { .Some(c.event.clone()) } else { .None }, all: if c.many() { .Some(c.clone()) } else { .None }, known: known_answer(s, c), guests: guest_edit(c), mail: c.mail, look: c.run.look, click, blocks: if c.act is .Create && !c.after && c.event.tie is .Some(t) && !t.blocks { "${t.id} ${t.series}".trim() } else { "" }, abroad: abroad_of(s, c) })
 }
 
 pub const GONE: str = "Google says that it is deleted."
@@ -388,9 +388,10 @@ pub fn google_answered(mut s: State, move got: Verdict) {
     let ok = got is .Saved { .. } || (got is .Gone && before is .Some(d) && d.act is .Delete) || (got is .Now { .. } && before is .Some(r) && r.act is .Restore) || (got is .Now { event } && before is .Some(c) && ((c.act is .Update && landed(c, event)) || (c.act is .Create && (c.task is .Over || same_event(event, c.event)))))
     let heard = got.clone()
     take_answer(mut s, move got)
-    end_cut(mut s, before, !ok && may_pass(why))
+    end_cut(mut s, before, !ok && !FINAL.to_vec().contains(why))
     let .Some(c) = before else { return }
     if s.edit.taken() { return }
+    if c.mirrors && heard is .Saved { left, .. } && left == 1 { c.drops = true }
     if !(c.task is .Alone) { go_on(mut s, c, ok, why) } else if ok && c.note != "" && s.edit.said.clone() is .Some(x) { s.edit.said = .Some(Said { text: "${x.text} ${c.note}", ..x }) }
     offer_again(mut s, c, heard)
 }
@@ -427,7 +428,7 @@ priv fn take_answer(mut s: State, move got: Verdict) {
     let name = "“${c.event.title}”"
     if c.mirrors && got is .Saved { .. } {
         refresh_block(mut s, c)
-        s.edit.say("", if c.undoes { .Nothing } else { .Undo { back: Change { revive: if got is .Saved { raw, .. } { raw.clone() } else { "" }, ..back(c) } } })
+        s.edit.say("", if c.undoes || c.task is .Match { .Nothing } else { .Undo { back: Change { revive: if got is .Saved { raw, .. } { raw.clone() } else { "" }, ..back(c) } } })
         return
     }
     if got is .Saved { etag, began, ended, raw, left } {

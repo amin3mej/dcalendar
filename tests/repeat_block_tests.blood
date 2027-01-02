@@ -232,8 +232,12 @@ test "where Notion Calendar blocks one of the dates, no second block is made" {
             d.click("More")
             d.click("Block time in…")
             d.click("Block in My work")
+            d.click("All")
             d.save()
-            std.test.assert_eq("${d.line()}", d.says("Notion Calendar already blocks this time in My work.") && Fake.sent().len() == 0, true)
+            std.test.assert_eq("${d.line()}", d.says("Notion Calendar already blocks one of these dates in My work.") && Fake.sent().len() == 0, true)
+            if d.s.details is .Some(_) { d.click("Close") }
+            d.block_lunch("Only this one")
+            std.test.assert_eq("another date alone: ${d.line()}", d.shown()[0], "Lunch 0 13:00–14:00, two bars")
         } }
     }
 }

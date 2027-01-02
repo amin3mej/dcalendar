@@ -12,11 +12,11 @@ namespace dcalendar
 priv struct Extended { @std.Json(rename: "private") own: Ties = Ties {} }
 
 @derive(std.Json) @std.Json(rename_all: "camelCase")
-priv struct Ties { dcalendar_block: str = "", dcalendar_block_for: str = "", dcalendar_block_series: str = "", dcalendar_block_from: str = "" }
+priv struct Ties { dcalendar_block: str = "", dcalendar_block_for: str = "", dcalendar_block_series: str = "", dcalendar_block_from: str = "", dcalendar_block_mark: str = "" }
 
 pub const BLOCK_IN: str = "Block time in…"
 
-pub const TIE_KEYS: [str; 4] = ["dcalendarBlock", "dcalendarBlockFor", "dcalendarBlockSeries", "dcalendarBlockFrom"]
+pub const TIE_KEYS: [str; 5] = ["dcalendarBlock", "dcalendarBlockFor", "dcalendarBlockSeries", "dcalendarBlockFrom", "dcalendarBlockMark"]
 
 pub fn tie_of(item: EventItem) -> Option<Tie> {
     let own = item.extended_properties.own
@@ -45,6 +45,18 @@ pub fn write_series_tie(mut w: std.json.Writer, series: str, from: str) {
     w.field_str(TIE_KEYS[1], series)
     w.field_str(TIE_KEYS[2], series)
     if from != "" { w.field_str(TIE_KEYS[3], from) }
+    w.end_object()
+    w.end_object()
+}
+
+pub fn write_single_tie(mut w: std.json.Writer, id: str, series: str, mark: str) {
+    w.key("extendedProperties")
+    w.begin_object()
+    w.key("private")
+    w.begin_object()
+    w.field_str(TIE_KEYS[1], id)
+    w.field_str(TIE_KEYS[2], series)
+    if mark != "" { w.field_str(TIE_KEYS[4], mark) }
     w.end_object()
     w.end_object()
 }
@@ -161,7 +173,7 @@ priv fn along(c: Change) -> str {
     match c.act { .Delete => "Its blocked time is deleted too.", .Restore => "Its blocked time is back too.", _ => if c.undoes { "Its blocked time too." } else { "Its blocked time moved along." } }
 }
 
-priv fn task_words(c: Change) -> str { if c.task is .Over { over_words(c) } else if c.task is .Match { "The blocked time of “${c.named}” is ${if c.undoes && !c.mirrors { "as it was" } else { "at the same time again" }}." } else if c.task is .Make { "“${c.named}” blocks time in ${c.place}${on_all(c)}." } else { "“${c.named}” no longer blocks time in ${c.place}${on_all(c)}." } }
+priv fn task_words(c: Change) -> str { if c.task is .Over { over_words(c) } else if c.task is .Match { "The blocked time of “${c.named}” is ${if c.drops { "deleted" } else if c.undoes && !c.mirrors { "as it was" } else { "at the same time again" }}." } else if c.task is .Make { "“${c.named}” blocks time in ${c.place}${on_all(c)}." } else { "“${c.named}” no longer blocks time in ${c.place}${on_all(c)}." } }
 
 priv fn on_all(c: Change) -> str { if !c.mirrors { "" } else if c.from != "" && c.task is .Make { " from ${short_day(std.time.civil_from_days(c.event.day))} on" } else { " on all dates" } }
 
@@ -171,7 +183,7 @@ priv fn failed_words(c: Change, why: str) -> str {
         .Match => "The blocked time of “${c.named}” is not changed. ${why}"
         .Over => over_failed(c, why)
         .Remove => if c.block { "The blocked time of “${c.named}” is not removed. ${why}" } else { "${task_words(c)} Its details can still show the old one. ${why}" }
-        .Follow | .Alone => if c.mirrors { "“${c.named}” is ${done_word(c)}${if c.heir == "" { " on all dates" } else { " from that date on" }}. Its blocked time in ${c.place} ${if c.act is .Delete { "is still there" } else { "is still as before" }}. ${why}" } else { "“${c.named}” is ${done_word(c)}, but not its blocked time. ${why}" }
+        .Follow | .Alone => if c.mirrors { "“${c.named}” is ${done_word(c)}${if c.heir == "" { " on all dates" } else { " from that date on" }}. Its blocked time in ${c.place} ${if c.act is .Delete { "is still there" } else if c.act is .Restore { "is still deleted" } else { "is still as before" }}. ${why}" } else { "“${c.named}” is ${done_word(c)}, but not its blocked time. ${why}" }
     }
 }
 
@@ -185,6 +197,12 @@ pub fn aside_words(c: Change) -> str {
     }
 }
 
+priv fn with_way_back(c: Change) -> Vec<Change> {
+    let all = c.done.map({ x => x.clone() })
+    all.push(back(c))
+    all
+}
+
 pub fn go_on(mut s: State, c: Change, ok: bool, why: str) {
     if c.task is .Over && ((ok && c.undoes && c.act is .Delete) || (!ok && c.act is .Create && why == GONE)) { forget_way(mut s, c.event.id) }
     let said = s.edit.said.clone() ?? Said { text: "", until: 0 }
@@ -192,7 +210,7 @@ pub fn go_on(mut s: State, c: Change, ok: bool, why: str) {
         for n in c.next { put_back(mut s, n) }
         if c.task is .Over { for a in mut s.accounts { a.asked_s = 0 } }
         if c.task is .Follow && !c.after { return }
-        let again = if why == NO_TWIN { Option<Change>.None } else if c.undoes { s.edit.last() } else if c.after && !c.one_way { chain(c.done) } else { Option<Change>.None }
+        let again = if c.mirrors && !c.undoes && !(c.task is .Match) { chain(with_way_back(c)) } else if why == NO_TWIN { Option<Change>.None } else if c.undoes { s.edit.last() } else if c.after && !c.one_way { chain(c.done) } else { Option<Change>.None }
         s.edit.say(failed_words(c, why), if said.offer is .SignIn { .. } { .SignIn { back: again } } else if again is .Some(x) { .Undo { back: x } } else { .Warning })
         return
     }
@@ -236,7 +254,7 @@ pub fn block_step(mut s: State, step: BlockStep, before: Option<Details>) {
             if s.edit.refuses() { return }
             let c = blocking_event(s, d) ?? return
             if !(step is .Go) && !is_lone(c.event) && !own_event(s, d.id, d.monday(s)) { return }
-            if step is .Go && d.block is .Some(b) && (notion_blocks_of(s, d.id, d.monday(s)).any({ n => n.key.starts_with("${b.email} ${b.calendar} ") }) || (c.event.series != "" && notion_blocks_series(s, c.event.series, b))) {
+            if step is .Go && d.block is .Some(b) && (notion_blocks_of(s, d.id, d.monday(s)).any({ n => n.key.starts_with("${b.email} ${b.calendar} ") })) {
                 s.details = .Some(Details { block: .None, content_h: 0.0, ..d.clone() })
                 s.edit.say("Notion Calendar already blocks this time in ${calendar_name(s, b.calendar)}.", .Warning)
                 return
@@ -271,7 +289,7 @@ priv fn blocked(mut s: State, c: Change, b: Blocking) -> Vec<Change> {
 priv fn matched(s: State, c: Change) -> Option<Vec<Change>> {
     let e = c.event
     let p = partner(s, e.id, e.tie.clone()?)?
-    if p.event.series != "" && e.series != "" {
+    if e.series != "" && (p.event.series != "" || (p.event.tie is .Some(x) && x.series != "")) {
         let place = calendar_name(s, p.calendar)
         return .Some([Change { act: .Update, task: .Match, ..same_change(c, p.calendar, p.email, p.event.series, place) }])
     }

@@ -4,7 +4,7 @@ namespace dcalendar
 
 @derive(Eq, std.Json) pub struct CutSide { email: str = "", calendar: str = "", id: str = "", etag: str = "", from: i64 = 0, call: bool = false, made: Option<MadeWith> = .None }
 
-@derive(Eq, std.Json) pub struct Unfinished { kind: str = "", was: CutSide = CutSide {}, now: CutSide = CutSide {}, ready: bool = false, undoes: bool = false, heir: str = "", since: str = "" }
+@derive(Eq, std.Json) pub struct Unfinished { kind: str = "", was: CutSide = CutSide {}, now: CutSide = CutSide {}, ready: bool = false, undoes: bool = false, heir: str = "", since: str = "", mark: str = "" }
 
 @derive(Copy, Eq) pub enum Fate { Busy, Look, Asking, Finish, Undo }
 
@@ -57,7 +57,7 @@ priv fn note_block(mut s: State, c: Change) {
     let .Some(t) = b.twin.clone() else { return }
     let was = CutSide { email: t.login.email.clone(), calendar: t.calendar.clone(), id: t.event.id.clone(), from: b.by }
     let now = CutSide { email: b.email.clone(), calendar: b.calendar.clone(), id: b.event.id.clone() }
-    s.cut = Cut { record: .Some(Unfinished { kind: BLOCKS, was, now, ready: !b.drops, undoes: c.undoes, heir: b.heir.clone(), since: b.from.clone() }), fate: .Busy }
+    s.cut = Cut { record: .Some(Unfinished { kind: BLOCKS, was, now, ready: !b.drops, undoes: c.undoes, heir: b.heir.clone(), since: b.from.clone(), mark: b.mark.clone() }), fate: .Busy }
 }
 
 pub fn finish_block(mut s: State) -> bool {
@@ -69,7 +69,7 @@ pub fn finish_block(mut s: State) -> bool {
     let named = title_of_series(s, r.was.id)
     s.cut.fate = .Busy
     s.edit.said = .None
-    s.edit.now = .Some(Change { act: .Update, task: .Match, email: r.now.email.clone(), calendar: r.now.calendar.clone(), event: Event { cal: 0, day: 0, start: 0, end: 0, title: "Busy", id: r.now.id.clone() }, mirrors: true, block: true, drops: !r.ready, by: r.was.from, heir: r.heir.clone(), from: r.since.clone(), undoes: true, twin: .Some(twin), named, place })
+    s.edit.now = .Some(Change { act: .Update, task: .Match, email: r.now.email.clone(), calendar: r.now.calendar.clone(), event: Event { cal: 0, day: 0, start: 0, end: 0, title: "Busy", id: r.now.id.clone() }, mirrors: true, block: true, drops: !r.ready, by: r.was.from, heir: r.heir.clone(), from: r.since.clone(), mark: r.mark.clone(), undoes: true, twin: .Some(twin), named, place })
     true
 }
 
@@ -81,10 +81,10 @@ priv fn title_of_series(s: State, series: str) -> str {
 
 priv fn noted(c: Change) -> bool { c.run.split is .Some(_) || c.task is .Over || c.mirrors || c.next.any({ n => n.mirrors }) }
 
-pub fn blocks_cut(s: State, c: Change) -> bool { noted(c) && !(s.cut.fate is .Busy) && s.cut.record is .Some(r) && r.kind != BLOCKS && [r.was.email.clone(), r.now.email.clone()].all({ email => s.accounts.any({ a => a.login.email == email }) }) }
+pub fn blocks_cut(s: State, c: Change) -> bool { noted(c) && !(s.cut.fate is .Busy) && s.cut.record is .Some(r) && !(r.kind == BLOCKS && r.was.id == (if c.mirrors && c.twin is .Some(t) { t.event.id.clone() } else { c.event.series.clone() })) && [r.was.email.clone(), r.now.email.clone()].all({ email => s.accounts.any({ a => a.login.email == email }) }) }
 
 pub fn end_cut(mut s: State, before: Option<Change>, later: bool) {
-    if before is .Some(c) && c.mirrors && later && s.cut.fate is .Busy && s.edit.now is .None { s.cut.fate = .Look; return }
+    if before is .Some(c) && c.mirrors && later && s.cut.fate is .Busy && s.edit.now is .None { s.cut.fate = .Asking; s.cut.seen = true; return }
     if before is .Some(c) && noted(c) && s.cut.fate is .Busy && s.edit.now is .None { s.cut = Cut {}; return }
     if before is .Some(c) && s.cut.fate is .Asking && s.edit.now is .None && s.cut.record is .Some(r) && [r.was.id.clone(), r.now.id.clone()].any({ id => id == c.event.id || id == c.event.series }) { look_anew(mut s); s.cut.seen = false }
 }

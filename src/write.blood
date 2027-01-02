@@ -2,7 +2,7 @@ namespace dcalendar
 
 @derive(Copy, Eq) pub enum Act { Create, Delete, Restore, Update, Move, Answer }
 
-pub struct Job { mirrors: bool = false, drops: bool = false, by: i64 = 0, revive: str = "", heir: str = "", from: str = "", act: Act, login: Login, calendar: str, id: str, etag: str = "", body: str = "", lost: bool = false, to: str = "", reply: Option<Event> = .None, all: Option<Change> = .None, known: str = "", guests: Option<GuestEdit> = .None, mail: Mail = .Unasked, look: bool = false, rule: bool = false, click: bool = false, blocks: str = "", abroad: Option<Abroad> = .None, half: Option<(CutSide, bool)> = .None, twin: Option<OtherSide> = .None }
+pub struct Job { mirrors: bool = false, drops: bool = false, by: i64 = 0, revive: str = "", heir: str = "", from: str = "", mark: str = "", mine: Vec<str> = [], act: Act, login: Login, calendar: str, id: str, etag: str = "", body: str = "", lost: bool = false, to: str = "", reply: Option<Event> = .None, all: Option<Change> = .None, known: str = "", guests: Option<GuestEdit> = .None, mail: Mail = .Unasked, look: bool = false, rule: bool = false, click: bool = false, blocks: str = "", abroad: Option<Abroad> = .None, half: Option<(CutSide, bool)> = .None, twin: Option<OtherSide> = .None }
 
 pub enum Verdict {
     Saved { etag: str, began: str = "", ended: str = "", raw: str = "", left: u64 = 0 }

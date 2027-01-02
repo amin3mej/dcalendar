@@ -75,7 +75,7 @@ priv fn link_near(mut s: State, ahead: bool) {
         for monday in (if ahead { s.accounts[i].soon } else { s.accounts[i].weeks }).keys() {
             let .Some(events) = (if ahead { s.accounts[i].soon } else { s.accounts[i].weeks }).get_view(monday) else { continue }
             for at in 0..events.len() {
-                if events[at].tie is .Some(t) && !t.blocks && t.series != "" && events[at].series != "" && !has_date(s, t.id) { strays.push(Stray { account: i, monday, at, calendar: s.accounts[i].calendars[events[at].cal].id.clone(), event: events[at].clone() }) }
+                if events[at].tie is .Some(t) && !t.blocks && t.series != "" && !has_date(s, t.id) { strays.push(Stray { account: i, monday, at, calendar: s.accounts[i].calendars[events[at].cal].id.clone(), event: events[at].clone() }) }
             }
         }
     }
@@ -127,9 +127,14 @@ pub fn lonely(s: State, e: Event) -> str {
 
 pub fn blocked_before(job: Job, token: str) -> Option<Verdict> needs { http.Client, std.sys.Clock } fails { Problem } {
     if job.blocks == "" || job.lost { return .None }
+    for key in job.blocks.split(" ") { if blocked_as(job, key, token)? is .Some(no) { return .Some(no.clone()) } }
+    .None
+}
+
+priv fn blocked_as(job: Job, key: str, token: str) -> Option<Verdict> needs { http.Client, std.sys.Clock } fails { Problem } {
     let page = ""
     while true {
-        let url = "${API}/calendars/${part(job.calendar)}/events?maxResults=250&privateExtendedProperty=${part("${TIE_KEYS[1]}=${job.blocks}")}&pageToken=${part(page)}"
+        let url = "${API}/calendars/${part(job.calendar)}/events?maxResults=250&privateExtendedProperty=${part("${TIE_KEYS[1]}=${key}")}&pageToken=${part(page)}"
         let got = read<EventPage>(answer(try http.Client.execute(get(url, token)?))?.bytes())?
         for e in got.items {
             if e.status == "cancelled" || e.id == job.id || std.text.lower(e.creator.email) != std.text.lower(job.login.email) { continue }

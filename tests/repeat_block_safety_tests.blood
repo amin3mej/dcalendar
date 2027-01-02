@@ -1,0 +1,282 @@
+namespace dcalendar
+
+priv const TWO_AT_LUNCH: str = r#","attendees":[{"email":"me@example.com","self":true,"responseStatus":"accepted"},{"email":"maya@example.com","responseStatus":"accepted"}]"#
+
+priv const ONE_LATER: str = r#"{"start":{"dateTime":"2027-01-04T14:00:00+01:00"},"end":{"dateTime":"2027-01-04T15:00:00+01:00"}}"#
+
+priv fn live_blocks() -> Vec<str> needs { Fake } { Fake.all().filter({ r => r.starts_with("${ME} ") && r.contains(" confirmed Busy") && !r.split(" ")[1].contains("_") }) }
+
+priv fn Desk.state(d: Desk) -> str needs { Fake } { "line: ${d.line()} | shown: ${std.text.join(d.shown(), "; ")} | blocks: ${std.text.join(live_blocks(), "; ")}" }
+
+priv fn Desk.probe_block(mut d: Desk, answer: str) needs { ui.WindowHost, http.Client, std.sys.Clock, std.sys.Fs, std.test.Asserts } {
+    d.click("Lunch, 13:00–14:00")
+    d.click("More")
+    d.click("Block time in…")
+    d.click("Block in My work")
+    d.step(answer)
+    if d.s.details is .Some(_) { d.click("Close") }
+}
+
+test "Undo of All gives the block of a single date back" {
+    provide { std.sys.Host, ui.WindowHost } { provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+        let d = lunch_desk()
+        defer d.r.close()
+        d.probe_block("Only this one")
+        let was = d.shown()
+        let c = changeable(d.s, "${ME} home-123 ${times_of(AT_HOME, "lunch")[1].split(" ")[0]}", d.s.first()) ?? return
+        block_dates(mut d.s, Change { blocking: .Some(Blocking { email: ME, calendar: ME }), place: "My work", ..c }, .All)
+        d.save()
+        d.load()
+        d.step("Undo")
+        std.test.assert_eq(d.state(), d.shown(), was)
+    } } }
+}
+
+test "Match for all dates offers no Undo, because that would do nothing" {
+    provide { std.sys.Host, ui.WindowHost } { provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+        let d = lunch_desk()
+        defer d.r.close()
+        d.probe_block("All")
+        let was = as_block()
+        assert change_it(AT_HOME, "lunch", ONE_LATER)
+        d.load()
+        let first = visible(d.s).filter({ e => e.title == "Lunch" })[0].clone()
+        d.s.details = .Some(Details { id: first.id.clone(), day: first.day.to_u64() })
+        d.settle()
+        d.step("Match the blocked time")
+        std.test.assert_eq(d.state(), (d.shows("Undo"), as_block() == as_event(), as_block() == was), (false, true, false))
+    } } }
+}
+
+test "a move that was cut off is still remembered after a block was made" {
+    provide { std.sys.Host, ui.WindowHost } { provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+        let d = lunch_desk()
+        defer d.r.close()
+        d.s.cut = Cut { record: .Some(Unfinished { kind: MOVES, was: CutSide { email: ME, id: "a" }, now: CutSide { email: ME, id: "b" } }), due_s: 9_999_999_999 }
+        d.probe_block("All")
+        std.test.assert_eq(d.state(), d.s.cut.record is .Some(r) && r.kind == MOVES, true)
+    } } }
+}
+
+test "a block that was cut off is still remembered after another block was made" {
+    provide { std.sys.Host, ui.WindowHost } { provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+        let d = lunch_desk()
+        defer d.r.close()
+        d.s.cut = Cut { record: .Some(Unfinished { kind: BLOCKS, was: CutSide { email: ME, calendar: AT_HOME, id: "other" }, now: CutSide { email: ME, calendar: ME, id: "otherb" }, ready: true }), fate: .Asking, seen: true }
+        d.settle()
+        assert d.says("A change was cut off.")
+        d.probe_block("All")
+        std.test.assert_eq(d.state(), d.s.cut.record is .Some(r) && r.was.id == "other", true)
+    } } }
+}
+
+test "Undo after the block followed only in part brings both back" {
+    provide { std.sys.Host, ui.WindowHost } { provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+        let d = lunch_desk()
+        defer d.r.close()
+        d.probe_block("All")
+        d.carry_nth("Lunch, 13:00–14:00", 0, 0, 120)
+        d.click("All")
+        while !(d.s.edit.now is .Some(c) && c.mirrors) { if !d.save_one() { break } }
+        let quiet: Vec<Trouble> = []
+        for _ in 0..5u64 { quiet.push(NO_TROUBLE) }
+        for _ in 0..20u64 { quiet.push(.NoConnection) }
+        Fake.trouble(quiet)
+        d.save()
+        Fake.trouble([])
+        let said = d.line()
+        let moved = as_block() == as_event()
+        d.undo_key()
+        d.save()
+        d.load()
+        std.test.assert_eq("first: ${said}, block already moved ${moved}, then ${d.state()}", as_block(), as_event())
+    } } }
+}
+
+test "a single block is not deleted when all dates moved on the phone before" {
+    provide { std.sys.Host, ui.WindowHost } { provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+        let d = lunch_desk()
+        defer d.r.close()
+        d.probe_block("Only this one")
+        assert change_it(AT_HOME, "lunch", ONE_LATER)
+        d.load()
+        d.carry_nth("Lunch, 14:00–15:00", 0, 0, 60)
+        d.step("All")
+        std.test.assert_eq(d.state(), live_blocks().len(), 1)
+    } } }
+}
+
+test "after all dates moved on the phone, a single block can be matched" {
+    provide { std.sys.Host, ui.WindowHost } { provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+        let d = lunch_desk()
+        defer d.r.close()
+        d.probe_block("Only this one")
+        assert change_it(AT_HOME, "lunch", ONE_LATER)
+        d.load()
+        let first = visible(d.s).filter({ e => e.title == "Lunch" })[0].clone()
+        d.s.details = .Some(Details { id: first.id.clone(), day: first.day.to_u64() })
+        d.settle()
+        let match_there = d.shows("Match the blocked time")
+        let busy = visible(d.s).filter({ e => e.title == "Busy" })[0].clone()
+        d.s.details = .Some(Details { id: busy.id.clone(), day: busy.day.to_u64() })
+        d.settle()
+        std.test.assert_eq("${d.state()} | its details say not loaded: ${d.says("not in your loaded calendars")}", match_there, true)
+    } } }
+}
+
+test "Undo of a move by two days gives the single block its own date back" {
+    provide { std.sys.Host, ui.WindowHost } { provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+        let d = lunch_desk()
+        defer d.r.close()
+        d.probe_block("Only this one")
+        let was = d.shown()
+        d.carry_nth("Lunch, 13:00–14:00", 0, 2, 0)
+        d.step("All")
+        let between = d.state()
+        d.step("Undo")
+        std.test.assert_eq("${between} THEN ${d.state()}", d.shown(), was)
+    } } }
+}
+
+test "the line after Match is true when the event was deleted" {
+    provide { std.sys.Host, ui.WindowHost } { provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+        let d = lunch_desk()
+        defer d.r.close()
+        d.probe_block("All")
+        d.delete("Lunch, 13:00–14:00")
+        d.click("All")
+        while !(d.s.edit.now is .Some(c) && c.mirrors) { if !d.save_one() { break } }
+        let _ = next_job(mut d.s)
+        let noted = ""
+        assert keep_unfinished("unfinished", d.s.cut, mut noted)
+        let d2 = start()
+        defer d2.r.close()
+        d2.s.cut = read_unfinished("unfinished")
+        d2.settle()
+        let asked = d2.line()
+        d2.step("Match")
+        std.test.assert_eq("${asked} THEN ${d2.state()}", d2.says("at the same time again"), false)
+    } } }
+}
+
+test "a block that could not follow because of a sign-out is remembered" {
+    provide { std.sys.Host, ui.WindowHost } { provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+        let d = lunch_desk()
+        defer d.r.close()
+        d.probe_block("All")
+        d.carry_nth("Lunch, 13:00–14:00", 0, 0, 120)
+        d.click("All")
+        while !(d.s.edit.now is .Some(c) && c.mirrors) { if !d.save_one() { break } }
+        let out: Vec<Trouble> = []
+        for _ in 0..20u64 { out.push(.Status { code: 401 }) }
+        Fake.trouble(out)
+        d.save()
+        Fake.trouble([])
+        std.test.assert_eq("${d.state()} | Try again: ${d.shows("Try again")}", d.s.cut.record is .Some(_), true)
+    } } }
+}
+
+test "Send for all dates writes only to the guests of the event, and the block follows silently" {
+    provide { std.sys.Host, ui.WindowHost } { provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+        let d = lunch_desk(TWO_AT_LUNCH)
+        defer d.r.close()
+        d.probe_block("All")
+        let _ = Fake.sent()
+        d.carry_nth("Lunch, 13:00–14:00", 0, 0, 120)
+        decide(mut d.s, .Which(.All))
+        decide(mut d.s, .Send)
+        d.save()
+        d.load()
+        let log = Fake.sent()
+        let loud = log.filter({ r => r.contains("sendUpdates=all") })
+        std.test.assert_eq("${d.state()} | ${std.text.join(log, " || ")}", (loud.len(), loud.all({ r => r.contains("events/lunch") }), log.filter({ r => !r.contains("events/lunch?") }).all({ r => r.contains("sendUpdates=none") }), as_block() == as_event()), (1, true, true, true))
+    } } }
+}
+
+test "no second block when the repeated one is not loaded" {
+    provide { std.sys.Host, ui.WindowHost } { provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+        let d = lunch_desk()
+        defer d.r.close()
+        d.probe_block("All")
+        for a in mut d.s.accounts {
+            a.weeks.for_each_mut({ _, mut events => events.retain({ e => e.title != "Busy" }) })
+            a.soon.for_each_mut({ _, mut events => events.retain({ e => e.title != "Busy" }) })
+        }
+        link_blocks(mut d.s)
+        d.settle()
+        d.probe_block("Only this one")
+        std.test.assert_eq(d.state(), live_blocks().len(), 1)
+    } } }
+}
+
+test "a block that somebody else made in the same calendar stays as it is" {
+    provide { std.sys.Host, ui.WindowHost } { provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+        Fake.add(ME, r#"{"id":"theirs","status":"confirmed","summary":"Busy","eventType":"default","organizer":{"self":true},"creator":{"email":"nora@example.com"},"extendedProperties":{"private":{"dcalendarBlockFor":"lunch_20270106T120000Z","dcalendarBlockSeries":"lunch"}},"start":{"dateTime":"2027-01-06T13:00:00+01:00"},"end":{"dateTime":"2027-01-06T14:00:00+01:00"}}"#)
+        let d = lunch_desk()
+        defer d.r.close()
+        d.probe_block("Only this one")
+        d.delete("Lunch, 13:00–14:00")
+        d.step("All")
+        std.test.assert_eq("${d.state()} | ${std.text.join(Fake.all(), "; ")}", Fake.all().any({ r => r.contains(" theirs confirmed") }), true)
+    } } }
+}
+
+test "when Undo of a delete does not bring the block back, the line says that" {
+    provide { std.sys.Host, ui.WindowHost } { provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+        let d = lunch_desk()
+        defer d.r.close()
+        d.probe_block("All")
+        d.delete("Lunch, 13:00–14:00")
+        d.step("All")
+        d.click("Undo")
+        while !(d.s.edit.now is .Some(c) && c.mirrors) { if !d.save_one() { break } }
+        Fake.trouble([.NoConnection, .NoConnection, .NoConnection])
+        d.save()
+        Fake.trouble([])
+        std.test.assert_eq(d.state(), d.says("still as before"), false)
+    } } }
+}
+
+test "a second change after a failed one keeps the single block" {
+    provide { std.sys.Host, ui.WindowHost } { provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+        let d = lunch_desk()
+        defer d.r.close()
+        d.probe_block("Only this one")
+        d.carry_nth("Lunch, 13:00–14:00", 0, 0, 120)
+        d.click("All")
+        while !(d.s.edit.now is .Some(c) && c.mirrors) { if !d.save_one() { break } }
+        Fake.trouble([.NoConnection, .NoConnection, .NoConnection])
+        d.save()
+        Fake.trouble([])
+        d.load()
+        let said = d.state()
+        d.carry_nth("Lunch, 15:00–16:00", 0, 0, 60)
+        d.step("All")
+        std.test.assert_eq("${said} THEN ${d.state()}", live_blocks().len(), 1)
+    } } }
+}
+
+test "no event that Google does not have shows while the block follows" {
+    provide { std.sys.Host, ui.WindowHost } { for answer in ["make", "move"] { provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+        let d = lunch_desk()
+        defer d.r.close()
+        if answer == "make" {
+            d.click("Lunch, 13:00–14:00")
+            d.click("More")
+            d.click("Block time in…")
+            d.click("Block in My work")
+            d.click("All")
+        } else {
+            d.probe_block("All")
+            d.carry_nth("Lunch, 13:00–14:00", 0, 0, 120)
+            d.click("All")
+            while !(d.s.edit.now is .Some(c) && c.mirrors) { if !d.save_one() { break } }
+        }
+        d.settle()
+        let during = d.state()
+        let wrong = d.shown().any({ e => e.contains("00:00–00:00") })
+        d.save()
+        let after = d.state()
+        std.test.assert_eq("${answer}, during: ${during} AFTER SAVE, BEFORE LOAD: ${after}", wrong, false)
+    } } } }
+}
