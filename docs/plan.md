@@ -27,6 +27,9 @@ The rule is: whatever Google allows an account to do with an event, the app lets
 - An event that repeats cannot block time in another calendar yet.
 - A block of Notion Calendar that lost its text in the notes, or that an older or newer version of Notion Calendar writes in another way, stays a second event.
 - When two of your events have the same time and each has a block of Notion Calendar, all four show, because the app cannot tell which block belongs to which event.
+- When you change only busy to free, the block of Notion Calendar shows again, and the line does not name it.
+- When the same meeting is in your calendar and in one of somebody else where you may write, the copy of the other person can get the two bars of the Notion Calendar block.
+- When the answer of Google to a move gets lost, the line does not say that the block of Notion Calendar stays.
 - When somebody invites you and also shares their calendar with you, and you block time from the copy in their calendar, the block belongs to your invitation. It does not follow when you change that copy.
 - When the block of an event is not loaded, for example because its account is signed out, a change to the event does not say that the block stays. After the next load both show, with Match.
 - An event whose block is not loaded can move to another account. It is a new event there, so the block does not belong to it any more.
