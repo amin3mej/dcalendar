@@ -235,9 +235,9 @@ priv fn content(monday: i64, e: Event, calendar: Calendar, c: Ink, copied: bool,
         divider("line-2", mut v)
         guests(people, mut v)
     }
-    if e.notes != "" {
+    if e.notes.trim() != "" {
         divider("line-3", mut v)
-        line("notes", "text.alignleft", mut v) { mut v => v.col("t", ui.Box {}) { mut v => v.text("notes", e.notes, paragraph) } }
+        line("notes", "text.alignleft", mut v) { mut v => v.col("t", ui.Box {}) { mut v => v.text("notes", e.notes.trim(), paragraph) } }
     }
 }
 

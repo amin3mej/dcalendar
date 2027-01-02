@@ -1,6 +1,7 @@
 namespace dcalendar
 
 pub fn plain(notes: str) -> str {
+    if !notes.contains("<") { return html.decode_entities_in(notes, .Attribute).replace("\r\n", "\n") }
     let out = ""
     let link = ""
     let link_from: u64 = 0

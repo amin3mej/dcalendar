@@ -82,3 +82,132 @@ test "notes take several lines: Return makes a new line, Command-Return saves, a
         } }
     }
 }
+
+test "an end at midnight is the day that the form shows, and the last day stays when the start changes" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, gym("2027-01-05T17:00:00Z", "2027-01-07T16:00:00Z"))
+            let d = start()
+            defer d.r.close()
+            d.click("Gym")
+            d.click("Edit")
+            assert d.shows("Last day: Thu, Jan 7")
+            d.replace("End", "00:00")
+            d.click("Save")
+            d.save()
+            sent("Thursday at 00:00", ["PATCH ${AT} [\"v1\"] {\"start\":{\"dateTime\":\"2027-01-05T17:00:00Z\"},\"end\":{\"dateTime\":\"2027-01-06T23:00:00Z\"}}"])
+            assert d.says("“Gym” is now on Tue, Jan 5, 18:00–Thu, Jan 7, 00:00.")
+            d.click("Gym")
+            d.click("Edit")
+            assert d.shows("Last day: Thu, Jan 7")
+            d.click("Last day: Thu, Jan 7")
+            d.click("January 6, 2027")
+            d.replace("End", "17:00")
+            d.replace("Start", "17:30")
+            assert d.shows("Last day: Wed, Jan 6")
+            d.replace("End", "20:00")
+            d.click("Save")
+            d.save()
+            sent("Wednesday at 20:00", ["PATCH ${AT} [\"v2\"] {\"start\":{\"dateTime\":\"2027-01-05T16:30:00Z\"},\"end\":{\"dateTime\":\"2027-01-06T19:00:00Z\"}}"])
+            d.click("Gym")
+            d.click("Edit")
+            d.replace("End", "17:30")
+            d.click("Save")
+            d.save()
+            assert d.says("“Gym” is now on Tue, Jan 5, 17:30–Wed, Jan 6, 17:30.")
+        } }
+    }
+}
+
+test "All day keeps every day of a long event, and back again" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, gym("2027-01-05T17:00:00Z", "2027-01-07T16:00:00Z"))
+            let d = start()
+            defer d.r.close()
+            d.click("Gym")
+            d.click("Edit")
+            d.click("More options")
+            d.click("All day")
+            assert d.shows("Last day: Thu, Jan 7")
+            d.click("All day")
+            assert d.shows("Last day: Thu, Jan 7") && d.s.edit.draft is .Some(x) && x.start == 1080 && x.end == 2880 + 1020
+            d.click("All day")
+            d.click("Save")
+            d.save()
+            sent("three whole days", ["PATCH ${AT} [\"v1\"] {\"start\":{\"date\":\"2027-01-05\",\"dateTime\":null,\"timeZone\":null},\"end\":{\"date\":\"2027-01-08\",\"dateTime\":null,\"timeZone\":null}}"])
+        } }
+    }
+}
+
+test "notes without formatting go back exactly as they came, and a space before Return is not a conflict" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, GYM.replace("\"summary\":\"Gym\"", "\"summary\":\"Gym\",\"description\":\"One  \\n\\n\\n\\nTwo \\n\""))
+            let d = start()
+            defer d.r.close()
+            d.click("Gym, 18:00–19:00")
+            d.click("Edit")
+            d.click("Notes")
+            d.post(ui.engine.EV_KEY, 1, ui.engine.HOST_KEY_DOWN.to_i64(), 0)
+            d.settle()
+            d.write_text("Three \nFour")
+            Fake.trouble([.LostAnswer])
+            d.click("Save")
+            d.save()
+            sent("every space and line", ["PATCH ${AT} [\"v1\"] {\"description\":\"One  \\n\\n\\n\\nTwo \\nThree \\nFour\"}"])
+            assert d.says("“Gym” is changed.") && !d.says("was not saved")
+        } }
+    }
+}
+
+test "Command-Z in the notes never brings back the notes of another event" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, GYM)
+            let d = start()
+            defer d.r.close()
+            d.pull(3, 700, 700)
+            d.write_text("Coffee with Sam")
+            d.click("More options")
+            d.click("Notes")
+            d.write_text("secret")
+            d.replace("Notes", "x")
+            d.type_key(ui.engine.HOST_KEY_BACKSPACE)
+            d.click("Create")
+            d.save()
+            d.click("Gym, 18:00–19:00")
+            d.click("Edit")
+            d.click("More options")
+            d.click("Notes")
+            d.undo_key()
+            d.undo_key()
+            assert d.s.edit.draft is .Some(x) && x.title == "Gym" && x.notes == ""
+        } }
+    }
+}
+
+test "Escape and a click outside keep what was typed, Open brings it back, and Discard throws it away" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = start()
+            defer d.r.close()
+            for way in ["escape", "outside"] {
+                d.pull(3, 700, 700)
+                d.click("More options")
+                d.click("Notes")
+                d.write_text("Bring the contract")
+                if way == "escape" { d.type_key(ui.engine.HOST_KEY_ESCAPE) } else { d.click("Month"); d.click("Week") }
+                assert d.s.edit.draft is .None && d.shows("Your text for “New event” is not saved.") && d.shows("Open") && d.shows("Discard")
+                d.click("Open")
+                assert d.s.edit.draft is .Some(x) && x.notes == "Bring the contract"
+                d.click("Close")
+                d.click("Discard")
+                assert d.s.edit.unsaved.len() == 0 && !d.says("is not saved")
+            }
+            d.pull(3, 700, 700)
+            d.type_key(ui.engine.HOST_KEY_ESCAPE)
+            assert d.s.edit.unsaved.len() == 0 && !d.says("is not saved")
+        } }
+    }
+}

@@ -6,16 +6,16 @@ pub struct Written { change: ui.EditorChange }
 
 impl Eq for Written { fn eq(a: Written, b: Written) -> bool { a.change.change.text == b.change.change.text && a.change.change.basis == b.change.change.basis && a.change.document == b.change.document } }
 
-pub struct Sheet { doc: ui.SharedDocument, pane: ui.authority.Owner }
+pub struct Sheet { of: str, doc: ui.SharedDocument, pane: ui.authority.Owner }
 
 pub fn open_page(mut s: State) {
-    let notes = if s.edit.draft is .Some(d) { d.notes.clone() } else { s.edit.page = .None; return }
-    if s.edit.page is .Some(p) && p.doc.text() == notes { return }
+    let (of, notes): (str, str) = if s.edit.draft is .Some(d) { (d.id.clone(), d.notes.clone()) } else { s.edit.page = .None; return }
+    if s.edit.page is .Some(p) && p.of == of && p.doc.text() == notes { return }
     s.edit.pages += 1
     let id = ui.key("notes").index(s.edit.pages)
     let .Some(doc) = ui.SharedDocument.new(id, notes, ui.doc.HistoryLimit {}, 1) else { return }
     let .Some(pane) = doc.mount(id.child("pane"), s.edit.window) else { return }
-    s.edit.page = .Some(Sheet { doc, pane })
+    s.edit.page = .Some(Sheet { of, doc, pane })
 }
 
 pub fn write_notes(mut s: State, w: Written) {
