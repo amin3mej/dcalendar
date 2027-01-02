@@ -1,13 +1,15 @@
 # Plan
 
 ## Where we are
-The Mac week view works, light or dark as the Mac is or as the owner chooses, with real Google calendars, from more than one account. The month view and the mini month work too. Settings adds and removes accounts and remembers which calendars you show. Reminders, the next event in the menu bar and opening at login work while the window is closed. Search finds events in every account. Keys work in the week and in the month, and holding Command shows them. You can create, move, edit and delete simple and repeated events, with Undo, and choose how an event repeats. You can answer invitations, invite guests, and add a Google Meet call to an event. Day is drawn but does nothing yet.
+The Mac week view works, light or dark as the Mac is or as the owner chooses, with real Google calendars, from more than one account. The month view and the mini month work too. Settings adds and removes accounts and remembers which calendars you show. Reminders, the next event in the menu bar and opening at login work while the window is closed. Search finds events in every account. Keys work in the week and in the month, and holding Command shows them. You can create, move, edit and delete simple and repeated events, with Undo, and choose how an event repeats. You can answer invitations, invite guests, add a Google Meet call to an event, and block its time in another calendar. Day is drawn but does nothing yet.
 
 ## Next
 1. The reminder in the form and in the details.
 2. iPhone.
 
 ## Known limits
+- Blocked time follows only changes made in Dcalendar. After a move in Google Calendar or on a phone, the event and its block show as two events with two times.
+- An event that repeats cannot block time in another calendar yet.
 - One account loads at a time. Give each its own worker if several accounts make a week feel slow.
 - Every all-day row is shown. Fold them if weeks with many all-day events get in the way.
 - A month day with more events than fit shows how many are left out. A click opens that week. Add a list of the day if that is too slow.
