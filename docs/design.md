@@ -236,6 +236,10 @@ Pictures: `events-block-dark`, `events-blocked-dark`, `events-blocked-light`.
 - **Another time:** the details say "Now 17:00–18:00 there, changed in Google." with Match, which moves only the block, with Undo.
 - **An event that you can only read,** such as an invitation: the same menus and the same look. The app never writes to such an event, so only the block knows about the two. When the organizer moves the event, nothing happens by itself: both show, and the details say "Still 12:00–13:00 there." with Match. When you decline it, the block stays "Busy", its details say why, and you can delete it like any event. When the event is not in the loaded calendars, the details of the block say only that. Just before it makes a block, the app asks Google for an older one, and then makes no second.
 - **An event of somebody else** in a shared calendar: a block that somebody else made for it never changes along, and the line says so.
+- **A block of Notion Calendar** (`--sample blocked-notion`) has the same look: one event with two bars. The app knows it by the text in its notes. It must have exactly the same start and end as one other event of yours or an invitation, in another calendar, and be called "Busy" or like that event. When two events fit, or the one that fits is hidden, the block stays alone.
+  - **Only a look:** the app never changes the block, because Notion Calendar may do that itself. After a move or a delete the line says "Its Notion Calendar block in Work did not change." or "… is still there.", and the block shows again. When it gets the new time, both join again.
+  - **Details:** "Blocks time in Work", "By Notion Calendar. It stays as it is." and Show, which opens the block. Each block has its own row. While a block is open it stands next to its event.
+  - "Block time in…" makes no second block where Notion Calendar already has one.
 - An event that repeats cannot block time: **not built yet**.
 
 ## Settings

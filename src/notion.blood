@@ -1,0 +1,60 @@
+namespace dcalendar
+
+priv const SIGN: str = "Event blocked with Notion Calendar"
+
+pub fn made_by_notion(e: Event) -> bool { e.raw.contains(SIGN) || (e.raw.contains("notion.com/product/calend") && e.raw.contains("blockedEvent")) }
+
+priv fn ours(s: State, email: str) -> bool { s.accounts.any({ a => std.text.lower(a.login.email) == std.text.lower(email) }) }
+
+pub struct Placed { key: str, calendar: str, name: str, color: u32, shown: bool, event: Event }
+
+priv fn placed_in(s: State, first: i64, ahead: bool, wanted: (Calendar, Event) -> bool) -> Vec<Placed> {
+    let out: Vec<Placed> = []
+    for a in s.accounts {
+        let .Some(events) = (if ahead { a.soon } else { a.weeks }).get_view(first) else { continue }
+        for e in events {
+            let c = a.calendars[e.cal]
+            if !e.declined() && e.kind is .Plain && wanted(c, e) { out.push(Placed { key: event_key(a, c, e), calendar: c.id.clone(), name: c.name.clone(), color: e.color ?? c.color, shown: c.shown && s.allows(e), event: e.clone() }) }
+        }
+    }
+    out
+}
+
+pub struct NotionPair { block: Placed, event: Placed }
+
+pub fn notion_pairs(s: State, first: i64, ahead: bool = false) -> Vec<NotionPair> {
+    let blocks = placed_in(s, first, ahead, { _, e => made_by_notion(e) && ours(s, e.creator) && others(e.guests).len() == 0 })
+    if blocks.len() == 0 { return [] }
+    let events = placed_in(s, first, ahead, { c, e => !made_by_notion(e) && !(e.tie is .Some(t) && !t.blocks) && e.transparency != "transparent" && ((c.writable && ours(s, e.creator)) || e.mine is .Some(_)) && blocks.any({ b => same_times(b.event, e) }) })
+    let out: Vec<NotionPair> = []
+    for b in blocks {
+        let fits = events.filter({ x => x.calendar != b.calendar && same_times(x.event, b.event) && (b.event.title == "Busy" || b.event.title == x.event.title) })
+        if b.shown && fits.len() > 0 && fits[0].shown && fits.all({ x => x.key == fits[0].key || (x.event.uid != "" && x.event.uid == fits[0].event.uid) }) { out.push(NotionPair { block: b.clone(), event: fits[0].clone() }) }
+    }
+    out
+}
+
+pub fn join_notion(s: State, first: i64, ahead: bool, mut all: Vec<Event>) {
+    for p in notion_pairs(s, first, ahead) {
+        if s.details is .Some(d) && d.id == p.block.key { continue }
+        let .Some(i) = all.find_index({ e => e.id == p.event.key }) else { continue }
+        if all[i].second is .None { all[i].second = .Some(p.block.color) }
+        all.retain({ e => e.id != p.block.key })
+    }
+}
+
+pub fn notion_blocks_of(s: State, key: str, day: i64) -> Vec<Placed> { notion_pairs(s, s.week_of(day)).filter({ p => p.event.key == key }).map({ p => p.block.clone() }) }
+
+pub fn with_notion(s: State, c: Change) -> Change {
+    let old = c.old ?? c.event
+    if c.undoes || !(c.task is .Alone) || !(c.act is .Update | .Delete) || (c.act is .Update && same_times(old, c.event)) { return c.clone() }
+    let names = notion_blocks_of(s, key_of(c), old.day).map({ b => b.name.clone() })
+    if names.len() == 0 { return c.clone() }
+    Change { note: "Its Notion Calendar block in ${std.text.join(names, " and ")} ${if c.act is .Delete { "is still there" } else { "did not change" }}.", ..c.clone() }
+}
+
+pub fn notion_rows(s: State, key: str, day: i64, mut v: ui.View<Msg>) {
+    for b in notion_blocks_of(s, key, day) {
+        block_line("notion-${b.key}", "Blocks time in", b.color, b.name, .Some(("Show", "Show the block in ${b.name}", Msg.Details { id: b.key.clone(), day: (day - s.span().0).to_u64() })), "By Notion Calendar. It stays as it is.", mut v)
+    }
+}

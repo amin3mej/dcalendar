@@ -63,6 +63,23 @@ pub fn block_steps(client: Client, a: TestAccount, here: str, there: str, seed: 
     let changed = free_one.simple && read_item(here, id, value)?.summary == "Doctor"
     good = tell("the app: may still change the event after Remove${if changed { "" } else { ". It may: ${free_one.simple}. ${app_says(s)}" }}", changed) && good
     old_link_step(client, a, here, there, "${seed}t8", "${seed}t9", day, monday)? && good
+    notion_step(client, a, here, there, "${seed}bc", day, monday)? && good
+}
+
+priv fn notion_step(client: Client, a: TestAccount, here: str, there: str, seed: str, day: i64, monday: i64) -> bool needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Problem } {
+    let value = a.token.value.clone()
+    let times = "\"start\":{\"dateTime\":\"${utc_text(day, 14)}\"},\"end\":{\"dateTime\":\"${utc_text(day, 15)}\"}"
+    let _ = plain_call(.Post, "/calendars/${part(here)}/events?sendUpdates=none", value, "{\"id\":\"${seed}1\",\"summary\":\"Swimming\",${times}}")?
+    let _ = plain_call(.Post, "/calendars/${part(there)}/events?sendUpdates=none", value, "{\"id\":\"${seed}2\",\"summary\":\"Busy\",\"description\":\"Event blocked with Notion Calendar\",\"extendedProperties\":{\"private\":{\"fromTheTest\":\"1\"}},${times}}")?
+    let s = loaded_app(a, day, monday)?
+    let first = (read_item(there, "${seed}2", value)?).etag
+    let good = tell("the app: shows an event and its block from Notion Calendar as one: ${std.text.join(seen_there(s, seed), ", ")}", seen_there(s, seed) == ["Swimming with two bars"])
+    let token = Option.Some(a.token.clone())
+    delete_event(mut s, "${a.login.email} ${here} ${seed}1", monday)
+    let _ = finish_app(client, mut s, mut token)
+    good = tell("the app: after a delete the block shows again: ${std.text.join(seen_there(s, seed), ", ")}. ${app_says(s)}", seen_there(s, seed) == ["Busy"] && read_item(here, "${seed}1", value)?.status == "cancelled") && good
+    app_undoes(client, mut s, mut token)
+    tell("the app: Undo joins both again, and the block was never written: ${std.text.join(seen_there(s, seed), ", ")}", seen_there(s, seed) == ["Swimming with two bars"] && read_item(there, "${seed}2", value)?.etag == first) && good
 }
 
 priv fn old_link_step(client: Client, a: TestAccount, here: str, there: str, id: str, block: str, day: i64, monday: i64) -> bool needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Problem } {
@@ -85,3 +102,5 @@ priv fn old_link_step(client: Client, a: TestAccount, here: str, there: str, id:
 }
 
 priv fn State.change_now(s: State, key: str, monday: i64) -> Option<Event> { .Some((changeable(s, key, monday)?).event.clone()) }
+
+priv fn seen_there(s: State, seed: str) -> Vec<str> { visible(s).filter({ e => e.id.contains(seed) }).map({ e => "${e.title}${if e.second is .Some(_) { " with two bars" } else { "" }}" }) }

@@ -25,6 +25,8 @@ The rule is: whatever Google allows an account to do with an event, the app lets
 ### Blocked time
 - Blocked time follows only changes made in Dcalendar. After a move in Google Calendar or on a phone, the event and its block show as two events with two times.
 - An event that repeats cannot block time in another calendar yet.
+- A block of Notion Calendar that lost its text in the notes, or that an older or newer version of Notion Calendar writes in another way, stays a second event.
+- When two of your events have the same time and each has a block of Notion Calendar, all four show, because the app cannot tell which block belongs to which event.
 - When somebody invites you and also shares their calendar with you, and you block time from the copy in their calendar, the block belongs to your invitation. It does not follow when you change that copy.
 - When the block of an event is not loaded, for example because its account is signed out, a change to the event does not say that the block stays. After the next load both show, with Match.
 - An event whose block is not loaded can move to another account. It is a new event there, so the block does not belong to it any more.
