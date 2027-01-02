@@ -61,7 +61,7 @@ pub fn decide(mut s: State, d: Decision) {
     match d {
         .Cancel | .Which(_) => ()
         .Go => save_change(mut s, Change { warn: "", ..c })
-        .Silent | .Send => save_change(mut s, Change { scope: if c.repeats() && c.event.series != "" { .All } else if c.event.series != "" && c.scope is .Unasked { s.edit.which } else { c.scope }, mail: if d is .Send { .Send } else { .Silent }, run: Run { permit: if d is .Send { .Given { to: named_by(c) } } else { .None }, ..c.run.clone() }, ..c })
+        .Silent | .Send => save_change(mut s, Change { scope: if only_all(c) { .All } else if c.event.series != "" && c.scope is .Unasked { s.edit.which } else { c.scope }, mail: if d is .Send { .Send } else { .Silent }, run: Run { permit: if d is .Send { .Given { to: named_by(c) } } else { .None }, ..c.run.clone() }, ..c })
         .Return | .One => save_change(mut s, Change { scope: .One, ..c })
         .Following => save_change(mut s, Change { scope: .Following, run: Run { split: if c.act is .Update { .Some(Split { id: new_draft_id(mut s) }) } else { .None }, ..c.run.clone() }, ..c })
         .All => save_change(mut s, Change { scope: .All, ..c })

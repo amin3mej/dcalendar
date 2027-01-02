@@ -425,7 +425,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Week(n) => s.step(n)
         .View(view) => s.look_at(view)
         .Day(day) => {
-            if s.edit.draft is .Some(d) && d.old is .Some(_) && d.drop is .None { leave_draft(mut s) }
+            if s.edit.draft is .Some(d) && d.old is .Some(_) && (d.drop is .None || !(limit(d) is .Free)) { leave_draft(mut s) }
             s.jump(day)
             s.reveal(day)
             move_draft(mut s, day, before)

@@ -59,3 +59,48 @@ test "a birthday changes its title and reminder for all its dates, never for one
         std.test.assert_eq("it is back: ${d.line()}", d.shows("Cake") && !cancelled("cake"), true)
     } } }
 }
+
+test "a click in the small month with an open list never moves a limited event, its call has no Try again, and its block says the truth" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for (doc, name) in [(TICKET, FLIGHT), (CAKE, "Cake")] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                Fake.calendars(WORK_AND_HOME)
+                Fake.add(ME, doc.replace("\"eventType\"", "\"conferenceData\":{\"createRequest\":{\"requestId\":\"x\",\"status\":{\"statusCode\":\"failure\"}}},\"eventType\""))
+                let d = start()
+                defer d.r.close()
+                d.click(name)
+                assert !d.shows("Try again")
+                d.click("Edit")
+                d.click("Reminder: ${if name == "Cake" { "No reminder" } else { "30 min before" }}")
+                let day = d.s.first() + 1
+                let _ = d.r.send(mut d.s, ui.app.MAIN, .Day(day), on)
+                d.settle()
+                if d.shows("Save") || d.shows("Save…") { d.click(if d.shows("Save") { "Save" } else { "Save…" }) }
+                d.save()
+                sent("${name} stays", [])
+            } }
+        }
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.calendars(WORK_AND_HOME)
+            Fake.add(ME, TICKET)
+            let d = start()
+            defer d.r.close()
+            d.menu_of(FLIGHT)
+            d.click("Block time in…")
+            assert d.says("moves, the block stays until you match it.")
+        } }
+    }
+}
+
+test "a birthday with guests still changes only all its dates" {
+    provide { std.sys.Host, ui.WindowHost } { provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+        Fake.add(ME, CAKE.replace("\"eventType\"", "\"attendees\":[{\"email\":\"sam@example.com\",\"responseStatus\":\"accepted\"}],\"eventType\""))
+        let d = start()
+        defer d.r.close()
+        d.delete("Cake")
+        let _ = Fake.sent()
+        d.step("No email")
+        let asks = Fake.sent()
+        std.test.assert_eq("all: ${std.text.join(asks, " ;; ")}", asks.len() == 1 && asks[0].contains("/cake?") && !has_mail(asks), true)
+    } } }
+}

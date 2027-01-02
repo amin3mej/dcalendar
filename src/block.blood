@@ -291,7 +291,7 @@ pub fn block_panel(s: State, d: Details, e: Event, b: Blocking, mut v: ui.View<M
         }
     }
     v.spacer("g3", fixed(1.0), fixed(8.0))
-    let later = if changeable(s, d.id, d.monday(s)) is .Some(_) { "When you move or delete “${e.title}”, the block follows." } else { "When “${e.title}” moves, the block stays until you match it." }
+    let later = if e.limit is .Free && changeable(s, d.id, d.monday(s)) is .Some(_) { "When you move or delete “${e.title}”, the block follows." } else { "When “${e.title}” moves, the block stays until you match it." }
     v.text("private", "Title, place and notes stay private. ${later}", quiet)
     divider("line-2", mut v)
     v.row("end", ui.Box { h: fixed(30.0), align: .Center }) { mut v =>
