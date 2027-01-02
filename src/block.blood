@@ -96,9 +96,9 @@ priv fn missing_block(s: State, e: Event, t: Tie) -> str {
 
 pub fn blocks_in(s: State, e: Event) -> Option<Calendar> {
     let t = e.tie.clone()?
-    if !t.blocks || (partner(s, e.id, t) is .None && missing_block(s, e, t) == "is not loaded") { return .None }
-    for a in s.accounts { for c in a.calendars { if c.id == t.calendar { return .Some(c.clone()) } } }
-    .None
+    let there = partner(s, e.id, t)
+    if !t.blocks || (there is .None && missing_block(s, e, t) == "is not loaded") { return .None }
+    calendar_there(s, if there is .Some(p) { p.email.clone() } else { "" }, t.calendar)
 }
 
 priv fn without_link(s: State, c: Change) -> Change {

@@ -61,7 +61,10 @@ test "the menu removes the block by its name, and Undo brings it back" {
         provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
             let d = quiet_desk()
             defer d.r.close()
+            d.names_it_otherwise(ME)
             d.menu_of("Dentist, 16:00–17:00")
+            assert d.shows("Remove the block in My work")
+            let _ = d.s.accounts.remove(0) catch { std.NotFound {} => return }
             d.step("Remove the block in My work")
             std.test.assert_eq("the line", d.line(), "“Dentist” no longer blocks time in My work.")
             std.test.assert_eq("one bar", d.shown(), ["Dentist 3 16:00–17:00"])

@@ -63,15 +63,20 @@ test "an open window follows the Mac at once and keeps what is open" {
             if !d.s.settings { std.test.assert_eq("${name} starts dark", dark, GRID.dark) }
             let before = d.layout()
             let top = d.grid_top()
+            let quick = 0i64
             for light in [1i32, 0i32, 1i32] {
+                let start = ui.WindowHost.now_ns()
                 Look.force(light)
                 d.turn()
+                if ui.WindowHost.now_ns() - start < 1_000_000_000 { quick += 1 }
+                d.r.wake_now()
                 d.turn()
                 let page = d.page()
                 if light == 0 { std.test.assert_eq("${name} is dark again", page, dark) } else if d.s.settings { std.test.assert_eq("${name} is lighter", page > dark, true) } else { std.test.assert_eq("${name} is light", page, GRID.light) }
                 std.test.assert_eq("${name} keeps everything in place", d.layout(), before)
                 std.test.assert_eq("${name} keeps its place in the day", d.grid_top(), top)
             }
+            std.test.assert_eq("${name} changes at once", quick >= 2, true)
             d.r.close()
         }
     }
