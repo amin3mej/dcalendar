@@ -1,7 +1,7 @@
 namespace dcalendar
 
 @derive(Eq) pub enum Msg {
-    Today, Week(i64), Show { account: u64, cal: u64 }, Panel, Settings, SignIn, CopySignIn, SignInPlain, Cancel, Reload, Keys, Remove(u64), Undo, Join { link: str }, JoinOnce { link: str }, Restart, KeepOld, WhatsNew
+    Today, Week(i64), Show { account: u64, cal: u64 }, Panel, Settings, SignIn, CopySignIn, SignInPlain, Cancel, Reload, Keys, Remove(u64), Undo, Join { link: str }, JoinOnce { link: str }, Restart, KeepOld, WhatsNew, Choose(Choices), Turn(Page), CheckUpdates
     View(View), Day(i64), WeekOf(i64), Mini(i64)
     Details { id: str, day: u64 }, CloseDetails, Copy { link: str }, Edit(EditStep)
     Search, Type(str), Look(u64), Step(i64), Pick(u64)
@@ -11,7 +11,7 @@ namespace dcalendar
 
 @derive(Copy, Eq) pub enum View { Week, Month }
 
-@derive(Eq) pub enum Ask { SignIn { attempt: u64, names: bool }, Cancel, ReadKeys, SaveKeys, Open { link: str }, Copy { link: str }, Find }
+@derive(Eq) pub enum Ask { SignIn { attempt: u64, names: bool }, Cancel, ReadKeys, SaveKeys, SaveChoices, CheckUpdates, Open { link: str }, Copy { link: str }, Find }
 
 @derive(Eq) pub enum SignIn { Idle, Waiting, Finishing, Failed { why: str } }
 
@@ -47,9 +47,10 @@ pub struct State {
     month: i64 = 0, mini: i64 = 0
     accounts: Vec<Account> = []
     panel: bool = false
+    choices: Choices = Choices {}
     details: Option<Details> = .None
     search: Option<Search> = .None
-    settings: bool = false
+    settings: bool = false, turned: Page = .View
     removed: Vec<(u64, Account)> = []
     sign_in: SignIn = .Idle
     plain: bool = false, stopped: bool = false
@@ -97,7 +98,7 @@ pub fn visible_in(s: State, first: i64) -> Vec<Event> {
         let .Some(events) = a.weeks.get_view(first) else { continue }
         for e in events {
             let c = a.calendars[e.cal]
-            if c.shown { out.push(Event { color: .Some(e.color ?? c.color), id: event_key(a, c, e), simple: may_change(a, c, e), ..e.clone() }) }
+            if c.shown && s.allows(e) { out.push(Event { color: .Some(e.color ?? c.color), id: event_key(a, c, e), simple: may_change(a, c, e), ..e.clone() }) }
         }
     }
     hands_on(s, mut out, first)
@@ -124,7 +125,7 @@ pub fn free_min(s: State, events: Vec<Event>) -> Option<i64> {
     let next: Option<i64> = .None
     for e in events {
         let left = e.day * 1440 + e.start - now
-        if e.id == DRAFT || e.id == GHOST || e.id == HELD || e.all_day || e.past(now) || left + s.now_min >= 1440 { continue }
+        if e.id == DRAFT || e.id == GHOST || e.id == HELD || e.all_day || e.declined || e.past(now) || left + s.now_min >= 1440 { continue }
         if left <= 0 { return .None }
         if next is .Some(n) && n <= left { continue }
         next = .Some(left)
@@ -200,6 +201,7 @@ pub fn signed_in(mut s: State, attempt: u64, move got: Result<Login, Problem>) {
     match move got {
         .Ok(login) => {
             s.sign_in = .Idle
+            s.turned = .Account { email: login.email.clone() }
             let id = new_id(mut s)
             s.removed.retain({ r => r.1.login.email != login.email })
             may_change_now(mut s, login.email)
@@ -369,7 +371,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     if !(msg is .Tick | .Edit(.Hold { .. } | .Drag { .. })) { s.edit.hold = .None }
     let search = if msg == .Tick { Option<Search>.None } else { s.search.take() }
     if search is .Some(q) && q.waiting.len() > 0 { s.asks.push(.Find) }
-    if !again && !(msg is .Tick | .Undo | .Settings | .Cancel | .Keys | .Remove(_) | .WhatsNew) { s.removed.clear() }
+    if !again && !(msg is .Tick | .Undo | .Settings | .Cancel | .Keys | .Remove(_) | .WhatsNew | .Choose(_) | .Turn(_) | .CheckUpdates) { s.removed.clear() }
     if !(msg is .Tick | .Edit(_) | .Day(_) | .Mini(_)) { leave_draft(mut s) }
     let way: Way = if msg is .CopySignIn || (msg is .SignInPlain && !(s.way is .Browser)) { .Copying } else { .Browser }
     match move msg {
@@ -382,13 +384,16 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             move_draft(mut s, day, before)
         }
         .WeekOf(day) => { s.look_at(.Week); s.jump(day) }
+        .Choose(c) => { s.choices = c; s.keep_mini(); s.asks.push(.SaveChoices) }
         .Mini(n) => { s.mini += n; if s.edit.draft is .Some(_) { s.details = before } }
         .Edit(step) => edit_step(mut s, step, before, mut cmds)
         .Show { account, cal } => {
             choose(mut s.accounts[account], cal, !s.accounts[account].calendars[cal].shown)
             s.asks.push(.SaveKeys)
         }
-        .Settings => { s.settings = s.whats_new is .Some(_) || !s.settings; s.whats_new = .None }
+        .Turn(page) => s.turned = page.clone()
+        .CheckUpdates => s.asks.push(.CheckUpdates)
+        .Settings => { if !s.settings { s.turned = if s.accounts.len() == 0 { .Add } else { .View } }; s.settings = s.whats_new is .Some(_) || !s.settings; s.whats_new = .None }
         .Panel => { s.panel = !s.panel; if s.panel { s.mini = s.shown_month() } }
         .SignIn | .CopySignIn | .SignInPlain => {
             if again { s.asks.push(.Cancel) }

@@ -1,0 +1,46 @@
+namespace dcalendar
+
+priv const DECLINED: [Event; 5] = [
+    Event { day: 1, start: 870, end: 900, title: "Vendor intro", cal: 0, declined: true, id: "no-1" },
+    Event { day: 3, start: 720, end: 765, title: "Sales call", cal: 0, declined: true, id: "no-2" },
+    Event { day: 4, start: 660, end: 780, title: "Quarterly numbers with every team", cal: 2, declined: true, id: "no-3" },
+    Event { day: 5, start: 840, end: 850, title: "Quick check", cal: 1, declined: true, id: "no-4" },
+    Event { day: 2, start: 0, end: 2880, title: "Trade fair", cal: 1, all_day: true, declined: true, id: "no-5" },
+]
+
+priv const TEAM: [str; 16] = ["Design reviews", "Office holidays", "Support shifts", "Company events", "Launches", "Training", "Meeting rooms on the second floor of the new building in Amsterdam", "Interviews", "Time off, Product", "Time off, Design", "Birthdays", "Releases", "Team lunches", "Visitors", "Travel", "Sales calls"]
+
+priv fn settings_scene(name: str) -> State {
+    let s = scene("settings")
+    let work = Account { id: 3, login: Login { email: "work@example.com", refresh: "" }, calendars: [Calendar { id: "1", name: "Meetings", color: event_color("7") ?? PLAIN }, Calendar { id: "2", name: "Product team", color: event_color("4") ?? PLAIN }, Calendar { id: "3", name: "Office holidays", color: PLAIN, shown: false }] }
+    if name == "settings-calendars" {
+        work.calendars.clear()
+        for i in 0..TEAM.len() { work.calendars.push(Calendar { id: "${i}", name: TEAM[i].clone(), color: event_color(["1", "2", "5", "6"][i / 2 % 4]) ?? PLAIN, shown: i % 2 == 0 }) }
+    }
+    if name == "settings-again" { work.problem = .SignedOut }
+    work.weeks.insert(s.first(), [])
+    s.accounts.push(move work)
+    s.version = "0.9.0"
+    s.news = news_in("0.9.0 Settings has a list at the left.")
+    s.turned = match name { "settings-general" => .General, "settings-account" => .Account { email: "sample@example.com" }, _ => .Account { email: "work@example.com" } }
+    s
+}
+
+pub fn choice_scene(name: str) -> Option<State> {
+    if name is "settings-general" | "settings-account" | "settings-again" | "settings-calendars" { return .Some(settings_scene(name)) }
+    let s = if name.starts_with("month-") { month_scene("month") ?? return .None } else { sample() }
+    match name {
+        "declined" | "month-declined" => {
+            let monday = std.time.days_from_civil(s.today) - s.weekday()
+            let events = s.accounts[0].weeks.lookup(monday) ?? []
+            for e in DECLINED { events.push(e.clone()) }
+            s.accounts[0].weeks.insert(monday, move events)
+        }
+        "numbers" | "month-numbers" => { s.panel = true; s.choices.week_numbers = true }
+        "months-none" => { s.panel = true; s.choices.months = 0 }
+        "months-two" => { s.panel = true; s.choices.months = 2 }
+        "months-three" => { s.panel = true; s.choices.months = 3 }
+        _ => return .None
+    }
+    .Some(move s)
+}
