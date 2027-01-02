@@ -34,7 +34,7 @@ pub fn shared_steps(client: Client, main: TestAccount, guest: TestAccount, calen
     }
     let day = now_s() / 86400 + 1
     let (open, closed) = ("${seed}k1", "${seed}k2")
-    for (id, more) in [(open.clone(), ""), (closed.clone(), "\"visibility\":\"private\",")] {
+    for (id, more) in [(open.clone(), "\"colorId\":\"5\",\"description\":\"<b>Bring</b> the plan\",\"location\":\"Room 4\","), (closed.clone(), "\"visibility\":\"private\",")] {
         let _ = plain_call(.Post, "/calendars/${part(calendar)}/events?sendUpdates=none", main.token.value, "{\"id\":\"${id}\",\"summary\":\"Made by the first\",${more}${at_body(day, 10, 11)}}")?
     }
     let done = try shared_changes(client, main, guest, calendar, [open, closed], day)
@@ -53,6 +53,15 @@ priv fn shared_changes(client: Client, main: TestAccount, guest: TestAccount, ca
     let s = State { today: std.time.civil_from_days(day), place: "/zoneinfo/Europe/Amsterdam", accounts: [Account { id: 1, login: guest.login.clone(), calendars: [team.clone()] }] }
     let held = Change { act: .Update, email: guest.login.email.clone(), calendar: calendar.clone(), event: old.clone() }
     good = tell("the app: may change what somebody else made", old.creator != guest.login.email && may_write_to(team, old)) && good
+    let copier = State { today: std.time.civil_from_days(day), place: "/zoneinfo/Europe/Amsterdam", accounts: s.accounts.clone() }
+    copier.edit.seed = "${ids[0]}c"
+    make_copy(mut copier, Copied { event: old.clone(), email: guest.login.email.clone(), calendar: calendar.clone() }, old.day, old.start)
+    let _ = finish_app(client, mut copier, mut token)
+    let twin = read_item(calendar, "${ids[0]}c1", guest.token.value)?
+    good = tell("the app: a copy of it says the same", twin.status == "confirmed" && hour_at(twin.start.date_time) == hour_at(item.start.date_time) && hour_at(twin.end.date_time) == hour_at(item.end.date_time) && [twin.summary.clone(), twin.description.clone(), twin.location.clone(), twin.color_id.clone()] == [item.summary.clone(), item.description.clone(), item.location.clone(), item.color_id.clone()]) && good
+    undo_change(mut copier)
+    let _ = finish_app(client, mut copier, mut token)
+    good = tell("the app: Undo takes only the copy away", read_item(calendar, "${ids[0]}c1", guest.token.value)?.status == "cancelled" && read_item(calendar, ids[0], guest.token.value)?.status == "confirmed") && good
     save_change(mut s, Change { event: Event { title: "Changed by the second", start: old.start + 60, end: old.end + 60, began: "", ended: "", ..old.clone() }, old: .Some(old.clone()), ..held.clone() })
     let _ = finish_app(client, mut s, mut token)
     let now = read_item(calendar, ids[0], main.token.value)?

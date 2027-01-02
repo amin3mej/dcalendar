@@ -491,7 +491,7 @@ priv fn take_answer(mut s: State, move got: Verdict) {
                 .Move => "Google says that ${name} is deleted, so it was not moved."
                 .Answer => "Google says that ${name} is deleted, so ${not_sent(c)}."
             })
-            if (c.retyped || c.act is .Update) && c.draft is .Some(d) { keep(mut s, Draft { id: new_draft_id(mut s), thin: !(c.old ?? c.event).simple, old: .None, theirs: .None, ..d.clone() }, "Google says that this event is deleted. Create makes a new one.") }
+            if (c.retyped || c.act is .Update) && c.draft is .Some(d) { keep(mut s, Draft { id: new_draft_id(mut s), copy: .Some((c.old ?? c.event).clone()), old: .None, theirs: .None, ..d.clone() }, "Google says that this event is deleted. Create makes a new one.") }
         }
         .Stale => {
             put_back(mut s, c)

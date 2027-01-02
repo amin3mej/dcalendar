@@ -96,6 +96,7 @@ pub fn visible_in(s: State, first: i64, ahead: bool = false) -> Vec<Event> {
         }
     }
     merge_blocks(mut out)
+    join_notion(s, first, ahead, mut out)
     if ahead { return out }
     hands_on(s, mut out, first)
     in_doubt(s, mut out, first)
@@ -486,7 +487,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .WhatsNew => s.whats_new = if s.whats_new is .None { .Some(ALL_NEWS) } else { .None }
         .Details { id, day } => s.details = open_details(before, id, day)
         .EventMenu(step) => menu_step(mut s, step, mut cmds)
-        .With(deed) => if before is .Some(d) { if deed is .Delete { delete_open(mut s, d); return }; do_with(mut s, deed, EventMenu { key: d.id.clone(), day: d.day, x: 0.0, y: 0.0 }, mut cmds); if deed is .Copy { s.details = before } }
+        .With(deed) => if before is .Some(d) { if deed is .Delete { delete_open(mut s, d); return }; do_with(mut s, deed, EventMenu { key: d.id.clone(), day: d.day, x: 0.0, y: 0.0 }, mut cmds); if deed is .Copy { s.details = .Some(Details { menu: false, ..d.clone() }) } }
         .Paste => paste(mut s)
         .CloseDetails | .Install | .JoinOnce { .. } | .Web { .. } => ()
         .Search => if search is .None { open_search(mut s, mut cmds) }

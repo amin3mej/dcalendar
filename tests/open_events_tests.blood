@@ -126,7 +126,7 @@ test "all dates ask before a tentative date gets the status of the others, and t
     }
 }
 
-test "a copy of an event with unknown details says that some were not copied" {
+test "a copy of an event with unknown details names what stayed behind" {
     provide { std.sys.Host, ui.WindowHost } { provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
         Fake.add(ME, odd_gym())
         let d = start()
@@ -134,7 +134,7 @@ test "a copy of an event with unknown details says that some were not copied" {
         d.menu_of("Gym, 18:00–19:00")
         d.click("Duplicate")
         d.save()
-        std.test.assert_eq("the line", d.line(), "Created “Gym”. Some of its details were not copied.")
+        std.test.assert_eq("the line", d.line(), "Created “Gym”. Without the attachments.")
         keeps_all("the original")
     } } }
 }
@@ -153,7 +153,7 @@ test "a block with an attachment stays with its event" {
     } } }
 }
 
-test "every copy of an event with unknown details says so, also a paste, after a lost connection, and after a delete in Google" {
+test "every copy of an event with unknown details names what stayed behind, also a paste, after a lost connection, and after a delete in Google" {
     provide { std.sys.Host, ui.WindowHost } {
         for way in ["paste", "no connection", "deleted there"] {
             provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
@@ -179,7 +179,7 @@ test "every copy of an event with unknown details says so, also a paste, after a
                     d.click("Create")
                 }
                 d.save()
-                std.test.assert_eq("${way}: ${d.line()}", d.line().ends_with("Some of its details were not copied."), true)
+                std.test.assert_eq("${way}: ${d.line()}", d.line().ends_with("the attachments."), true)
             } }
         }
     }
