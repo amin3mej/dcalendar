@@ -37,10 +37,11 @@ scripts/check-release  # proves `scripts/release` with a local copy of the repos
 - `news_pictures.blood`: small pictures for big news, drawn with the parts of the app
 - `whats-new.txt`: what was new up to 0.5.0. Never add to it: `scripts/release` takes newer lines from the pull requests
 - `shortcuts.blood`: every key of the week and the month, when they work, and the labels that show while Command is held
-- `settings.blood`: the Settings panel: the list at the left, the page of each Google account, Calendar view, General and Reminders. A new page is a `Page` with a line in `side`; a new line on a page is a `switch_row` or a `parts_row`
+- `settings.blood`: the Settings panel: the list at the left, the page of each Google account, Calendar view, General and Reminders. A new page is a `Page` with a line in `side`; a new line on a page is a `switch_row`, a `parts_row` or a `menu_row` with its choices in `menu_of`
 - `choices.blood`: what the owner can choose about the look, the file `settings.json` that keeps it, and how a declined event looks. A new choice is a field with a first value in `Choices`
 - `background.blood`: what Dcalendar does while its window is closed: the closed window itself, a start at login, its switches in Settings, and everything that goes to macOS or comes from it. `background.m` is the macOS side
 - `reminders.blood`: which reminder is due, and how today stays fresh. `menubar.blood`: the next event and the rest of today in the menu bar
+- `times.blood`: every time that is shown or typed, in 12 or 24 hours
 - `google.blood`: reads calendars and events
 - `write.blood`: every request that changes a calendar. It changes only the exact version that the owner saw. After a lost answer it reads, and then repeats only the very same request
 - `change.blood`: the one change on its way to Google, its one Undo, and what the app says. `random_tests.blood` plays it in random orders
