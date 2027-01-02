@@ -22,7 +22,7 @@ pub struct Client { id: str, secret: str }
 
 pub struct Event {
     day: i64, start: i64, end: i64, title: str
-    cal: u64, origin: Origin = .Plain, tint: str = "", label: str = ""
+    cal: u64, origin: Origin = .Plain, tint: str = "", label: str = "", room: bool = false
     color: Option<u32> = .None
     link: str = "", kind: Kind = .Plain
     all_day: bool = false
@@ -42,7 +42,7 @@ pub struct Event {
 
 pub struct Guest { name: str, answer: Answer, address: str = "", named: bool = false, optional: bool = false, home: bool = false }
 
-pub struct Calendar { id: str, name: str, color: u32, shown: bool = true, writable: bool = false, meets: bool = false, alerts: Vec<i64> = [] }
+pub struct Calendar { id: str, name: str, color: u32, shown: bool = true, writable: bool = false, meets: bool = false, alerts: Vec<i64> = [], mails: Vec<i64> = [] }
 
 pub struct Loaded { calendars: Vec<Calendar>, events: Vec<Event>, failed: Vec<u64> = [], later: Vec<Vec<Event>> = [], ahead: Vec<(i64, Vec<Event>)> = [], writes: bool = true }
 
@@ -181,7 +181,7 @@ pub fn load_week(token: str, email: str, first: i64, weeks: i64 = 1) -> Loaded n
                 color: calendar_color(c.background_color), shown: c.selected
                 meets: c.conference_properties.allowed_conference_solution_types.contains("hangoutsMeet")
                 writable: c.access_role is "owner" | "writer" | "writerWithoutPrivateAccess"
-                alerts: pop_ups(c.default_reminders)
+                alerts: pop_ups(c.default_reminders), mails: by_mail(c.default_reminders)
             })
         }
         page = got.next_page_token.clone()
@@ -309,7 +309,7 @@ priv fn event_of(item: EventItem, cal: u64, first: i64, simple: bool = false) ->
         title: if item.summary != "" { item.summary.clone() } else { "Busy" }
         color: event_color(item.color_id), link: call_link(item), call: if item.conference_data.is_null() { "" } else { item.conference_data.encode() }
         kind: match item.event_type { "focusTime" => .Focus, "birthday" => .Birthday, _ => .Plain }
-        all_day: whole || to - from >= 1440, origin: origin_of(item), tint: item.color_id.clone(), label: item.event_label_id.clone()
+        all_day: whole || to - from >= 1440, origin: origin_of(item), tint: item.color_id.clone(), label: item.event_label_id.clone(), room: item.attendees.any({ a => a.resource })
         id: item.id.clone(), place: item.location.trim(), notes: plain(item.description)
         guests: item.attendees.filter({ a => !a.resource }).map({ a => guest_of(a) }), series: item.recurring_event_id.clone()
         etag: item.etag.clone(), creator: item.creator.email.clone()

@@ -142,8 +142,8 @@ pub fn question_bar(s: State, c: Change, mut v: ui.View<Msg>) {
     let follows = can_follow(c)
     let which = mails && !whole && c.event.series != "" && c.scope is .Unasked
     let color = PLAIN
-    if c.task is .Over { for a in s.accounts { for k in a.calendars { if a.login.email == c.next[0].email && k.id == c.next[0].calendar { color = c.event.color ?? k.color } } } }
-    for a in s.accounts { for k in a.calendars { if !(c.task is .Over) && a.login.email == c.email && k.id == c.calendar { color = c.event.color ?? k.color } } }
+    let at = if c.task is .Over { c.next[0].clone() } else { c.clone() }
+    for a in s.accounts { for k in a.calendars { if a.login.email == at.email && k.id == at.calendar { color = c.event.color ?? k.color } } }
     v.col("notice", ui.Box { h: .Fill, align: .Center, justify: .End, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 22.0 } }) { mut v =>
         v.row("bar", ui.Box { w: .Hug, h: fixed(if c.alone > 0 || mails || whole || c.warn != "" { 54.0 } else { 40.0 }), align: .Center, gap: 8.0, style: bar }) { mut v =>
             v.describe_live_polite()

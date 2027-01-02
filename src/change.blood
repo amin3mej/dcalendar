@@ -5,7 +5,7 @@ pub struct Change {
     draft: Option<Draft> = .None, old: Option<Event> = .None
     undoes: bool = false, again: bool = false, sent: bool = false, lost: bool = false, unsure: str = "", body: str = "", hidden: bool = false, to: str = ""
     scope: Scope = .Unasked, series_etag: str = "", undo: str = "", alone: u64 = 0, seen: str = "", did: str = "", tries: u64 = 0, mail: Mail = .Unasked, look: bool = false, click: bool = false, rest: Vec<(str, str)> = [], cut: str = "", left: u64 = 0, sends_to: Vec<str> = [], lent: bool = false, people: bool = false
-    next: Vec<Change> = [], done: Vec<Change> = [], task: Task = .Alone, warn: str = "", home: str = "", block: bool = false, after: bool = false, one_way: bool = false, named: str = "", place: str = "", told: str = "", note: str = ""
+    next: Vec<Change> = [], done: Vec<Change> = [], task: Task = .Alone, warn: str = "", home: str = "", twin: Option<OtherSide> = .None, block: bool = false, after: bool = false, one_way: bool = false, named: str = "", place: str = "", told: str = "", note: str = ""
 }
 
 pub fn Change.there(c: Change) -> Change { if c.act is .Move { Change { calendar: c.to.clone(), to: c.calendar.clone(), ..c.clone() } } else { c.clone() } }
@@ -25,7 +25,7 @@ pub struct Edits {
     stale: bool = false
     last_email: str = "", last_calendar: str = ""
     seed: str = "", drafts: u64 = 0, now_s: i64 = 0
-    notes: Vec<(str, str)> = [], made: Vec<(str, str, i64)> = [], rule_asked: str = ""
+    over: Vec<(str, str)> = [], notes: Vec<(str, str)> = [], made: Vec<(str, str, i64)> = [], rule_asked: str = ""
     nudged_s: i64 = 0, leaving: bool = false, focus: bool = false, reveal: bool = false
 }
 
@@ -324,8 +324,18 @@ pub fn next_job(mut s: State) -> Option<Job> needs { std.sys.Clock } {
         google_answered(mut s, .Refused { why: "It may not be changed here." })
         return .None
     }
-    .Some(Job { act: c.act, login: s.accounts[a].login.clone(), calendar: c.calendar.clone(), id: c.event.id.clone(), etag: if c.act is .Create { "" } else { c.event.etag.clone() }, body: c.body.clone(), lost: c.lost, to: c.to.clone(), reply: if c.act is .Answer { .Some(c.event.clone()) } else { .None }, all: if c.many() { .Some(c.clone()) } else { .None }, known: known_answer(s, c), guests: guest_edit(c), mail: c.mail, look: c.look, click, blocks: if c.act is .Create && !c.after && c.event.tie is .Some(t) && !t.blocks { t.id.clone() } else { "" }, abroad: abroad_of(s, c) })
+    let twin: Option<OtherSide> = if c.act is .Delete { c.twin.clone() } else { .None }
+    if twin is .Some(t) {
+        let .Some(a) = s.accounts.find_index({ a => a.login.email == t.login.email }) else {
+            google_answered(mut s, .Refused { why: "The other account was removed." })
+            return .None
+        }
+        twin = .Some(OtherSide { login: s.accounts[a].login.clone(), same: !c.undoes, ..t.clone() })
+    }
+    .Some(Job { twin, act: c.act, login: s.accounts[a].login.clone(), calendar: c.calendar.clone(), id: c.event.id.clone(), etag: if c.act is .Create { "" } else { c.event.etag.clone() }, body: c.body.clone(), lost: c.lost, to: c.to.clone(), reply: if c.act is .Answer { .Some(c.event.clone()) } else { .None }, all: if c.many() { .Some(c.clone()) } else { .None }, known: known_answer(s, c), guests: guest_edit(c), mail: c.mail, look: c.look, click, blocks: if c.act is .Create && !c.after && c.event.tie is .Some(t) && !t.blocks { t.id.clone() } else { "" }, abroad: abroad_of(s, c) })
 }
+
+pub const GONE: str = "Google says that it is deleted."
 
 priv const SIGN_IN_MORE: str = "Sign in once more, so that Dcalendar may change events."
 
@@ -341,8 +351,8 @@ priv fn open_question(c: Change, got: Verdict) -> str {
 
 pub fn google_answered(mut s: State, move got: Verdict) {
     let before = s.edit.now.clone()
-    let why = match got { .Refused { why } => why.clone(), .NotAllowed => SIGN_IN_MORE.clone(), .Gone => "Google says that it is deleted.", _ => "It changed in Google." }
-    let ok = got is .Saved { .. } || (got is .Gone && before is .Some(d) && d.act is .Delete) || (got is .Now { .. } && before is .Some(r) && r.act is .Restore) || (got is .Now { event } && before is .Some(c) && ((c.act is .Update && landed(c, event)) || (c.act is .Create && same_event(event, c.event))))
+    let why = match got { .Refused { why } => why.clone(), .NotAllowed => SIGN_IN_MORE.clone(), .Gone => GONE, _ => "It changed in Google." }
+    let ok = got is .Saved { .. } || (got is .Gone && before is .Some(d) && d.act is .Delete) || (got is .Now { .. } && before is .Some(r) && r.act is .Restore) || (got is .Now { event } && before is .Some(c) && ((c.act is .Update && landed(c, event)) || (c.act is .Create && (c.task is .Over || same_event(event, c.event)))))
     let heard = got.clone()
     take_answer(mut s, move got)
     let .Some(c) = before else { return }

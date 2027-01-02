@@ -2,12 +2,14 @@ namespace dcalendar
 
 pub struct Place { email: str, calendar: Calendar }
 
+pub struct OtherSide { login: Login, calendar: str, event: Event, same: bool = false, token: str = "" }
+
 pub fn other_homes(s: State, email: str) -> Vec<Place> {
     let own = s.accounts.find_index({ a => a.login.email == email }) ?? return []
     let out: Vec<Place> = []
     for a in s.accounts {
         if a.login.email == email { continue }
-        for c in a.calendars { if c.writable && c.shown && !s.accounts[own].calendars.any({ k => k.id == c.id }) { out.push(Place { email: a.login.email.clone(), calendar: c.clone() }) } }
+        for c in a.calendars { if c.writable && c.shown && !s.accounts[own].calendars.any({ k => k.id == c.id && k.writable }) { out.push(Place { email: a.login.email.clone(), calendar: c.clone() }) } }
     }
     out
 }
@@ -18,27 +20,73 @@ priv fn lost_call(e: Event, to: Calendar) -> str {
     if e.link != "" && (e.place.contains(e.link) || e.raw.contains(e.link)) { "" } else { "It loses the link to its call." }
 }
 
-pub fn go_over(mut s: State, c: Change, p: Place) {
-    let e = c.event
-    let warn: Vec<str> = []
-    for text in [lost_call(e, p.calendar), if e.label != "" { "It loses its label." } else { "" }] { if text != "" { warn.push(text.clone()) } }
-    let id = if set_aside_before(mut s, e, p.email, p.calendar.id) is .Some(before) { before.event.id.clone() } else { new_draft_id(mut s) }
-    let (named, place, home) = (e.title.clone(), p.calendar.name.clone(), calendar_name(s, c.calendar))
-    let next = Event { cal: 0, id: id.clone(), etag: "", creator: p.email.clone(), uid: "${id}@google.com", text: "", host: .None, mine: .None, call: if is_meet(e.call) && p.calendar.meets { "new:${id}" } else { "" }, link: if is_meet(e.call) || e.call != "" { "" } else { e.link.clone() }, ..e.clone() }
-    let old = Change { act: .Delete, task: .Over, named: named.clone(), place: place.clone(), home: home.clone(), ..c.clone() }
-    save_change(mut s, Change { act: .Create, email: p.email.clone(), calendar: p.calendar.id.clone(), event: next, next: [old], task: .Over, named, place, home, warn: std.text.join(warn, " ") })
+priv fn same_reminder(e: Event, from: Calendar, to: Calendar) -> Event {
+    if e.whole { return if e.alerts.len() + e.mails.len() == 0 { Event { default_alerts: true, ..e.clone() } } else { e.clone() } }
+    if !e.default_alerts || (from.alerts == to.alerts && from.mails == to.mails) { e.clone() } else { Event { default_alerts: false, alerts: from.alerts.clone(), mails: from.mails.clone(), ..e.clone() } }
 }
 
-pub fn over_words(c: Change) -> str { if c.undoes { "“${c.named}” is back in ${c.home}." } else { "“${c.named}” is now in ${c.place}." } }
+pub fn go_over(mut s: State, c: Change, p: Place) {
+    let a = s.accounts.find_index({ a => a.login.email == c.email }) ?? return
+    let from = s.accounts[a].calendars[s.accounts[a].calendars.find_index({ k => k.id == c.calendar }) ?? return].clone()
+    let e = same_reminder(c.event, from, p.calendar)
+    let warn: Vec<str> = []
+    for text in [lost_call(e, p.calendar), if e.room { "It loses its room." } else { "" }, if e.label != "" { "It loses its label." } else { "" }] { if text != "" { warn.push(text.clone()) } }
+    let (named, place, home, way) = (e.title.clone(), p.calendar.name.clone(), from.name.clone(), way_of(key_of(c), p.email, p.calendar.id))
+    let id = if s.edit.over.find_index({ o => o.0 == way }) is .Some(i) { s.edit.over[i].1.clone() } else { new_draft_id(mut s) }
+    if !s.edit.over.any({ o => o.0 == way }) { s.edit.over.push((way, id.clone())) }
+    let calls = is_meet(e.call) && p.calendar.meets
+    let next = Event { cal: 0, id: id.clone(), etag: "", creator: p.email.clone(), uid: "${id}@google.com", text: "", host: .None, mine: .None, room: false, label: "", call: if calls { "new:${id}" } else { "" }, link: if e.call != "" { "" } else { e.link.clone() }, ..e.clone() }
+    let there = OtherSide { login: Login { email: p.email.clone(), refresh: "" }, calendar: p.calendar.id.clone(), event: next.clone() }
+    let here = OtherSide { login: Login { email: c.email.clone(), refresh: "" }, calendar: c.calendar.clone(), event: c.event.clone() }
+    let old = Change { act: .Delete, task: .Over, named: named.clone(), place: place.clone(), home: home.clone(), twin: .Some(there), ..c.clone() }
+    save_change(mut s, Change { act: .Create, email: p.email.clone(), calendar: p.calendar.id.clone(), event: next, next: [old], task: .Over, named, place, home, twin: .Some(here), warn: std.text.join(warn, " ") })
+}
+
+priv fn way_of(key: str, email: str, calendar: str) -> str { "${key} > ${email} ${calendar}" }
+
+pub fn forget_way(mut s: State, id: str) { s.edit.over.retain({ o => o.1 != id }) }
+
+priv fn same_copy(old: std.json.Value, now: EventItem, raw: std.json.Value, want: Event) -> bool {
+    for key in ["summary", "location", "description", "colorId"] { if text_in(old, key) != text_in(raw, key) { return false } }
+    if text_in(old, "transparency").replace("opaque", "") != text_in(raw, "transparency").replace("opaque", "") || text_in(old, "visibility").replace("default", "") != text_in(raw, "visibility").replace("default", "") { return false }
+    for key in ["start", "end"] {
+        let (a, b) = (old.get_view(key) ?? std.json.Value.Null, raw.get_view(key) ?? std.json.Value.Null)
+        if text_in(a, "date") != text_in(b, "date") || instant(text_in(a, "dateTime")) != instant(text_in(b, "dateTime")) || (text_in(a, "timeZone") != "" && text_in(a, "timeZone") != text_in(b, "timeZone")) { return false }
+    }
+    let all = now.reminders.overrides.clone()
+    (want.whole || now.reminders.use_default == want.default_alerts) && (want.default_alerts || (pop_ups(all) == in_order(want.alerts.clone()) && by_mail(all) == in_order(want.mails.clone())))
+}
+
+pub fn twin_trouble(job: Job, t: OtherSide, token: str) -> str needs { http.Client, std.sys.Clock } fails { Problem } {
+    let gone = "Google no longer has it in the other calendar."
+    for turn in 0..3u64 {
+        let (item, raw) = match try request(.Get, Job { act: .Update, login: t.login.clone(), calendar: t.calendar.clone(), id: t.event.id.clone() }, t.token, "", "") {
+            .Ok(.Ok { item, raw, .. }) => (item.clone(), raw.clone())
+            .Ok(.Status { code }) => return if code is 404 | 410 { gone } else { why(refused(code)) }
+            .Ok(.Lost { p }) => return why(p)
+            .Err(p) => return if p is .SignedOut { "Google signed you out of ${t.login.email}." } else { why(p) }
+        }
+        if item.status != "confirmed" { return gone }
+        if !t.same { return "" }
+        if is_new_call(t.event.call) && item.hangout_link == "" { if turn < 2 { std.time.sleep(std.time.millis(1000)) }; continue }
+        let .Ok { item: here, raw: old } = request(.Get, job, token, "", "")? else { return "" }
+        return if here.status != "confirmed" || (here.etag != job.etag && !only_renumbered(job.known, old)) || same_copy(old, item, raw, t.event) { "" } else { "The two are not the same." }
+    }
+    "Google made no link for its call."
+}
+
+priv fn is_half(c: Change) -> bool { c.undoes && !c.after && c.act is .Delete }
+
+pub fn over_words(c: Change) -> str { if is_half(c) { "“${c.named}” is only in ${c.home} again." } else if c.undoes { "“${c.named}” is back in ${c.home}." } else { "“${c.named}” is now in ${c.place}." } }
 
 pub fn over_failed(c: Change, why: str) -> str {
-    let (there, still) = if c.undoes { ("back in ${c.home}", c.place.clone()) } else { ("in ${c.place}", c.home.clone()) }
-    if c.after { "“${c.named}” is ${there}, but also still in ${still}. ${why}" } else if c.undoes { "“${c.named}” is not back in ${c.home}. ${why}" } else { "“${c.named}” is not moved. ${why}" }
+    if is_half(c) || (c.after && !c.undoes) { return "“${c.named}” is in ${c.place}, but also still in ${c.home}. ${why}" }
+    if c.after { "“${c.named}” is back in ${c.home}, but also still in ${c.place}. ${why}" } else if c.undoes { "“${c.named}” is not back in ${c.home}. ${why}" } else { "“${c.named}” is not moved. ${why}" }
 }
 
 pub fn over_aside(c: Change) -> str {
-    let (there, still) = if c.undoes { (c.home.clone(), c.place.clone()) } else { (c.place.clone(), c.home.clone()) }
-    if c.after { "“${c.named}” is in ${there}. It may still be in ${still} too. Look in Google Calendar." } else { "“${c.named}” is still in ${still}. It may be in ${there} too. Look in Google Calendar." }
+    let (sure, other) = if is_half(c) || (c.after && c.undoes) || (!c.after && !c.undoes) { (c.home.clone(), c.place.clone()) } else { (c.place.clone(), c.home.clone()) }
+    "“${c.named}” is in ${sure}. It may be in ${other} too. Look in Google Calendar."
 }
 
 pub fn Change.uses(c: Change, email: str) -> bool { c.email == email || c.next.any({ n => n.email == email }) }

@@ -60,7 +60,7 @@ test "the event is never gone, whichever request fails, and the line says where 
                 defer d.r.close()
                 d.to_studio()
                 if !first { let _ = d.save_one() }
-                Fake.trouble([trouble])
+                Fake.trouble(if first { [trouble] } else { [NO_TROUBLE, NO_TROUBLE, trouble] })
                 while d.save_one() { std.test.assert_eq("never gone: ${d.line()}", alive("Demo").len() > 0, true) }
                 d.settle()
                 let words = d.line()
@@ -152,7 +152,7 @@ test "after Set aside a second try never makes a second event" {
             Fake.trouble([Trouble.LateArrival])
             d.save()
             d.click("Set aside")
-            std.test.assert_eq("the line", d.line(), "“Demo” is still in Work. It may be in Studio too. Look in Google Calendar.")
+            std.test.assert_eq("the line", d.line(), "“Demo” is in Work. It may be in Studio too. Look in Google Calendar.")
             Fake.arrive()
             std.test.assert_eq("the first try arrived after all", alive("Demo").len(), 2)
             d.to_studio()

@@ -154,6 +154,7 @@ pub fn aside_words(c: Change) -> str {
 }
 
 pub fn go_on(mut s: State, c: Change, ok: bool, why: str) {
+    if c.task is .Over && ((ok && c.undoes && c.act is .Delete) || (!ok && c.act is .Create && why == GONE)) { forget_way(mut s, c.event.id) }
     let said = s.edit.said.clone() ?? Said { text: "", until: 0 }
     if !ok {
         for n in c.next { put_back(mut s, n) }
