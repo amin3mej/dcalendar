@@ -60,6 +60,34 @@ test "a start typed letter by letter or corrected stays in the half of the day t
     }
 }
 
+test "the half of the day survives a change from Google, a pasted time and a drag" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = start()
+            defer d.r.close()
+            d.s = twelve(d.s.clone())
+            d.edits(540, 600)
+            d.replace("Start", "2:00 PM")
+            let .Some(x) = d.s.edit.draft.clone() else { assert false; return }
+            let .Some(old) = x.old.clone() else { assert false; return }
+            d.s.edit.draft = .Some(x.renewed(Event { title: "New title", ..old.event.clone() }))
+            d.settle()
+            d.replace("Start", "3:00")
+            assert d.s.edit.draft is .Some(y) && y.title == "New title" && y.start == 900 && y.end == 960
+            d.replace("Start", "09:30")
+            assert d.s.edit.draft is .Some(y) && y.start == 570
+            d.edits(1200, 1260)
+            d.replace("End", "7")
+            assert d.s.edit.draft is .Some(y) && y.end == 1440 + 420
+            on(mut d.s, .Edit(.Stretch { top: true, kind: .Start, by: -660 }), mut ui.Cmds.new<Msg>())
+            d.settle()
+            assert d.s.edit.draft is .Some(y) && y.start == 540 && y.nights == 1
+            d.replace("End", "8")
+            assert d.s.edit.draft is .Some(y) && y.end == 1440 + 480
+        } }
+    }
+}
+
 test "an end typed without AM or PM stays in its half of the day when the event goes over days" {
     provide { std.sys.Host, ui.WindowHost } {
         provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
@@ -111,18 +139,18 @@ test "a click makes an event of the chosen length, which always ends on the same
 
 test "in 12-hour time, no time in the week or the month is cut, in every window size" {
     provide { std.sys.Host, ui.WindowHost } {
-        for small in [false, true] {
-            for name in ["busy", "month-full", "declined"] {
+        for (small, panel) in [(false, false), (false, true), (true, false), (true, true)] {
+            for name in ["week", "busy", "month-full", "declined"] {
                 let s = twelve(scene(name))
                 let week = s.accounts[0].weeks.lookup(s.first()) ?? []
-                week.push(Event { day: 0, start: 660, end: 750, title: "Deep work", cal: 0, kind: .Focus, id: "deep" })
+                week.push(Event { day: 0, start: 660, end: 720, title: "Deep work", cal: 0, kind: .Focus, id: "deep" })
                 s.accounts[0].weeks.insert(s.first(), week)
-                s.panel = small
+                s.panel = panel
                 let d = desk(move s, small)
                 let spots = d.spots()
                 for p in spots { if p.name.starts_with("11:00 AM") && name != "month-full" { assert p.h < 20.0 } }
                 let times = spots.filter({ p => p.w > 0.0 && p.name.len() < 20 && (p.name.ends_with(" AM") || p.name.ends_with(" PM")) })
-                std.test.assert_eq("${name}, small ${small}: times show only where there is room", times.len() > 5, !small || name != "month-full")
+                std.test.assert_eq("${name}, small ${small}: times show only where there is room", times.len() > 5, !(small && panel) || name != "month-full")
                 for t in times {
                     let size: f32 = if name == "month-full" { 11.5 } else { 11.0 }
                     std.test.assert_eq("${name}, small ${small}: ${t.name} is ${t.w} wide", t.w > t.name.len().to_f32() * size * 0.42, true)

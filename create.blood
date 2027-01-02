@@ -62,7 +62,7 @@ pub fn Draft.onto(d: Draft, now: Event) -> Draft {
     if d.place != was.place { next.place = d.place.clone() }
     if d.notes != was.notes { next.notes = d.notes.clone() }
     if same_times(d.event(), old.event) { return next }
-    Draft { day: d.day, start: d.start, end: d.end, whole: d.whole, days: d.days, nights: d.nights, from: d.from.clone(), to: d.to.clone(), real: d.real, ..next }
+    Draft { day: d.day, start: d.start, end: d.end, whole: d.whole, days: d.days, nights: d.nights, from: d.from.clone(), to: d.to.clone(), real: d.real, sure: d.sure, ..next }
 }
 
 pub fn Draft.renewed(d: Draft, e: Event) -> Draft { Draft { why: d.why.clone(), drop: d.drop, more: d.more, ..d.onto(e) } }
@@ -253,7 +253,7 @@ priv fn Draft.changed(move d: Draft, step: EditStep) -> Draft {
         .Pick { email, calendar } => Draft { email: email.clone(), calendar: calendar.clone(), drop: .None, ..d }
         .From(text) => match minute_from(text) {
             .Some(at) => {
-                let open = d.half && is_open(text, at)
+                let open = d.half && is_open(text, at) && !text.trim().starts_with("0")
                 let m = if open { in_half_of(at, d.sure.0) } else { at }
                 Draft { from: text.clone(), sure: (if open { d.sure.0 } else { m }, m + d.end - d.start), start: m, end: m + d.end - d.start, nights: nights(m, m + d.end - d.start), to: clock(m + d.end - d.start, d.half), why: "", ..d }
             }
@@ -264,7 +264,7 @@ priv fn Draft.changed(move d: Draft, step: EditStep) -> Draft {
                 let open = d.half && is_open(text, typed)
                 let at = if !open { typed } else if d.nights > 0 { in_half_of(typed, d.sure.1) } else { next_after(typed, d.start % 1440) }
                 let m = if at == 0 { 1440 } else { at }
-                Draft { to: text.clone(), sure: (d.sure.0, if open { d.sure.1 } else { m }), end: if d.nights > 0 { d.nights * 1440 + m } else if m < d.start { m + 1440 } else { m }, why: "", ..d }
+                Draft { to: text.clone(), sure: (d.sure.0, if open && d.nights > 0 { d.sure.1 } else { m }), end: if d.nights > 0 { d.nights * 1440 + m } else if m < d.start { m + 1440 } else { m }, why: "", ..d }
             }
             .None => Draft { to: text.clone(), ..d }
         }
