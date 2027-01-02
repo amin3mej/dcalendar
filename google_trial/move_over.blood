@@ -38,15 +38,7 @@ pub fn move_over_steps(client: Client, main: TestAccount, other: TestAccount, he
     let call = "\"conferenceData\":{\"createRequest\":{\"requestId\":\"REQUEST\",\"conferenceSolutionKey\":{\"type\":\"hangoutsMeet\"}}}"
     let _ = plain_call(.Post, "/calendars/${part(here)}/events?conferenceDataVersion=1&sendUpdates=none", mine, "{\"id\":\"${old}\",\"summary\":\"Goes over\",\"location\":\"12 Mill Lane\",\"description\":\"<b>Bold</b> and <a href=\\\"https://example.com/plan\\\">a link</a><br>two lines<ul><li>One</li><li>Two &amp; three</li></ul><p style=\\\"color:red\\\">Pasted</p>\",\"colorId\":\"5\",\"transparency\":\"transparent\",\"visibility\":\"private\",\"reminders\":{\"useDefault\":false,\"overrides\":[{\"method\":\"popup\",\"minutes\":15},{\"method\":\"email\",\"minutes\":60}]},\"start\":{\"dateTime\":\"${utc_text(day, 9)}\",\"timeZone\":\"America/New_York\"},\"end\":{\"dateTime\":\"${utc_text(day, 10)}\",\"timeZone\":\"America/New_York\"},${call.replace("REQUEST", old)}}")?
     let was = raw_event(here, old, mine)?
-    let s = loaded_app(main, day, monday)?
-    s.accounts.push(Account { id: 2, login: other.login.clone(), calendars: [Calendar { id: there.clone(), name: "The other account", color: PLAIN, writable: true, meets: true }] })
-    s.accounts[1].weeks.insert(monday, [])
-    s.edit.seed = "${seed}m"
-    let key = "${main.login.email} ${here} ${old}"
-    let c = changeable(s, key, monday) ?? return tell("the app: may change the event that goes over", false)
-    let homes = other_homes(s, c.email)
-    let i = homes.find_index({ p => p.calendar.id == there }) ?? return tell("the app: finds the calendar of the other account", false)
-    go_over(mut s, c, homes[i])
+    let s = going_over(main, other, here, old, "${seed}m", day, monday)? ?? return tell("the app: may move the event to the calendar of the other account", false)
     let asked = s.edit.question is .Some(q) && q.warn.contains("new Google Meet link")
     decide(mut s, .Go)
     both_accounts(client, mut s, main, other)
@@ -61,7 +53,44 @@ pub fn move_over_steps(client: Client, main: TestAccount, other: TestAccount, he
     let back = raw_event(here, old, mine)?
     let gone = lost_fields(was, back)
     good = tell("the app: Undo brings the old event back as it was, with its old link${if gone == "" { "" } else { ". Other: ${gone}" }}", gone == "" && text_in(back, "hangoutLink") == first && text_in(back, "status") == "confirmed") && good
-    tell("the app: and the new one is gone${if read_item(there, new, theirs)?.status == "cancelled" { "" } else { ". ${app_says(s)}" }}", read_item(there, new, theirs)?.status == "cancelled") && good
+    good = tell("the app: and the new one is gone${if read_item(there, new, theirs)?.status == "cancelled" { "" } else { ". ${app_says(s)}" }}", read_item(there, new, theirs)?.status == "cancelled") && good
+    for (way, more, last) in [("Undo", "", "7"), ("Finish", ",${call.replace("REQUEST", "${seed}cut")}", "8")] { good = cut_move_steps(client, main, other, here, "${seed}${last}", way, more, day, monday)? && good }
+    good
+}
+
+priv fn going_over(main: TestAccount, other: TestAccount, here: str, id: str, seed: str, day: i64, monday: i64) -> Option<State> needs { http.Client, std.sys.Clock } fails { Problem } {
+    let s = loaded_app(main, day, monday)?
+    s.accounts.push(Account { id: 2, login: other.login.clone(), calendars: [Calendar { id: other.login.email.clone(), name: "The other account", color: PLAIN, writable: true, meets: true }] })
+    s.accounts[1].weeks.insert(monday, [])
+    s.edit.seed = seed.clone()
+    let .Some(c) = changeable(s, "${main.login.email} ${here} ${id}", monday) else { return .None }
+    let homes = other_homes(s, c.email)
+    let .Some(i) = homes.find_index({ p => p.calendar.id == other.login.email }) else { return .None }
+    go_over(mut s, c, homes[i])
+    .Some(move s)
+}
+
+priv fn cut_move_steps(client: Client, main: TestAccount, other: TestAccount, here: str, seed: str, way: str, more: str, day: i64, monday: i64) -> bool needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Problem } {
+    let (old, new, there) = ("${seed}m9", "${seed}m1", other.login.email.clone())
+    let (mine, theirs) = (main.token.value.clone(), other.token.value.clone())
+    let _ = plain_call(.Post, "/calendars/${part(here)}/events?conferenceDataVersion=1&sendUpdates=none", mine, "{\"id\":\"${old}\",\"summary\":\"Is cut off\",\"start\":{\"dateTime\":\"${utc_text(day, 10)}\"},\"end\":{\"dateTime\":\"${utc_text(day, 11)}\"}${more}}")?
+    let s = going_over(main, other, here, old, "${seed}m", day, monday)? ?? return tell("the app: may move the event that is cut off", false)
+    decide(mut s, .Go)
+    let token = Option.Some(other.token.clone())
+    if next_job(mut s) is .Some(job) { google_answered(mut s, write(client, job, mut token)) }
+    let _ = next_job(mut s)
+    s = State { cut: Cut { record: s.cut.record.clone() }, accounts: s.accounts.clone(), place: s.place.clone(), today: s.today }
+    s.edit.now_s = now_s()
+    both_accounts(client, mut s, main, other)
+    let offers = if way == "Undo" { may_go_back(s) } else { may_finish(s) }
+    let good = tell("the app: after a move was cut off it offers ${way}${if offers { "" } else { ". ${app_says(s)}" }}", offers)
+    settle_cut(mut s, if way == "Undo" { .Undo } else { .Finish })
+    both_accounts(client, mut s, main, other)
+    let found = (read_item(here, old, mine)?.status, read_item(there, new, theirs)?.status)
+    let want = if way == "Undo" { ("confirmed", "cancelled") } else { ("cancelled", "confirmed") }
+    good = tell("the app: ${way} leaves the event in one calendar${if found == want { "" } else { ". ${app_says(s)}" }}", found == want) && good
+    if found.1 == "confirmed" { let _ = plain_call(.Patch, "/calendars/${part(there)}/events/${part(new)}?sendUpdates=none", theirs, r#"{"status":"cancelled"}"#)? }
+    good
 }
 
 priv fn both_accounts(client: Client, mut s: State, main: TestAccount, other: TestAccount) needs { http.Client, std.sys.Clock } {
