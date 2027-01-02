@@ -46,6 +46,15 @@ pub fn App.runs(mut a: App) -> (str, str) needs { std.sys.Host } {
     a.ends()
 }
 
+priv fn App.runs_with_emails(mut a: App) -> (str, str) needs { std.sys.Host } {
+    a.launch(["with-emails"])
+    a.ends()
+}
+
+pub fn App.can_mail(a: App) -> Vec<str> {
+    a.asked.filter({ k => !k.contains(" GET ") && !k.contains("/token ") && (k.contains("attendees") || !["sendUpdates=none HTTP", "sendNotifications=false HTTP", "POST /www.googleapis.com/calendar/v3/calendars HTTP"].to_vec().any({ quiet => k.contains(quiet) })) })
+}
+
 priv fn App.signs_in(mut a: App) -> (str, str, str) needs { std.sys.Host } {
     a.write("visited", "")
     a.launch(SIGN_IN)
@@ -112,7 +121,7 @@ test "one sign-in is enough for many runs, and a run leaves only two empty test 
         a.routes.clear()
         a.write("visited", "")
         for _ in 0..2 {
-            let (code, said) = a.runs()
+            let (code, said) = a.runs_with_emails()
             a.must(code.contains("0") && said.ends_with("Passed.\n") && !said.contains("FAILED"), "every step works: ${code} ${said}")
             a.leaks_nothing(said)
             a.must(a.kept("events") == "", "nothing is left to clean up")
@@ -295,7 +304,7 @@ test "the guard stops every request that is not for an event of the tests, befor
             (.Post, "${PEOPLE}/people:createContact", "{}")
             (.Get, "https://www.googleapis.com.example.com/calendar/v3/x", "")
         ]
-        provide { FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()), GoogleInMemory, Guarded(folder) } {
+        provide { FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()), GoogleInMemory, Guarded(folder, true) } {
             for (method, url, body) in bad {
                 let req = http.ClientRequest.new(method, url)
                 if body != "" { req = req.with_json_body(body) }
@@ -319,11 +328,22 @@ test "the guard stops every request that is not for an event of the tests, befor
                 let _ = try http.Client.execute(req)
             }
             std.test.assert_eq("what the tests need leaves", Fake.sent().len(), good.len())
+            provide { Guarded(folder, false) } {
+                for i in 0..good.len() {
+                    let (method, url, body) = good[i].clone()
+                    let req = http.ClientRequest.new(method, url)
+                    if body != "" { req = req.with_json_body(body) }
+                    std.test.assert_eq("without emails ${url}", (try http.Client.execute(req)).is_err(), i is 1 | 2 | 3)
+                }
+                let req = http.ClientRequest.new(.Post, "${main}?sendUpdates=none").with_json_body("{\"id\":\"${RUN}4\",\"attendees\":[{\"email\":\"guest@example.com\"}]}")
+                std.test.assert_eq("no silent guest without emails", (try http.Client.execute(req)).is_err(), true)
+            }
+            std.test.assert_eq("only the silent ones leave", Fake.sent().len(), 3)
             std.test.assert_eq("new events are noted", notes("${folder}/test", "events")?, ["${part(MADE[0])} ${RUN}1", "${part(MADE[0])} ", "${part(MADE[0])} ${RUN}2", "${part("Me@example.com")} ${RUN}3"])
         }
         std.sys.Fs.remove("${folder}/test/events")?
         std.sys.Fs.create_dir_mode("${folder}/test/events", 448)?
-        provide { FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()), GoogleInMemory, Guarded(folder) } {
+        provide { FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()), GoogleInMemory, Guarded(folder, true) } {
             let req = http.ClientRequest.new(.Post, "${ours}?sendUpdates=none").with_json_body(event)
             assert (try http.Client.execute(req)).is_err()
             std.test.assert_eq("no note, no event", Fake.sent().len(), 0)
@@ -338,6 +358,13 @@ test "the steps with the guest account work on the fake, and leave nothing behin
         let _ = try std.sys.Fs.make_dir_all("${a.folder}/guest")
         let _ = try std.sys.write_text("${a.folder}/guest/logins", r#"[{"email":"e@example.com","refresh":"g","picks":[]}]"#)
         let (code, said) = a.runs()
+        a.must(code.contains("0") && !said.contains("FAILED") && !said.contains("NOT TRIED") && !said.contains("the guest answers Maybe"), "the run without emails works: ${code} ${said}")
+        a.must(said.contains("Passed, without the steps with emails.\nLeft out, because they make Google send an email:\n- ") && said.ends_with("- ${LEFT_OUT[3]}\n"), "it ends with what it left out: ${said}")
+        a.says_all(said, ["ok     share a test calendar with the second account", "ok     the app: an event goes to the other account"])
+        a.leaks_nothing(said)
+        a.must(a.writes() > 100 && a.can_mail().len() == 0, "no request can cause an email: ${std.text.join(a.can_mail(), "\n")}")
+        let (code, said) = a.runs_with_emails()
+        a.must(["sendUpdates=all", "sendUpdates=externalOnly", "sendUpdates=none attendees"].to_vec().all({ k => a.can_mail().any({ sent => matches(sent, k) }) }), "the same look at the requests finds the emails of the whole run")
         a.must(code.contains("0") && said.contains("ok     the app: the guest answers Maybe with a note") && !said.contains("FAILED") && !said.contains("NOT TRIED"), "every step works: ${code} ${said}")
         a.leaks_nothing(said)
         a.must(a.asked.filter({ k => k.contains("sendUpdates=all") }).all({ k => !k.contains("sam@example.com") }), "only the two test accounts get something")
