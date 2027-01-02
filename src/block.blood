@@ -235,7 +235,7 @@ pub fn block_step(mut s: State, step: BlockStep, before: Option<Details>) {
             if s.edit.refuses() { return }
             let c = blocking_event(s, d) ?? return
             if !(step is .Go) && !is_lone(c.event) && !own_event(s, d.id, d.monday(s)) { return }
-            if step is .Go && d.block is .Some(b) && notion_blocks_of(s, d.id, d.monday(s)).any({ n => n.key.starts_with("${b.email} ${b.calendar} ") }) {
+            if step is .Go && d.block is .Some(b) && (notion_blocks_of(s, d.id, d.monday(s)).any({ n => n.key.starts_with("${b.email} ${b.calendar} ") }) || (c.event.series != "" && notion_blocks_series(s, c.event.series, b))) {
                 s.details = .Some(Details { block: .None, content_h: 0.0, ..d.clone() })
                 s.edit.say("Notion Calendar already blocks this time in ${calendar_name(s, b.calendar)}.", .Warning)
                 return
@@ -270,6 +270,10 @@ priv fn blocked(mut s: State, c: Change, b: Blocking) -> Vec<Change> {
 priv fn matched(s: State, c: Change) -> Option<Vec<Change>> {
     let e = c.event
     let p = partner(s, e.id, e.tie.clone()?)?
+    if p.event.series != "" && e.series != "" {
+        let place = calendar_name(s, p.calendar)
+        return .Some([Change { act: .Update, task: .Match, ..same_change(c, p.calendar, p.email, p.event.series, place) }])
+    }
     .Some([Change { event: Event { day: e.day, start: e.start, end: e.end, whole: e.whole, all_day: e.all_day, began: "", ended: "", ..p.event.clone() }, old: .Some(p.event.clone()), block: true, task: .Match, named: e.title.clone(), ..p }])
 }
 

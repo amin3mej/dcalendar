@@ -199,3 +199,68 @@ test "after the app was closed between the event and its block, the next start a
         }
     }
 }
+
+test "a change on the phone shows both times, and one Match makes all dates of the block the same, with Undo" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for (what, which, body) in [("all dates", 99u64, r#"{"start":{"dateTime":"2027-01-04T10:00:00+01:00"},"end":{"dateTime":"2027-01-04T11:00:00+01:00"}}"#), ("one date", 0, r#"{"start":{"dateTime":"2027-01-04T09:00:00+01:00"},"end":{"dateTime":"2027-01-04T10:30:00+01:00"}}"#), ("longer", 99, r#"{"end":{"dateTime":"2027-01-04T15:00:00+01:00"}}"#)] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                let d = lunch_desk()
+                defer d.r.close()
+                d.block_lunch("All")
+                let id = if which == 99 { "lunch" } else { times_of(AT_HOME, "lunch")[which].split(" ")[0].clone() }
+                assert change_it(AT_HOME, id, body)
+                d.load()
+                let first = visible(d.s).filter({ e => e.title == "Lunch" })[0].clone()
+                std.test.assert_eq("${what}, apart: ${d.shown()}", d.shown().any({ e => e.starts_with("Busy") }), true)
+                d.s.details = .Some(Details { id: first.id.clone(), day: first.day.to_u64() })
+                d.settle()
+                d.step("Match the blocked time")
+                std.test.assert_eq("${what}: ${d.line()}", (as_block(), d.shown().all({ e => e.ends_with("two bars") })), (as_event(), true))
+            } }
+        }
+    }
+}
+
+test "where Notion Calendar blocks one of the dates, no second block is made" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, NOTION_BUSY.replace("2027-01-07T16:", "2027-01-08T13:").replace("2027-01-07T17:", "2027-01-08T14:"))
+            let d = lunch_desk()
+            defer d.r.close()
+            let _ = Fake.sent()
+            d.click("Lunch, 13:00–14:00")
+            d.click("More")
+            d.click("Block time in…")
+            d.click("Block in My work")
+            d.save()
+            std.test.assert_eq("${d.line()}", d.says("Notion Calendar already blocks this time in My work.") && Fake.sent().len() == 0, true)
+        } }
+    }
+}
+
+test "the block can be in another account, and an event with guests blocks all dates without a word to them" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = lunch_desk(r#","attendees":[{"email":"me@example.com","self":true,"responseStatus":"accepted"},{"email":"maya@example.com","responseStatus":"accepted"}]"#)
+            defer d.r.close()
+            let home = d.s.accounts[0].calendars.find_index({ c => c.id == AT_HOME }) ?? 0
+            let other = Account { id: 2, login: Login { email: "ana@example.org", refresh: "r2" }, calendars: [d.s.accounts[0].calendars.filter({ c => c.id == ME })[0].clone()] }
+            d.s.accounts[0].calendars = [d.s.accounts[0].calendars[home].clone()]
+            let monday = d.s.first()
+            d.s.accounts[0].weeks.for_each_mut({ _, mut events => for i in 0..events.len() { events[i].cal = 0 } })
+            other.weeks.insert(monday, [])
+            d.s.accounts[0].soon.clear()
+            d.s.accounts.push(move other)
+            d.settle()
+            let _ = Fake.sent()
+            d.click("Lunch, 13:00–14:00")
+            d.click("More")
+            d.click("Block time in…")
+            d.click("Block in My work")
+            d.click("All")
+            d.save()
+            std.test.assert_eq("${d.line()}", (as_block(), d.line()), (as_event(), "“Lunch” blocks time in My work on all dates."))
+            std.test.assert_eq("no email, and nothing to the event", Fake.sent().all({ k => k.contains("sendUpdates=none") && !k.contains("events/lunch") }), true)
+        } }
+    }
+}

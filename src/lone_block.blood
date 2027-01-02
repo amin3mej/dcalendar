@@ -64,6 +64,48 @@ pub fn link_blocks(mut s: State) {
         tie_up(mut s.accounts[c.account].weeks, { e => if e.id == event && e.cal == c.cal { .Some(tie.clone()) } else { e.tie.clone() } })
         tie_up(mut s.accounts[c.account].soon, { e => if e.id == event && e.cal == c.cal { .Some(tie.clone()) } else { e.tie.clone() } })
     }
+    for ahead in [false, true] { link_near(mut s, ahead) }
+}
+
+priv struct Stray { account: u64, monday: i64, at: u64, calendar: str, event: Event }
+
+priv fn link_near(mut s: State, ahead: bool) {
+    let strays: Vec<Stray> = []
+    for i in 0..s.accounts.len() {
+        for monday in (if ahead { s.accounts[i].soon } else { s.accounts[i].weeks }).keys() {
+            let .Some(events) = (if ahead { s.accounts[i].soon } else { s.accounts[i].weeks }).get_view(monday) else { continue }
+            for at in 0..events.len() {
+                if events[at].tie is .Some(t) && !t.blocks && t.series != "" && events[at].series != "" && !has_date(s, t.id) { strays.push(Stray { account: i, monday, at, calendar: s.accounts[i].calendars[events[at].cal].id.clone(), event: events[at].clone() }) }
+            }
+        }
+    }
+    for b in strays {
+        let .Some(t) = b.event.tie.clone() else { continue }
+        let best: Option<(u64, u64, i64)> = .None
+        for i in 0..s.accounts.len() {
+            let .Some(events) = (if ahead { s.accounts[i].soon } else { s.accounts[i].weeks }).get_view(b.monday) else { continue }
+            for at in 0..events.len() {
+                let e = events[at]
+                if e.series != t.series || e.tie is .Some(_) { continue }
+                let gap = (e.day - b.event.day) * 1440 + e.start - b.event.start
+                let far = std.num.max(gap, 0 - gap)
+                if best is .None || (best is .Some(x) && far < x.2) { best = .Some((i, at, far)) }
+            }
+        }
+        let .Some((i, at, _)) = best else { continue }
+        let .Some(event) = (if ahead { s.accounts[i].soon } else { s.accounts[i].weeks }).lookup(b.monday) else { continue }
+        let (id, link) = (event[at].id.clone(), Tie { blocks: true, calendar: b.calendar.clone(), id: b.event.id.clone(), lone: true })
+        let here = Tie { id: id.clone(), ..t.clone() }
+        for a in mut s.accounts { if ahead { tie_up(mut a.soon, { e => near_tie(e, id, link, b.event.id, here) }) } else { tie_up(mut a.weeks, { e => near_tie(e, id, link, b.event.id, here) }) } }
+    }
+}
+
+priv fn near_tie(e: Event, event: str, link: Tie, block: str, here: Tie) -> Option<Tie> { if e.id == event { .Some(link.clone()) } else if e.id == block { .Some(here.clone()) } else { e.tie.clone() } }
+
+priv fn has_date(s: State, id: str) -> bool {
+    let out = false
+    for ahead in [false, true] { each_loaded(s, ahead, { _, _, e => if e.id == id { out = true } }) }
+    out
 }
 
 pub fn blocking_event(s: State, d: Details) -> Option<Change> {
