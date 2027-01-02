@@ -11,7 +11,6 @@ The Mac week view works, light or dark as the Mac is or as the owner chooses, wi
 The rule is: whatever Google allows an account to do with an event, the app lets its owner do. Small (S), medium (M) and large (L) say how much work is left.
 - Another day for a birthday that was made by hand, for all its dates: part of "a yearly event to another day" below
 - Invitations: your own reminder, busy or free, delete with Undo, inviting others, and a change that only your calendar gets: M
-- The color of an event, in the form and in the right-click menu: S
 - "Move to" for events that somebody else made: S, not tried at the real Google yet
 - "Move to" for repeated events, for events with guests, and for events with blocked time: M each
 - "This and all following" for events with guests: L, and for events with details that the app does not know: M

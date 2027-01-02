@@ -22,7 +22,7 @@ pub fn same_people(a: Vec<Guest>, b: Vec<Guest>) -> bool {
 
 pub fn has_guests(c: Change) -> bool { !(c.act is .Answer) && (others(c.event.guests).len() > 0 || (c.old is .Some(old) && others(old.guests).len() > 0)) }
 
-pub fn only_reminder(c: Change) -> bool { c.act is .Update && c.old is .Some(old) && changed_parts(c.event, old) == [Part.Alerts] }
+pub fn only_reminder(c: Change) -> bool { c.act is .Update && c.old is .Some(old) && changed_parts(c.event, old).len() > 0 && changed_parts(c.event, old).all({ p => p is .Alerts | .Color }) }
 
 pub fn named_by(c: Change) -> Vec<str> {
     let all = others(c.event.guests).map({ g => g.key() })

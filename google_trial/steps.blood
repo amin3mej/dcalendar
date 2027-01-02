@@ -360,6 +360,7 @@ priv fn trial_run(root: str, client: Client, emails: bool) -> u8 needs { http.Cl
         alone = following_steps(client, main, calendars[0], seed)? && alone
         alone = own_date_steps(client, main, if emails { accounts.get_cloned(1) } else { .None }, calendars[0], seed)? && alone
         alone = unknown_steps(client, main, calendars[0], seed)? && alone
+        alone = color_steps(client, main, calendars[0], seed)? && alone
         alone = meet_steps(client, main, calendars[0], seed)? && alone
         alone = repeat_steps(client, main, calendars[0], seed)? && alone
         alone = (calendars.len() < 2 || block_steps(client, main, calendars[0], calendars[1], seed)? && same_again_steps(main, calendars[0], calendars[1], seed)? && search_steps(main, calendars[1], seed)?) && alone

@@ -7,11 +7,11 @@ priv const MENU_PAD: f32 = 4.0
 priv const HOMES_W: f32 = 212.0
 priv const ANSWERS_W: f32 = 140.0
 
-@derive(Copy, Eq) pub enum Deed { Open, Edit, Join, Copy, Duplicate, Move, Told, Block, Unblock, Answer, Delete, New, Paste }
+@derive(Copy, Eq) pub enum Deed { Open, Edit, Join, Copy, Duplicate, Paint, Move, Told, Block, Unblock, Answer, Delete, New, Paste }
 
 @derive(Eq) pub struct EventMenu { key: str = "", day: u64 = 0, on: i64 = 0, minute: i64 = 0, x: f32, y: f32, at: i64 = -1, homes: bool = false, home: i64 = -1, moved: bool = false, ring: ui.Rect = ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 } }
 
-@derive(Eq) pub enum MenuStep { Show(EventMenu), Do(Deed), Move(i64), Enter, Close, Homes(bool), Into { email: str, calendar: str }, Say(Answer) }
+@derive(Eq) pub enum MenuStep { Show(EventMenu), Do(Deed), Move(i64), Enter, Close, Homes(bool), Into { email: str, calendar: str }, Say(Answer), Paint(str) }
 
 pub struct Copied { event: Event, email: str, calendar: str }
 
@@ -38,6 +38,10 @@ priv fn side_rows(s: State, m: EventMenu) -> Vec<SideRow> {
     if m.at >= 0 && m.at == place_of(s, m, .Answer) {
         let invite = invite_of(s, details_of(m)) ?? return []
         return [Answer.Yes, Answer.Maybe, Answer.No].map({ a => SideRow { name: answer_name(a), label: "Answer ${answer_name(a)}", on: invite.answer == a, to: .Say(a) } })
+    }
+    if m.at >= 0 && m.at == place_of(s, m, .Paint) {
+        let .Some(h) = home_of(s, m.key, monday_of(s, m.day)) else { return [] }
+        return tint_rows(color_of(s, h.email, h.calendar), h.event.tint).map({ r => SideRow { name: r.1.clone(), label: "Color: ${r.1}", color: .Some(r.2), on: r.3, to: .Paint(r.0.clone()) } })
     }
     if m.at < 0 || m.at != place_of(s, m, .Move) { return [] }
     let .Some(h) = home_of(s, m.key, monday_of(s, m.day)) else { return [] }
@@ -79,6 +83,7 @@ priv fn menu_rows(s: State, m: EventMenu) -> Vec<Vec<(Deed, str, str)>> {
     if told != "" { other.push((.Told, told, "")) } else if mine && own_event(s, m.key, monday) && (homes_of(s, h).any({ c => c.id != h.calendar }) || other_homes(s, h.email).len() > 0) { other.push((.Move, "Move to", "")) }
     if can_block(s, details_of(m)) { other.push((.Block, BLOCK_IN, "")) }
     if (own_event(s, m.key, monday) || is_lone(h.event)) && blocks_in(s, h.event) is .Some(place) { other.push((.Unblock, "Remove the block in", place.name)) }
+    if mine { other.push((.Paint, "Color", "")) }
     let out = if invite_of(s, details_of(m)) is .Some(_) { [top, [(Deed.Answer, "Answer", "")], middle] } else { [top, middle] }
     if other.len() > 0 { out.push(other) }
     if mine { out.push([(.Delete, "Delete", "⌫")]) }
@@ -102,7 +107,7 @@ priv fn copy_of(mut s: State, c: Copied, day: i64, start: i64) -> Draft {
     let can = s.accounts.any({ a => a.login.email == c.email && a.calendars.any({ k => k.id == c.calendar && k.shown && k.writable }) })
     let (email, calendar) = if can { (c.email.clone(), c.calendar.clone()) } else { usual_calendar(s) ?? ("", "") }
     Draft {
-        copy: .Some(e.clone()), id: new_draft_id(mut s), day, start: from, end: to, email, calendar, title: if e.untitled { "" } else { e.title.clone() }, place: place.clone(), notes: e.notes.clone(), visibility: e.visibility.clone(), transparency: e.transparency.clone(), alerts: if e.default_alerts || (e.whole && e.alerts.len() == 0 && e.mails.len() == 0) { .None } else { .Some(e.alerts.clone()) }, mails: e.mails.clone()
+        copy: .Some(e.clone()), tint: e.tint.clone(), id: new_draft_id(mut s), day, start: from, end: to, email, calendar, title: if e.untitled { "" } else { e.title.clone() }, place: place.clone(), notes: e.notes.clone(), visibility: e.visibility.clone(), transparency: e.transparency.clone(), alerts: if e.default_alerts || (e.whole && e.alerts.len() == 0 && e.mails.len() == 0) { .None } else { .Some(e.alerts.clone()) }, mails: e.mails.clone()
         whole: e.whole, days: if e.whole { std.num.max(long / 1440, 1) } else { 1 }, nights: nights(from, to), from: clock(from, s.half()), to: clock(to, s.half()), half: s.half(), sure: (from, to), more: place != "" || e.notes != "", real: (from, to)
     }
 }
@@ -128,7 +133,7 @@ pub fn do_with(mut s: State, act: Deed, m: EventMenu, mut cmds: ui.Cmds<Msg>) {
         .Open => s.details = .Some(Details { id: m.key.clone(), day: m.day })
         .Edit => edit_step(mut s, .Edit, .Some(Details { id: m.key.clone(), day: m.day }), mut cmds)
         .Delete => if !s.edit.refuses() { delete_event(mut s, m.key, monday) }
-        .Move | .Told | .Answer => ()
+        .Move | .Told | .Answer | .Paint => ()
         .Block => block_step(mut s, .Ask, .Some(details_of(m)))
         .Unblock => { block_step(mut s, .Remove, .Some(details_of(m))); s.details = .None }
         .Join => if held is .Some(h) { s.asks.push(.Open { link: h.event.link.clone() }) }
@@ -157,16 +162,17 @@ priv fn place_of(s: State, m: EventMenu, which: Deed) -> i64 {
     -1
 }
 
-priv fn opens_more(s: State, m: EventMenu) -> bool { m.at >= 0 && (m.at == place_of(s, m, .Move) || m.at == place_of(s, m, .Answer)) }
+priv fn opens_more(s: State, m: EventMenu) -> bool { m.at >= 0 && (m.at == place_of(s, m, .Move) || m.at == place_of(s, m, .Answer) || m.at == place_of(s, m, .Paint)) }
 
 pub fn menu_step(mut s: State, move step: MenuStep, mut cmds: ui.Cmds<Msg>) {
     let was = s.event_menu.take()
     match move step {
         .Show(m) => { leave_draft(mut s); s.event_menu = .Some(move m) }
         .Close => ()
-        .Do(act) => if was is .Some(m) { if act is .Move | .Answer { s.event_menu = .Some(EventMenu { homes: true, home: 0, moved: true, at: place_of(s, m, act), ..m.clone() }) } else { do_with(mut s, act, m, mut cmds) } }
+        .Do(act) => if was is .Some(m) { if act is .Move | .Answer | .Paint { s.event_menu = .Some(EventMenu { homes: true, home: 0, moved: true, at: place_of(s, m, act), ..m.clone() }) } else { do_with(mut s, act, m, mut cmds) } }
         .Homes(open) => if was is .Some(m) { s.event_menu = .Some(if open && !m.homes && opens_more(s, m) { EventMenu { homes: true, home: 0, moved: true, ..m.clone() } } else { EventMenu { homes: m.homes && open, ..m.clone() } }) }
         .Into { email, calendar } => if was is .Some(m) { move_into(mut s, m, email, calendar) }
+        .Paint(tint) => if was is .Some(m) { paint_event(mut s, m.key, monday_of(s, m.day), tint) }
         .Say(answer) => if was is .Some(m) { answer_from_menu(mut s, details_of(m), answer) }
         .Move(by) => if was is .Some(m) && m.homes {
             let n = side_rows(s, m).len().to_i64()
@@ -185,7 +191,7 @@ pub fn menu_step(mut s: State, move step: MenuStep, mut cmds: ui.Cmds<Msg>) {
             if m.home >= 0 && m.home < rows.len().to_i64() { s.event_menu = .Some(m.clone()); menu_step(mut s, rows[m.home.to_u64()].to.clone(), mut cmds) }
         } else if was is .Some(m) {
             let i: i64 = 0
-            for g in menu_rows(s, m) { for (act, _, _) in g { if i == std.num.max(m.at, 0) { if act is .Move | .Answer { s.event_menu = .Some(EventMenu { homes: true, home: 0, moved: true, at: i, ..m.clone() }); return }; do_with(mut s, act, m, mut cmds); return }; i += 1 } }
+            for g in menu_rows(s, m) { for (act, _, _) in g { if i == std.num.max(m.at, 0) { if act is .Move | .Answer | .Paint { s.event_menu = .Some(EventMenu { homes: true, home: 0, moved: true, at: i, ..m.clone() }); return }; do_with(mut s, act, m, mut cmds); return }; i += 1 } }
         }
     }
 }
@@ -259,7 +265,7 @@ pub fn event_menu(s: State, mut v: ui.View<Msg>) {
                     if g > 0 { v.col_at("gap", g, ui.Box { h: fixed(MENU_GAP), justify: .Center, pad: ui.Insets.xy(8.0, 0.0) }) { mut v => v.rect("line", ui.Box { h: fixed(1.0), style: thin }) } }
                     for (act, name, key) in groups[g] {
                         let chosen = i == m.at
-                        if i == m.at && act is .Move | .Answer { below = MENU_PAD + i.to_f32() * MENU_ROW + g.to_f32() * MENU_GAP }
+                        if i == m.at && act is .Move | .Answer | .Paint { below = MENU_PAD + i.to_f32() * MENU_ROW + g.to_f32() * MENU_GAP }
                         let tap = if act is .Told { v.style(ui.Style {}) } else { v.style(ui.Style { radius: 7.0, bg: if chosen { .Some(rgb(SELECTED)) } else { .None }, hover_bg: .Some(rgb(if chosen { SELECTED } else { POINTED })), pressed_bg: .Some(rgb(if chosen { SELECTED } else { POINTED })) }) }
                         v.row_at("row", i.to_u64(), ui.Box { h: fixed(MENU_ROW), align: .Center, pad: ui.Insets.xy(8.0, 0.0), style: tap }) { mut v =>
                             if !(act is .Told) { v.on_click(.EventMenu(.Do(act))) }
@@ -267,7 +273,7 @@ pub fn event_menu(s: State, mut v: ui.View<Msg>) {
                             v.text("t", fitted(name, 13.0, ui.FACE_MEDIUM, if act is .Told { 200.0 } else { 150.0 }, mut v), v.style(font(13.0, ui.FACE_MEDIUM, if act is .Told { TEXT_2 } else { TEXT })))
                             if act is .Unblock && held is .Some(place) { v.spacer("g", fixed(6.0), fixed(1.0)); v.rect("color", ui.Box { w: fixed(11.5), h: fixed(11.5), style: v.style(ui.Style { radius: 3.5, bg: .Some(rgb(ink(place.color, false).check)) }) }); v.spacer("g2", fixed(6.0), fixed(1.0)); v.text("place", fitted(place.name, 13.0, ui.FACE_MEDIUM, 58.0, mut v), v.style(font(13.0, ui.FACE_MEDIUM, TEXT))) }
                             v.space()
-                            if act is .Move | .Answer { symbol(mut v, "i", "chevron.right", 10.0, 10.0, if chosen { TEXT } else { TEXT_2 }) }
+                            if act is .Move | .Answer | .Paint { symbol(mut v, "i", "chevron.right", 10.0, 10.0, if chosen { TEXT } else { TEXT_2 }) }
                             if key != "" && !(act is .Unblock) { v.text("key", key, v.style(font(12.0, ui.FACE_REGULAR, if chosen { TEXT } else { TEXT_2 }))) }
                         }
                         i += 1
