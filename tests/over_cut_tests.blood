@@ -127,3 +127,74 @@ test "when the file cannot be written, or another move was cut off, nothing is s
         } }
     }
 }
+
+test "after the next start a changed reminder of the old event is never lost" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = two_desk("")
+            defer d.r.close()
+            Fake.calendars(ONLY_WORK)
+            d.to_studio()
+            Fake.trouble([Trouble.LateArrival])
+            d.save()
+            d.click("Set aside")
+            Fake.arrive()
+            Fake.change("demo", r#"{"reminders":{"useDefault":false,"overrides":[{"method":"popup","minutes":120}]}}"#)
+            d.load()
+            let d2 = d.half_moved()
+            defer d2.r.close()
+            d2.step("Finish")
+            std.test.assert_eq(homes(d2), alive("Demo").len() == 2 && d2.says("The move of “Demo” is not finished. The two are not the same."), true)
+        } }
+    }
+}
+
+test "the line names the event without a connection, and goes away when one of the two is deleted in the app" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for way in ["no connection", "old", "new"] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                let d = two_desk("")
+                defer d.r.close()
+                Fake.calendars(ONLY_WORK)
+                let d2 = d.half_moved()
+                defer d2.r.close()
+                d2.load()
+                if way == "no connection" {
+                    d2.click("Finish")
+                    Fake.trouble([Trouble.NoConnection])
+                    let _ = d2.save_one()
+                    d2.settle()
+                    std.test.assert_eq(d2.line(), d2.says("The move of “Demo” is not finished."), true)
+                    continue
+                }
+                delete_event(mut d2.s, if way == "old" { "${ME} ${ME} demo" } else { "${ANA} studio-1 ${studio_id()}" }, d2.s.first())
+                let _ = d2.save_one()
+                d2.settle()
+                std.test.assert_eq("${way}, Undo of the delete: ${d2.line()}", d2.says("Deleted “Demo”.") && d2.shows("Undo"), true)
+                d2.save()
+                std.test.assert_eq("${way}: ${homes(d2)}", alive("Demo").len() == 1 && d2.s.cut.record is .None && d2.says("Deleted “Demo”."), true)
+            } }
+        }
+    }
+}
+
+test "a cut-off Undo of a move with a Google Meet link blames nobody for the new version that Google made" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for touched in [false, true] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                let d = two_desk(OLD_MEET)
+                defer d.r.close()
+                if touched { Fake.touch_after_calls() }
+                d.to_studio()
+                d.click("Move")
+                d.save()
+                d.click("Undo")
+                let _ = d.save_one()
+                let _ = next_job(mut d.s)
+                let d2 = d.closed()
+                defer d2.r.close()
+                std.test.assert_eq("touched ${touched}: ${homes(d2)}", alive("Demo").len() == 2 && d2.says("is in both Studio and Work") && !d2.says("and it changed in Google") && (touched || d2.shows("Finish")), true)
+            } }
+        }
+    }
+}

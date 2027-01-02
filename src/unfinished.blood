@@ -2,13 +2,13 @@ namespace dcalendar
 
 @derive(Eq, std.Json) pub struct CutSide { email: str = "", calendar: str = "", id: str = "", etag: str = "", from: i64 = 0, call: bool = false }
 
-@derive(Eq, std.Json) pub struct Unfinished { kind: str = "", was: CutSide = CutSide {}, now: CutSide = CutSide {}, ready: bool = false, undoes: bool = false }
+@derive(Eq, std.Json) pub struct Unfinished { kind: str = "", was: CutSide = CutSide {}, now: CutSide = CutSide {}, ready: bool = false, undoes: bool = false, whole: bool = false, default_alerts: bool = false, alerts: Vec<i64> = [], mails: Vec<i64> = [] }
 
 @derive(Copy, Eq) pub enum Fate { Busy, Look, Asking, Finish, Undo }
 
 pub enum Half { Unseen, There { title: str, same: bool, day: i64 }, Away, Removed, Changed, Hidden { why: str } }
 
-pub struct Cut { record: Option<Unfinished> = .None, fate: Fate = .Look, was: Half = .Unseen, now: Half = .Unseen, sent: bool = false, removes: bool = false, due_s: i64 = 0, draft: Option<Draft> = .None, seen: bool = false }
+pub struct Cut { record: Option<Unfinished> = .None, fate: Fate = .Look, was: Half = .Unseen, now: Half = .Unseen, sent: bool = false, removes: bool = false, due_s: i64 = 0, draft: Option<Draft> = .None, seen: bool = false, title: str = "" }
 
 priv const WAIT_S: i64 = 60
 priv const SPLITS: str = "following"
@@ -38,10 +38,11 @@ pub fn note_cut(mut s: State, c: Change) {
 }
 
 priv fn note_move(mut s: State, c: Change, t: OtherSide) {
-    let mine = CutSide { email: c.email.clone(), calendar: c.calendar.clone(), id: c.event.id.clone(), etag: if c.act is .Delete { c.event.etag.clone() } else { "" }, call: is_new_call(c.event.call) }
-    let other = CutSide { email: t.login.email.clone(), calendar: t.calendar.clone(), id: t.event.id.clone(), etag: if c.next.len() > 0 { c.next[0].event.etag.clone() } else { t.event.etag.clone() }, call: is_new_call(t.event.call) }
+    let mine = CutSide { email: c.email.clone(), calendar: c.calendar.clone(), id: c.event.id.clone(), etag: if c.act is .Delete { c.event.etag.clone() } else { "" }, call: is_meet(c.event.call) }
+    let other = CutSide { email: t.login.email.clone(), calendar: t.calendar.clone(), id: t.event.id.clone(), etag: if c.next.len() > 0 { c.next[0].event.etag.clone() } else { t.event.etag.clone() }, call: is_meet(t.event.call) }
     let (was, now) = if c.act is .Delete { (mine, other) } else { (other, mine) }
-    s.cut = Cut { record: .Some(Unfinished { kind: MOVES, was, now, ready: true, undoes: c.undoes }), fate: .Busy }
+    let new = if (c.act is .Delete) == c.undoes { c.event.clone() } else { t.event.clone() }
+    s.cut = Cut { record: .Some(Unfinished { kind: MOVES, was, now, ready: true, undoes: c.undoes, whole: new.whole, default_alerts: new.default_alerts, alerts: new.alerts.clone(), mails: new.mails.clone() }), fate: .Busy }
 }
 
 priv fn noted(c: Change) -> bool { c.run.split is .Some(_) || c.task is .Over }
@@ -49,8 +50,11 @@ priv fn noted(c: Change) -> bool { c.run.split is .Some(_) || c.task is .Over }
 pub fn blocks_cut(s: State, c: Change) -> bool { noted(c) && !(s.cut.fate is .Busy) && s.cut.record is .Some(r) && [r.was.email.clone(), r.now.email.clone()].all({ email => s.accounts.any({ a => a.login.email == email }) }) }
 
 pub fn end_cut(mut s: State, before: Option<Change>) {
-    if before is .Some(c) && noted(c) && s.cut.fate is .Busy && s.edit.now is .None { s.cut = Cut {} }
+    if before is .Some(c) && noted(c) && s.cut.fate is .Busy && s.edit.now is .None { s.cut = Cut {}; return }
+    if before is .Some(c) && s.cut.fate is .Asking && s.edit.now is .None && s.cut.record is .Some(r) && [r.was.id.clone(), r.now.id.clone()].any({ id => id == c.event.id || id == c.event.series }) { look_anew(mut s); s.cut.seen = false }
 }
+
+priv fn look_anew(mut s: State) { s.cut = Cut { fate: .Look, was: .Unseen, now: .Unseen, sent: false, removes: false, ..s.cut.clone() } }
 
 pub fn leave_split(mut s: State, c: Change) -> bool {
     if c.task is .Over && s.cut.fate is .Busy { s.cut = Cut {} }
@@ -58,6 +62,7 @@ pub fn leave_split(mut s: State, c: Change) -> bool {
     s.edit.now = .None
     s.cut.fate = .Look
     s.cut.seen = true
+    s.cut.title = c.event.title.clone()
     s.edit.say("Dcalendar looks at Google again, to see what became of “${c.event.title}”.")
     true
 }
@@ -76,7 +81,7 @@ priv fn twin_of(s: State, r: Unfinished) -> Option<OtherSide> {
     let finishes = s.cut.fate is .Finish
     let t = if finishes { r.now.clone() } else { r.was.clone() }
     let a = s.accounts.find_index({ a => a.login.email == t.email && !(a.problem is .SignedOut) })?
-    .Some(OtherSide { login: s.accounts[a].login.clone(), calendar: t.calendar.clone(), event: Event { id: t.id.clone(), call: if t.call { NEW_CALL } else { "" }, whole: true, default_alerts: true, title: "", day: 0, start: 0, end: 0, cal: 0 }, same: finishes != r.undoes })
+    .Some(OtherSide { login: s.accounts[a].login.clone(), calendar: t.calendar.clone(), event: Event { id: t.id.clone(), call: if t.call { NEW_CALL } else { "" }, whole: r.whole, default_alerts: r.default_alerts, alerts: r.alerts.clone(), mails: r.mails.clone(), title: "", day: 0, start: 0, end: 0, cal: 0 }, same: finishes != r.undoes })
 }
 
 pub fn is_untouched(m: Master) -> bool {
@@ -87,7 +92,7 @@ pub fn is_untouched(m: Master) -> bool {
 pub fn send_half(job: Job, side: CutSide, removes: bool, token: str) -> Half needs { http.Client, std.sys.Clock } fails { Problem } {
     let m = match find_it(job, side.id, token)? { .There { m } => m.clone(), .Away => return .Away, .Hidden { why } => return .Hidden { why } }
     if side.from != 0 && ended(m.item, side.from) { return .Away }
-    let same = if side.etag == "" { side.from == 0 && is_untouched(m) } else { m.item.etag == side.etag }
+    let same = if side.etag == "" { side.from == 0 && is_untouched(m) } else { m.item.etag == side.etag || (side.call && is_untouched(m)) }
     if !removes {
         let at = side.from * 60
         return .There { title: if m.item.summary == "" { "No title" } else { m.item.summary.clone() }, same, day: if m.item.start.date != "" { side.from / 1440 } else { std.i64.div_floor(at + zone_s(at), 86400) } }
@@ -113,7 +118,7 @@ pub fn settle_cut(mut s: State, fate: Fate) {
     s.cut = Cut { fate, was: .Unseen, now: .Unseen, sent: false, removes: false, due_s: 0, ..s.cut.clone() }
 }
 
-priv fn cut_name(s: State) -> str { if s.cut.was is .There { title, .. } { "“${title}”" } else if s.cut.now is .There { title, .. } { "“${title}”" } else { "The event" } }
+priv fn cut_name(s: State) -> str { if s.cut.title == "" { "The event" } else { "“${s.cut.title}”" } }
 
 priv fn side_name(s: State, side: CutSide) -> str { if calendar_of(s, side.email, side.calendar) is .Some(c) { c.name.clone() } else { side.email.clone() } }
 
@@ -133,7 +138,7 @@ pub fn half_answered(mut s: State, got: Half) {
         s.cut.due_s = s.edit.now_s + WAIT_S
         if s.cut.fate is .Finish | .Undo {
             s.edit.say(if r.kind == MOVES { "The move of ${name} is not finished. ${why}" } else { "${name} is still there twice. ${why}" }, .Warning)
-            s.cut = Cut { fate: .Look, was: .Unseen, now: .Unseen, removes: false, ..s.cut.clone() }
+            look_anew(mut s)
         }
         return
     }
@@ -144,6 +149,7 @@ pub fn half_answered(mut s: State, got: Half) {
         }
         return
     }
+    if got is .There { title, .. } { s.cut.title = title.clone() }
     if s.cut.now is .Unseen {
         s.cut.now = got.clone()
         if got is .Away && r.kind != MOVES { cut_over(mut s, r, false) }
@@ -156,14 +162,14 @@ pub fn half_answered(mut s: State, got: Half) {
     match s.cut.fate {
         .Finish => if finishes { s.cut.removes = true } else { both_stay(mut s, r) }
         .Undo => if returns { s.cut.removes = true } else { both_stay(mut s, r) }
-        _ => if finishes || returns { s.cut.fate = .Asking; s.cut.seen = true; s.edit.clear_line() } else { both_stay(mut s, r) }
+        _ => if finishes || returns { s.cut.fate = .Asking; if s.cut.seen { s.edit.clear_line() }; s.cut.seen = true } else { both_stay(mut s, r) }
     }
 }
 
 priv fn refresh(mut s: State, r: Unfinished) { for email in [r.was.email.clone(), r.now.email.clone()] { ask_again(mut s, email); forget_other_weeks(mut s, email) } }
 
 priv fn both_stay(mut s: State, r: Unfinished) {
-    s.edit.say(if r.kind == MOVES { "${both_places(s, r)}, and it changed in Google since then. Delete one of them in Google Calendar." } else { "${cut_name(s)} is there twice from ${cut_day(s)} on${if !r.ready { ". Dcalendar cannot tell if it changed in Google since then" } else { ", and it changed in Google since then" }}. Delete one of them in Google Calendar." }, .Warning)
+    s.edit.say(if r.kind == MOVES { "${both_places(s, r)}${if r.was.call || r.now.call { ". Dcalendar cannot tell if it changed in Google since then" } else { ", and it changed in Google since then" }}. Delete one of them in Google Calendar." } else { "${cut_name(s)} is there twice from ${cut_day(s)} on${if !r.ready { ". Dcalendar cannot tell if it changed in Google since then" } else { ", and it changed in Google since then" }}. Delete one of them in Google Calendar." }, .Warning)
     give_text_back(mut s, "Not saved.")
     s.cut = Cut {}
     refresh(mut s, r)

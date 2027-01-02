@@ -67,6 +67,7 @@ The Mac week view works, light or dark as the Mac is or as the owner chooses, wi
 - After "This and all following" changed the time, a later date that had an own time keeps its old time.
 - When a change of "this and all following" is cut off while the app writes the dates that were changed alone, or in the middle of its Undo, the app cannot know who wrote last. Then it deletes nothing: both parts stay, and the line says so.
 - When the answer to the first request is lost and the change also adds a call, the app can say "not clear", because Google fills in the call later by itself.
+- When a move to another account was cut off and the new calendar is no longer shared with you at the next start, the app takes the new event for deleted and does not ask. Nothing is deleted.
 - When the power fails while `unfinished.json` is written, the app does not ask at the next start, and the later dates can be there twice.
 - When somebody deletes the old series during a change that was cut off, the line says that it is changed, and the new series stays.
 - Undo of "this and all following" writes the old rule back and then each later date that was changed alone, because Google forgets those. In an endless series the app knows only the dates that Google lists, so an own change far in the future can be lost.
