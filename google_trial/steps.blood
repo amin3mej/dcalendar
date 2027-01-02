@@ -337,6 +337,7 @@ priv fn trial_run(root: str, client: Client) -> u8 needs { http.Client, std.sys.
         alone = series_reminder_steps(client, main, calendars[0], seed)? && alone
         alone = following_steps(client, main, calendars[0], seed)? && alone
         alone = own_date_steps(client, main, if accounts.len() > 1 { .Some(accounts[1].clone()) } else { .None }, calendars[0], seed)? && alone
+        alone = unknown_steps(client, main, calendars[0], seed)? && alone
         alone = meet_steps(client, main, calendars[0], seed)? && alone
         alone = repeat_steps(client, main, calendars[0], seed)? && alone
         alone = (calendars.len() < 2 || block_steps(client, main, calendars[0], calendars[1], seed)? && search_steps(main, calendars[1], seed)?) && alone

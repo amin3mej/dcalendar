@@ -1,0 +1,45 @@
+namespace dcalendar
+
+pub fn unknown_steps(client: Client, a: TestAccount, calendar: str, seed: str) -> bool needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Problem } {
+    let day = now_s() / 86400 + 1
+    let monday = day - since_monday(day)
+    let (id, value) = ("${seed}m1", a.token.value.clone())
+    let token = Option.Some(a.token.clone())
+    let _ = plain_call(.Post, "/calendars/${part(calendar)}/events?sendUpdates=none", value, "{\"id\":\"${id}\",\"status\":\"tentative\",\"summary\":\"Odd\",\"description\":\"<b>Bring</b> a pen\",${at_body(day, 8, 9)},\"source\":{\"title\":\"Example\",\"url\":\"https://example.com/\"},\"extendedProperties\":{\"shared\":{\"other\":\"1\"},\"private\":{\"another\":\"2\"}}}")?
+    let first = raw_event(calendar, id, value)?
+    let s = loaded_app(a, day, monday)?
+    let key = "${a.login.email} ${calendar} ${id}"
+    let c = changeable(s, key, monday) ?? return tell("the app: may change a tentative event with details that it does not know", false)
+    let good = tell("the app: may change a tentative event with details that it does not know", !c.event.simple && text_in(first, "status") == "tentative")
+    let e = c.event.clone()
+    save_change(mut s, Change { act: .Update, event: Event { title: "Less odd", start: e.start + 60, end: e.end + 60, began: "", ended: "", ..e.clone() }, old: .Some(e), ..c })
+    let _ = finish_app(client, mut s, mut token)
+    let changed = fields_apart(first, raw_event(calendar, id, value)?)
+    changed.sort()
+    good = tell("the app: a new title and time change nothing else${if changed == ["end", "start", "summary"] { "" } else { ", but: ${std.text.join(changed, " ")}. ${app_says(s)}" }}", changed == ["end", "start", "summary"]) && good
+    app_undoes(client, mut s, mut token)
+    let now = changeable(s, key, monday) ?? return tell("the app: finds it after Undo", false)
+    save_change(mut s, now)
+    let _ = finish_app(client, mut s, mut token)
+    let gone = read_item(calendar, id, value)?.status == "cancelled"
+    app_undoes(client, mut s, mut token)
+    let left = fields_apart(first, raw_event(calendar, id, value)?)
+    tell("the app: after a delete and Undo it is tentative again, with every detail${if left.len() == 0 { "" } else { ", but not: ${std.text.join(left, " ")}. ${app_says(s)}" }}", gone && left.len() == 0) && good
+}
+
+priv fn raw_event(calendar: str, id: str, token: str) -> std.json.Value needs { http.Client } fails { Problem } {
+    read<std.json.Value>(plain_call(.Get, "/calendars/${part(calendar)}/events/${part(id)}", token, "")?.bytes())?
+}
+
+priv fn fields_apart(was: std.json.Value, now: std.json.Value) -> Vec<str> {
+    let out: Vec<str> = []
+    for (a, b) in [(was.clone(), now.clone()), (now.clone(), was.clone())] {
+        let .Object { keys, values } = a else { return ["no event"] }
+        for i in 0..keys.len() {
+            if keys[i] is "etag" | "updated" | "sequence" || out.contains(keys[i]) { continue }
+            let same = if b.get_view(keys[i]) is .Some(v) { plain_text(keys[i], v.to_owned()) == plain_text(keys[i], values[i].clone()) } else { false }
+            if !same { out.push(keys[i].clone()) }
+        }
+    }
+    out
+}
