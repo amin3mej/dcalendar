@@ -70,7 +70,9 @@ pub fn Edits.nudged(e: Edits) -> bool { e.taken() && e.now_s < e.nudged_s }
 
 pub fn may_change(a: Account, c: Calendar, e: Event) -> bool { e.simple && c.writable && e.creator != "" && e.creator == a.login.email }
 
-pub fn may_write_to(c: Calendar, e: Event) -> bool { e.simple && c.writable && e.creator != "" }
+pub fn may_write_to(c: Calendar, e: Event) -> bool { (e.simple || e.open) && c.writable && e.creator != "" }
+
+pub fn is_mine(a: Account, c: Calendar, e: Event) -> bool { may_write_to(c, e) && e.creator == a.login.email }
 
 pub fn own_event(s: State, key: str, monday: i64) -> bool { change_of(s, key, monday, .Delete, may_change) is .Some(_) }
 
@@ -92,7 +94,7 @@ priv fn settle(mut s: State, c: Change, shown: Option<Event>) {
 priv fn settle_in(mut weeks: Map<i64, Vec<Event>>, c: Change, cal: u64, shown: Option<Event>) {
     weeks.for_each_mut({ monday, mut events =>
         events.retain({ e => e.cal != cal || (e.id != c.event.id && !(c.new_repeat() && e.series == c.event.id)) })
-        if shown is .Some(e) && touches(e, monday) { events.push(Event { cal, day: e.day - monday, simple: e.simple && (e.series != "" || e.repeat.often is .Never), at: 0, until: 0, ..e.clone() }) }
+        if shown is .Some(e) && touches(e, monday) { let one = e.series != "" || e.repeat.often is .Never; events.push(Event { cal, day: e.day - monday, simple: e.simple && one, open: e.open && one, at: 0, until: 0, ..e.clone() }) }
     })
 }
 
@@ -331,6 +333,7 @@ pub fn next_job(mut s: State) -> Option<Job> needs { std.sys.Clock } {
         }
         c.run.body = event_json(c.event, c.old, s.place)
     }
+    if c.act is .Restore && c.event.planned && !c.many() && c.run.body == "" { c.run.body = r#"{"status":"tentative"}"# }
     if has_guests(c) && (c.mail is .Unasked || (c.act is .Create && !(c.mail is .Send))) {
         s.edit.now = .Some(Change { run: Run { stage: .Sent, ..c.run.clone() }, ..c.clone() })
         google_answered(mut s, .Refused { why: "It has guests, so choose first if they get an email." })
@@ -488,7 +491,7 @@ priv fn take_answer(mut s: State, move got: Verdict) {
                 .Move => "Google says that ${name} is deleted, so it was not moved."
                 .Answer => "Google says that ${name} is deleted, so ${not_sent(c)}."
             })
-            if (c.retyped || c.act is .Update) && c.draft is .Some(d) { keep(mut s, Draft { id: new_draft_id(mut s), old: .None, theirs: .None, ..d.clone() }, "Google says that this event is deleted. Create makes a new one.") }
+            if (c.retyped || c.act is .Update) && c.draft is .Some(d) { keep(mut s, Draft { id: new_draft_id(mut s), thin: !(c.old ?? c.event).simple, old: .None, theirs: .None, ..d.clone() }, "Google says that this event is deleted. Create makes a new one.") }
         }
         .Stale => {
             put_back(mut s, c)

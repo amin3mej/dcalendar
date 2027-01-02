@@ -61,7 +61,7 @@ priv fn partner_in(s: State, id: str, tie: Tie, ahead: bool) -> Option<Change> {
             let c = a.calendars[e.cal]
             if !tie.blocks || c.id == tie.calendar {
                 found = .Some(Change { act: .Update, email: a.login.email.clone(), calendar: c.id.clone(), event: Event { day: e.day + monday, ..e.clone() } })
-                sure = may_change(a, c, e)
+                sure = is_mine(a, c, e)
             }
         }
     })
