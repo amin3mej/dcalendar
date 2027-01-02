@@ -4,9 +4,9 @@ priv fn with_weekend(now: str) -> App needs { std.sys.Host } fails { std.sys.IoE
     let a = App.new(now)?
     a.signed_in_as(["ana"])
     a.account("ana", WORK)
-    let all: Vec<str> = [standup(), item("Market", "2027-01-09T10:00:00+01:00", "2027-01-09T11:00:00+01:00", ",\"id\":\"market\""), item("Brunch", "2027-01-10T11:00:00+01:00", "2027-01-10T12:00:00+01:00", ",\"id\":\"brunch\""), r#"{"id":"trip","summary":"Trip","start":{"date":"2027-01-08"},"end":{"date":"2027-01-11"}}"#]
+    let all: Vec<str> = [standup(), item("Walk", "2027-01-02T10:00:00+01:00", "2027-01-02T11:00:00+01:00", ",\"id\":\"walk\""), item("Market", "2027-01-09T10:00:00+01:00", "2027-01-09T11:00:00+01:00", ",\"id\":\"market\""), item("Brunch", "2027-01-10T11:00:00+01:00", "2027-01-10T12:00:00+01:00", ",\"id\":\"brunch\""), r#"{"id":"trip","summary":"Trip","start":{"date":"2027-01-08"},"end":{"date":"2027-01-11"}}"#]
     for day in ["2027-01-03", "2027-01-02", "2027-01-01", "2027-01-09", "2027-01-08", "2026-12-27", "2026-12-26"] { a.events("ana /work/ timeMin=${day}", all) }
-    a.events("ana /work/ q=market", [all[1].clone()])
+    a.events("ana /work/ q=market", [all[2].clone()])
     a.start()
     a.sees("Brunch, 11:00–12:00")
     a
@@ -38,9 +38,14 @@ test "hidden weekends give their room to the other days, say what they hide, and
         a.tell("Previous week")
         a.sees("Show the weekend, 1 on Sat, 1 on Sun")
         a.must(!a.shows("Saturday"), "another week hides it again")
+        a.tell("Previous week")
+        a.loses("Standup")
+        a.tell("Show the weekend, 1 on Sat")
+        a.sees("Walk, 10:00–11:00")
         a.tell("Month")
+        a.loses("Saturday")
         a.sees("Show the weekend, 1 on Sat, 1 on Sun")
-        a.must(!a.shows("Saturday") && a.shows("Trip, goes on into the weekend"), "the month hides it too")
+        a.must( a.shows("Trip, goes on into the weekend"), "the month hides it too")
         a.done()
     }
 }
@@ -91,6 +96,43 @@ test "the week starts on the chosen day everywhere, and the week of today stays 
     }
 }
 
+test "a new first day of the week keeps the days that are open" {
+    provide { std.sys.Host } {
+        let a = with_weekend("2027-01-06T09:20:00Z")?
+        a.tell("Next week")
+        a.loses("Brunch")
+        a.change(["Start week on: Monday", "Start week on: Sunday"])
+        a.sees("Brunch, 11:00–12:00")
+        a.must(!a.shows("Market"), "the week from Sunday to Saturday shows most of the same days")
+        a.tell("Previous week")
+        a.sees("Market, 10:00–11:00")
+        a.must(a.shows("Standup, 11:00–12:00") && !a.shows("Brunch"), "the week before is the week of today")
+        a.done()
+    }
+}
+
+test "after a new first day of the week, no reminder comes twice or at the old time of a moved event" {
+    provide { std.sys.Host } {
+        for (from, to) in [("Monday", "Sunday"), ("Sunday", "Monday")] {
+            let a = quiet_app("10:20", [on_the_sixth("Own", "10:45", "11:30", pops("25")), on_the_sixth("Sync", "11:00", "12:00", USUAL)])?
+            a.write("settings.json", "{\"reminders\":true,\"starts\":\"${from}\"}")
+            a.start()
+            a.posts(["Own"], "before the change from ${from}")
+            a.change(["Start week on: ${from}", "Start week on: ${to}"])
+            a.sees("Sync, 11:00–12:00")
+            a.posts(["Own"], "after the change to ${to}")
+            a.events("ana /work/", [on_the_sixth("Own", "10:45", "11:30", pops("25")), on_the_sixth("Sync", "15:00", "16:00", USUAL)])
+            a.at("10:40")
+            a.sees("Sync, 15:00–16:00")
+            a.at("10:50")
+            a.posts(["Own"], "at the old time")
+            a.at("14:50")
+            a.posts(["Own", "Sync"], "at the new time")
+            a.done()
+        }
+    }
+}
+
 test "with hidden weekends and every first day of the week, a drag and a new event land on the day under the mouse" {
     provide { std.sys.Host, ui.WindowHost } {
         provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
@@ -113,6 +155,17 @@ test "with hidden weekends and every first day of the week, a drag and a new eve
                 d.pull(0, 600, 660)
                 let monday = std.time.days_from_civil(std.time.Date { year: 2027, month: 1, day: 4 })
                 assert d.s.edit.draft is .Some(draft) && draft.day == monday
+                d.write_text("New")
+                d.type_key(ui.engine.HOST_KEY_ENTER)
+                d.save()
+                assert Fake.shows("5eed1").contains("2027-01-04T09:00:00Z")
+                d.s.look_at(.Month)
+                d.settle()
+                d.load()
+                let head = d.all("Open the week of January 4")[0]
+                d.drag(head.x + 40.0, head.y + 110.0, head.y + 110.0)
+                assert d.s.edit.draft is .Some(again) && again.day == monday
+                Fake.forget("5eed1")
                 Fake.forget("gym")
             }
         } }

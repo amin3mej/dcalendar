@@ -51,6 +51,7 @@ pub fn State.look_at(mut s: State, view: View) {
     if s.view == view { return }
     s.month = s.shown_month()
     s.view = view
+    s.whole = .None
     s.to_morning = true
     s.keep_mini()
 }

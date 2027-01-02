@@ -2,7 +2,7 @@ namespace dcalendar
 
 @derive(Copy, Eq, std.Json) pub enum Starts { Monday, Sunday, Saturday }
 
-priv fn since_monday(day: i64) -> i64 { std.i64.rem_floor(day + 3, 7) }
+pub fn since_monday(day: i64) -> i64 { std.i64.rem_floor(day + 3, 7) }
 
 pub fn is_weekend(day: i64) -> bool { since_monday(day) > 4 }
 
@@ -22,12 +22,19 @@ pub fn State.month_grid(s: State, start: std.time.Date) -> (i64, i64) {
     (first, (day + std.time.days_in_month(start.year, start.month).to_i64() - first + 6) / 7)
 }
 
+priv fn forget_soon(mut a: Account) {
+    a.soon.clear()
+    a.whole_s = 0
+}
+
 pub fn State.start_weeks_on(mut s: State, starts: Starts) {
     if starts == s.choices.starts { return }
     let middle = s.first() + 3
     s.choices.starts = starts
     if s.week != 0 { s.week = (s.week_of(middle) - s.this_week()) / 7 }
     forget_all_weeks(mut s)
+    for a in mut s.accounts { forget_soon(mut a) }
+    for i in 0..s.removed.len() { forget_soon(mut s.removed[i].1) }
 }
 
 pub fn State.columns(s: State) -> (i64, i64) {
