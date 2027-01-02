@@ -371,3 +371,49 @@ test "the usual reminder for all dates never removes the one by email without a 
         } }
     }
 }
+
+test "what the other dates already have is never called changed, and Change all replaces the own reminder of a date" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.calendars(TEN)
+            Fake.add(ME, lunch_series("RRULE:FREQ=WEEKLY;BYDAY=MO,WE,FR", ",\"reminders\":{\"useDefault\":true}"))
+            let d = start()
+            defer d.r.close()
+            for (chip, name, scope) in [("Reminder: 10 min before", "5 min before", "Only this one"), ("Reminder: 5 min before", "10 min before", "All"), ("Busy or free: Busy", "Free", "Only this one"), ("Busy or free: Free", "Busy", "All")] {
+                let _ = Fake.sent()
+                d.click("Lunch, 13:00–14:00")
+                d.click("Edit")
+                if d.shows("More options") { d.click("More options") }
+                d.picks(chip, name)
+                d.click("Save")
+                d.step(scope)
+                if scope == "All" {
+                    std.test.assert_eq("nothing is sent for ${name}", Fake.sent().len(), 0)
+                    std.test.assert_eq("the line says why for ${name}", d.says("The other dates already have this.") && d.s.edit.draft is .Some(_), true)
+                    d.click("Save")
+                    d.step("Only this one")
+                    std.test.assert_eq("then it works for ${name}", Fake.sent().len(), 1)
+                }
+                d.s.edit.now_s += 30
+                d.settle()
+            }
+            d.click("Lunch, 13:00–14:00")
+            d.click("Edit")
+            if d.shows("More options") { d.click("More options") }
+            d.picks("Reminder: 10 min before", "5 min before")
+            d.click("Save")
+            d.step("Only this one")
+            let other = visible(d.s).filter({ e => e.series == "lunch" && e.default_alerts })[0].day
+            let all = d.all("Lunch, 13:00–14:00")
+            d.drag(all[1].x + 9.0, all[1].y + 9.0, all[1].y + 9.0)
+            d.click("Edit")
+            if d.shows("More options") { d.click("More options") }
+            d.picks("Reminder: 10 min before", "1 hour before")
+            d.click("Save")
+            d.step("All")
+            assert d.says("One date was changed alone and will lose that.") && other > 0
+            d.step("Change all")
+            std.test.assert_eq("every date has the new one", visible(d.s).filter({ e => e.series == "lunch" && e.alerts == [60] }).len(), 3)
+        } }
+    }
+}

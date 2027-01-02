@@ -104,7 +104,13 @@ pub fn series_reminder_steps(client: Client, a: TestAccount, calendar: str, seed
     let good = tell("the app: an own reminder and free for all dates${if done && right { "" } else { ". ${app_says(s)}" }}", done && right)
     undo_change(mut s)
     let _ = finish_app(client, mut s, mut token)
-    tell("the app: Undo brings back the reminder and busy of all dates", same_dates(trial_dates(calendar, id, value)?, before)) && good
+    good = tell("the app: Undo brings back the reminder and busy of all dates", same_dates(trial_dates(calendar, id, value)?, before)) && good
+    let _ = change_now(a, calendar, before[2].id, "{\"transparency\":\"transparent\",\"reminders\":{\"useDefault\":false,\"overrides\":[{\"method\":\"popup\",\"minutes\":45}]}}")?
+    let _ = change_now(a, calendar, id, "{\"reminders\":{\"useDefault\":false,\"overrides\":[{\"method\":\"popup\",\"minutes\":60}]}}")?
+    let own = trial_dates(calendar, id, value)?
+    good = tell("a new reminder for all replaces the own one of a date, and leaves its own free", own.all({ e => pop_ups(e.reminders.overrides) == [60] }) && own[2].transparency == "transparent") && good
+    let _ = change_now(a, calendar, id, "{\"transparency\":\"opaque\"}")?
+    tell("busy for all changes no date when all were busy before", trial_dates(calendar, id, value)?[2].transparency == "transparent") && good
 }
 
 priv fn change_now(a: TestAccount, calendar: str, id: str, body: str) -> bool needs { http.Client, std.sys.Clock } fails { Problem } {
