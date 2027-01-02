@@ -28,14 +28,16 @@ pub fn Attempt.receive(a: Attempt, head: str) -> Callback {
     if code == "" { .Denied } else { .Code { code } }
 }
 
+pub fn scopes_asked(names: bool) -> str { "${SCOPE_CALENDAR}${if names { " ${std.text.join(ASKED_FOR_NAMES.to_vec(), " ")}" } else { "" }}" }
+
 pub fn run_sign_in(client: Client, names: bool, visit: (str) -> (), answered: () -> (), stopped: () -> bool) -> Login
     needs { http.Client, std.sys.Net, std.sys.Random, std.sys.Clock } fails { Problem } {
-    let (code, attempt, _) = allowed(client, "${SCOPE_CALENDAR}${if names { " ${std.text.join(ASKED_FOR_NAMES.to_vec(), " ")}" } else { "" }}", visit, stopped, { _code, _attempt => "Done. You can close this page and go back to Dcalendar." })?
+    let (code, attempt, _) = allowed(client, scopes_asked(names), visit, stopped, { _code, _attempt => "Done. You can close this page and go back to Dcalendar." })?
     answered()
     sign_in(client, code, attempt.verifier, attempt.redirect())?
 }
 
-pub fn allowed(client: Client, scopes: str, visit: (str) -> (), stopped: () -> bool, last_page: (str, Attempt) -> str) -> (str, Attempt, str)
+pub fn allowed(client: Client, scopes: str, visit: (str) -> (), stopped: () -> bool, last_page: (str, Attempt) -> str, wait_ns: u64 = WAIT_NS) -> (str, Attempt, str)
     needs { std.sys.Net, std.sys.Random, std.sys.Clock } fails { Problem } {
     let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(0), std.sys.ListenOptions { backlog: 8 }) catch { _ => fail .Google { why: "Could not open a local address for the sign-in." } }
     defer std.sys.Net.close_quiet(move listener)
@@ -45,7 +47,7 @@ pub fn allowed(client: Client, scopes: str, visit: (str) -> (), stopped: () -> b
     } catch { _ => fail .Google { why: "Could not start the sign-in." } }
     visit(attempt.url(client, scopes))
     let start = std.sys.Clock.now()
-    while std.sys.Clock.now() - start < WAIT_NS {
+    while std.sys.Clock.now() - start < wait_ns {
         if stopped() { fail .None }
         let (got, words) = next_request(listener, attempt, last_page)
         match got {
