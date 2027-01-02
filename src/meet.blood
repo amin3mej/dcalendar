@@ -137,7 +137,7 @@ pub fn no_call(e: Event, mine: bool, mut v: ui.View<Msg>) {
             v.text("t", if coming { "Google Meet" } else { "No call yet" }, words)
             v.text("under", if coming { "The link comes in a moment." } else { "The event is saved. Google made no link." }, quiet)
         }
-        if !coming && mine && !e.call.contains("\"entryPoints\"") {
+        if !coming && mine && e.limit is .Free && !e.call.contains("\"entryPoints\"") {
             v.row("again", ui.Box { w: .Hug, h: .Fill, align: .Center }) { mut v =>
                 v.on_click(.Edit(.Call(.Again)))
                 v.describe_label("Try again to make a call")

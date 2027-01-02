@@ -27,6 +27,7 @@ priv fn Hold.to(h: Hold, first: i64, last: i64, days: i64, minutes: i64) -> Even
 pub fn hold(mut s: State, key: str, day: u64, edge: Edge, before: Option<Details>) {
     leave_draft(mut s)
     let from = changeable(s, key, s.first()) ?? return
+    if !(from.event.limit is .Free) { return }
     s.edit.hold = .Some(Hold { from: from.clone(), event: from.event.clone(), edge, day, before: before.clone() })
 }
 

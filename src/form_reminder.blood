@@ -88,7 +88,7 @@ pub fn reminder_row(s: State, d: Draft, mut v: ui.View<Msg>) {
         v.spacer("g", fixed(12.0), fixed(1.0))
         drop_chip("alerts", name, "Reminder: ${name}", d.drop is .Alerts, .Alerts, mut v)
         v.space()
-        drop_chip("free", if free { "Free" } else { "Busy" }, "Busy or free: ${if free { "Free" } else { "Busy" }}", d.drop is .Free, .Free, mut v)
+        if !(limit(d) is .Birthday) { drop_chip("free", if free { "Free" } else { "Busy" }, "Busy or free: ${if free { "Free" } else { "Busy" }}", d.drop is .Free, .Free, mut v) }
     }
     if !(d.drop is .Alerts | .Free) { return }
     v.col("choices", ui.Box { h: .Hug, pad: ui.Insets { left: 23.0, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>

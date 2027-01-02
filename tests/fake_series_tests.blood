@@ -95,7 +95,7 @@ pub fn World.listed(w: World, calendar: str) -> Vec<Row> {
     let out: Vec<Row> = []
     for r in w.rows {
         if r.calendar != calendar || r.id.contains("_") { continue }
-        if list_of(r.doc, "recurrence").len() > 0 && field_of(object_of(r.doc, "start"), "timeZone") != "" { if field_of(r.doc, "status") != "cancelled" { for d in w.dates(calendar, r.id) { out.push(d.clone()) } } } else { out.push(r.clone()) }
+        if list_of(r.doc, "recurrence").len() > 0 && "${field_of(object_of(r.doc, "start"), "timeZone")}${field_of(object_of(r.doc, "start"), "date")}" != "" { if field_of(r.doc, "status") != "cancelled" { for d in w.dates(calendar, r.id) { out.push(d.clone()) } } } else { out.push(r.clone()) }
     }
     out
 }

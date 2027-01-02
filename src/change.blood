@@ -70,7 +70,7 @@ pub fn Edits.nudged(e: Edits) -> bool { e.taken() && e.now_s < e.nudged_s }
 
 pub fn may_change(a: Account, c: Calendar, e: Event) -> bool { e.simple && c.writable && e.creator != "" && e.creator == a.login.email }
 
-pub fn may_write_to(c: Calendar, e: Event) -> bool { (e.simple || e.open) && c.writable && e.creator != "" }
+pub fn may_write_to(c: Calendar, e: Event) -> bool { (e.simple || e.open || !(e.limit is .Free)) && c.writable && e.creator != "" }
 
 pub fn is_mine(a: Account, c: Calendar, e: Event) -> bool { may_write_to(c, e) && e.creator == a.login.email }
 

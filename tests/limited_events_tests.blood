@@ -1,0 +1,120 @@
+namespace dcalendar
+
+priv const TICKET: str = r#"{"id":"flight","status":"confirmed","summary":"Flight to Oslo","eventType":"fromGmail","organizer":{"self":true},"creator":{"email":"me@example.com"},"source":{"title":"Mail","url":"https://example.com/"},"start":{"dateTime":"2027-01-06T12:00:00+01:00"},"end":{"dateTime":"2027-01-06T13:00:00+01:00"},"reminders":{"useDefault":false,"overrides":[{"method":"popup","minutes":30}]}}"#
+priv const CAKE: str = r#"{"id":"cake","status":"confirmed","summary":"Cake","eventType":"birthday","birthdayProperties":{"type":"birthday"},"organizer":{"self":true},"creator":{"email":"me@example.com"},"visibility":"private","transparency":"transparent","start":{"date":"2027-01-06"},"end":{"date":"2027-01-07"},"recurrence":["RRULE:FREQ=YEARLY"],"reminders":{"useDefault":false,"overrides":[]}}"#
+priv const FLIGHT: str = "Flight to Oslo, 12:00–13:00"
+
+test "an event from Gmail changes only its reminder and busy or free, and can be deleted, each with Undo" {
+    provide { std.sys.Host, ui.WindowHost } { provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+        Fake.add(ME, TICKET)
+        let d = start()
+        defer d.r.close()
+        let at = d.carry(FLIGHT, 1, 0)
+        d.drop(at)
+        d.save()
+        sent("a drag does nothing", [])
+        d.edit(FLIGHT)
+        std.test.assert_eq("only these: ${std.text.join(d.spots().map({ x => x.name.clone() }), " / ")}", d.says("Google made this event from an email") && !d.shows("Title") && !d.shows("Place") && !d.says("Day: ") && !d.says("options") && !d.shows("Add guests"), true)
+        for step in [EditStep.Stretch { top: false, kind: .Move, by: 60 }, .From("09:00"), .Whole, .Place("Gate 4")] { let was = d.s.edit.draft.clone() ?? return; d.s.edit.draft = .Some(was.clone().changed(step)); assert d.s.edit.draft is .Some(x) && x.edits() is .None }
+        assert !d.shows("Change the start") && !d.shows("Change the end")
+        d.picks("Reminder: 30 min before", "5 min before")
+        d.picks("Busy or free: Busy", "Free")
+        d.click("Save")
+        d.save()
+        let asks = Fake.sent()
+        std.test.assert_eq("only the two: ${std.text.join(asks, " ;; ")}", asks.len() == 1 && asks[0].contains(r#""transparency":"transparent""#) && asks[0].contains(r#""minutes":5"#) && !asks[0].contains("summary") && !asks[0].contains("start"), true)
+        d.step("Undo")
+        assert Fake.shows("flight").contains(r#""minutes":30"#)
+        d.delete(FLIGHT)
+        d.save()
+        assert cancelled("flight")
+        d.step("Undo")
+        std.test.assert_eq("it is back: ${d.line()}", d.shows(FLIGHT) && Fake.shows("flight").contains("https://example.com/"), true)
+    } } }
+}
+
+test "a birthday changes its title and reminder for all its dates, never for one, and never its day" {
+    provide { std.sys.Host, ui.WindowHost } { provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+        Fake.add(ME, CAKE)
+        let d = start()
+        defer d.r.close()
+        d.edit("Cake")
+        std.test.assert_eq("only these: ${std.text.join(d.spots().map({ x => x.name.clone() }), " / ")}", d.shows("Title") && d.says("Its day changes only in Google Calendar.") && !d.says("Busy or free") && !d.shows("Place") && !d.says("Day: "), true)
+        d.replace("Title", "More cake")
+        d.click("Save…")
+        let _ = Fake.sent()
+        std.test.assert_eq("only all: ${std.text.join(d.spots().map({ x => x.name.clone() }), " / ")}", d.shows("Change all") && !d.shows("Only this one") && !d.shows("This and all following"), true)
+        for answer in [Decision.Return, .One, .Following] { decide(mut d.s, answer) }
+        assert d.s.edit.question is .Some(_)
+        d.step("Change all")
+        let asks = Fake.sent()
+        std.test.assert_eq("only the title: ${d.line()} ${std.text.join(asks, " ;; ")}", asks.len() == 1 && asks[0].contains("/cake?") && asks[0].ends_with(r#"{"summary":"More cake"}"#), true)
+        d.step("Undo")
+        assert Fake.shows("cake").contains(r#""summary":"Cake""#)
+        d.delete("Cake")
+        assert !d.shows("Only this one")
+        d.step("Delete all")
+        assert cancelled("cake")
+        d.step("Undo")
+        std.test.assert_eq("it is back: ${d.line()}", d.shows("Cake") && !cancelled("cake"), true)
+    } } }
+}
+
+test "a click in the small month with an open list never moves a limited event, its call has no Try again, and its block says the truth" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for (doc, name) in [(TICKET, FLIGHT), (CAKE, "Cake")] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                Fake.calendars(WORK_AND_HOME)
+                Fake.add(ME, doc.replace("\"eventType\"", "\"conferenceData\":{\"createRequest\":{\"requestId\":\"x\",\"status\":{\"statusCode\":\"failure\"}}},\"eventType\""))
+                let d = start()
+                defer d.r.close()
+                d.click(name)
+                assert !d.shows("Try again")
+                d.click("Edit")
+                d.click("Reminder: ${if name == "Cake" { "No reminder" } else { "30 min before" }}")
+                let day = d.s.first() + 1
+                let _ = d.r.send(mut d.s, ui.app.MAIN, .Day(day), on)
+                d.settle()
+                if d.shows("Save") || d.shows("Save…") { d.click(if d.shows("Save") { "Save" } else { "Save…" }) }
+                d.save()
+                sent("${name} stays", [])
+            } }
+        }
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.calendars(WORK_AND_HOME)
+            Fake.add(ME, TICKET)
+            let d = start()
+            defer d.r.close()
+            d.menu_of(FLIGHT)
+            d.click("Block time in…")
+            assert d.says("moves, the block stays until you match it.")
+        } }
+    }
+}
+
+test "a birthday with guests still changes only all its dates" {
+    provide { std.sys.Host, ui.WindowHost } { provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+        Fake.add(ME, CAKE.replace("\"eventType\"", "\"attendees\":[{\"email\":\"sam@example.com\",\"responseStatus\":\"accepted\"}],\"eventType\""))
+        let d = start()
+        defer d.r.close()
+        d.delete("Cake")
+        let _ = Fake.sent()
+        d.step("No email")
+        let asks = Fake.sent()
+        std.test.assert_eq("all: ${std.text.join(asks, " ;; ")}", asks.len() == 1 && asks[0].contains("/cake?") && !has_mail(asks), true)
+    } } }
+}
+
+test "an event from Gmail without a length can still change its reminder" {
+    provide { std.sys.Host, ui.WindowHost } { provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+        Fake.add(ME, TICKET.replace("T13:00", "T12:00"))
+        let d = start()
+        defer d.r.close()
+        d.click(d.spots().filter({ x => x.name.starts_with("Flight to Oslo") })[0].name.clone())
+        d.click("Edit")
+        d.picks("Reminder: 30 min before", "5 min before")
+        d.click("Save")
+        d.save()
+        std.test.assert_eq("the line: ${d.line()}", Fake.shows("flight").contains(r#""minutes":5"#), true)
+    } } }
+}
