@@ -427,7 +427,8 @@ test "a long reminder is said in hours and minutes" {
             defer d.r.close()
             d.edit("Gym, 18:00–19:00")
             if d.shows("More options") { d.click("More options") }
-            d.picks("Reminder: No reminder", "13 h 5 min before")
+            d.click("Reminder: No reminder")
+            assert d.shows("13 h 5 min before")
         } }
     }
 }
