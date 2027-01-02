@@ -226,3 +226,45 @@ test "Command-Z takes the event back while its details are open" {
     } } }
 }
 
+priv const LUNCH_GUESTS: str = r#","attendees":[{"email":"me@example.com","self":true,"responseStatus":"accepted"},{"email":"nora@example.com","responseStatus":"accepted"}]"#
+
+test "Try again after No email for all dates asks about the email again, and Return never answers that" {
+    provide { std.sys.Host, ui.WindowHost } { provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+        Fake.add(ME, lunch_series("RRULE:FREQ=DAILY;COUNT=3", LUNCH_GUESTS))
+        let d = start()
+        defer d.r.close()
+        d.carry_nth("Lunch, 13:00–14:00", 0, 0, 60)
+        d.click("All")
+        d.click("No email")
+        Fake.trouble([Trouble.NoConnection])
+        d.save()
+        assert d.shows("Try again")
+        d.step("Try again")
+        let _ = Fake.sent()
+        let words = std.text.join(d.spots().map({ x => x.name.clone() }).filter({ n => n.contains("Lunch”") || n == "All" || n.contains("nly this") || n.contains("Send") || n.contains("email") || n == "Cancel" }), " / ")
+        d.answer_with_return()
+        d.save()
+        let asks = std.text.join(Fake.sent(), " ;; ")
+        std.test.assert_eq("question: ${words} || after Return: ${asks}", asks == "" && d.shows("No email") && d.shows("Send to 1 guest"), true)
+    } } }
+}
+
+test "Command-Z while a note is typed does not change the calendar" {
+    provide { std.sys.Host, ui.WindowHost } { provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+        Fake.add(ME, GYM)
+        Fake.add(ME, INVITED)
+        let d = start()
+        defer d.r.close()
+        let at = d.carry("Gym, 18:00–19:00", 0, 60)
+        d.drop(at)
+        d.save()
+        assert d.shows("Undo")
+        d.click("Planning, 12:00–13:00, not answered")
+        d.click("Add a note")
+        d.write_text("Ten minutes late")
+        let _ = Fake.sent()
+        for _ in 0..3u64 { d.undo_key() }
+        d.save()
+        std.test.assert_eq("sent ${std.text.join(Fake.sent(), " ;; ")} line ${d.line()}", d.shows("Gym, 19:00–20:00"), true)
+    } } }
+}
