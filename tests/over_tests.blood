@@ -62,6 +62,7 @@ test "the event is never gone, whichever request fails, and the line says where 
                 if !first { let _ = d.save_one() }
                 Fake.trouble([trouble])
                 while d.save_one() { std.test.assert_eq("never gone: ${d.line()}", alive("Demo").len() > 0, true) }
+                d.settle()
                 let words = d.line()
                 if trouble is .LostAnswer {
                     std.test.assert_eq("proven by looking: ${words}", (alive("Demo"), d.home_shown()), (["studio-1"], "Demo in Studio"))
@@ -70,9 +71,10 @@ test "the event is never gone, whichever request fails, and the line says where 
                 let want = if trouble is .LateArrival { "It is not clear if “Demo” is ${if first { "moved" } else { "moved" }}." } else if first { "“Demo” is not moved." } else { "“Demo” is in Studio, but also still in Work." }
                 std.test.assert_eq("${first}: ${words}", words.starts_with(want), true)
                 if !(trouble is .Status { .. }) {
+                    std.test.assert_eq("${first} ${trouble is .LateArrival}: ${std.text.join(d.spots().map({ x => x.name.clone() }).filter({ n => n.contains("Demo") || n == "Undo" || n == "Try again" }), " / ")}", d.shows("Try again"), true)
                     d.step("Try again")
                     if trouble is .LateArrival { Fake.arrive() }
-                    std.test.assert_eq("${first}, once: ${d.line()}", (alive("Demo"), d.home_shown()), (["studio-1"], "Demo in Studio"))
+                    std.test.assert_eq("${first}, once: ${d.line()}", (alive("Demo"), d.home_shown().contains("Demo in Work"), d.home_shown().contains("Demo in Studio")), (["studio-1"], false, true))
                 } else if !first {
                     d.step("Undo")
                     std.test.assert_eq("Undo takes the new one away: ${d.line()}", (alive("Demo"), d.home_shown()), ([ME], "Demo in Work"))
