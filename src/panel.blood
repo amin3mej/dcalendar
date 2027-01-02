@@ -6,18 +6,11 @@ pub fn panel(s: State, mut v: ui.View<Msg>) {
     let back = v.style(ui.Style { radius: 14.0, bg: .Some(rgb(SIDE)) })
     let head = v.style(font(13.0, ui.FACE_SEMIBOLD, TEXT_2))
     let quiet = v.style(font(12.0, ui.FACE_REGULAR, HOUR))
-    let tap = v.style(ui.Style { corners: .Circle, hover_bg: .Some(rgb(SELECTED)), pressed_bg: .Some(rgb(SELECTED)) })
     v.col("panel", ui.Box { w: fixed(PANEL), h: .Fill, pad: ui.Insets { left: 8.0, top: 0.0, right: 0.0, bottom: 8.0 } }) { mut v =>
         v.scroll("list", ui.Box { h: .Fill, style: back, pad: ui.Insets { left: 8.0, top: 12.0, right: 8.0, bottom: 12.0 } }) { mut v =>
             mini(s, mut v)
             v.row("head", ui.Box { h: fixed(28.0), align: .Center, pad: ui.Insets { left: 10.0, top: 0.0, right: 4.0, bottom: 0.0 } }) { mut v =>
                 v.text("t", "Calendars", head)
-                v.space()
-                v.row("add", ui.Box { w: fixed(26.0), h: fixed(26.0), align: .Center, justify: .Center, style: tap }) { mut v =>
-                    v.on_click(.SignIn)
-                    v.describe_label("Add a Google account")
-                    symbol(mut v, "i", "plus", 16.0, 14.0, TEXT_2)
-                }
             }
             for i in 0..s.accounts.len() {
                 v.col_ix(i, ui.Box { pad: ui.Insets { left: 0.0, top: 10.0, right: 0.0, bottom: 0.0 } }) { mut v =>

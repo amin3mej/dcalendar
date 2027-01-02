@@ -133,7 +133,7 @@ test "the reason of a failed Send stands next to the buttons, also in the smalle
             d.load()
             d.knows()
             let word = if many { "Send to 6 guests" } else { "Send to 2 guests" }
-            d.s.edit.draft = .Some(Draft { title: "New", ..draft_of(changeable(d.s, visible(d.s)[0].id, d.s.first()) ?? return) })
+            d.s.edit.draft = .Some(Draft { title: "New", ..draft_of(changeable(d.s, visible(d.s)[0].id, d.s.first()) ?? return, false) })
             show_draft(mut d.s, .None)
             d.settle()
             let send = d.all(word)
@@ -153,7 +153,7 @@ test "the reason of a failed Send stands next to the buttons, also in the smalle
 test "the owner never becomes a guest of their own event" {
     provide { std.sys.Host, ui.WindowHost } {
         provide { Amsterdam } {
-            let d = Draft { id: "x", day: 20640, start: 600, end: 660, real: (600, 660), email: "a@example.com", calendar: "a@example.com", title: "T", guests: [Guest { name: "b@example.com", address: "b@example.com", answer: .Waiting }] }
+            let d = Draft { id: "x", day: 20640, start: 600, end: 660, real: (600, 660), sure: (600, 660), email: "a@example.com", calendar: "a@example.com", title: "T", guests: [Guest { name: "b@example.com", address: "b@example.com", answer: .Waiting }] }
             let moved = d.changed(.Pick { email: "b@example.com", calendar: "b@example.com" })
             std.test.assert_eq("${event_json(moved.event(), .None, "")}", reached(moved.change()), 0)
         }
@@ -496,7 +496,7 @@ priv fn guest_play(first: u64, games: u64) needs { std.sys.Host, ui.WindowHost, 
                     2 => if d.s.edit.draft is .None && d.s.edit.question is .None && d.s.edit.now is .None { if visible(d.s).find_index({ e => e.title.starts_with("Party") && e.simple }) is .Some(i) {
                         let .Some(c) = changeable(d.s, visible(d.s)[i].id, d.s.first()) else { continue }
                         story.push(" edit")
-                        let dr = draft_of(c)
+                        let dr = draft_of(c, false)
                         let guests = if luck(mut dice, 2) == 0 && !dr.guests.any({ g => g.address == "jo@example.com" }) { let g = dr.guests.clone(); g.push(Guest { name: "Jo", address: "jo@example.com", answer: .Waiting }); g } else { dr.guests.filter({ g => g.address != "jo@example.com" }) }
                         d.s.edit.draft = .Some(Draft { title: "Party ${luck(mut dice, 9)}", guests, ..dr })
                         show_draft(mut d.s, .None)

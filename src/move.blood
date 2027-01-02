@@ -105,7 +105,7 @@ pub fn in_doubt(s: State, mut all: Vec<Event>, first: i64) {
     }
 }
 
-pub fn event_name(e: Event) -> str { "${e.title}, ${clock(e.start)}–${clock(e.end)}${if e.doubt is .None { "" } else { ", ${e.doubt_word}" }}" }
+pub fn event_name(e: Event) -> str { "${e.title}, ${e.range()}${if e.doubt is .None { "" } else { ", ${e.doubt_word}" }}" }
 
 pub fn ghost(e: Event, w: f32, h: f32, mut v: ui.View<Msg>) { dashed(e, w, h, "${e.title}, the old place", "", mut v) }
 
@@ -116,7 +116,7 @@ priv fn dashed(e: Event, w: f32, h: f32, label: str, more: str, mut v: ui.View<M
     let edge = if more == "" { c.time } else { c.strong }
     let pt: f32 = if h < 20.0 { 11.0 } else { 13.2 }
     let small: f32 = if h < 40.0 { 11.0 } else { 12.5 }
-    let range = if e.all_day { "" } else { "${clock(e.start)}–${clock(e.end)}" }
+    let range = if e.all_day { "" } else { e.range() }
     v.stack("card", ui.Box { h: fixed(h) }) { mut v =>
         v.describe_label(label)
         if e.doubt is .Change {
@@ -134,7 +134,7 @@ priv fn dashed(e: Event, w: f32, h: f32, label: str, more: str, mut v: ui.View<M
         if h >= 40.0 {
             v.col("text", ui.Box { gap: 3.0, pad: ui.Insets { left: 12.0, top: 7.0, right: 8.0, bottom: 0.0 } }) { mut v =>
                 struck(e, fitted(e.title, pt, ui.FACE_SEMIBOLD, room, mut v), pt, if more == "" { c.time } else { c.title }, mut v)
-                v.text("time", if v.measure_text(both, ui.Font.sized(small, ui.FACE_TABULAR_MONO)) <= room { both.clone() } else { range.clone() }, time)
+                v.text("time", if v.measure_text(both, ui.Font.sized(small, ui.FACE_TABULAR_MONO)) <= room { both.clone() } else if v.measure_text(range, ui.Font.sized(small, ui.FACE_TABULAR_MONO)) <= room { range.clone() } else { "" }, time)
             }
             return
         }
@@ -177,8 +177,8 @@ pub fn guides(s: State, day_w: f32, mut v: ui.View<Msg>) {
     for (key, minute, day) in [("guide-start", e.start, e.day), ("guide-end", e.end % 1440, e.day + (e.end - 1) / 1440)] {
         if day < 0 || day > 6 { continue }
         let at = if minute == 0 && key == "guide-end" { 1440 } else { minute }
-        v.row(key, ui.Box { h: .Hug, align: .Center, pad: ui.Insets { left: 14.0, top: std.num.max(y_of(at) - 9.0, 0.0), right: 0.0, bottom: 0.0 } }) { mut v =>
-            v.row("chip", ui.Box { w: fixed(50.0), h: fixed(18.0), align: .Center, justify: .Center, style: chip }) { mut v => v.text("t", clock(at), words) }
+        v.row(key, ui.Box { h: .Hug, align: .Center, pad: ui.Insets { left: if s.half() { 2.0 } else { 14.0 }, top: std.num.max(y_of(at) - 9.0, 0.0), right: 0.0, bottom: 0.0 } }) { mut v =>
+            v.row("chip", ui.Box { w: fixed(if s.half() { 62.0 } else { 50.0 }), h: fixed(18.0), align: .Center, justify: .Center, style: chip }) { mut v => v.text("t", clock(at, s.half()), words) }
             v.spacer("g", fixed(3.0), fixed(1.0))
             let long = day.to_f32() * day_w + GUTTER - 67.0
             v.row("dash", ui.Box { w: fixed(long), h: fixed(1.0) }) { mut v => dashes(long, true, c.time, mut v) }

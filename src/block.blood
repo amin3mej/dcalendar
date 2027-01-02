@@ -124,7 +124,7 @@ pub fn go_on(mut s: State, c: Change, ok: bool, why: str) {
     s.edit.last = back
 }
 
-priv fn places(s: State, d: Details) -> Vec<(str, Calendar)> { choices(s).filter({ p => !d.id.starts_with("${p.0} ${p.1.id} ") }) }
+priv fn places(s: State, d: Details) -> Vec<(str, Calendar)> { writable(s).filter({ p => !d.id.starts_with("${p.0} ${p.1.id} ") }) }
 
 pub fn can_block(s: State, d: Details) -> bool {
     changeable(s, d.id, d.monday(s)) is .Some(c) && c.event.series == "" && places(s, d).len() > 0 && !(c.event.tie is .Some(t) && partner(s, c.event.id, t) is .Some(_))
