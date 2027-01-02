@@ -1,0 +1,78 @@
+namespace dcalendar
+
+priv const FOUR: str = r##"{"id":"me@example.com","summary":"My work","selected":true,"accessRole":"owner"},{"id":"home-123","summary":"Home","selected":true,"accessRole":"owner"},{"id":"shared-1","summary":"Team","selected":true,"accessRole":"writer"},{"id":"days-1","summary":"Holidays","selected":true,"accessRole":"reader"},{"id":"kim@example.com","summary":"Kim","selected":true,"accessRole":"reader"}"##
+
+priv fn plan(more: str) -> str { "{\"id\":\"plan\",\"status\":\"confirmed\",\"summary\":\"Plan\",\"start\":{\"dateTime\":\"2027-01-06T12:00:00+01:00\"},\"end\":{\"dateTime\":\"2027-01-06T13:00:00+01:00\"},${more}}" }
+
+priv const OWN: str = r#""organizer":{"self":true},"creator":{"email":"me@example.com"}"#
+priv const THEIRS: str = r#""creator":{"email":"nora@example.com"},"organizer":{"email":"nora@example.com","displayName":"Nora"}"#
+
+test "the details say why an event cannot change, and say nothing when it can" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for (calendar, doc, want) in [
+            (ME, plan("\"eventType\":\"default\",${OWN}"), "")
+            (ME, plan("\"eventType\":\"default\",${THEIRS}"), "Only nora@example.com can change this event.")
+            (ME, plan("\"eventType\":\"default\",\"guestsCanModify\":true,${THEIRS}"), "Change this event in Google Calendar.")
+            (ME, plan(r#""eventType":"default","creator":{"email":"me@example.com"},"organizer":{"email":"home-123"}"#), "Change this event in the calendar “Home”.")
+            (ME, plan("\"eventType\":\"fromGmail\",${OWN}"), "Google made this event from an email.")
+            (ME, plan("\"eventType\":\"birthday\",\"birthdayProperties\":{\"contact\":\"people/c1\",\"type\":\"birthday\"},${OWN}"), "Change birthdays in Google Contacts.")
+            (ME, plan("\"eventType\":\"birthday\",\"birthdayProperties\":{\"type\":\"birthday\"},${OWN}"), "It has details that Dcalendar does not know. Change this event in Google Calendar.")
+            (ME, plan("\"eventType\":\"focusTime\",${OWN}"), "It has details that Dcalendar does not know. Change this event in Google Calendar.")
+            (ME, plan("\"eventType\":\"birthday\",\"birthdayProperties\":{\"type\":\"self\"},${OWN}"), "Change your birthday in your Google Account.")
+            (ME, plan("\"eventType\":\"birthday\",\"birthdayProperties\":{\"contact\":\"people/c1\",\"type\":\"anniversary\"},${OWN}"), "Change this date in Google Contacts.")
+            (ME, plan(r#""eventType":"default","creator":{"email":"kim@example.com"},"organizer":{"email":"kim@example.com"}"#), "Only kim@example.com can change this event.")
+            (ME, plan(r#""eventType":"default","creator":{"email":"nora@example.com"},"organizer":{"email":"c_1@group.calendar.google.com","displayName":"Product team"}"#), "Only people with access to its calendar can change this event.")
+            (ME, plan(r#""eventType":"default","creator":{"email":"nora@example.com"},"organizer":{"email":"shared-1"}"#), "Change this event in Google Calendar.")
+            ("shared-1", plan(r#""eventType":"default","organizer":{"self":true},"creator":{"email":"nora@example.com"}"#), "Change this event in Google Calendar.")
+            ("days-1", plan("\"eventType\":\"default\",${THEIRS}"), "You can only read the calendar “Holidays”.")
+        ] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                Fake.calendars(FOUR)
+                Fake.add(calendar, doc)
+                let d = start()
+                defer d.r.close()
+                d.click("Plan, 12:00–13:00")
+                std.test.assert_eq("${want} in ${std.text.join(d.spots().map({ x => x.name.clone() }), " / ")}", if want == "" { d.shows("Edit") && why_locked(d.s, d.s.details ?? Details { id: "", day: 0 }) == "" } else { d.shows(want) && !d.shows("Edit") }, true)
+                let sent = Fake.sent()
+                std.test.assert_eq("nothing is sent", sent.len(), 0)
+            } }
+        }
+    }
+}
+
+test "a changed own reminder says that guests get nothing, and the menu names the key of the next call" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.calendars(TEN)
+            Fake.add(ME, plan("\"eventType\":\"default\",${OWN},\"hangoutLink\":\"https://meet.google.com/abd\"").replace("\"plan\"", "\"later\"").replace("\"Plan\"", "\"Later\"").replace("T12:", "T14:").replace("T13:", "T15:"))
+            Fake.add(ME, plan("\"eventType\":\"default\",\"hangoutLink\":\"https://meet.google.com/abc\",\"attendees\":[{\"email\":\"maya@example.com\",\"responseStatus\":\"accepted\"}],\"reminders\":{\"useDefault\":true},${OWN}"))
+            let d = start()
+            defer d.r.close()
+            for (event, known) in [("Plan, 12:00–13:00", true), ("Later, 14:00–15:00", false)] {
+                d.menu_of(event)
+                std.test.assert_eq("the key at ${event}", (d.shows("Join call"), d.says("⌘J")), (true, known))
+                d.type_key(ui.engine.HOST_KEY_ESCAPE)
+            }
+            d.edit("Plan, 12:00–13:00")
+            assert !d.shows("Guests get nothing.")
+            d.picks("Reminder: 10 min before", "5 min before")
+            assert d.shows("Guests get nothing.") && d.shows("Save") && !d.says("Send to")
+            d.replace("Title", "Plans")
+            assert !d.shows("Guests get nothing.") && d.says("Send to 1 guest")
+        } }
+    }
+}
+
+test "a block of another account says only where its event is, and nothing else about changing it" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.calendars(FOUR)
+            Fake.add(ME, plan("\"eventType\":\"default\",\"extendedProperties\":{\"private\":{\"dcalendarBlock\":\"shared-1 block\"}},${OWN}"))
+            Fake.add("shared-1", plan(r#""eventType":"default","organizer":{"self":true},"creator":{"email":"nora@example.com"},"extendedProperties":{"private":{"dcalendarBlockFor":"plan"}}"#).replace("\"plan\",\"status\"", "\"block\",\"status\"").replace("\"Plan\"", "\"Busy\"").replace("T12:", "T14:").replace("T13:", "T15:"))
+            let d = start()
+            defer d.r.close()
+            d.click("Busy, 14:00–15:00")
+            std.test.assert_eq("${std.text.join(d.spots().map({ x => x.name.clone() }), " / ")}", d.shows("Move or delete it there.") && !d.says("Change this event"), true)
+        } }
+    }
+}

@@ -333,6 +333,10 @@ pub fn send_hint(d: Draft, mut v: ui.View<Msg>) {
     let c = d.change()
     let n = reached(c)
     let text = if c.act is .Create { "The event is saved and ${if n == 1 { "1 guest gets" } else { "${n} guests get" }} an invitation when you click Send." } else { quiet_word(c) }
+    small_words(text, mut v)
+}
+
+pub fn small_words(text: str, mut v: ui.View<Msg>) {
     v.col("hint", ui.Box { h: .Hug, pad: ui.Insets { left: 0.0, top: 2.0, right: 0.0, bottom: 3.0 } }) { mut v =>
         v.text("t", text, v.style(ui.Style { font: ui.Font { line_height: 18.0, ..ui.Font.sized(13.0, ui.FACE_REGULAR) }, color: .Some(rgb(TEXT_2)) }))
     }
@@ -347,9 +351,11 @@ pub fn send_button(c: Change, move msg: Msg, mut v: ui.View<Msg>) {
     }
 }
 
-pub fn quiet_button(move msg: Msg, mut v: ui.View<Msg>) {
+pub fn quiet_button(move msg: Msg, mut v: ui.View<Msg>) { pill_button("No email", move msg, mut v) }
+
+pub fn pill_button(text: str, move msg: Msg, mut v: ui.View<Msg>) {
     v.row("silent", ui.Box { w: .Hug, h: fixed(28.0), align: .Center, pad: ui.Insets.xy(14.0, 0.0), style: v.style(ui.Style { corners: .Capsule, bg: .Some(rgb(SELECTED)), hover_bg: .Some(rgb(TRACK)), pressed_bg: .Some(rgb(TRACK)) }) }) { mut v =>
         v.on_click(move msg)
-        v.text("t", "No email", v.style(font(13.5, ui.FACE_MEDIUM, TEXT)))
+        v.text("t", text, v.style(font(13.5, ui.FACE_MEDIUM, TEXT)))
     }
 }
