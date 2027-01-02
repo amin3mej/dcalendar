@@ -201,9 +201,9 @@ test "after No the event shows as declined, and is gone at once when the owner h
 test "one date of a repeated invitation is answered alone, and the line names the day" {
     provide { std.sys.Host } {
         let a = invited_app()?
-        a.changes_plan(r#"{"recurringEventId":"weekly"}"#)
+        a.changes_plan(r#"{"recurringEventId":"weekly","location":"Room 4"}"#)
         a.write("now", "2027-01-06T09:40:00Z")
-        a.settle()
+        a.sees("Room 4")
         a.tell("Answer Yes")
         a.sees("Say yes to “Planning”?")
         a.must(a.patches().len() == 0, "nothing is sent before the answer to the question")
