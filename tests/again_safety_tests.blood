@@ -1,0 +1,270 @@
+namespace dcalendar
+
+priv fn Desk.conflict(mut d: Desk, now: str) needs { ui.WindowHost, http.Client, std.sys.Clock, std.sys.Fs, std.test.Asserts, Fake } {
+    d.edit("Gym, 18:00–19:00")
+    d.replace("Title", "Swim")
+    Fake.change("gym", now)
+    d.click("Save")
+    d.save()
+}
+
+priv const FRIDAY: str = r#"{"start":{"dateTime":"2027-01-08T14:00:00+01:00"},"end":{"dateTime":"2027-01-08T15:00:00+01:00"}}"#
+
+test "after a conflict and then a delete in Google, the typed text is never lost" {
+    provide { std.sys.Host, ui.WindowHost } { provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+        Fake.add(ME, GYM)
+        let d = start()
+        defer d.r.close()
+        d.conflict(FRIDAY)
+        Fake.change("gym", CANCEL)
+        d.click("Save")
+        d.save()
+        std.test.assert_eq("form says deleted", d.says("Google says that this event is deleted."), true)
+        let offered = d.shows("Use that one")
+        let there = d.says("There it is now on")
+        if offered { d.click("Use that one"); d.save() }
+        std.test.assert_eq("offered ${offered}, there ${there}, draft ${d.s.edit.draft is .Some(_)}, unsaved ${d.s.edit.unsaved.len()}, thrown ${d.s.edit.thrown is .Some(_)}, line ${d.line()}", d.s.edit.draft is .Some(_) || d.s.edit.unsaved.len() > 0 || d.s.edit.thrown is .Some(_), true)
+    } } }
+}
+
+test "Try again after a failed Send for all dates asks again which dates" {
+    provide { std.sys.Host, ui.WindowHost } { provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+        Fake.add(ME, lunch_series("RRULE:FREQ=DAILY;COUNT=3", r#","attendees":[{"email":"me@example.com","self":true,"responseStatus":"accepted"},{"email":"nora@example.com","responseStatus":"accepted"}]"#))
+        let d = start()
+        defer d.r.close()
+        d.carry_nth("Lunch, 13:00–14:00", 0, 0, 60)
+        d.click("All")
+        d.click("Send to 1 guest")
+        Fake.trouble([Trouble.NoConnection])
+        d.save()
+        assert d.shows("Try again")
+        d.step("Try again")
+        let words = std.text.join(d.spots().map({ x => x.name.clone() }).filter({ n => n.contains("Lunch”") || n.contains("All") || n.contains("all") || n.contains("only") || n.contains("Only") || n.contains("Send") || n.contains("email") || n == "Cancel" }), " / ")
+        let _ = Fake.sent()
+        let says = d.shows("All") || d.says("all dates") || d.says("All dates") || d.says("All its dates")
+        d.step("Send to 1 guest")
+        let asks = std.text.join(Fake.sent(), " ;; ")
+        std.test.assert_eq("question: ${words} || then sent: ${asks} || ${std.text.join(d.lunches(), ", ")}", says, true)
+    } } }
+}
+
+test "the time of the newer version stays true after the event moves" {
+    provide { std.sys.Host, ui.WindowHost } { provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+        Fake.add(ME, GYM)
+        let d = start()
+        defer d.r.close()
+        d.conflict(FRIDAY)
+        d.type_key(ui.engine.HOST_KEY_ESCAPE)
+        d.load()
+        let at = d.carry("Gym, 14:00–15:00", 0, 60)
+        d.drop(at)
+        d.save()
+        d.load()
+        assert d.shows("Gym, 15:00–16:00")
+        d.s.edit.said = .None
+        d.settle()
+        d.click("Open")
+        std.test.assert_eq("old time still shown while the event is at 15:00", d.says("There it is now on Fri, Jan 8, 14:00–15:00."), false)
+    } } }
+}
+
+test "an event over several days does not look like a short one" {
+    provide { std.sys.Host, ui.WindowHost } { provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+        Fake.add(ME, GYM)
+        let d = start()
+        defer d.r.close()
+        d.conflict(r#"{"start":{"dateTime":"2027-01-08T10:00:00+01:00"},"end":{"dateTime":"2027-01-10T12:00:00+01:00"}}"#)
+        std.test.assert_eq("Friday 10:00 to Sunday 12:00 reads as two hours", d.says("There it is now on Fri, Jan 8, 10:00–12:00."), false)
+    } } }
+}
+
+test "an answer from the menu goes out with Try again while an older unsent note waits" {
+    provide { std.sys.Host, ui.WindowHost } { provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+        Fake.add(ME, INVITED)
+        let d = start()
+        defer d.r.close()
+        d.click("Planning, 12:00–13:00, not answered")
+        d.click("Add a note")
+        d.write_text("Ten minutes late")
+        d.click("Close")
+        d.menu_of("Planning, 12:00–13:00, not answered")
+        d.click("Answer")
+        d.click("Answer Maybe")
+        Fake.trouble([Trouble.NoConnection])
+        d.save()
+        assert d.shows("Try again")
+        let _ = Fake.sent()
+        d.step("Try again")
+        std.test.assert_eq("line ${d.line()}", Fake.sent().len(), 1)
+    } } }
+}
+
+test "Copy does not take Try again away" {
+    provide { std.sys.Host, ui.WindowHost } { provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+        Fake.add(ME, GYM)
+        let d = start()
+        defer d.r.close()
+        let at = d.carry("Gym, 18:00–19:00", 0, 60)
+        d.drop(at)
+        Fake.trouble([Trouble.NoConnection])
+        d.save()
+        assert d.shows("Try again")
+        d.menu_of("Gym, 18:00–19:00")
+        d.click("Copy")
+        std.test.assert_eq("line ${d.line()}", d.shows("Try again"), true)
+    } } }
+}
+
+test "a long address with another address in it, or without a path, is one line too" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for link in ["https://www.google.com/url?q=http://example.com/a/long/path/to/the/launch/plan/of/the/first/quarter.pdf", "https://example.com?token=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                Fake.add(ME, GYM.replace("\"summary\":\"Gym\"", "\"summary\":\"Gym\",\"description\":\"Read ${link}\""))
+                let d = start()
+                defer d.r.close()
+                d.click("Gym, 18:00–19:00")
+                let h = d.all("Open ${link}")[0].h
+                std.test.assert_eq("height ${h} of ${link}", h < 20.0, true)
+            } }
+        }
+    }
+}
+
+priv const MEET_TEETH: str = r#"{"id":"teeth","status":"confirmed","summary":"Dentist","eventType":"default","organizer":{"self":true},"creator":{"email":"me@example.com"},"attendees":[{"email":"maya@example.com","responseStatus":"accepted"}],"start":{"dateTime":"2027-01-07T16:00:00+01:00","timeZone":"Europe/Amsterdam"},"end":{"dateTime":"2027-01-07T17:00:00+01:00","timeZone":"Europe/Amsterdam"}}"#
+
+test "after a new time zone during the save there is no Try again, so no other moment is saved" {
+    provide { std.sys.Host, ui.WindowHost } { provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+        Fake.add(ME, GYM)
+        let d = start()
+        defer d.r.close()
+        let at = d.carry("Gym, 18:00–19:00", 0, 60)
+        d.drop(at)
+        let job = next_job(mut d.s)
+        assert job is .Some(_)
+        provide { NewYork } {
+            in_place(mut d.s, "/var/db/timezone/zoneinfo/America/New_York")
+            google_answered(mut d.s, .Refused { why: "No connection to Google." })
+            d.load()
+            let offered = d.shows("Try again")
+            if offered { d.step("Try again") }
+            std.test.assert_eq("offered ${offered}, sent ${std.text.join(Fake.sent(), " ;; ")}, shown ${std.text.join(d.spots().map({ x => x.name.clone() }).filter({ n => n.starts_with("Gym") }), " / ")}", !offered || Fake.shows("gym").contains("18:00:00Z"), true)
+        }
+    } } }
+}
+
+test "after Google asked to wait or had a problem there is one write in the end, never two" {
+    provide { std.sys.Host, ui.WindowHost } { for code in [429u16, 503, 403] { provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+        Fake.add(ME, GYM)
+        let d = start()
+        defer d.r.close()
+        let at = d.carry("Gym, 18:00–19:00", 0, 60)
+        d.drop(at)
+        Fake.trouble([Trouble.Status { code }, Trouble.Status { code }, Trouble.Status { code }])
+        d.save()
+        let line = d.line()
+        let again = d.shows("Try again")
+        if again { let _ = Fake.sent(); Fake.trouble([]); d.step("Try again") }
+        let asks = Fake.sent().filter({ a => a.starts_with("PATCH") })
+        std.test.assert_eq("${code}: ${line}, again ${again}, then ${std.text.join(asks, " ;; ")}", if code == 403 { !again } else { again && asks.len() == 1 && d.shows("Gym, 19:00–20:00") }, true)
+    } } } }
+}
+
+test "after Send worked and the block failed, Try again sends only the block and no email" {
+    provide { std.sys.Host, ui.WindowHost } { provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+        Fake.calendars(WORK_AND_HOME)
+        Fake.add("home-123", MEET_TEETH)
+        let d = start()
+        defer d.r.close()
+        d.block()
+        d.click("Close")
+        let at = d.carry("Dentist, 16:00–17:00", 0, 60)
+        d.drop(at)
+        d.click("Send to 1 guest")
+        let _ = d.save_one()
+        Fake.trouble([Trouble.NoConnection])
+        d.save()
+        let _ = Fake.sent()
+        d.step("Try again")
+        let asks = Fake.sent()
+        std.test.assert_eq("${std.text.join(asks, " ;; ")} ${d.line()} ${std.text.join(d.shown(), ",")}", asks.len() == 1 && asks[0].contains("sendUpdates=none") && asks[0].starts_with("PATCH me%40") && !d.shows("Undo") && d.shown() == ["Dentist 3 17:00–18:00, two bars"], true)
+    } } }
+}
+
+test "Show after a refused change to all dates opens the event" {
+    provide { std.sys.Host, ui.WindowHost } { provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+        Fake.add(ME, lunch_series("RRULE:FREQ=DAILY;COUNT=3"))
+        let d = start()
+        defer d.r.close()
+        d.carry_nth("Lunch, 13:00–14:00", 0, 0, 60)
+        Fake.change("lunch", r#"{"summary":"Brunch"}"#)
+        d.click("All")
+        d.save()
+        let line = d.line()
+        let show = d.shows("Show")
+        if show { d.click("Show"); d.load() }
+        std.test.assert_eq("${line} show ${show} names ${std.text.join(d.spots().map({ x => x.name.clone() }), " / ")}", show && d.shows("Edit") && d.says("Brunch"), true)
+    } } }
+}
+
+test "Command-Z takes the event back while its details are open" {
+    provide { std.sys.Host, ui.WindowHost } { provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+        Fake.calendars(WORK_AND_HOME)
+        Fake.add("home-123", TEETH)
+        let d = start()
+        defer d.r.close()
+        d.click("Dentist, 16:00–17:00")
+        d.click("More")
+        d.click("Block time in…")
+        d.click("Block in My work")
+        let _ = d.save_one()
+        Fake.trouble([Trouble.NoConnection])
+        d.save()
+        let _ = Fake.sent()
+        d.undo_key()
+        d.save()
+        std.test.assert_eq("line ${d.line()}, details open ${d.s.details is .Some(_)}, undo waits ${d.s.edit.last is .Some(_)}", Fake.sent().len(), 1)
+    } } }
+}
+
+priv const LUNCH_GUESTS: str = r#","attendees":[{"email":"me@example.com","self":true,"responseStatus":"accepted"},{"email":"nora@example.com","responseStatus":"accepted"}]"#
+
+test "Try again after No email for all dates asks about the email again, and Return never answers that" {
+    provide { std.sys.Host, ui.WindowHost } { provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+        Fake.add(ME, lunch_series("RRULE:FREQ=DAILY;COUNT=3", LUNCH_GUESTS))
+        let d = start()
+        defer d.r.close()
+        d.carry_nth("Lunch, 13:00–14:00", 0, 0, 60)
+        d.click("All")
+        d.click("No email")
+        Fake.trouble([Trouble.NoConnection])
+        d.save()
+        assert d.shows("Try again")
+        d.step("Try again")
+        let _ = Fake.sent()
+        let words = std.text.join(d.spots().map({ x => x.name.clone() }).filter({ n => n.contains("Lunch”") || n == "All" || n.contains("nly this") || n.contains("Send") || n.contains("email") || n == "Cancel" }), " / ")
+        d.answer_with_return()
+        d.save()
+        let asks = std.text.join(Fake.sent(), " ;; ")
+        std.test.assert_eq("question: ${words} || after Return: ${asks}", asks == "" && d.shows("No email") && d.shows("Send to 1 guest"), true)
+    } } }
+}
+
+test "Command-Z while a note is typed does not change the calendar" {
+    provide { std.sys.Host, ui.WindowHost } { provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+        Fake.add(ME, GYM)
+        Fake.add(ME, INVITED)
+        let d = start()
+        defer d.r.close()
+        let at = d.carry("Gym, 18:00–19:00", 0, 60)
+        d.drop(at)
+        d.save()
+        assert d.shows("Undo")
+        d.click("Planning, 12:00–13:00, not answered")
+        d.click("Add a note")
+        d.write_text("Ten minutes late")
+        let _ = Fake.sent()
+        for _ in 0..3u64 { d.undo_key() }
+        d.save()
+        std.test.assert_eq("sent ${std.text.join(Fake.sent(), " ;; ")} line ${d.line()}", d.shows("Gym, 19:00–20:00"), true)
+    } } }
+}

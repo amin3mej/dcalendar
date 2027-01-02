@@ -155,7 +155,7 @@ test "when Google has another version, the app shows that one, or says that it c
             Fake.change("gym", r#"{"summary":"Gym with Sam"}"#)
             d.delete("Gym, 18:00–19:00")
             d.save()
-            assert d.shows("Gym with Sam, 18:00–19:00") && d.says("You see the version from Google.")
+            assert d.shows("Gym with Sam, 18:00–19:00") && d.shows("Show")
             Fake.change("gym", r#"{"summary":"Gym at ten"}"#)
             d.delete("Gym with Sam, 18:00–19:00")
             Fake.trouble([.Status { code: 0 }, .NoConnection])

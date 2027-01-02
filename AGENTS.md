@@ -47,6 +47,7 @@ Tests are in `tests/`: every file that ends with `_tests.blood`. The rest of the
 - `google.blood`: reads calendars and events
 - `write.blood`: every request that changes a calendar. It changes only the exact version that the owner saw. One exception: after the app made or changed a call or a repeat, Google renumbers the event by itself. For five minutes the app then compares the whole event with what Google answered, and goes on only when nothing but the version and the time of the last change differs (`only_renumbered`). For an event with guests it does the same at any time, and their answers may differ too. After a lost answer it reads, and then repeats only the very same request. Google answers a move to another calendar with the old, cancelled copy, so the app reads the new place for the version
 - `change.blood`: the one change on its way to Google, its one Undo, and what the app says. `random_tests.blood` plays it in random orders
+- `again.blood`: “Try again”, “Show” and “Use that one” after a problem. “Try again” starts the change anew from what the owner saw, and asks again before an email
 - `answer.blood`: Yes, Maybe and No for an invitation, and the note to the organizer. It sends only the own answer, never the list of guests
 - `question.blood`: the question in the line at the bottom, "Only this one", "This and all following" or "All", and how the event looks until the answer
 - `guests.blood`: guests in the form, the list of names, and the rule that only a click on Send writes to them. `tests/guests_safety_tests.blood` also plays it in random orders
@@ -61,6 +62,7 @@ Tests are in `tests/`: every file that ends with `_tests.blood`. The rest of the
 - `form_reminder.blood`: the row with the reminder and busy or free in the form, and how they go to Google. Google drops the usual reminder when an event becomes whole days, so that change always names the reminder
 - `notes.blood`: turns the HTML of notes into text, and finds the web addresses that may be opened
 - `notes_field.blood`: the field for notes with several lines
+- `locked.blood`: the line with the lock that says why an event cannot change
 - `answers.blood`: how your own answer shows at an event: yes, maybe, not answered or declined
 - `move.blood`: dragging an event to another time or length
 - `google_trial/`, with its steps in `google_trial/steps.blood`: the test program for the real Google. Only its `sign-in` opens the browser, so ask the owner first. `google_trial/guard.blood` stops every request that is not for the tests, and keeps the test logins in a file outside the repository. `google_app_tests.blood` uses the whole app, without a window, in the same program: once with the fake Google, and in `scripts/try-google` with the real one

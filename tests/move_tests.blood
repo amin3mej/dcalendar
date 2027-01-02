@@ -171,7 +171,7 @@ test "an edit never overwrites another version, and its text comes back when not
             d.click("Save")
             d.save()
             assert Fake.all() == ["me@example.com gym confirmed Gym"] && d.says("“Swim” changed in Google, so your change was not saved.")
-            assert d.says("Save puts your changes into the new version.") && d.s.edit.draft is .Some(x) && x.title == "Swim" && x.place == "Hall 2"
+            assert d.says("Your changes go into the new version.") && d.s.edit.draft is .Some(x) && x.title == "Swim" && x.place == "Hall 2"
             let _ = Fake.sent()
             d.click("Save")
             d.save()

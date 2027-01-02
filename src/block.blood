@@ -304,7 +304,7 @@ pub fn block_rows(s: State, e: Event, day: i64, mine: bool, mut v: ui.View<Msg>)
     let found = partner(s, e.id, t)
     if !t.blocks && found is .None {
         let why = if mine { lonely(s, Event { day, ..e.clone() }) } else { "" }
-        if why != "" { divider("line-4", mut v); line("lonely", "lock", mut v) { mut v => v.text("t", "Blocked time. ${why}", v.style(ui.Style { font: ui.Font { line_height: 18.0, ..ui.Font.sized(13.0, ui.FACE_REGULAR) }, color: .Some(rgb(TEXT_2)) })) } }
+        if why != "" { lock_row("Blocked time. ${why}", mut v) }
         return
     }
     let lone = t.lone || (found is .Some(p) && is_lone(p.event))
