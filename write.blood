@@ -2,10 +2,10 @@ namespace dcalendar
 
 @derive(Copy, Eq) pub enum Act { Create, Delete, Restore, Update, Answer }
 
-pub struct Job { act: Act, login: Login, calendar: str, id: str, etag: str = "", body: str = "", lost: bool = false, reply: Option<Event> = .None, all: Option<Change> = .None, seen: Option<Event> = .None }
+pub struct Job { act: Act, login: Login, calendar: str, id: str, etag: str = "", body: str = "", lost: bool = false, reply: Option<Event> = .None, all: Option<Change> = .None, known: str = "" }
 
 pub enum Verdict {
-    Saved { etag: str, began: str = "", ended: str = "" }
+    Saved { etag: str, began: str = "", ended: str = "", raw: str = "" }
     Now { event: Event }
     Ready { etag: str, body: str, undo: str, alone: u64, seen: str }
     Gone
@@ -17,7 +17,7 @@ pub enum Verdict {
 
 priv const WRITE_TIMEOUT: http.ClientTimeout = http.ClientTimeout { connect_ms: 10_000, headers_ms: 15_000, total_ms: 20_000, idle_ms: 15_000 }
 
-priv enum Heard { Ok { item: EventItem, simple: bool }, Status { code: u16, reason: str = "" }, Lost { p: Problem } }
+priv enum Heard { Ok { item: EventItem, simple: bool, raw: std.json.Value }, Status { code: u16, reason: str = "" }, Lost { p: Problem } }
 
 pub const SIGNED_OUT: str = "Google signed you out."
 
@@ -72,9 +72,9 @@ priv fn request_once(method: http.Method, job: Job, token: str, etag: str, body:
         let said = std.json.decode_bytes<Trouble403>(reply.bytes()) ?? Trouble403 {}
         return .Status { code: reply.status, reason: if said.error.errors.len() > 0 { said.error.errors[0].reason.clone() } else { "" } }
     }
-    if reply.bytes().len() == 0 { return .Ok { item: EventItem {}, simple: false } }
+    if reply.bytes().len() == 0 { return .Ok { item: EventItem {}, simple: false, raw: std.json.Value.Null } }
     let raw = std.json.decode_bytes<std.json.Value>(reply.bytes()) catch { std.json.Bad { .. } => return .Lost { p: .Google { why: UNREADABLE } } }
-    .Ok { item: std.json.decode_bytes<EventItem>(reply.bytes()) catch { std.json.Bad { .. } => return .Lost { p: .Google { why: UNREADABLE } } }, simple: is_simple(raw) }
+    .Ok { item: std.json.decode_bytes<EventItem>(reply.bytes()) catch { std.json.Bad { .. } => return .Lost { p: .Google { why: UNREADABLE } } }, simple: is_simple(raw), raw }
 }
 
 priv fn never_left(e: http.ClientError) -> bool {
@@ -99,13 +99,26 @@ priv fn read_after(job: Job, token: str, lost: Option<Problem>) -> Verdict needs
     if absolute(item, simple) is .Some(event) { .Now { event } } else { .Stale }
 }
 
-priv fn touched_by_google(job: Job, token: str) -> Option<str> needs { http.Client, std.sys.Clock } {
-    let seen = job.seen?
+priv fn is_pending(call: std.json.Value) -> bool { text_in((call.get_view("createRequest") ?? std.json.Value.Null).get_view("status") ?? std.json.Value.Null, "statusCode") == "pending" }
+
+pub fn only_renumbered(known: str, now: std.json.Value) -> bool {
+    let was = std.json.Value.parse(known) ?? return false
+    let waits = is_pending(was.get_view("conferenceData") ?? std.json.Value.Null)
+    for (a, b) in [(was.clone(), now.clone()), (now.clone(), was.clone())] {
+        let .Object { keys, values } = a else { return false }
+        for i in 0..keys.len() {
+            if keys[i] is "etag" | "updated" || (waits && keys[i] is "conferenceData" | "hangoutLink") { continue }
+            let same = if b.get_view(keys[i]) is .Some(v) { v.encode() == values[i].encode() } else { false }
+            if !same { return false }
+        }
+    }
+    true
+}
+
+priv fn renumbered(job: Job, token: str) -> Option<str> needs { http.Client, std.sys.Clock } {
+    if job.known == "" { return .None }
     let got = try request(.Get, job, token, "", "")
-    let .Ok(.Ok { item, .. }) = got else { return .None }
-    if (item.status == "cancelled") != (job.act is .Restore) { return .None }
-    let now = absolute(EventItem { status: "confirmed", ..item.clone() }, true)?
-    if same_event(now, seen) && has_call(seen.call, now.call) { .Some(item.etag.clone()) } else { .None }
+    if got is .Ok(.Ok { item, raw, .. }) && only_renumbered(job.known, raw) { .Some(item.etag.clone()) } else { .None }
 }
 
 priv fn send(job: Job, token: Token) -> Verdict needs { http.Client, std.sys.Clock } fails { Problem } {
@@ -118,10 +131,10 @@ priv fn send(job: Job, token: Token) -> Verdict needs { http.Client, std.sys.Clo
         .Update => request(.Patch, job, token.value, job.etag, job.body)?
         .Answer => return send_answer(job, token.value)?
     }
-    if heard is .Status { code, .. } && code == 412 && touched_by_google(job, token.value) is .Some(etag) { return send(Job { etag, seen: .None, ..job.clone() }, token)? }
+    if heard is .Status { code, .. } && code == 412 && renumbered(job, token.value) is .Some(etag) { return send(Job { etag, known: "", ..job.clone() }, token)? }
     let want = if job.act is .Delete { "cancelled" } else { "confirmed" }
     match heard {
-        .Ok { item } => if item.etag != "" && item.status == want { .Saved { etag: item.etag.clone(), began: if item.start.date != "" { item.start.date.clone() } else { item.start.date_time.clone() }, ended: if item.end.date != "" { item.end.date.clone() } else { item.end.date_time.clone() } } } else { read_after(job, token.value, .Some(.Google { why: UNREADABLE })) }
+        .Ok { item, raw, .. } => if item.etag != "" && item.status == want { .Saved { raw: raw.encode(), etag: item.etag.clone(), began: if item.start.date != "" { item.start.date.clone() } else { item.start.date_time.clone() }, ended: if item.end.date != "" { item.end.date.clone() } else { item.end.date_time.clone() } } } else { read_after(job, token.value, .Some(.Google { why: UNREADABLE })) }
         .Status { code, reason } => if code == 412 || code == 409 || (code == 410 && !(job.act is .Create)) { read_after(job, token.value, .None) } else { no(code, reason) }
         .Lost { p } => read_after(job, token.value, .Some(p.clone()))
     }

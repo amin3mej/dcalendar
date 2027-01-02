@@ -80,7 +80,7 @@ priv fn loses(c: Change, details: Vec<str>, timed: bool, sized: bool, answered: 
     if !(c.act is .Update) { return false }
     let old = c.old ?? c.event
     let e = c.event
-    let texts = [("summary", e.title != old.title || e.untitled != old.untitled), ("location", e.place != old.place), ("description", e.notes != old.notes)]
+    let texts = [("summary", e.title != old.title || e.untitled != old.untitled), ("location", e.place != old.place), ("description", e.notes != old.notes), ("conferenceData", e.call != old.call)]
     if texts.any({ t => t.1 && details.contains(t.0) }) { return true }
     if same_times(e, old) { return false }
     if e.day != old.day || e.start != old.start { timed || sized || details.len() > 0 } else { sized }
@@ -270,6 +270,8 @@ priv fn holds(m: Master, body: str) -> bool {
     true
 }
 
+priv fn only_call(body: str) -> bool { (std.json.Value.parse(body) ?? std.json.Value.Null) is .Object { keys, .. } && keys.len() == 1 && keys[0] == "conferenceData" }
+
 pub fn send_all(job: Job, c: Change, token: str) -> Verdict needs { http.Client, std.sys.Clock } fails { Problem } {
     if c.body == "" {
         let got: Result<Verdict, Problem> = try {
@@ -280,7 +282,7 @@ pub fn send_all(job: Job, c: Change, token: str) -> Verdict needs { http.Client,
             }
             if item.status == "cancelled" { return .Gone }
             let now = absolute(item, simple) ?? return .Stale
-            if item.etag != c.event.etag && !same_event(now, c.old ?? c.event) { return .Now { event: now } }
+            if item.etag != c.event.etag && (!same_event(now, c.old ?? c.event) || ((c.old ?? c.event).call != c.event.call && !has_call((c.old ?? c.event).call, now.call))) { return .Now { event: now } }
             let m = zoned_master(c, token)?
             let moved_alone = item.original_start_time.date != item.start.date || item.original_start_time.date_time != item.start.date_time || length_of(item) != length_of(m.item)
             .Ok(prepared(c, m, moved_alone, changed_alone(c, m, token)? ?? return .Refused { why: ELSEWHERE }))
@@ -289,15 +291,18 @@ pub fn send_all(job: Job, c: Change, token: str) -> Verdict needs { http.Client,
     }
     let series = Job { id: c.event.series.clone(), ..job.clone() }
     let problem = match request(.Patch, series, token, c.series_etag, c.body)? {
-        .Ok { item } => return .Saved { etag: item.etag.clone() }
+        .Ok { item, raw, .. } => return .Saved { etag: item.etag.clone(), raw: raw.encode() }
         .Status { code } => if code == 412 || code == 409 || code == 410 { "" } else { return .Refused { why: why(refused(code)) } }
         .Lost { p } => why(p)
     }
     let m = match try zoned_master(c, token) { .Ok(m) => m.clone(), .Err(p) => return .Unsure { why: if problem == "" { why(p) } else { problem } } }
     if m.item.etag != c.series_etag && holds(m, c.body) { return .Saved { etag: m.item.etag.clone() } }
     if problem != "" { return .Unsure { why: problem } }
-    if c.lost || m.item.etag == c.series_etag { return .Stale }
-    if c.undoes { return if (c.act is .Answer || c.did.contains("\"conferenceData\":")) && holds(m, c.did) && c.tries < MOST_TRIES { send_all(job, Change { series_etag: m.item.etag.clone(), tries: c.tries + 1, ..c.clone() }, token)? } else { .Stale } }
+    if m.item.etag == c.series_etag || (c.lost && !c.undoes) { return .Stale }
+    if c.undoes {
+        let same = if c.act is .Answer | .Restore { holds(m, c.did) } else { only_call(c.did) && only_renumbered(job.known, read_master(c, token, "")?.raw) }
+        return if same && c.tries < MOST_TRIES { send_all(job, Change { series_etag: m.item.etag.clone(), tries: c.tries + 1, ..c.clone() }, token)? } else { .Stale }
+    }
     if c.tries >= MOST_TRIES { return .Refused { why: "This event is changing at Google. Try again in a moment." } }
     send_all(job, Change { body: "", ..c.clone() }, token)?
 }

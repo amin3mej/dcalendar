@@ -1,8 +1,8 @@
 namespace dcalendar
 
-priv const MEETS: str = r#"{"id":"me@example.com","summary":"Me","selected":true,"accessRole":"owner","conferenceProperties":{"allowedConferenceSolutionTypes":["hangoutsMeet"]}},{"id":"family","summary":"Family","selected":true,"accessRole":"owner"}"#
+pub const MEETS: str = r#"{"id":"me@example.com","summary":"Me","selected":true,"accessRole":"owner","conferenceProperties":{"allowedConferenceSolutionTypes":["hangoutsMeet"]}},{"id":"family","summary":"Family","selected":true,"accessRole":"owner"}"#
 
-priv fn Desk.coffee_with_call(mut d: Desk) needs { ui.WindowHost, std.test.Asserts } {
+pub fn Desk.coffee_with_call(mut d: Desk) needs { ui.WindowHost, std.test.Asserts } {
     d.pull(3, 965, 965)
     d.write_text("Coffee with Sam")
     d.click("More options")
