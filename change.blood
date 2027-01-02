@@ -318,7 +318,7 @@ pub fn google_answered(mut s: State, move got: Verdict) {
     let why = match got { .Refused { why } => why.clone(), .NotAllowed => SIGN_IN_MORE.clone(), .Gone => "Google says that it is deleted.", _ => "It changed in Google." }
     let ok = got is .Saved { .. } || (got is .Now { event } && before is .Some(c) && ((c.act is .Update && landed(c, event)) || (c.act is .Create && same_event(event, c.event))))
     take_answer(mut s, move got)
-    if before is .Some(c) && (c.next.len() > 0 || c.done.len() > 0) && s.edit.now is .None && s.edit.question is .None { go_on(mut s, c, ok, why) }
+    if before is .Some(c) && (c.next.len() > 0 || c.done.len() > 0 || c.told != "") && s.edit.now is .None && s.edit.question is .None { go_on(mut s, c, ok, why) }
 }
 
 priv fn take_answer(mut s: State, move got: Verdict) {
