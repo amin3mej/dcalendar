@@ -90,7 +90,7 @@ priv fn create_picture(mut v: ui.View<Msg>) {
     }
     for (key, x) in [("left", 62.0f32), ("right", 236.0f32)] { spot(key, x, 0.0, 1.0, PICTURE_H, LINE, mut v) }
     v.col("new", ui.Box { pad: ui.Insets { left: 66.0, top: 27.0, right: 0.0, bottom: 0.0 } }) { mut v =>
-        v.col("w", ui.Box { w: fixed(166.0) }) { mut v => event(Event { day: 0, start: 810, end: 900, title: "Coffee with Sam", cal: 0, id: DRAFT, color: .Some(LINK.dark) }, 166.0, 0.0, 90, 0, false, false, mut v) }
+        v.col("w", ui.Box { w: fixed(166.0) }) { mut v => event(Event { day: 0, start: 810, end: 900, title: "Coffee with Sam", cal: 0, id: DRAFT, color: .Some(LINK.dark) }, 166.0, 0.0, 90, 0, false, false, GRID, mut v) }
     }
     for (key, x, y) in [("from", 78.0f32, 22.0f32), ("to", 210.0f32, 21.0 + y_of(90))] {
         v.col(key, ui.Box { pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0 } }) { mut v => v.rect("r", ui.Box { w: fixed(10.0), h: fixed(10.0), style: v.style(ui.Style { corners: .Circle, bg: .Some(rgb(GRID)), border_w: 1.5, border: .Some(rgb(blue.strong)) }) }) }

@@ -64,7 +64,7 @@ pub fn whats_new(s: State, from: str, mut v: ui.View<Msg>) {
     let lead = news.find_index({ n => n.version == newest && has_picture(n.text) }) ?? 0
     let room = std.num.min(v.height() - 140.0, 590.0) - FOOT - 2.0
     let pictured = has_picture(news[lead].text) && room - PICTURE_H >= 200.0
-    in_the_middle(s, "whats-new", "What’s new", .WhatsNew, ui.Box { w: fixed(SHEET), h: .Hug, style: back }, mut v) { mut v =>
+    in_the_middle(s, "whats-new", "What’s new", .WhatsNew, 0.0, ui.Box { w: fixed(SHEET), h: .Hug, style: back }, mut v) { mut v =>
         v.key(ui.KeyIn.Char { ch: ',' }, ui.Mods { cmd: true }, .Settings)
         if pictured {
             v.stack("picture", ui.Box { h: fixed(PICTURE_H), style: stage }) { mut v =>
