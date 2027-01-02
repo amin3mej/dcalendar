@@ -125,7 +125,7 @@ test "one sign-in is enough for many runs, and a run leaves only two empty test 
         a.must(a.asked_times("revoke") == 0, "access is never revoked")
         if a.world.take() is .Some(w) {
             a.must(w.rows.filter({ r => w.is_there(r) }).len() == 2, "only the events from before are still there")
-            a.must(w.rows.filter({ r => r.calendar == MADE[0] && !r.id.contains("_") }).len() == 94, "both runs made the same forty-seven events, not ${w.rows.filter({ r => r.calendar == MADE[0] && !r.id.contains("_") }).len()}")
+            a.must(w.rows.filter({ r => r.calendar == MADE[0] && !r.id.contains("_") }).len() == 106, "both runs made the same fifty-three events, not ${w.rows.filter({ r => r.calendar == MADE[0] && !r.id.contains("_") }).len()}")
         }
         a.done()
     }
