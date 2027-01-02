@@ -147,6 +147,7 @@ test "the app can read the saved test login, but never change it" {
         a.opens_window()
         a.sees("Holidays")
         a.tell("Settings")
+        a.tell("Account me@example.com")
         a.tell("Remove me@example.com")
         a.sees("macOS did not save your accounts.")
         a.settle()
