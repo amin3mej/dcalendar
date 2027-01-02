@@ -130,6 +130,8 @@ pub fn Edits.say(mut e: Edits, move text: str, move offer: Offer = .Nothing) {
     e.said = .Some(Said { text, offer, until })
 }
 
+pub fn Edits.clear_line(mut e: Edits) { if !(e.said is .Some(said) && said.offer is .Text { .. }) { e.said = .None } }
+
 pub fn let_undo_end(mut s: State) {
     if s.edit.said is .Some(said) && s.edit.now_s >= said.until { s.edit.said = .None }
 }

@@ -156,7 +156,7 @@ pub fn half_answered(mut s: State, got: Half) {
     match s.cut.fate {
         .Finish => if finishes { s.cut.removes = true } else { both_stay(mut s, r) }
         .Undo => if returns { s.cut.removes = true } else { both_stay(mut s, r) }
-        _ => if finishes || returns { s.cut.fate = .Asking; s.cut.seen = true; s.edit.said = .None } else { both_stay(mut s, r) }
+        _ => if finishes || returns { s.cut.fate = .Asking; s.cut.seen = true; s.edit.clear_line() } else { both_stay(mut s, r) }
     }
 }
 
