@@ -179,6 +179,7 @@ pub fn reopen(mut s: State) {
 
 priv fn save_draft(mut s: State, d: Draft, mail: Mail = .Unasked) -> str {
     let click = mail is .Send
+    let to = named_by(d.change())
     if s.edit.now is .Some(_) || s.edit.question is .Some(_) { return s.edit.blocked() }
     if d.title.trim() == "" && !(d.old is .Some(c) && c.event.untitled) { return "Give the event a title first." }
     if !d.whole && (minute_from(d.from) is .None || minute_from(d.to) is .None) { return "Write the time like 16:00." }
@@ -189,14 +190,14 @@ priv fn save_draft(mut s: State, d: Draft, mail: Mail = .Unasked) -> str {
     s.edit.draft = .None
     if d.old is .Some(_) {
         let change = d.edits() ?? return ""
-        save_change(mut s, Change { draft: .Some(Draft { why: "", ..d.clone() }), mail, click, ..change })
+        save_change(mut s, Change { draft: .Some(Draft { why: "", ..d.clone() }), mail, click, to, ..change })
         return ""
     }
     s.edit.last_email = d.email.clone()
     s.edit.last_calendar = d.calendar.clone()
-    let fresh = Change { act: .Create, email: d.email.clone(), calendar: d.calendar.clone(), event: d.event(), draft: .Some(Draft { why: "", ..d.clone() }), mail, click }
+    let fresh = Change { act: .Create, email: d.email.clone(), calendar: d.calendar.clone(), event: d.event(), draft: .Some(Draft { why: "", ..d.clone() }), mail, click, to: to.clone() }
     save_change(mut s, match set_aside_before(mut s, fresh.event, d.email, d.calendar) {
-        .Some(c) => if c.act is .Create { Change { event: Event { id: c.event.id.clone(), ..fresh.event.clone() }, again: true, lost: true, ..fresh } } else { Change { draft: fresh.draft.clone(), mail, click, look: false, unsure: "", sent: false, again: true, lost: true, ..c } }
+        .Some(c) => if c.act is .Create { Change { event: Event { id: c.event.id.clone(), ..fresh.event.clone() }, again: true, lost: true, ..fresh } } else { Change { draft: fresh.draft.clone(), mail, click, to, look: false, unsure: "", sent: false, again: true, lost: true, ..c } }
         .None => fresh
     })
     ""
