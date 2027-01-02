@@ -2,11 +2,13 @@ namespace dcalendar
 
 @derive(Copy, Eq, std.Json) pub enum Theme { Auto, Light, Dark }
 
-@derive(Copy, Eq, std.Json) pub struct Choices { declined: bool = true, week_numbers: bool = false, months: i64 = 1, theme: Theme = .Auto, reminders: bool = false, menu_bar: bool = true }
+@derive(Eq, std.Json) pub struct Choices { declined: bool = true, week_numbers: bool = false, months: i64 = 1, theme: Theme = .Auto, hours: Hours = .System, opens: i64 = 8, length: i64 = 30, reminders: bool = false, menu_bar: bool = true, email: str = "", calendar: str = "" }
+
+pub const LENGTHS: [i64; 6] = [15, 30, 45, 60, 90, 120]
 
 pub fn read_choices(file: str) -> Choices needs { std.sys.Fs } {
     let c = std.json.decode<Choices>(std.sys.Fs.read_text(file) ?? "") catch { std.json.Bad { .. } => return Choices {} }
-    Choices { months: std.num.clamp(c.months, 0, 3), ..c }
+    Choices { months: std.num.clamp(c.months, 0, 3), opens: std.num.clamp(c.opens, 5, 12), length: if LENGTHS.to_vec().contains(c.length) { c.length } else { 30 }, ..c }
 }
 
 pub fn is_damaged(file: str) -> bool needs { std.sys.Fs } {

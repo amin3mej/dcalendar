@@ -19,14 +19,14 @@ priv fn Bar.item(mut b: Bar, text: str, key: str, act: BarAct) { b.rows.push("it
 
 priv fn Bar.quiet(mut b: Bar, text: str) { b.rows.push("quiet\t${text}") }
 
-priv fn Bar.section(mut b: Bar, name: str, events: Vec<Coming>, now: i64) {
+priv fn Bar.section(mut b: Bar, name: str, events: Vec<Coming>, now: i64, half: bool) {
     b.line()
     b.rows.push("section\t${name}")
     for i in 0..std.num.min(events.len(), MOST_ROWS) {
         let c = events[i]
         let dot = ink(c.color, false).bar
-        let badge = if !c.dated && c.at <= now && c.link == "" { "until ${clock(c.end)}" } else { "" }
-        b.rows.push("event\t${b.act(.Open { key: c.event.clone(), day: c.day, start: c.start })}\t${dot.dark}\t${dot.light}\t${if c.dated { "All day" } else { clock(c.start) }}\t${short(c.title, 40)}\t${badge}")
+        let badge = if !c.dated && c.at <= now && c.link == "" { "until ${clock(c.end, half)}" } else { "" }
+        b.rows.push("event\t${b.act(.Open { key: c.event.clone(), day: c.day, start: c.start })}\t${dot.dark}\t${dot.light}\t${if c.dated { "All day" } else { clock(c.start, half) }}\t${short(c.title, 40)}\t${badge}")
     }
     if events.len() > MOST_ROWS { b.item("${events.len() - MOST_ROWS} more…", "", .Window) }
 }
@@ -74,7 +74,7 @@ pub fn bar_of(s: State, all: Vec<Coming>, now_s: i64) -> Bar needs { std.sys.Clo
     for c in calls {
         if c.at != calls[0].at { continue }
         let left = c.at - now
-        b.rows.push("join\t${b.act(.Join { link: c.link.clone() })}\tJoin ${short(c.title, 40)}\t${if left <= 0 { "now" } else if left < 60 { "in ${left} min" } else { clock(c.start) }}")
+        b.rows.push("join\t${b.act(.Join { link: c.link.clone() })}\tJoin ${short(c.title, 40)}\t${if left <= 0 { "now" } else if left < 60 { "in ${left} min" } else { clock(c.start, s.half()) }}")
     }
 
     if s.accounts.len() == 0 {
@@ -83,7 +83,7 @@ pub fn bar_of(s: State, all: Vec<Coming>, now_s: i64) -> Bar needs { std.sys.Clo
         let whole = all.filter({ c => c.dated && c.day <= today && c.last_day >= today })
         whole.sort_by { (x: Coming, y: Coming) -> std.Ordering => x.place_in_day().cmp(y.place_in_day()) }
         for c in timed { whole.push(c.clone()) }
-        b.section("Today", whole, now)
+        b.section("Today", whole, now, s.half())
         if whole.len() == 0 {
             if s.accounts.all({ a => is_current(a, now_s) && a.soon.contains(s.this_monday()) }) { b.quiet("Nothing more today") }
             else if s.accounts.all({ a => a.problem is .None }) { b.quiet("Loading today…") }
@@ -98,7 +98,7 @@ pub fn bar_of(s: State, all: Vec<Coming>, now_s: i64) -> Bar needs { std.sys.Clo
             later.sort_by { (x: Coming, y: Coming) -> std.Ordering => x.place_in_day().cmp(y.place_in_day()) }
             let day = std.i64.MAX
             for c in later { day = std.num.min(day, c.day) }
-            if later.len() > 0 { b.section(name_of_day(s, day, true), later.filter({ c => c.day == day }), now) }
+            if later.len() > 0 { b.section(name_of_day(s, day, true), later.filter({ c => c.day == day }), now, s.half()) }
         }
         b.line()
         b.problems(s, now_s)

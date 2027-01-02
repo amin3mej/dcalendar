@@ -29,7 +29,7 @@ test "Move to another calendar sends one request without a message, and Undo bri
             d.click("Move to")
             assert d.shows("Me, its calendar now") && d.shows("Move to Family") && !d.says("Holidays, ") && !d.shows("Move to Holidays") && !d.shows("Move to Old")
             d.click("Move to Family")
-            assert d.home_shown() == "Gym in Family" && d.s.menu is .None
+            assert d.home_shown() == "Gym in Family" && d.s.event_menu is .None
             d.save()
             sent("moved once, with the version", ["${TO_FAMILY} [\"v1\"] "])
             assert home_at_google("gym") == "family gym confirmed Gym" && d.shows("“Gym” is now in Family.") && d.home_shown() == "Gym in Family"
@@ -57,12 +57,12 @@ test "the keys open the list and choose a calendar, and the calendar it has chan
             assert d.shows("Move to Family")
             d.type_key(ui.engine.HOST_KEY_DOWN)
             d.type_key(ui.engine.HOST_KEY_RIGHT)
-            assert d.s.menu is .Some(m) && m.home == 1
+            assert d.s.event_menu is .Some(m) && m.home == 1
             d.type_key(ui.engine.HOST_KEY_ESCAPE)
             assert !d.shows("Move to Family") && d.shows("Move to")
             d.type_key(ui.engine.HOST_KEY_ENTER)
             d.type_key(ui.engine.HOST_KEY_ENTER)
-            assert d.s.menu is .None && d.s.edit.now is .None
+            assert d.s.event_menu is .None && d.s.edit.now is .None
             d.menu_of("Gym, 18:00–19:00")
             for _ in 0..5 { d.type_key(ui.engine.HOST_KEY_DOWN) }
             d.type_key(ui.engine.HOST_KEY_ENTER)

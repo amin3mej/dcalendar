@@ -8,9 +8,9 @@ priv const HOMES_W: f32 = 212.0
 
 @derive(Copy, Eq) pub enum Deed { Open, Edit, Join, Copy, Duplicate, Move, Told, Delete, New, Paste }
 
-@derive(Eq) pub struct Menu { key: str = "", day: u64 = 0, on: i64 = 0, minute: i64 = 0, x: f32, y: f32, at: i64 = -1, homes: bool = false, home: i64 = -1, ring: ui.Rect = ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 } }
+@derive(Eq) pub struct EventMenu { key: str = "", day: u64 = 0, on: i64 = 0, minute: i64 = 0, x: f32, y: f32, at: i64 = -1, homes: bool = false, home: i64 = -1, ring: ui.Rect = ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 } }
 
-@derive(Eq) pub enum MenuStep { Show(Menu), Do(Deed), Move(i64), Enter, Close, Homes(bool), Into(str) }
+@derive(Eq) pub enum MenuStep { Show(EventMenu), Do(Deed), Move(i64), Enter, Close, Homes(bool), Into(str) }
 
 pub struct Copied { event: Event, email: str, calendar: str }
 
@@ -36,12 +36,12 @@ priv fn stays(s: State, h: Copied) -> str {
     if h.event.creator == h.email && homes.any({ c => c.id == h.calendar }) && homes.any({ c => c.id != h.calendar }) { why } else { "" }
 }
 
-priv fn homes_now(s: State, m: Menu) -> (Vec<Calendar>, str) {
+priv fn homes_now(s: State, m: EventMenu) -> (Vec<Calendar>, str) {
     let .Some(h) = home_of(s, m.key, monday_of(s, m.day)) else { return ([], "") }
     (homes_of(s, h), h.calendar)
 }
 
-priv fn move_into(mut s: State, m: Menu, to: str) {
+priv fn move_into(mut s: State, m: EventMenu, to: str) {
     let .Some(c) = changeable(s, m.key, monday_of(s, m.day)) else { return }
     if c.calendar == to { return }
     if s.edit.now is .Some(_) { s.edit.refuse(); return }
@@ -51,9 +51,9 @@ priv fn move_into(mut s: State, m: Menu, to: str) {
 
 priv fn monday_of(s: State, day: u64) -> i64 { s.span().0 + (day / 7).to_i64() * 7 }
 
-priv fn menu_rows(s: State, m: Menu) -> Vec<Vec<(Deed, str, str)>> {
+priv fn menu_rows(s: State, m: EventMenu) -> Vec<Vec<(Deed, str, str)>> {
     if m.key == "" {
-        let out: Vec<(Deed, str, str)> = [(.New, "New event", if s.view is .Month { short_day(std.time.civil_from_days(m.on)) } else { clock(m.minute) })]
+        let out: Vec<(Deed, str, str)> = [(.New, "New event", if s.view is .Month { short_day(std.time.civil_from_days(m.on)) } else { clock(m.minute, s.half()) })]
         if s.copied is .Some(c) { out.push((.Paste, "Paste “${c.event.title}”", "⌘V")) }
         return [out]
     }
@@ -80,7 +80,7 @@ priv fn copy_of(mut s: State, c: Copied, day: i64, start: i64) -> Draft {
     let (email, calendar) = if can { (c.email.clone(), c.calendar.clone()) } else { usual_calendar(s) ?? ("", "") }
     Draft {
         id: new_draft_id(mut s), day, start: from, end: to, email, calendar, title: if e.untitled { "" } else { e.title.clone() }, place: place.clone(), notes: e.notes.clone(), visibility: e.visibility.clone(), transparency: e.transparency.clone(), alerts: if e.default_alerts { .None } else { .Some(e.alerts.clone()) }, mails: e.mails.clone()
-        whole: e.whole, days: if e.whole { std.num.max(long / 1440, 1) } else { 1 }, nights: nights(from, to), from: clock(from), to: clock(to), more: place != "" || e.notes != "", real: (from, to)
+        whole: e.whole, days: if e.whole { std.num.max(long / 1440, 1) } else { 1 }, nights: nights(from, to), from: clock(from, s.half()), to: clock(to, s.half()), half: s.half(), sure: (from, to), more: place != "" || e.notes != "", real: (from, to)
     }
 }
 
@@ -97,7 +97,7 @@ pub fn paste(mut s: State) {
     make_copy(mut s, c, s.first() + std.i64.rem_floor(c.event.day - s.first(), 7), c.event.start)
 }
 
-pub fn do_with(mut s: State, act: Deed, m: Menu, mut cmds: ui.Cmds<Msg>) {
+pub fn do_with(mut s: State, act: Deed, m: EventMenu, mut cmds: ui.Cmds<Msg>) {
     let monday = monday_of(s, m.day)
     let held = home_of(s, m.key, monday)
     match act {
@@ -108,52 +108,52 @@ pub fn do_with(mut s: State, act: Deed, m: Menu, mut cmds: ui.Cmds<Msg>) {
         .Join => if held is .Some(h) { s.asks.push(.Open { link: h.event.link.clone() }) }
         .Copy => if held is .Some(h) { if s.edit.last is .None && s.edit.thrown is .None { s.edit.say("Copied “${h.event.title}”.") }; s.copied = .Some(h.clone()) }
         .Duplicate => if held is .Some(h) { make_copy(mut s, h, h.event.day, h.event.start) }
-        .New => if s.view is .Month { edit_step(mut s, .Day(m.on), .None, mut cmds) } else if begin(mut s, m.on, m.minute, std.num.min(m.minute + 30, 1440), false) { show_draft(mut s, .None) }
+        .New => if s.view is .Month { edit_step(mut s, .Day(m.on), .None, mut cmds) } else if begin(mut s, m.on, m.minute, std.num.min(m.minute + s.choices.length, 1440), false) { show_draft(mut s, .None) }
         .Paste => if s.copied is .Some(c) { make_copy(mut s, c, m.on, if s.view is .Month { c.event.start } else { m.minute }) }
     }
 }
 
-priv fn move_row(s: State, m: Menu) -> i64 {
+priv fn move_row(s: State, m: EventMenu) -> i64 {
     let i: i64 = 0
     for g in menu_rows(s, m) { for (act, _, _) in g { if act is .Move { return i }; i += 1 } }
     -1
 }
 
 pub fn menu_step(mut s: State, move step: MenuStep, mut cmds: ui.Cmds<Msg>) {
-    let was = s.menu.take()
+    let was = s.event_menu.take()
     match move step {
-        .Show(m) => { leave_draft(mut s); s.menu = .Some(move m) }
+        .Show(m) => { leave_draft(mut s); s.event_menu = .Some(move m) }
         .Close => ()
-        .Do(act) => if was is .Some(m) { if act is .Move { s.menu = .Some(Menu { homes: true, home: 0, at: move_row(s, m), ..m.clone() }) } else { do_with(mut s, act, m, mut cmds) } }
-        .Homes(open) => if was is .Some(m) { s.menu = .Some(if open && !m.homes && m.at >= 0 && m.at == move_row(s, m) { Menu { homes: true, home: 0, ..m.clone() } } else { Menu { homes: m.homes && open, ..m.clone() } }) }
+        .Do(act) => if was is .Some(m) { if act is .Move { s.event_menu = .Some(EventMenu { homes: true, home: 0, at: move_row(s, m), ..m.clone() }) } else { do_with(mut s, act, m, mut cmds) } }
+        .Homes(open) => if was is .Some(m) { s.event_menu = .Some(if open && !m.homes && m.at >= 0 && m.at == move_row(s, m) { EventMenu { homes: true, home: 0, ..m.clone() } } else { EventMenu { homes: m.homes && open, ..m.clone() } }) }
         .Into(to) => if was is .Some(m) { move_into(mut s, m, to) }
         .Move(by) => if was is .Some(m) && m.homes {
             let n = homes_now(s, m).0.len().to_i64()
-            s.menu = .Some(Menu { home: if n == 0 { -1 } else if m.home < 0 { if by > 0 { 0 } else { n - 1 } } else { std.i64.rem_floor(m.home + by, n) }, ..m.clone() })
+            s.event_menu = .Some(EventMenu { home: if n == 0 { -1 } else if m.home < 0 { if by > 0 { 0 } else { n - 1 } } else { std.i64.rem_floor(m.home + by, n) }, ..m.clone() })
         } else if was is .Some(m) {
             let n: i64 = 0
             for g in menu_rows(s, m) { for (act, _, _) in g { if !(act is .Told) { n += 1 } } }
-            if n > 0 { s.menu = .Some(Menu { at: if m.at < 0 { if by > 0 { 0 } else { n - 1 } } else { std.i64.rem_floor(m.at + by, n) }, ..m.clone() }) }
+            if n > 0 { s.event_menu = .Some(EventMenu { at: if m.at < 0 { if by > 0 { 0 } else { n - 1 } } else { std.i64.rem_floor(m.at + by, n) }, ..m.clone() }) }
         }
         .Enter => if was is .Some(m) && m.homes {
             let (homes, _) = homes_now(s, m)
             if m.home >= 0 && m.home < homes.len().to_i64() { move_into(mut s, m, homes[m.home.to_u64()].id) }
         } else if was is .Some(m) {
             let i: i64 = 0
-            for g in menu_rows(s, m) { for (act, _, _) in g { if i == std.num.max(m.at, 0) { if act is .Move { s.menu = .Some(Menu { homes: true, home: 0, at: i, ..m.clone() }); return }; do_with(mut s, act, m, mut cmds); return }; i += 1 } }
+            for g in menu_rows(s, m) { for (act, _, _) in g { if i == std.num.max(m.at, 0) { if act is .Move { s.event_menu = .Some(EventMenu { homes: true, home: 0, at: i, ..m.clone() }); return }; do_with(mut s, act, m, mut cmds); return }; i += 1 } }
         }
     }
 }
 
 pub fn asks_menu(key: str, day: u64, mut v: ui.View<Msg>) {
-    v.on_input_masked(ui.InputMask.of(.Down), { move e => if e.kind is .Down { button, .. } && button is .Right { ui.Reply.Send(Msg.Menu(.Show(Menu { key: key.clone(), day, x: e.rect.x + e.x, y: e.rect.y + e.y, ring: e.rect }))) } else { ui.Reply.Pass } })
+    v.on_input_masked(ui.InputMask.of(.Down), { move e => if e.kind is .Down { button, .. } && button is .Right { ui.Reply.Send(Msg.EventMenu(.Show(EventMenu { key: key.clone(), day, x: e.rect.x + e.x, y: e.rect.y + e.y, ring: e.rect }))) } else { ui.Reply.Pass } })
 }
 
 pub fn asks_empty(on: i64, mut v: ui.View<Msg>) {
-    v.on_input_masked(ui.InputMask.of(.Down), { move e => if e.kind is .Down { button, .. } && button is .Right { ui.Reply.Send(Msg.Menu(.Show(Menu { on, minute: std.num.min(minute_at(e.y) / 30 * 30, 1410), x: e.rect.x + e.x, y: e.rect.y + e.y }))) } else { ui.Reply.Pass } })
+    v.on_input_masked(ui.InputMask.of(.Down), { move e => if e.kind is .Down { button, .. } && button is .Right { ui.Reply.Send(Msg.EventMenu(.Show(EventMenu { on, minute: std.num.min(minute_at(e.y) / 30 * 30, 1410), x: e.rect.x + e.x, y: e.rect.y + e.y }))) } else { ui.Reply.Pass } })
 }
 
-pub fn menu_open(s: State) -> bool { s.menu is .Some(m) && menu_rows(s, m).len() > 0 }
+pub fn menu_open(s: State) -> bool { s.event_menu is .Some(m) && menu_rows(s, m).len() > 0 }
 
 pub fn menu_keys(s: State, mut v: ui.View<Msg>) {
     let command = ui.Mods { cmd: true }
@@ -170,7 +170,7 @@ pub fn menu_keys(s: State, mut v: ui.View<Msg>) {
 }
 
 pub fn event_menu(s: State, mut v: ui.View<Msg>) {
-    let .Some(m) = s.menu else { return }
+    let .Some(m) = s.event_menu else { return }
     let groups = menu_rows(s, m)
     let count: u64 = 0
     for g in groups { count += g.len() }
@@ -182,16 +182,16 @@ pub fn event_menu(s: State, mut v: ui.View<Msg>) {
     let back = v.style(ui.Style { overlay: true, blocks_input: true, radius: 10.0, bg: .Some(rgb(Paint { dark: CONTROL.dark, light: POPOVER.light })), border_w: 1.0, border: .Some(rgb(EDGE)), shadow_blur: 24.0, shadow_dy: 8.0, shadow_alpha: 0.35, pad: ui.Insets.all(MENU_PAD) })
     let thin = v.style(ui.Style { bg: .Some(rgb(EDGE)) })
     v.stack("menu", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: true }) }) { mut v =>
-        v.key(.Escape, ui.Mods {}, .Menu(if m.homes { .Homes(false) } else { .Close }))
-        v.key(.Right, ui.Mods {}, .Menu(.Homes(true)))
-        v.key(.Left, ui.Mods {}, .Menu(.Homes(false)))
-        v.key(.Up, ui.Mods {}, .Menu(.Move(-1)))
-        v.key(.Down, ui.Mods {}, .Menu(.Move(1)))
-        v.key(.Enter, ui.Mods {}, .Menu(.Enter))
-        if m.key == "" && s.copied is .Some(_) { v.key(ui.KeyIn.Char { ch: 'v' }, ui.Mods { cmd: true }, .Menu(.Do(.Paste))) }
+        v.key(.Escape, ui.Mods {}, .EventMenu(if m.homes { .Homes(false) } else { .Close }))
+        v.key(.Right, ui.Mods {}, .EventMenu(.Homes(true)))
+        v.key(.Left, ui.Mods {}, .EventMenu(.Homes(false)))
+        v.key(.Up, ui.Mods {}, .EventMenu(.Move(-1)))
+        v.key(.Down, ui.Mods {}, .EventMenu(.Move(1)))
+        v.key(.Enter, ui.Mods {}, .EventMenu(.Enter))
+        if m.key == "" && s.copied is .Some(_) { v.key(ui.KeyIn.Char { ch: 'v' }, ui.Mods { cmd: true }, .EventMenu(.Do(.Paste))) }
         v.rect("outside", ui.Box { h: .Fill })
-        v.on_click(.Menu(.Close))
-        v.on_right_click(.Menu(.Close))
+        v.on_click(.EventMenu(.Close))
+        v.on_right_click(.EventMenu(.Close))
         v.decorative()
         if m.ring.w > 0.0 && visible_in(s, monday_of(s, m.day)).find_index({ e => e.id == m.key }) is .Some(i) {
             let c = ink(visible_in(s, monday_of(s, m.day))[i].color ?? PLAIN, false)
@@ -209,7 +209,7 @@ pub fn event_menu(s: State, mut v: ui.View<Msg>) {
                         if act is .Move { below = MENU_PAD + i.to_f32() * MENU_ROW + g.to_f32() * MENU_GAP }
                         let tap = if act is .Told { v.style(ui.Style {}) } else { v.style(ui.Style { radius: 7.0, bg: if chosen { .Some(rgb(SELECTED)) } else { .None }, hover_bg: .Some(rgb(if chosen { SELECTED } else { POINTED })), pressed_bg: .Some(rgb(if chosen { SELECTED } else { POINTED })) }) }
                         v.row_at("row", i.to_u64(), ui.Box { h: fixed(MENU_ROW), align: .Center, pad: ui.Insets.xy(8.0, 0.0), style: tap }) { mut v =>
-                            if !(act is .Told) { v.on_click(.Menu(.Do(act))) }
+                            if !(act is .Told) { v.on_click(.EventMenu(.Do(act))) }
                             v.describe_label(name)
                             v.text("t", fitted(name, 13.0, ui.FACE_MEDIUM, if act is .Told { 200.0 } else { 150.0 }, mut v), v.style(font(13.0, ui.FACE_MEDIUM, if act is .Told { TEXT_2 } else { TEXT })))
                             v.space()
@@ -225,7 +225,7 @@ pub fn event_menu(s: State, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn homes_list(s: State, m: Menu, x: f32, y: f32, back: ui.StyleId, mut v: ui.View<Msg>) {
+priv fn homes_list(s: State, m: EventMenu, x: f32, y: f32, back: ui.StyleId, mut v: ui.View<Msg>) {
     let (homes, here) = homes_now(s, m)
     let named = s.accounts.len() > 1 && homes.len() > 0
     let h = homes.len().to_f32() * MENU_ROW + 2.0 * MENU_PAD + if named { 24.0 } else { 0.0 }
@@ -241,7 +241,7 @@ priv fn homes_list(s: State, m: Menu, x: f32, y: f32, back: ui.StyleId, mut v: u
                 let chosen = i.to_i64() == m.home
                 let tap = v.style(ui.Style { radius: 7.0, bg: if chosen { .Some(rgb(SELECTED)) } else { .None }, hover_bg: .Some(rgb(if chosen { SELECTED } else { POINTED })), pressed_bg: .Some(rgb(if chosen { SELECTED } else { POINTED })) })
                 v.row_at("home", i, ui.Box { h: fixed(MENU_ROW), align: .Center, gap: 8.0, pad: ui.Insets.xy(8.0, 0.0), style: tap }) { mut v =>
-                    v.on_click(.Menu(.Into(c.id.clone())))
+                    v.on_click(.EventMenu(.Into(c.id.clone())))
                     v.describe_label(if c.id == here { "${c.name}, its calendar now" } else { "Move to ${c.name}" })
                     v.rect("color", ui.Box { w: fixed(12.0), h: fixed(12.0), style: v.style(ui.Style { radius: 3.5, bg: .Some(rgb(ink(c.color, false).check)) }) })
                     v.text("t", fitted(c.name, 13.0, ui.FACE_MEDIUM, 140.0, mut v), v.style(font(13.0, ui.FACE_MEDIUM, TEXT)))

@@ -336,7 +336,7 @@ pub fn google_answered(mut s: State, move got: Verdict) {
             .Delete => "Deleted ${name}."
             .Restore => "${name} is back."
             .Move => s.now_in(c)
-            .Update => if c.undoes { "${name} is as it was." } else if c.old is .Some(old) && !same_times(old, c.event) && !c.event.whole { "${name} is now on ${short_day(std.time.civil_from_days(c.event.day))}, ${clock(c.event.start)}–${if c.event.end - c.event.start >= 1440 { "${short_day(std.time.civil_from_days(c.event.day + c.event.end / 1440))}, " } else { "" }}${clock(c.event.end)}." } else { "Changed ${name}." }
+            .Update => if c.undoes { "${name} is as it was." } else if c.old is .Some(old) && !same_times(old, c.event) && !c.event.whole { "${name} is now on ${short_day(std.time.civil_from_days(c.event.day))}, ${if c.event.end - c.event.start >= 1440 { "${clock(c.event.start, s.half())}–${short_day(std.time.civil_from_days(c.event.day + c.event.end / 1440))}, ${clock(c.event.end, s.half())}" } else { clock_range(c.event.start, c.event.end, s.half()) }}." } else { "Changed ${name}." }
             .Answer => answered_words(c)
         }
         s.edit.say(words, if next is .Some(_) { .Undo } else { .Nothing })

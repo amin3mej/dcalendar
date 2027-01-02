@@ -59,7 +59,7 @@ pub const WORDS_ON: [(str, str); 18] = [
     ("HOVER", "TEXT TEXT_2 SOFT")
     ("CHOSEN", "TEXT")
     ("SIDE", "TEXT TEXT_2 HOUR SOFT LINK")
-    ("SIDE_WEEK", "TEXT SOFT")
+    ("SIDE_WEEK", "TEXT TEXT_2 SOFT")
     ("ACTION", "ON_ACTION")
     ("POPOVER", "TEXT TEXT_2 HOUR SOFT LINK ACCEPTED")
 ]

@@ -354,3 +354,33 @@ test "after a conflict, All day off still gives back the old end, and a day from
         } }
     }
 }
+
+test "in 12-hour time a long event keeps its last day and its half of the day, and the menu uses the chosen length" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, gym("2027-01-05T17:00:00Z", "2027-01-07T16:00:00Z"))
+            let d = start()
+            defer d.r.close()
+            d.s.choices = Choices { hours: .Twelve, length: 60, ..d.s.choices }
+            d.settle()
+            d.click("Gym")
+            assert d.says("6:00 PM") && d.says("5:00 PM")
+            d.click("Edit")
+            assert d.shows("Last day: Thu, Jan 7")
+            d.replace("Start", "7")
+            assert d.s.edit.draft is .Some(x) && x.start == 1140 && x.end == 2 * 1440 + 1020
+            d.replace("End", "4")
+            assert d.s.edit.draft is .Some(x) && x.end == 2 * 1440 + 960
+            d.replace("End", "12 am")
+            assert d.s.edit.draft is .Some(x) && x.end == 2 * 1440 && d.shows("Last day: Thu, Jan 7")
+            d.replace("End", "4 pm")
+            d.click("Save")
+            d.save()
+            assert d.says("“Gym” is now on Tue, Jan 5, 7:00 PM–Thu, Jan 7, 4:00 PM.")
+            d.right_click(column(3), d.grid_top() + y_of(1205))
+            assert d.shows("8:00 PM")
+            d.click("New event")
+            assert d.s.edit.draft is .Some(x) && x.start == 1200 && x.end == 1260
+        } }
+    }
+}

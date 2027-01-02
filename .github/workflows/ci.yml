@@ -17,8 +17,13 @@ jobs:
   code:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    permissions:
+      contents: read
+      checks: read
+      pull-requests: read
     outputs:
       docs: ${{ steps.changes.outputs.docs }}
+      passed: ${{ steps.same.outputs.passed }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -31,12 +36,38 @@ jobs:
           if git diff --quiet --no-renames HEAD^1 HEAD -- . ':!*.md' ':!design'; then
             echo docs=true >> "$GITHUB_OUTPUT"
           fi
+      - name: See if the pull request already passed with exactly these files
+        id: same
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ask() { gh api "repos/$GITHUB_REPOSITORY/$1" --jq "$2"; }
+          same() {
+            parent=$(ask "commits/$GITHUB_SHA" '.parents[0].sha') || return 1
+            head=$(ask "commits/$GITHUB_SHA/pulls" ".[] | select(.merge_commit_sha == \"$GITHUB_SHA\") | .head.sha") || return 1
+            [ -n "$parent" ] && [ -n "$head" ] || return 1
+            number=$(ask "commits/$GITHUB_SHA/pulls" ".[] | select(.merge_commit_sha == \"$GITHUB_SHA\") | .number") || return 1
+            steady=$(ask "issues/$number/events?per_page=100" 'length < 100 and (any(.[]; .event | test("base")) | not)') || return 1
+            [ "$steady" = true ] || return 1
+            behind=$(ask "compare/$parent...$head" .behind_by) || return 1
+            [ "$behind" = 0 ] || return 1
+            merged=$(ask "git/commits/$GITHUB_SHA" .tree.sha) || return 1
+            checked=$(ask "git/commits/$head" .tree.sha) || return 1
+            [ -n "$merged" ] && [ "$merged" = "$checked" ] || return 1
+            app=$(ask "commits/$head/check-runs?check_name=app&filter=latest" '[.check_runs[] | select(.app.slug == "github-actions") | .conclusion] | join(" ")') || return 1
+            [ "$app" = success ]
+          }
+          if same; then
+            echo passed=true >> "$GITHUB_OUTPUT"
+            echo "The pull request passed with exactly these files, so app does not run again."
+          fi
       - run: scripts/toolchain
       - run: scripts/check code
 
   app:
     needs: code
-    if: needs.code.outputs.docs != 'true'
+    if: needs.code.outputs.docs != 'true' && needs.code.outputs.passed != 'true'
     runs-on: macos-26
     timeout-minutes: 20
     steps:

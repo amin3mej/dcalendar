@@ -97,13 +97,13 @@ test "an event that is not yours offers only what is possible, and a copy of it 
             d.type_key(ui.engine.HOST_KEY_DOWN)
             d.type_key(ui.engine.HOST_KEY_DOWN)
             d.type_key(ui.engine.HOST_KEY_ENTER)
-            std.test.assert_eq("${if d.s.menu is .Some(m) { "${m.at}" } else { "no menu" }} ${std.text.join(d.spots().map({ x => x.name.clone() }).filter({ n => n.contains("Gym") || n.contains("Cop") }), " / ")}", d.shows("Copied “Gym”.") && d.s.menu is .None, true)
+            std.test.assert_eq("${if d.s.event_menu is .Some(m) { "${m.at}" } else { "no menu" }} ${std.text.join(d.spots().map({ x => x.name.clone() }).filter({ n => n.contains("Gym") || n.contains("Cop") }), " / ")}", d.shows("Copied “Gym”.") && d.s.event_menu is .None, true)
             d.command_key(118)
             d.save()
             sent("no guests, no call", ["${COFFEE}${copied("5eed1", "Gym", "2027-01-06T17:00:00Z", "2027-01-06T18:00:00Z", ",\"transparency\":\"transparent\"")}"])
             d.menu_of("Gym, 18:00–19:00")
             d.type_key(ui.engine.HOST_KEY_ESCAPE)
-            assert d.s.menu is .None && d.s.details is .None
+            assert d.s.event_menu is .None && d.s.details is .None
         } }
     }
 }

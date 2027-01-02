@@ -29,6 +29,21 @@ test "a reminder comes at the time Google says, once, also with the window close
     }
 }
 
+test "the menu bar and the reminders use the time format of the Mac" {
+    provide { std.sys.Host } {
+        let a = quiet_app("10:49", [on_the_sixth("Review", "11:00", "12:30", USUAL), on_the_sixth("Dinner", "19:00", "21:00", USUAL)])?
+        a.write("hours", "12")
+        a.start()
+        a.sees("Review, 11:00 AM–12:30 PM")
+        a.gives("bar", "Review in 11 min")
+        a.must(a.read("bar").contains("7:00 PM") && !a.read("bar").contains("19:00"), "the menu has 12-hour times: ${a.read("bar")}")
+        a.at("10:50")
+        a.posts(["Review"], "10 minutes before")
+        a.must(a.read("posted").contains("|Review|11:00 AM–12:30 PM"), "so has the reminder: ${a.read("posted")}")
+        a.done()
+    }
+}
+
 test "an event in two calendars and two accounts reminds once, and one in a hidden calendar never" {
     provide { std.sys.Host } {
         let both = on_the_sixth("Review", "11:00", "12:00", USUAL)
