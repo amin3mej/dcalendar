@@ -179,10 +179,12 @@ What the real Google did, tried on 2027-01-01 and 2027-01-02 with a second test 
 4. Dates of a repeated event that were changed alone: see "What the real Google does with All" above.
 
 How the app sends:
-- `sendUpdates=all` comes only from a click on Send. A change to an event with guests that nobody decided about is never written, whatever part of the app starts it. Undo never sends.
+- `sendUpdates=all` comes only from a click on Send. The click gives the change one permit, and the request that writes takes it away. `src/write.blood` stops every such request without a permit, before it leaves the Mac. A change to an event with guests that nobody decided about is never written, whatever part of the app starts it. Undo never sends.
 - Answers of guests give an event new versions all the time. So the app keeps the whole event as Google sent it, and goes on when nothing differs except these answers, `etag` and `updated`.
 - A new guest list is made from the newest one at Google, with only the changes of the owner. So answers, optional guests and rooms stay.
-- After a lost answer, Check again only looks at Google. It never sends.
+- After a lost answer, Check again only looks at Google. It never sends, also for all dates.
+- When the guests changed in Google before a Send, nothing goes out. The line names the guests of now and asks again. When dates lose something of their own, it also asks for Send once more.
+- New guests for all dates are refused when a guest answered only some of the dates. Nobody knows yet what Google does with these answers: a trial needs a third test account.
 - All dates of a repeated event can change only when every date has the same guests.
 - The owner is a guest of an own new event only in the main calendar. In another calendar Google would make a second copy.
 
