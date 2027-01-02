@@ -19,7 +19,7 @@ def run(name, command):
 
 def tests(name):
     global bad
-    done = run(f"{name}, tests with their build", ["blood", "test", "--timeout", "120", "--self-profile", "--slowest", "200", *files])
+    done = run(f"{name}, tests with their build", ["blood", "test", "--timeout", "120", "--skip-tag", "google", "--self-profile", "--slowest", "200", *files])
     bad = bad or done.returncode
     text = done.stdout + done.stderr
     stage = {m[1]: float(m[2]) / 1000 for m in re.finditer(r"^(check|emit|test_run) +([\d.]+) ", text, re.M)}
