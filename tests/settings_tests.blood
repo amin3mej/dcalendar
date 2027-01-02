@@ -122,7 +122,7 @@ priv fn Open.pick(mut o: Open, i: u64, cal: u64) {
 priv fn notice_button() -> ui.Id { overlay().child("notice").child("bar").child("button") }
 
 priv fn two_accounts() -> State {
-    let s = scene("settings")
+    let s = scene("settings") ?? sample()
     s.sample = false
     s.settings = false
     s
@@ -305,7 +305,7 @@ test "the buttons of the notice work while Settings is open, and its text does n
 }
 
 test "at the smallest window, Settings and the toolbar fit and the last calendar can be reached" {
-    let s = scene("settings-many")
+    let s = scene("settings-many")?
     s.settings = false
     let o = open_at(move s, 1180.0, 480.0)
     let .Some(tools) = o.scene.rect_of(ui.key("root").child("app").child("toolbar").child("tools")) else { assert false; return }
@@ -326,7 +326,7 @@ test "at the smallest window, Settings and the toolbar fit and the last calendar
 }
 
 test "Settings without an account offers to add one" {
-    let o = open(scene("settings-empty"))
+    let o = open(scene("settings-empty")?)
     assert !o.shows(row_of(0)) && !o.shows(add()) && !o.shows(notice_button())
     o.click(first_button())
     assert o.s.sign_in is .Waiting

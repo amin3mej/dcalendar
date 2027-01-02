@@ -50,7 +50,9 @@ pub fn sample() -> State {
     s
 }
 
-pub fn scene(name: str) -> State {
+pub struct NoScreen { name: str }
+
+pub fn scene(name: str) -> State fails { NoScreen } {
     if month_scene(name) is .Some(month) { return month.clone() }
     if empty_scene(name) is .Some(empty) { return empty.clone() }
     if search_scene(name) is .Some(found) { return found.clone() }
@@ -147,7 +149,8 @@ pub fn scene(name: str) -> State {
         "settings-refused" | "settings-reminders" => { if name == "settings-refused" { s.back.allowed = DENIED; s.back.login = 2 }; s.settings = true; s.turned = .Reminders; return s }
         "details" => { s.details = .Some(Details { id: id_of(s, "Product sync"), day: 2 }); return s }
         "busy" | "details-long" | "details-all-day" | "panel" | "keys-panel" | "start" | "waiting" | "offline" | "unloaded" | "signed-out" | "settings" | "settings-removed" | "settings-empty" | "settings-many" | "settings-copied" | "settings-nameless" | "unreadable" | "update" | "update-failed" => ()
-        _ => return s
+        "" | "week" => return s
+        _ => fail NoScreen { name: name.clone() }
     }
     let first = s.first()
     let events = EVENTS.to_vec()
