@@ -1,0 +1,214 @@
+namespace dcalendar
+
+priv const WEEK: str = "RRULE:FREQ=DAILY;COUNT=7"
+
+pub fn Desk.lunch_days(d: Desk) -> str { std.text.join(d.lunches(), ", ") }
+
+pub fn Desk.cut_from(mut d: Desk, n: u64) needs { ui.WindowHost, http.Client, std.sys.Clock, std.sys.Fs, std.test.Asserts } {
+    let all = d.spots().filter({ x => x.name.starts_with("Lunch, ") || x.name.starts_with("Brunch, ") })
+    d.drag(all[n].x + 9.0, all[n].y + 9.0, all[n].y + 9.0)
+    d.click("More")
+    d.click("Delete")
+    assert d.shows("Only this one") && d.shows("This and all following") && d.shows("All")
+    d.step("This and all following")
+}
+
+test "this and all following ends the series with one request, and Undo brings back every date as it was" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, lunch_series(WEEK))
+            Fake.add(ME, own_date("05", "", "14:00", "Brunch"))
+            Fake.add(ME, own_date("08", ",\"location\":\"Hall 2\"", "15:00"))
+            Fake.add(ME, own_date("09", "", "14:00", "Brunch"))
+            let d = start()
+            defer d.r.close()
+            d.delete("Lunch, 13:00–14:00")
+            d.step("Only this one")
+            let before = d.lunch_days()
+            std.test.assert_eq("the week", before, "1 13:00–14:00 Brunch, 2 13:00–14:00 Lunch, 3 13:00–14:00 Lunch, 4 13:00–15:00 Lunch, 5 13:00–14:00 Brunch, 6 13:00–14:00 Lunch")
+            let _ = Fake.sent()
+            d.cut_from(2)
+            sent("one request", ["PATCH me%40example.com/events/lunch?sendUpdates=none [\"v1\"] {\"recurrence\":[\"RRULE:FREQ=DAILY;UNTIL=20270107T115900Z\"]}"])
+            assert d.shows("Deleted “Lunch” from Thu, Jan 7 on.")
+            std.test.assert_eq("the later ones are gone", d.lunch_days(), "1 13:00–14:00 Brunch, 2 13:00–14:00 Lunch")
+            d.undo_key()
+            d.save()
+            d.load()
+            assert d.shows("“Lunch” is back, with all its dates.")
+            std.test.assert_eq("every date as before", d.lunch_days(), before)
+            assert visible(d.s).any({ e => e.day == 4 && e.place == "Hall 2" })
+            let lines = Fake.sent()
+            std.test.assert_eq("the rule, and the two own dates: ${std.text.join(lines, " / ")}", lines.len(), 3)
+        } }
+    }
+}
+
+test "a later date that was deleted alone stays deleted after Undo" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, lunch_series(WEEK))
+            Fake.add(ME, own_date("05", "", "14:00", "Brunch"))
+            Fake.add(ME, own_date("08", ",\"location\":\"Hall 2\"", "15:00"))
+            Fake.add(ME, own_date("09", "", "14:00", "Brunch"))
+            let d = start()
+            defer d.r.close()
+            let all = d.all("Lunch, 13:00–14:00")
+            d.drag(all[all.len() - 1].x + 9.0, all[0].y + 9.0, all[0].y + 9.0)
+            d.click("More")
+            d.click("Delete")
+            d.step("Only this one")
+            let before = d.lunch_days()
+            assert !before.contains("6 ")
+            d.cut_from(1)
+            std.test.assert_eq("only the first is left", d.lunch_days(), "0 13:00–14:00 Lunch")
+            d.undo_key()
+            d.save()
+            d.load()
+            std.test.assert_eq("as before", d.lunch_days(), before)
+        } }
+    }
+}
+
+test "a lost answer is looked up, at the cut and at every step of Undo" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, lunch_series(WEEK))
+            Fake.add(ME, own_date("05", "", "14:00", "Brunch"))
+            Fake.add(ME, own_date("08", ",\"location\":\"Hall 2\"", "15:00"))
+            Fake.add(ME, own_date("09", "", "14:00", "Brunch"))
+            let d = start()
+            defer d.r.close()
+            let before = d.lunch_days()
+            for round in 0..14u64 {
+                let (step, late) = (round / 2, round % 2 == 1)
+                let quiet: Vec<Trouble> = []
+                for _ in 0..step { quiet.push(NO_TROUBLE) }
+                quiet.push(if late { .LateArrival } else { .LostAnswer })
+                let all = d.spots().filter({ x => x.name.starts_with("Lunch, ") })
+                d.drag(all[1].x + 9.0, all[1].y + 9.0, all[1].y + 9.0)
+                d.click("More")
+                d.click("Delete")
+                d.click("This and all following")
+                d.save()
+                d.load()
+                std.test.assert_eq("cut before step ${step}", d.lunch_days(), "0 13:00–14:00 Lunch, 1 13:00–14:00 Brunch")
+                d.undo_key()
+                Fake.trouble(quiet)
+                d.save()
+                Fake.trouble([])
+                if !d.shows("Try again") {
+                    d.load()
+                    std.test.assert_eq("without a question it is really back, trouble at step ${step}, late ${late}", d.lunch_days(), before)
+                }
+                for _ in 0..3u64 { if d.shows("Try again") { d.click("Try again"); d.save() } }
+                Fake.arrive()
+                d.load()
+                std.test.assert_eq("everything is back after trouble at step ${step}", d.lunch_days(), before)
+                assert d.s.edit.now is .None
+                d.s.edit.now_s += 30
+                d.settle()
+            }
+            let _ = Fake.sent()
+            Fake.trouble([NO_TROUBLE, NO_TROUBLE, NO_TROUBLE, NO_TROUBLE, .LostAnswer])
+            let all = d.spots().filter({ x => x.name.starts_with("Lunch, ") })
+            d.drag(all[1].x + 9.0, all[1].y + 9.0, all[1].y + 9.0)
+            d.click("More")
+            d.click("Delete")
+            d.click("This and all following")
+            d.save()
+            if d.shows("Try again") { d.click("Try again"); d.save() }
+            d.load()
+            std.test.assert_eq("a lost cut is done once", d.lunch_days(), "0 13:00–14:00 Lunch, 1 13:00–14:00 Brunch")
+        } }
+    }
+}
+
+test "from the first date it deletes the whole series, and Undo brings it back" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, lunch_series(WEEK))
+            Fake.add(ME, own_date("05", "", "14:00", "Brunch"))
+            Fake.add(ME, own_date("08", ",\"location\":\"Hall 2\"", "15:00"))
+            Fake.add(ME, own_date("09", "", "14:00", "Brunch"))
+            let d = start()
+            defer d.r.close()
+            let before = d.lunch_days()
+            d.cut_from(0)
+            std.test.assert_eq("nothing is left", d.lunch_days(), "")
+            d.undo_key()
+            d.save()
+            d.load()
+            std.test.assert_eq("as before", d.lunch_days(), before)
+        } }
+    }
+}
+
+test "what this and all following cannot do stays as it is, and the line says why" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, lunch_series(WEEK).replace("\"RRULE:", "\"RDATE;TZID=Europe/Amsterdam:20270120T130000\",\"RRULE:"))
+            let d = start()
+            defer d.r.close()
+            let before = d.lunch_days()
+            d.cut_from(2)
+            assert Fake.sent().len() == 0 && d.says("Only Google Calendar can end a repeat like this one.")
+            std.test.assert_eq("nothing changed", d.lunch_days(), before)
+            let at = d.carry("Lunch, 13:00–14:00", 0, 60)
+            d.drop(at)
+            assert d.shows("Only this one") && !d.shows("This and all following")
+            d.click("Cancel")
+        } }
+    }
+}
+
+test "a change in Google before the cut stops it or is kept, and never comes back wrong with Undo" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, lunch_series(WEEK))
+            Fake.add(ME, own_date("05", "", "14:00", "Brunch"))
+            Fake.add(ME, own_date("08", ",\"location\":\"Hall 2\"", "15:00"))
+            Fake.add(ME, own_date("09", "", "14:00", "Brunch"))
+            let d = start()
+            defer d.r.close()
+            Fake.change("lunch", r#"{"summary":"Team lunch"}"#)
+            let all = d.spots().filter({ x => x.name.starts_with("Lunch, ") })
+            d.drag(all[1].x + 9.0, all[1].y + 9.0, all[1].y + 9.0)
+            d.click("More")
+            d.click("Delete")
+            let _ = Fake.sent()
+            d.step("This and all following")
+            std.test.assert_eq("nothing is sent for another version", Fake.sent().len(), 0)
+            assert d.says("changed in Google, so it was not deleted")
+        } }
+    }
+}
+
+test "the end of a rule is the minute before the date, in every kind of rule" {
+    let at = (stamp_minutes("20270108T120000") ?? 0)
+    for (rule, whole, want) in [
+        ("RRULE:FREQ=DAILY;COUNT=8", false, "RRULE:FREQ=DAILY;UNTIL=20270108T115900Z")
+        ("RRULE:FREQ=WEEKLY;UNTIL=20270305T225959Z;BYDAY=MO,FR", false, "RRULE:FREQ=WEEKLY;BYDAY=MO,FR;UNTIL=20270108T115900Z")
+        ("RRULE:FREQ=MONTHLY;INTERVAL=2;BYDAY=2FR", false, "RRULE:FREQ=MONTHLY;INTERVAL=2;BYDAY=2FR;UNTIL=20270108T115900Z")
+        ("RRULE:FREQ=DAILY", true, "RRULE:FREQ=DAILY;UNTIL=20270107")
+    ] { std.test.assert_eq(rule, ends_before([rule.clone(), "EXDATE;VALUE=DATE:20270105"], at, whole), .Some([want.clone(), "EXDATE;VALUE=DATE:20270105"])) }
+    assert ends_before(["RRULE:FREQ=DAILY", "RDATE:20270120"], at, false) is .None
+    assert ends_before(["RRULE:FREQ=DAILY", "RRULE:FREQ=WEEKLY"], at, false) is .None
+    assert ends_before(["EXDATE;VALUE=DATE:20270105"], at, false) is .None
+}
+
+test "with guests the third answer is not there, and the line says that Google Calendar can do it" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, lunch_series(WEEK, WITH_NORA))
+            let d = start()
+            defer d.r.close()
+            d.delete("Lunch, 13:00–14:00")
+            assert d.shows("Only this one") && d.shows("All") && !d.shows("This and all following") && d.says("Google Calendar can delete this and all following.")
+            decide(mut d.s, .Following)
+            d.settle()
+            assert d.s.edit.question is .Some(_) && d.s.edit.now is .None
+            d.click("Cancel")
+            std.test.assert_eq("nothing is sent", Fake.sent().len(), 0)
+        } }
+    }
+}

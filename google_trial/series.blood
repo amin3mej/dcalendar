@@ -16,7 +16,7 @@ priv fn asked_by_app(a: TestAccount, calendar: str, item: EventItem, act: Act, d
     let c = Change { act, email: a.login.email.clone(), calendar: calendar.clone(), event: if act is .Update { next } else { e.clone() }, old: if act is .Update { .Some(e.clone()) } else { .None } }
     save_change(mut s, c)
     if s.edit.question is .None { return .None }
-    decide(mut s, if scope is .All { .All } else { .One })
+    decide(mut s, match scope { .All => .All, .Following => .Following, _ => .One })
     .Some(s)
 }
 

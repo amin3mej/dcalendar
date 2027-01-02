@@ -139,7 +139,7 @@ Pictures in `design/mac/`: `events-questions`, `events-question-dark`, `events-q
 
 - The line asks every question about a repeated event: move, change the length, save, delete, and answer an invitation. It also asks when an event with guests is moved, changed in length or deleted.
 - It names the event and the new time, with the color of the calendar in front, because the event can be far away or in another week. A long title is shortened, never the buttons.
-- **Repeated, no guests:** the buttons are the answers: Only this one, All, Cancel. Return means Only this one. "This and all following" gets its place between the two later.
+- **Repeated, no guests:** the buttons are the answers: Only this one, All, Cancel. Return means Only this one. "This and all following" stands between the two when a repeated event is deleted. For a change it comes later. From the first date it deletes the whole series. Its Undo brings back every date, also the ones that were changed or deleted alone. Where it is not possible, for guests, for more than 20 later dates that were changed alone, or for a rule that the app does not know, the line says so.
 - **Guests, once:** No email, Send to 4 guests, Cancel.
 - **Repeated and with guests:** a choice of Only this one or All, with Only this one chosen, and then the same three buttons. That is one click for this one, two for all.
 - Return never sends and never means No email. Both need a click.

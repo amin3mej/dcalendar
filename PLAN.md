@@ -61,7 +61,8 @@ The Mac week view works, light or dark as the Mac is or as the owner chooses, wi
 - Google does not document who gets an email after an answer with `externalOnly`. Other guests with another calendar could get one.
 - Dragging works in the week, not in the month. For another week, use Edit.
 - While you drag in the grid, it does not scroll by itself.
-- Changing "this and all following" events of a repeated event is left out. Google needs two separate changes for it.
+- "This and all following" only deletes for now. Google needs two separate changes to move or edit that way.
+- Undo of "this and all following" writes the old rule back and then each later date that was changed alone, because Google forgets those. In an endless series the app knows only the dates that Google lists, so an own change far in the future can be lost.
 - Tinted and clear Dock icons show as light or dark. Draw them when the owner uses that style.
 - The names of guests stay in memory and load again every hour and after each start. Nothing of them is saved.
 - The app reads at most 10,000 people from each list: your contacts, other contacts and the directory. In a larger company some names are missing. Ask Google for single addresses then.

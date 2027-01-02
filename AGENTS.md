@@ -51,6 +51,7 @@ Tests are in `tests/`: every file that ends with `_tests.blood`. The rest of the
 - `question.blood`: the question in the line at the bottom, "Only this one" or "All", and how the event looks until the answer
 - `guests.blood`: guests in the form, the list of names, and the rule that only a click on Send writes to them. `tests/guests_safety_tests.blood` also plays it in random orders
 - `meet.blood`: Google Meet in the form and in the details: add, remove, keep, and try again when Google made no link
+- `following.blood`: "This and all following": ends the rule of a series before a date, and for Undo writes the rule and every own date back
 - `series.blood`: a change to all dates of a repeated event. It first reads, then sends one request that is never computed twice
 - `block.blood`: blocks the time of an event in another calendar: the panel, the pair of events, and one change that the other follows, with one Undo
 - `repeat.blood`: how an event repeats: the choices and “Until” in the form, the rule for Google, and the words for rules that the app cannot make
@@ -62,6 +63,7 @@ Tests are in `tests/`: every file that ends with `_tests.blood`. The rest of the
 - `answers.blood`: how your own answer shows at an event: yes, maybe, not answered or declined
 - `move.blood`: dragging an event to another time or length
 - `google_trial/`, with its steps in `google_trial/steps.blood`: the test program for the real Google. Only its `sign-in` opens the browser, so ask the owner first. `google_trial/guard.blood` stops every request that is not for the tests, and keeps the test logins in a file outside the repository
+- `google_trial/following.blood`: "This and all following" for four kinds of series
 - `google_trial/guests.blood`: the steps of that program with both test accounts: one invites, the other answers. `fake_guest_tests.blood` is the same for the fake Google
 - `google_trial/meet.blood`: its steps for Google Meet
 - `google_trial/block.blood`: its steps for blocked time, with both test calendars

@@ -55,7 +55,7 @@ priv fn gone_lines(gone: Vec<i64>, like: When) -> Vec<str> {
     ["EXDATE;${if like.date != "" { "VALUE=DATE" } else { "TZID=${like.time_zone}" }}:${std.text.join(gone.map({ at => stamp(at, like.date != "") }), ",")}"]
 }
 
-priv struct Alone { starts: Vec<i64> = [], own: Vec<i64> = [], gone: Vec<i64> = [], lost: u64 = 0, last: i64 = 0, seen: str = "", guests: bool = false, mixed: bool = false, answers: bool = false, changed: bool = false, strange: bool = false }
+priv struct Alone { starts: Vec<i64> = [], own: Vec<i64> = [], gone: Vec<i64> = [], lost: u64 = 0, last: i64 = 0, seen: str = "", guests: bool = false, mixed: bool = false, answers: bool = false, changed: bool = false, strange: bool = false, dates: Vec<Later> = [] }
 
 priv const ITS_OWN: str = " kind etag id htmlLink created updated sequence iCalUID recurringEventId originalStartTime recurrence start end creator organizer status attendees attendeesOmitted "
 
@@ -112,8 +112,9 @@ priv fn changed_alone(c: Change, m: Master, token: str) -> Option<Alone> needs {
             let e = page.items[i]
             let was = wall_minutes(e.original_start_time)?
             out.starts.push(was)
+            let at = instant_of(e.original_start_time)?
             out.last = std.num.max(out.last, (std.time.parse_rfc3339(e.original_start_time.date_time) ?? std.time.Timestamp { ns: 0 }).ns / 60_000_000_000)
-            if e.status == "cancelled" { out.gone.push(was); out.own.push(was); out.seen.push("${was} "); continue }
+            if e.status == "cancelled" { out.dates.push(Later { id: e.id.clone(), at, was, gone: true }); out.gone.push(was); out.own.push(was); out.seen.push("${was} "); continue }
             let (from, to) = (wall_minutes(e.start)?, wall_minutes(e.end)?)
             let details = own_details(raw[i], m.raw)
             let answered = own_answer(e) != usual
@@ -121,7 +122,9 @@ priv fn changed_alone(c: Change, m: Master, token: str) -> Option<Alone> needs {
             if !same_addresses(e.attendees, m.item.attendees) { out.mixed = true; details.push("attendees") }
             if !is_simple(raw[i]) { out.strange = true }
             if said_by(e) != said_by(m.item) { out.answers = true }
-            if from == was && to - from == long && details.len() == 0 && !(c.act is .Answer && answered) { continue }
+            let plain = from == was && to - from == long && details.len() == 0
+            out.dates.push(Later { id: e.id.clone(), at, was, gone: false, body: if plain { "" } else { own_body(raw[i], details) } })
+            if plain && !(c.act is .Answer && answered) { continue }
             out.own.push(was)
             out.changed = true
             out.seen.push(if c.act is .Answer { "${was} ${own_answer(e)}\n" } else { "${was} ${from} ${to} ${std.text.join(details.map({ k => "${k}=${if raw[i].get_view(k) is .Some(v) { v.encode() } else { "" }}" }), " ")}\n" })
@@ -210,7 +213,7 @@ priv const HAVE_IT: str = "The other dates already have this. Save it again, and
 
 priv fn by_of(c: Change) -> i64 { let old = c.old ?? c.event; (c.event.day - old.day) * 1440 + c.event.start - old.start }
 
-priv fn prepared(c: Change, m: Master, moved_alone: bool, all: Alone) -> Verdict needs { std.sys.Clock } {
+priv fn prepared(c: Change, m: Master, moved_alone: bool, all: Alone, from: When) -> Verdict needs { std.sys.Clock } {
     let seen = "dates: ${all.seen}"
     let etag = m.item.etag.clone()
     let old = c.old ?? c.event
@@ -227,6 +230,7 @@ priv fn prepared(c: Change, m: Master, moved_alone: bool, all: Alone) -> Verdict
     if edit is .Some(_) && all.answers { return .Refused { why: "Some guests answered only some of its dates. Change the guests of all dates in Google Calendar." } }
     if edit is .Some(_) && all.changed { return .Refused { why: "Some of its dates were changed alone. Change the guests of all dates in Google Calendar." } }
     if all.strange { return .Refused { why: "One of its dates has details that Dcalendar does not know. Change all dates in Google Calendar." } }
+    if c.scope is .Following && cut(m, all, from, seen) is .Some(v) { return v.clone() }
     let rules = m.item.recurrence.clone()
     for line in gone_lines(all.gone, m.item.start) { rules.push(line.clone()) }
     let (w, back) = (std.json.Writer.new(), std.json.Writer.new())
@@ -341,7 +345,7 @@ pub fn send_all(job: Job, c: Change, token: str) -> Verdict needs { http.Client,
             if item.etag != c.event.etag && (!same_event(now, c.old ?? c.event) || ((c.old ?? c.event).call != c.event.call && !has_call((c.old ?? c.event).call, now.call)) || !same_people(now.guests, (c.old ?? c.event).guests)) { return .Now { event: now } }
             let m = zoned_master(c, token)?
             let moved_alone = item.original_start_time.date != item.start.date || item.original_start_time.date_time != item.start.date_time || length_of(item) != length_of(m.item)
-            .Ok(prepared(c, m, moved_alone, changed_alone(c, m, token)? ?? return .Refused { why: ELSEWHERE }))
+            .Ok(prepared(c, m, moved_alone, changed_alone(c, m, token)? ?? return .Refused { why: ELSEWHERE }, item.original_start_time))
         } catch { p => .Err(p) }
         return match got { .Ok(v) => v.clone(), .Err(p) => if p is .SignedOut { fail .SignedOut } else { .Refused { why: why(p) } } }
     }

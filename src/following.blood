@@ -1,0 +1,97 @@
+namespace dcalendar
+
+priv const MOST_OWN: u64 = 20
+
+pub struct Later { id: str, at: i64, was: i64, gone: bool, body: str = "" }
+
+pub fn Change.many(c: Change) -> bool { c.scope is .All | .Following }
+
+pub fn can_follow(c: Change) -> bool { c.act is .Delete && c.event.series != "" && c.scope is .Unasked && c.alone == 0 && !has_guests(c) }
+
+pub fn instant_of(w: When) -> Option<i64> {
+    if w.date != "" { return wall_minutes(w) }
+    .Some((std.time.parse_rfc3339(w.date_time) ?? return .None).ns / 60_000_000_000)
+}
+
+pub fn ends_before(lines: Vec<str>, at: i64, whole: bool) -> Option<Vec<str>> {
+    let out: Vec<str> = []
+    let rules: u64 = 0
+    for line in lines {
+        if line.starts_with("EXDATE") { out.push(line.clone()); continue }
+        if !line.starts_with("RRULE:") { return .None }
+        rules += 1
+        let parts = line[6..line.len()].clone().split(";").filter({ p => !p.starts_with("COUNT=") && !p.starts_with("UNTIL=") })
+        parts.push("UNTIL=${if whole { stamp(at - 1440, true) } else { "${stamp(at - 1, false)}Z" }}")
+        out.push("RRULE:${std.text.join(parts, ";")}")
+    }
+    if rules == 1 { .Some(out) } else { .None }
+}
+
+pub fn own_body(raw: std.json.Value, details: Vec<str>) -> str {
+    let w = std.json.Writer.new()
+    w.begin_object()
+    for key in ["start", "end"] { w.key(key); w.raw((raw.get_view(key) ?? std.json.Value.Null).encode()) catch { std.json.Bad { .. } => w.null() } }
+    for key in details {
+        if key is "hangoutLink" | "attendees" { continue }
+        w.key(key)
+        if raw.get_view(key) is .Some(v) { w.raw(v.encode()) catch { std.json.Bad { .. } => w.null() } } else { w.null() }
+    }
+    w.end_object()
+    w.finish()
+}
+
+priv fn cut(m: Master, all: Alone, from: When, seen: str) -> Option<Verdict> {
+    let split = instant_of(from) ?? return .Some(.Stale)
+    if !all.dates.any({ d => d.at < split && !d.gone }) { return .None }
+    let later = all.dates.filter({ d => d.at >= split })
+    let own = later.filter({ d => !d.gone && d.body != "" })
+    if own.len() > MOST_OWN { return .Some(.Refused { why: "More than ${MOST_OWN} of these dates were changed alone. Delete them in Google Calendar." }) }
+    let .Some(short) = ends_before(m.item.recurrence, split, m.item.start.date != "") else { return .Some(.Refused { why: "Only Google Calendar can end a repeat like this one." }) }
+    let rules = m.item.recurrence.clone()
+    for line in gone_lines(later.filter({ d => d.gone }).map({ d => d.was }), m.item.start) { rules.push(line.clone()) }
+    .Some(.Ready { etag: m.item.etag.clone(), body: lines_body(short), undo: lines_body(rules), alone: 0, seen: seen.clone(), rest: own.map({ d => (d.id.clone(), d.body.clone()) }) })
+}
+
+priv fn lines_body(lines: Vec<str>) -> str {
+    let w = std.json.Writer.new()
+    w.begin_object()
+    write_lines(mut w, lines)
+    w.end_object()
+    w.finish()
+}
+
+pub fn send_many(job: Job, c: Change, token: str) -> Verdict needs { http.Client, std.sys.Clock } fails { Problem } {
+    let got = send_all(job, c, token)?
+    if !c.undoes || !(got is .Saved { .. }) { return got }
+    for (id, body) in c.rest {
+        if write_own(Job { id: id.clone(), body: body.clone(), act: .Update, all: .None, ..job.clone() }, token)? is .Some(why) { return .Unsure { why } }
+    }
+    got
+}
+
+priv fn write_own(job: Job, token: str) -> Option<str> needs { http.Client, std.sys.Clock } fails { Problem } {
+    let sent = false
+    for _ in 0..MOST_TRIES {
+        let now = match try request(.Get, job, token, "", "") {
+            .Ok(.Ok { item, raw, .. }) => Master { item: item.clone(), raw: raw.clone() }
+            .Ok(.Status { code }) => return .Some(why(refused(code)))
+            .Ok(.Lost { p }) => return .Some(why(p))
+            .Err(p) => if p is .SignedOut { fail .SignedOut } else { return .Some(why(p)) }
+        }
+        if holds(now, job.body) { return .None }
+        if sent { return .Some("Google did not show it.") }
+        match try request(.Patch, job, token, now.item.etag, job.body) {
+            .Ok(.Ok { .. }) => return .None
+            .Ok(.Status { code }) => if code != 412 && code != 409 { return .Some(why(refused(code))) }
+            .Ok(.Lost { .. }) => sent = true
+            .Err(p) => if p is .SignedOut { fail .SignedOut } else { return .Some(why(p)) }
+        }
+    }
+    .Some("This event is changing at Google.")
+}
+
+pub fn following_words(c: Change) -> str {
+    let name = "“${c.event.title}”"
+    if c.act is .Restore { return "${name} is back, with all its dates." }
+    "Deleted ${name} from ${short_day(std.time.civil_from_days(c.event.day))} on."
+}

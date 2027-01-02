@@ -1,0 +1,42 @@
+namespace dcalendar
+
+priv fn date_facts(all: Vec<EventItem>) -> Vec<str> {
+    all.map({ e => "${e.start.date}${e.start.date_time} ${e.end.date}${e.end.date_time} ${e.summary} ${e.location} ${e.color_id} ${e.transparency.replace("opaque", "")} ${e.reminders.use_default} ${std.text.join(pop_ups(e.reminders.overrides).map({ m => "${m}" }), ",")}" })
+}
+
+pub fn following_steps(client: Client, a: TestAccount, calendar: str, seed: str) -> bool needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { Problem } {
+    let soon_day = now_s() / 86400 + 1
+    let clocks = std.time.days_from_civil(std.time.Date { year: 2027, month: 3, day: 25 })
+    let token = Option.Some(a.token.clone())
+    let value = a.token.value.clone()
+    let good = true
+    let name = DAY_NAMES[std.i64.rem_floor(soon_day + 3, 7).to_u64()]
+    for (end, kind, day, body, whole) in [
+        ("f1", "a weekly event with an end date", soon_day, "${at_body(soon_day, 10, 11)},\"recurrence\":[\"RRULE:FREQ=WEEKLY;UNTIL=${stamp((soon_day + 49) * 1440, true)}T225959Z;BYDAY=${name}\"]", false)
+        ("f2", "eight whole days", soon_day, "\"start\":{\"date\":\"${day_text(soon_day)}\"},\"end\":{\"date\":\"${day_text(soon_day + 1)}\"},\"recurrence\":[\"RRULE:FREQ=DAILY;COUNT=8\"]", true)
+        ("f3", "an endless event", soon_day, "${at_body(soon_day, 8, 9)},\"recurrence\":[\"RRULE:FREQ=DAILY\"]", false)
+        ("f4", "an event over the change of the clocks", clocks, "${at_body(clocks, 9, 10)},\"recurrence\":[\"RRULE:FREQ=DAILY;COUNT=8\"]", false)
+    ] {
+        let id = "${seed}${end}"
+        let _ = plain_call(.Post, "/calendars/${part(calendar)}/events?sendUpdates=none", value, "{\"id\":\"${id}\",\"summary\":\"Series\",${body}}")?
+        let first = trial_dates(calendar, id, value)?
+        let _ = change_now(a, calendar, first[1].id, "{\"summary\":\"Early\"}")?
+        let _ = change_now(a, calendar, first[2].id, "{\"status\":\"cancelled\"}")?
+        let _ = change_now(a, calendar, first[5].id, if whole { "{\"location\":\"Hall 2\"}" } else { "{\"end\":{\"dateTime\":\"${utc_text(std.i64.div_floor(instant_of(first[5].start) ?? 0, 1440), 14)}\"},\"location\":\"Hall 2\"}" })?
+        let _ = change_now(a, calendar, first[6].id, "{\"status\":\"cancelled\"}")?
+        let _ = change_now(a, calendar, first[7].id, "{\"summary\":\"Late\",\"colorId\":\"11\",\"transparency\":\"transparent\",\"reminders\":{\"useDefault\":false,\"overrides\":[{\"method\":\"popup\",\"minutes\":45}]}}")?
+        let before = trial_dates(calendar, id, value)?
+        let chosen = before.find_index({ e => e.id == first[4].id }) ?? return tell("the app: this and all following of ${kind}", false)
+        let s = asked_by_app(a, calendar, before[chosen], .Delete, 0, 0, .Following) ?? return tell("the app: asks before it deletes ${kind}", false)
+        let done = finish_app(client, mut s, mut token)
+        let left = trial_dates(calendar, id, value)?
+        let right = done && date_facts(left) == date_facts(before[0..chosen].to_vec())
+        good = tell("the app: delete this and all following of ${kind}${if right { "" } else { ". ${app_says(s)} Left: ${std.text.join(date_facts(left), " | ")}" }}", right) && good
+        undo_change(mut s)
+        let _ = finish_app(client, mut s, mut token)
+        let back = trial_dates(calendar, id, value)?
+        let same = s.edit.now is .None && date_facts(back) == date_facts(before)
+        good = tell("the app: Undo brings back every date, also the ones changed or deleted alone${if same { "" } else { ". ${app_says(s)} Before: ${std.text.join(date_facts(before), " | ")} After: ${std.text.join(date_facts(back), " | ")}" }}", same) && good
+    }
+    good
+}
