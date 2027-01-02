@@ -39,7 +39,9 @@ The Mac week view works, light or dark as the Mac is or as the owner chooses, wi
 - A copied event keeps its title, time, place, notes, its reminder, and if it is private or free. Bold text in its notes becomes plain.
 - When the account of a copied event is removed, a paste goes to your usual calendar, which can be in another account.
 - You can answer only invitations in the main calendar of an account. A calendar that somebody shares with you has no answer buttons, because the answer would be theirs.
-- An event shows an answer only in the main calendar of an account, because in every other calendar Google names the answer of that calendar's person. So an event that your partner declined looks like any other event in their calendar.
+- An event shows an answer only in the main calendar of an account, because in every other calendar Google names the answer of that calendar's person. So an event that your partner declined looks like any other event in their calendar. It counts for "40 min free", and has Join and a line in the menu bar.
+- When you say No to an event that also stands in a shown calendar of your partner, the menu bar still lists that copy.
+- Search shows a repeated event once. When two accounts share calendars, that row can be the copy without your answer.
 - An answer to a repeated event counts for the open date only.
 - A note that was not sent yet stays with its event until the app quits.
 - Google does not document who gets an email after an answer with `externalOnly`. Other guests with another calendar could get one.

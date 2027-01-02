@@ -2,13 +2,15 @@ namespace dcalendar
 
 test "a reminder comes at the time Google says, once, also with the window closed and after a restart" {
     provide { std.sys.Host } {
-        let a = quiet_app("10:20", [
+        let a = quiet_app("10:20", [])?
+        a.account("ana", in_main(PLAIN_WORK))
+        a.events("ana /ana%40example.com/", [
             on_the_sixth("Sync", "11:00", "12:00", "${USUAL}${CALLS}sync\"")
             on_the_sixth("Own", "10:45", "11:30", "${pops("20")},\"location\":\"Room 4\"")
             on_the_sixth("Silent", "11:00", "11:30", pops(""))
             on_the_sixth("Declined", "11:00", "11:30", "${USUAL},\"attendees\":[{\"self\":true,\"responseStatus\":\"declined\"}]")
             on_the_sixth("Cancelled", "11:00", "11:30", "${USUAL},\"status\":\"cancelled\"")
-        ])?
+        ])
         a.start()
         a.sees("Sync, 11:00–12:00")
         a.close_window()
