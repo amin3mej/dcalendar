@@ -32,7 +32,7 @@ priv const TEXT_LEFT: f32 = 30.0
 
 pub fn details_id() -> ui.Id { ui.key("root").child("details").child("place").child("panel") }
 
-priv fn content_id() -> ui.Id { details_id().child("scroll").child("content") }
+priv fn content_id() -> ui.Id { details_id().child("sheet").child("scroll").child("content") }
 
 pub fn Details.monday(d: Details, s: State) -> i64 { s.span().0 + (d.day / 7).to_i64() * 7 }
 
@@ -76,7 +76,8 @@ pub fn follow_event(scene: ui.Scene<Msg>, mut s: State) -> bool {
 }
 
 priv fn anchored(mut s: State, d: Details, anchor: ui.Rect, crowded: bool, scene: ui.Scene<Msg>) -> bool {
-    let content_h = if scene.rect_of(content_id()) is .Some(r) { r.h } else { 0.0 }
+    let foot = if scene.rect_of(details_id().child("sheet").child("foot")) is .Some(r) { r.h } else { 0.0 }
+    let content_h = if scene.rect_of(content_id()) is .Some(r) { r.h + foot } else { 0.0 }
     if anchor == d.anchor && content_h == d.content_h { return false }
     s.details = .Some(Details { anchor, content_h, crowded, ..d.clone() })
     true
@@ -130,9 +131,10 @@ pub fn details(s: State, mut v: ui.View<Msg>) {
             v.stack("panel", ui.Box { w: fixed(wide), h: fixed(h), style: back }) { mut v =>
                 v.describe_dialog()
                 v.describe_label(e.title)
-                v.scroll("scroll", ui.Box { h: .Fill }) { mut v =>
-                    v.col("content", ui.Box { pad: ui.Insets.all(PAD) }) { mut v => if d.id == DRAFT { form(s, mut v) } else { content(d.monday(s), e, calendar, c, d.copied == e.link, mine, shown_guests(s, d.id, e), invite_of(s, d), mut v) } }
+                v.col("sheet", ui.Box { h: .Fill }) { mut v => v.scroll("scroll", ui.Box { h: .Fill }) { mut v =>
+                    v.col("content", ui.Box { pad: ui.Insets { bottom: if d.id == DRAFT { 5.0 } else { PAD }, ..ui.Insets.all(PAD) } }) { mut v => if d.id == DRAFT { form(s, mut v) } else { content(d.monday(s), e, calendar, c, d.copied == e.link, mine, shown_guests(s, d.id, e), invite_of(s, d), mut v) } }
                 }
+                if d.id == DRAFT { v.col("foot", ui.Box { h: .Hug, pad: ui.Insets { left: PAD, top: 0.0, right: PAD, bottom: PAD } }) { mut v => form_end(s, mut v) } } }
                 corner(d, mine, mut v)
             }
         }

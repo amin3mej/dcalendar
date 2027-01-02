@@ -168,7 +168,7 @@ pub fn suggested(s: State, d: Draft) -> Vec<Guest> {
     out
 }
 
-priv fn guest_field_id() -> ui.Id { details_id().child("scroll").child("content").child("more").child("guests").child("field") }
+priv fn guest_field_id() -> ui.Id { details_id().child("sheet").child("scroll").child("content").child("more").child("guests").child("field") }
 
 pub fn guest_step(mut s: State, step: GuestStep, before: Option<Details>, mut cmds: ui.Cmds<Msg>) {
     s.details = before.clone()
@@ -206,17 +206,6 @@ pub fn Draft.sends(d: Draft) -> bool {
 
 pub fn Draft.change(d: Draft) -> Change { d.edits() ?? Change { act: .Create, email: d.email.clone(), calendar: d.calendar.clone(), event: d.event() } }
 
-priv fn short_end(text: str, pt: f32, room: f32, mut v: ui.View<Msg>) -> str {
-    let f = ui.Font.sized(pt, ui.FACE_REGULAR)
-    if v.measure_text(text, f) <= room { return text.clone() }
-    for from in 1..text.len() {
-        if !text.is_char_boundary(from) { continue }
-        let cut = "…${text[from..text.len()]}"
-        if v.measure_text(cut, f) <= room { return cut }
-    }
-    ""
-}
-
 priv fn face(name: str, mut v: ui.View<Msg>) {
     let round = v.style(ui.Style { corners: .Circle, bg: .Some(rgb(CONTROL)) })
     v.row("face", ui.Box { w: fixed(21.0), h: fixed(21.0), align: .Center, justify: .Center, style: round }) { mut v => v.text("t", initials(name), v.style(font(9.5, ui.FACE_SEMIBOLD, TEXT_2))) }
@@ -229,9 +218,10 @@ priv fn guest_row(s: State, d: Draft, i: u64, g: Guest, gone: bool, mut v: ui.Vi
     let home = s.accounts.find_index({ a => a.login.email == d.email }) ?? s.accounts.len()
     let shown = shown_guest(s, home, g)
     let fresh = d.old is .Some(c) && !c.event.guests.any({ o => o.key() == g.key() })
-    let room: f32 = if gone { 88.0 } else if fresh { 92.0 } else { 200.0 }
+    let known = shown.sure || shown.address == ""
+    let room: f32 = if known && gone { 88.0 } else if known && fresh { 92.0 } else { 200.0 }
     let name = fitted(shown.name, 13.5, ui.FACE_REGULAR, room, mut v)
-    v.row_at("guest", i, ui.Box { h: if shown.sure || shown.address == "" { fixed(30.0) } else { fixed(38.0) }, align: .Center, gap: 8.0, pad: ui.Insets { left: 30.0, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+    v.row_at("guest", i, ui.Box { h: if known { fixed(30.0) } else { .Hug }, align: .Center, gap: 8.0, pad: ui.Insets { left: 30.0, top: if known { 0.0 } else { 4.0 }, right: 0.0, bottom: if known { 0.0 } else { 4.0 } } }) { mut v =>
         v.describe_label("${shown.name}${if shown.address == "" || shown.address == shown.name { "" } else { ", ${shown.address}" }}${if gone { ", gets a cancellation" } else if fresh { ", gets an invitation" } else { "" }}")
         face(shown.name, mut v)
         v.col("who", ui.Box { h: .Hug, gap: 1.0 }) { mut v =>
@@ -239,9 +229,9 @@ priv fn guest_row(s: State, d: Draft, i: u64, g: Guest, gone: bool, mut v: ui.Vi
                 v.text("t", name, words)
                 if gone { v.col("middle", ui.Box { h: .Fill, justify: .Center }) { mut v => v.rect("strike", ui.Box { h: fixed(1.0), style: v.style(ui.Style { bg: .Some(rgb(SOFT)) }) }) } }
             }
-            if !shown.sure && shown.address != shown.name { v.text("address", short_end(shown.address, 11.5, room, mut v), small) }
+            if !shown.sure && shown.address != shown.name { v.text("address", shown.address, small) }
         }
-        if gone || fresh { v.text("gets", if gone { "Gets a cancellation" } else { "Gets an invitation" }, quiet) }
+        if known && (gone || fresh) { v.text("gets", if gone { "Gets a cancellation" } else { "Gets an invitation" }, quiet) }
         if g.is_me() { return }
         v.row("x", ui.Box { w: fixed(24.0), h: fixed(24.0), align: .Center, justify: .Center, style: v.style(ui.Style { corners: .Circle, hover_bg: .Some(rgb(SELECTED)), pressed_bg: .Some(rgb(SELECTED)) }) }) { mut v =>
             v.on_click(.Edit(.Guest(if gone { .Keep(g.key()) } else { .Drop(g.key()) })))
@@ -272,17 +262,16 @@ pub fn guest_rows(s: State, d: Draft, mut v: ui.View<Msg>) {
                 let g = names[i]
                 let plain = g.name == g.address
                 let back = v.style(ui.Style { radius: 7.0, bg: if i == d.at { .Some(rgb(HOVER)) } else { .None }, hover_bg: .Some(rgb(HOVER)), pressed_bg: .Some(rgb(HOVER)) })
-                v.row_ix(i, ui.Box { h: fixed(if plain { 28.0 } else { 40.0 }), align: .Center, gap: 8.0, pad: ui.Insets.xy(8.0, 0.0), style: back }) { mut v =>
+                v.row_ix(i, ui.Box { h: .Hug, align: .Center, gap: 8.0, pad: ui.Insets.xy(8.0, if plain { 5.5 } else { 4.0 }), style: back }) { mut v =>
                     v.on_click(.Edit(.Guest(.Add(g.key()))))
                     v.describe_label("Add ${if plain { g.address.clone() } else { "${g.name}, ${g.address}" }}")
-                    if plain { v.text("t", fitted("Add ${g.address}", 13.5, ui.FACE_MEDIUM, 210.0, mut v), words) } else {
+                    if plain { v.col("t", ui.Box {}) { mut v => v.text("t", "Add ${g.address}", words) } } else {
                         face(g.name, mut v)
                         v.col("who", ui.Box { h: .Hug, gap: 1.0 }) { mut v =>
                             v.text("name", fitted(g.name, 13.5, ui.FACE_MEDIUM, 190.0, mut v), words)
-                            v.text("address", short_end(g.address, 12.0, 200.0, mut v), v.style(font(12.0, ui.FACE_REGULAR, SOFT)))
+                            v.text("address", g.address, v.style(font(12.0, ui.FACE_REGULAR, SOFT)))
                         }
                     }
-                    if plain { v.space() }
                     if i == d.at { symbol(mut v, "on", "return", 14.0, 11.5, TEXT_2) }
                 }
             }
@@ -310,7 +299,7 @@ pub fn send_hint(d: Draft, mut v: ui.View<Msg>) {
     let c = d.change()
     let n = reached(c)
     let text = if c.act is .Create { "The event is saved and ${if n == 1 { "1 guest gets" } else { "${n} guests get" }} an invitation when you click Send." } else { quiet_word(c) }
-    v.col("hint", ui.Box { h: .Hug, pad: ui.Insets { left: 0.0, top: 10.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+    v.col("hint", ui.Box { h: .Hug, pad: ui.Insets { left: 0.0, top: 2.0, right: 0.0, bottom: 3.0 } }) { mut v =>
         v.text("t", text, v.style(ui.Style { font: ui.Font { line_height: 18.0, ..ui.Font.sized(13.0, ui.FACE_REGULAR) }, color: .Some(rgb(TEXT_2)) }))
     }
 }
