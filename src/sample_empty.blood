@@ -13,6 +13,7 @@ pub fn empty_scene(name: str) -> Option<State> {
         }
         "hidden" => for j in 0..s.accounts[0].calendars.len() { s.accounts[0].calendars[j].shown = false }
         "start-copied" => { s.accounts.clear(); s.sign_in = .Waiting; s.way = .Link }
+        "start-stopped" => { s.accounts.clear(); s.stopped = true }
         "start-failed" => { s.accounts.clear(); s.sign_in = .Failed { why: "Google did not give access." } }
         "offline-week" => s.accounts[0].problem = .Offline
         "signed-out-panel" => {

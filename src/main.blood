@@ -354,7 +354,8 @@ pub fn close_when_saved(mut r: ui.app.Runner<ui.app.Main, Msg>, s: State) { if s
 
 priv fn scroll(mut r: ui.app.Runner<ui.app.Main, Msg>, mut s: State) {
     let moved = s.search is .Some(q) && q.moved
-    if !s.to_morning && !moved && !s.edit.reveal { return }
+    let chosen = s.event_menu is .Some(m) && m.moved
+    if !s.to_morning && !moved && !chosen && !s.edit.reveal { return }
     let now = r.now_ns()
     let .Some(ix) = r.find_slot(ui.app.MAIN) else { return }
     let slot = r.take_slot(ix)
@@ -364,6 +365,10 @@ priv fn scroll(mut r: ui.app.Runner<ui.app.Main, Msg>, mut s: State) {
             let _ = win.session.scene.set_host_scroll(grid_id(), top, .Settled, now)
         }
         if s.search is .Some(q) && moved && win.session.scene.rect_of(search_list_id()) is .Some(list) { let _ = win.session.scene.set_host_scroll(search_list_id(), chosen_top(q, list.h), .Settled, now) }
+        if s.event_menu is .Some(m) && chosen && win.session.scene.rect_of(homes_id()) is .Some(list) {
+            let _ = win.session.scene.set_host_scroll(homes_id(), home_top(m, list.h), .Settled, now)
+            s.event_menu = .Some(EventMenu { moved: false, ..m.clone() })
+        }
         if s.edit.reveal && list_in_view(s, win.session.scene) is .Some(top) { s.edit.reveal = false; let _ = win.session.scene.set_host_scroll(form_scroll_id(), top, .Settled, now) }
         r.restore_slot(ix, move win)
     }
