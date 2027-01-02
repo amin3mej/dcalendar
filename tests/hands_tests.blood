@@ -416,7 +416,7 @@ test "a kept edit never replaces what somebody else wrote, also after you drag t
             let _ = Fake.sent()
             d.click("Save")
             d.save()
-            assert Fake.shows("gym").contains("Gym with Maya") && d.says("This event changed in Google. Save puts your changes into the new version.")
+            assert Fake.shows("gym").contains("Gym with Maya") && d.says("This event changed in Google. Your changes go into the new version.")
             assert d.s.edit.draft is .Some(x) && x.title == "Swim" && x.notes == "Hall 2" && x.from == "12:00"
         } }
     }

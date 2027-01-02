@@ -10,7 +10,7 @@ pub struct Change {
 
 pub fn Change.there(c: Change) -> Change { if c.act is .Move { Change { calendar: c.to.clone(), to: c.calendar.clone(), ..c.clone() } } else { c.clone() } }
 
-@derive(Copy, Eq) pub enum Offer { Nothing, Warning, Undo, SignIn }
+@derive(Copy, Eq) pub enum Offer { Nothing, Warning, Undo, SignIn, Again, Show }
 
 pub struct Said { text: str, offer: Offer = .Nothing, until: i64 }
 
@@ -19,7 +19,7 @@ pub struct Edits {
     draft: Option<Draft> = .None
     unsaved: Vec<Draft> = []
     now: Option<Change> = .None
-    last: Option<Change> = .None
+    last: Option<Change> = .None, again: Option<Change> = .None
     said: Option<Said> = .None
     hold: Option<Hold> = .None, unpulled: Option<Draft> = .None, thrown: Option<Draft> = .None, page: Option<Sheet> = .None, pages: u64 = 0, window: u64 = 1, aside: Vec<(Change, i64)> = []
     stale: bool = false
@@ -94,6 +94,7 @@ priv fn back(c: Change) -> Change {
 
 priv fn begin_change(mut s: State, move c: Change) {
     s.edit.last = .None
+    s.edit.again = .None
     s.edit.said = .None
     s.edit.thrown = .None
     s.edit.now = .Some(with_block(s, c))
@@ -103,13 +104,14 @@ priv fn begin_change(mut s: State, move c: Change) {
 pub fn Edits.say(mut e: Edits, move text: str, offer: Offer = .Nothing) {
     if !(offer is .Undo) { e.last = .None }
     e.thrown = .None
+    e.again = .None
     let until = e.now_s + if offer is .Undo || text.len() < 60 { 10 } else { 20 }
     e.said = .Some(Said { text, offer, until })
 }
 
 pub fn let_undo_end(mut s: State) {
-    let .Some(said) = s.edit.said else { s.edit.last = .None; return }
-    if s.edit.now_s >= said.until { s.edit.said = .None; s.edit.last = .None; s.edit.thrown = .None }
+    let .Some(said) = s.edit.said else { s.edit.last = .None; s.edit.again = .None; return }
+    if s.edit.now_s >= said.until { s.edit.said = .None; s.edit.last = .None; s.edit.again = .None; s.edit.thrown = .None }
 }
 
 pub fn save_change(mut s: State, move c: Change) {
@@ -184,7 +186,7 @@ priv fn may_write(s: State, c: Change) -> bool {
 
 pub fn forget_account(mut s: State, email: str) {
     if s.edit.question is .Some(q) && q.email == email { end_question(mut s) }
-    if s.edit.last is .Some(u) && u.email == email { s.edit.last = .None; s.edit.said = .None }
+    if (s.edit.last is .Some(u) && u.email == email) || (s.edit.again is .Some(x) && x.email == email) { s.edit.last = .None; s.edit.again = .None; s.edit.said = .None }
 }
 
 priv fn seconds(day: i64, minute: i64) -> i64 needs { std.sys.Clock } {
@@ -340,10 +342,12 @@ pub fn google_answered(mut s: State, move got: Verdict) {
     let before = s.edit.now.clone()
     let why = match got { .Refused { why } => why.clone(), .NotAllowed => SIGN_IN_MORE.clone(), .Gone => "Google says that it is deleted.", _ => "It changed in Google." }
     let ok = got is .Saved { .. } || (got is .Gone && before is .Some(d) && d.act is .Delete) || (got is .Now { .. } && before is .Some(r) && r.act is .Restore) || (got is .Now { event } && before is .Some(c) && ((c.act is .Update && landed(c, event)) || (c.act is .Create && same_event(event, c.event))))
+    let heard = got.clone()
     take_answer(mut s, move got)
     let .Some(c) = before else { return }
     if s.edit.now is .Some(_) || s.edit.question is .Some(_) { return }
-    if !(c.task is .Alone) { go_on(mut s, c, ok, why); return }
+    if !(c.task is .Alone) { go_on(mut s, c, ok, why); offer_again(mut s, c, heard); return }
+    offer_again(mut s, c, heard)
     if ok && c.note != "" && s.edit.said.clone() is .Some(x) { s.edit.said = .Some(Said { text: "${x.text} ${c.note}", ..x }) }
 }
 
@@ -421,7 +425,7 @@ priv fn take_answer(mut s: State, move got: Verdict) {
             if c.act is .Update && c.draft is .Some(d) && !landed(c, event) { 
                 let old = (c.old ?? c.event).notes.clone()
                 let both = event.notes != old && c.event.notes != old
-                keep(mut s, d.onto(event), if both { "This event changed in Google, also its notes. Save replaces the new notes with yours." } else { "This event changed in Google. Save puts your changes into the new version." })
+                keep(mut s, Draft { theirs: .Some(there_now(c.old ?? c.event, event, s.half())), ..d.onto(event) }, if both { "This event changed in Google, also its notes. Your notes replace the new ones." } else { "This event changed in Google. Your changes go into the new version." })
             }
         }
         .Arrived { event } => {
@@ -455,7 +459,7 @@ priv fn take_answer(mut s: State, move got: Verdict) {
                 keep(mut s, d, "Not saved. ${reason}")
             }
             if c.draft is .None || got is .NotAllowed {
-                s.edit.say(if c.act is .Answer && c.undoes { "Your answer to ${name} is not taken back. ${reason}" } else { "${name} ${match c.act { .Create => "is not saved", .Delete => "is not deleted", .Restore => "is not back", .Update => "is not changed", .Answer => "is not answered", .Move => "is not moved" }}. ${reason}" }, if got is .NotAllowed { .SignIn } else if c.undoes { .Undo } else { .Nothing })
+                s.edit.say(if c.act is .Answer && c.undoes { "Your answer to ${name} is not taken back. ${reason}" } else { "${if c.mail is .Send { "Nothing is sent. " } else { "" }}${name} ${match c.act { .Create => "is not saved", .Delete => "is not deleted", .Restore => "is not back", .Update => "is not changed", .Answer => "is not answered", .Move => "is not moved" }}. ${reason}" }, if got is .NotAllowed { .SignIn } else if c.undoes { .Undo } else { .Nothing })
                 if c.undoes && !(got is .NotAllowed) { s.edit.last = .Some(Change { sent: false, ..c.clone() }) }
             }
         }
@@ -569,7 +573,7 @@ pub fn edit_line(s: State) -> Option<(str, str, Msg)> {
     if s.stopped && (s.edit.draft is .Some(_) || s.edit.unsaved.len() > 0) && sign_in_line(s) is .Some(line) { return .Some(line) }
     if s.edit.draft is .Some(d) && s.accounts.any({ a => a.login.email == d.email && a.reads_only }) { return .Some(("Sign in once more to ${if d.old is .Some(_) { "change" } else { "create" }} events.", "Sign in", .SignIn)) }
     if s.edit.said is .Some(said) && s.edit.now_s < said.until && !(said.offer is .Nothing && s.accounts.any({ a => a.problem is .SignedOut | .Offline })) {
-        return .Some(match said.offer { .Undo => (said.text.clone(), "Undo", .Edit(.Undo)), .SignIn => (said.text.clone(), "Sign in", .SignIn), .Nothing | .Warning => (said.text.clone(), "", .Tick) })
+        return .Some(match said.offer { .Undo => (said.text.clone(), "Undo", .Edit(.Undo)), .Again => (said.text.clone(), "Try again", .Edit(.Again)), .Show => (said.text.clone(), "Show", .Edit(.Show)), .SignIn => (said.text.clone(), "Sign in", .SignIn), .Nothing | .Warning => (said.text.clone(), "", .Tick) })
     }
     if s.edit.unsaved.len() > 0 && s.edit.draft is .None { return .Some(("Your text for “${s.edit.unsaved[s.edit.unsaved.len() - 1].name()}” is not saved.", "Open", .Edit(.Open))) }
     .None

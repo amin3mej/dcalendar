@@ -1,0 +1,162 @@
+namespace dcalendar
+
+priv fn gym_desk() -> Desk needs { ui.WindowHost, http.Client, std.sys.Clock, std.sys.Fs, Fake } {
+    Fake.add(ME, GYM)
+    start()
+}
+
+priv fn Desk.later(mut d: Desk, event: str) needs { ui.WindowHost, std.test.Asserts } {
+    let at = d.carry(event, 0, 60)
+    d.drop(at)
+}
+
+test "after a move without a connection, Try again moves it once, and Undo still works" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for trouble in [Trouble.NoConnection, Trouble.Status { code: 403 }] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                let d = gym_desk()
+                defer d.r.close()
+                d.later("Gym, 18:00–19:00")
+                Fake.trouble([trouble])
+                d.save()
+                assert d.shows("Gym, 18:00–19:00")
+                if trouble is .Status { .. } { assert !d.shows("Try again"); continue }
+                std.test.assert_eq("the line", d.line(), "“Gym” is not changed. No connection to Google.")
+                let _ = Fake.sent()
+                d.step("Try again")
+                let asks = Fake.sent()
+                std.test.assert_eq("one request: ${std.text.join(asks, " ;; ")}", asks.len(), 1)
+                assert d.shows("Gym, 19:00–20:00") && !d.shows("Try again")
+                d.step("Undo")
+                assert d.shows("Gym, 18:00–19:00")
+            } }
+        }
+    }
+}
+
+test "Try again never overwrites a newer version, and Show opens the event from Google" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = gym_desk()
+            defer d.r.close()
+            d.later("Gym, 18:00–19:00")
+            Fake.trouble([Trouble.NoConnection])
+            d.save()
+            Fake.change("gym", r#"{"start":{"dateTime":"2027-01-08T09:00:00+01:00"},"end":{"dateTime":"2027-01-08T10:00:00+01:00"}}"#)
+            d.step("Try again")
+            assert Fake.shows("gym").contains("2027-01-08T09:00") && d.says("“Gym” changed in Google, so your change was not saved.") && !d.shows("Try again")
+            d.click("Show")
+            assert d.shows("Friday, January 8") && d.shows("Edit") && !d.shows("Show")
+        } }
+    }
+}
+
+test "Try again after a failed Send asks again, and sends nothing before a new click" {
+    provide { std.sys.Host, ui.WindowHost } {
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            Fake.add(ME, GYM.replace("\"creator\"", "\"attendees\":[{\"email\":\"maya@example.com\",\"responseStatus\":\"accepted\"}],\"creator\""))
+            let d = start()
+            defer d.r.close()
+            d.later("Gym, 18:00–19:00")
+            d.click("Send to 1 guest")
+            Fake.trouble([Trouble.NoConnection])
+            d.save()
+            assert d.says("Nothing is sent. “Gym” is not changed. No connection to Google.")
+            let _ = Fake.sent()
+            d.step("Try again")
+            std.test.assert_eq("no request", Fake.sent().len(), 0)
+            assert d.shows("Send to 1 guest") && d.shows("No email")
+            d.step("Send to 1 guest")
+            let asks = Fake.sent()
+            std.test.assert_eq("one email: ${std.text.join(asks, " ;; ")}", asks.filter({ a => a.contains("sendUpdates=all") }).len(), 1)
+            assert d.shows("Gym, 19:00–20:00") && !d.shows("Undo")
+        } }
+    }
+}
+
+test "an answer that did not arrive goes out with Try again, but not when its note changed since" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for changes in [false, true] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                let d = invited_desk()
+                defer d.r.close()
+                d.click("Planning, 12:00–13:00, not answered")
+                d.click("Add a note")
+                d.write_text("Ten minutes late")
+                d.click("Yes")
+                Fake.trouble([Trouble.NoConnection])
+                d.save()
+                assert d.says("“Planning” is not answered. No connection to Google.")
+                if changes { let text = d.s.edit.notes[0].0.clone(); keep_note(mut d.s, text, "Another note"); d.settle() }
+                let _ = Fake.sent()
+                d.step("Try again")
+                let asks = Fake.sent()
+                if changes { assert asks.len() == 0 && d.says("Your note changed. Click your answer once more.") && d.s.edit.notes[0].1 == "Another note"; continue }
+                std.test.assert_eq("one answer: ${std.text.join(asks, " ;; ")}", asks.len() == 1 && asks[0].contains("accepted") && asks[0].contains("Ten minutes late"), true)
+                assert d.s.edit.notes.len() == 0
+            } }
+        }
+    }
+}
+
+test "a block that did not follow follows with Try again, or the key for Undo takes the event back" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for again in [true, false] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                let d = quiet_desk()
+                defer d.r.close()
+                d.later("Dentist, 16:00–17:00")
+                let _ = d.save_one()
+                Fake.trouble([Trouble.NoConnection])
+                d.save()
+                std.test.assert_eq("both show", d.shown().len(), 2)
+                let _ = Fake.sent()
+                if again {
+                    d.step("Try again")
+                    std.test.assert_eq("only the block", Fake.sent().len(), 1)
+                    std.test.assert_eq("together", d.shown(), ["Dentist 3 17:00–18:00, two bars"])
+                    d.step("Undo")
+                } else { d.undo_key(); d.save() }
+                std.test.assert_eq("as before", d.shown(), ["Dentist 3 16:00–17:00, two bars"])
+            } }
+        }
+        provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+            let d = quiet_desk()
+            defer d.r.close()
+            d.later("Dentist, 16:00–17:00")
+            Fake.trouble([Trouble.NoConnection])
+            d.save()
+            d.step("Try again")
+            std.test.assert_eq("both move after the first failed", d.shown(), ["Dentist 3 17:00–18:00, two bars"])
+        } }
+    }
+}
+
+test "the form offers the version from Google or yours, and the one that you drop can come back" {
+    provide { std.sys.Host, ui.WindowHost } {
+        for mine in [true, false] {
+            provide { std.sys.MemFs, Amsterdam, FakeWorld, http.Client.Stub(http.ClientStubConfig.empty()) } { provide { GoogleInMemory } {
+                let d = gym_desk()
+                defer d.r.close()
+                d.edit("Gym, 18:00–19:00")
+                d.replace("Title", "Swim")
+                Fake.change("gym", r#"{"start":{"dateTime":"2027-01-08T14:00:00+01:00"},"end":{"dateTime":"2027-01-08T15:00:00+01:00"}}"#)
+                d.click("Save")
+                d.save()
+                assert d.says("This event changed in Google.") && d.shows("There it is now on Fri, Jan 8, 14:00–15:00.") && d.shows("Use that one")
+                let _ = Fake.sent()
+                if mine {
+                    d.click("Save")
+                    d.save()
+                    assert Fake.shows("gym").contains("Swim") && Fake.shows("gym").contains("2027-01-08T14:00")
+                } else {
+                    d.step("Use that one")
+                    std.test.assert_eq("nothing is sent", Fake.sent().len(), 0)
+                    assert d.shows("Friday, January 8") && d.s.edit.draft is .None && d.says("Your text for “Swim” is deleted.")
+                    d.click("Undo")
+                    assert d.says("Your text for “Swim” is not saved.")
+                }
+            } }
+        }
+    }
+}

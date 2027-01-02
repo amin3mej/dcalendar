@@ -245,7 +245,7 @@ priv fn content(s: State, monday: i64, e: Event, calendar: Calendar, c: Ink, cop
         v.text("hours", hours, time)
     }
     if e.place != "" && e.place != e.link {
-        line("where", "mappin", mut v) { mut v => web(e.place, map_link(s, e.place), mut v) }
+        line("where", "mappin", mut v) { mut v => web(e.place, map_link(s, e.place), mut v, true) }
     }
     if e.link != "" { call(e, c, copied, mut v) } else if e.call != "" { no_call(e, mine, mut v) }
     if e.guests.len() > 0 {
@@ -258,12 +258,29 @@ priv fn content(s: State, monday: i64, e: Event, calendar: Calendar, c: Ink, cop
     }
 }
 
-priv fn web(text: str, link: str, mut v: ui.View<Msg>) {
+priv fn one_line_link(link: str, mut v: ui.View<Msg>) -> str {
+    let f = ui.Font.sized(13.5, ui.FACE_REGULAR)
+    let room = WIDTH - 2.0 * PAD - TEXT_LEFT - 1.0
+    let text = short_link(link)
+    if v.measure_text(text, f) <= room { return text }
+    let start = text.len() - text.replace("http://", "").len()
+    let host = start + (text[start..text.len()].find("/") ?? return text) + 1
+    let tail = text.floor_char_boundary(text.len() - std.num.min(text.len() - host, 12))
+    let end = tail
+    while end > host {
+        end = text.floor_char_boundary(end - 1)
+        let cut = "${text[0..end]}…${text[tail..text.len()]}"
+        if end >= host && v.measure_text(cut, f) <= room { return cut }
+    }
+    text
+}
+
+priv fn web(text: str, link: str, mut v: ui.View<Msg>, map: bool = false) {
     let blue = v.style(ui.Style { font: ui.Font { line_height: 18.0, ..ui.Font.sized(13.5, ui.FACE_REGULAR) }, color: .Some(rgb(LINK)) })
     let wide = std.num.min(v.measure_text(text, ui.Font.sized(13.5, ui.FACE_REGULAR)) + 1.0, WIDTH - 2.0 * PAD - TEXT_LEFT)
     v.col("web", ui.Box { w: fixed(wide), h: .Hug }) { mut v =>
         v.on_click(.Web { link: link.clone() })
-        v.describe_label(if text == link { "Open ${link}" } else { "${text}, open the map" })
+        v.describe_label(if map { "${text}, open the map" } else { "Open ${link}" })
         v.text("link", text, blue)
     }
 }
@@ -272,7 +289,7 @@ priv fn notes_of(notes: str, style: ui.StyleId, mut v: ui.View<Msg>) {
     let all = pieces(notes)
     for i in 0..all.len() {
         v.col_ix(i, ui.Box { h: .Hug }) { mut v =>
-            if all[i].1 { web(all[i].0, all[i].0, mut v) } else { v.text("notes", all[i].0, style) }
+            if all[i].1 { web(one_line_link(all[i].0, mut v), all[i].0, mut v) } else { v.text("notes", all[i].0, style) }
         }
     }
 }
