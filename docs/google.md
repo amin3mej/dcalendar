@@ -1,6 +1,6 @@
 # What Google does
 
-Read this before you change a request in `write.blood`, `series.blood`, `following.blood`, `split.blood`, `unfinished.blood`, `guests.blood`, `answer.blood`, `meet.blood`, `repeat.blood`, `block.blood` or `over.blood`. What the owner sees is in [DESIGN.md](DESIGN.md). Permissions and the setup at Google are in [PLAN.md](PLAN.md#google).
+Read this before you change a request in `write.blood`, `series.blood`, `following.blood`, `split.blood`, `unfinished.blood`, `guests.blood`, `answer.blood`, `meet.blood`, `repeat.blood`, `block.blood` or `over.blood`. What the owner sees is in [design.md](design.md). Permissions and the setup at Google are in [plan.md](plan.md#google).
 
 "Tried" means that the real Google did it with the test accounts, on 2027-01-01 and 2027-01-02.
 

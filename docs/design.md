@@ -4,7 +4,7 @@ How Dcalendar looks and behaves. Each rule stands here once, under the part of t
 
 - The pictures are in `design/mac/` and `design/iphone/`. A picture decides how a screen looks. Where this page says something else, this page wins. The owner accepted the Mac pictures without a number in their name on 2027-01-01. `events-details-…` and `events-not-clear-…` are pictures of the app itself.
 - **Not built yet** marks what the owner chose but the app does not have. Everything else is built.
-- What the real Google does, and how the app talks to it, is in [GOOGLE.md](GOOGLE.md).
+- What the real Google does, and how the app talks to it, is in [google.md](google.md).
 - Sizes are in pt, and the pictures have 2 pixels for 1 pt. Names such as `LINK` are colors in `theme.blood`. Colors, sizes and spacing were measured in the pictures. Font sizes are estimates.
 - macOS draws the real menus and messages, so those can look a little different from the pictures.
 
@@ -95,7 +95,7 @@ More colors of the Mac app. The light ones were measured in the light designs or
 - A typed time can have either form: `16:30`, `4:30 PM`, `430p`. In 12-hour time, a start without AM or PM stays in the half of the day that it had, `12:30` is noon, and an end is the next such time after the start. When the event goes over days, the end stays in its half too.
 
 ## Icon
-![All days, light and dark](design/icon.png)
+![All days, light and dark](../design/icon.png)
 
 - The day number in heavy, narrow digits with one diagonal cut. White on red (`#DC352E`), and coral (`#FF6A62`) on black with dark icons.
 - The Dock always shows today's number, also while the app is closed.
