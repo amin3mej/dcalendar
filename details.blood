@@ -280,9 +280,9 @@ priv fn short_day(d: std.time.Date) -> str { "${std.time.weekday_short(std.time.
 
 priv fn when(first: i64, e: Event) -> (str, str) {
     let from = std.time.civil_from_days(first + e.day)
-    let last = std.time.civil_from_days(first + e.day + (if !e.whole && e.end - e.start >= 1440 { e.end } else { std.num.max(e.end - 1, e.start) }) / 1440)
-    let days = if from == last { long_day(from) } else { "${short_day(from)} – ${short_day(last)}" }
     let whole_days = e.all_day && e.start == 0 && e.end % 1440 == 0
+    let last = std.time.civil_from_days(first + e.day + (if !whole_days && e.end - e.start >= 1440 { e.end } else { std.num.max(e.end - 1, e.start) }) / 1440)
+    let days = if from == last { long_day(from) } else { "${short_day(from)} – ${short_day(last)}" }
     (days, if whole_days { "All day" } else { "${clock(e.start)}–${clock(e.end)}" })
 }
 
