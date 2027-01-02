@@ -223,6 +223,24 @@ expect [ ! -e "$work/pack2" ]
 rm "$work/check-fails"
 echo "packed for GitHub: the checked app with its number, commit and news, nothing is tagged or offered"
 
+started=$(git rev-parse origin/main)
+merge Later 8 "What's new: Later."
+expect [ "$(git rev-parse origin/main)" != "$started" ]
+expect env PACK="$work/pack3" COMMIT="$started" scripts/release minor > "$work/log" 2>&1
+expect [ "$(cat "$work/pack3/version") $(cat "$work/pack3/commit")" = "0.5.0 $started" ]
+expect [ "$(tr -s '\n' '|' < "$work/pack3/notes")" = "Dcalendar 0.5.0|- #7 Packed|What's new: Packed.|" ]
+expect [ "$(tail -1 "$work/checked")" = "$started" ]
+echo "main moved after the start: the commit of the start is packed, without the later news"
+turned_away() {
+    if PACK="$work/pack4" COMMIT="$1" scripts/release minor > "$work/log" 2>&1; then echo "FAILED: $1 was packed" >&2; exit 1; fi
+    expect grep -q "$2" "$work/log"
+    expect [ ! -e "$work/pack4" ]
+}
+turned_away "$(git commit-tree "HEAD^{tree}" -p HEAD -m "Not in main (#9)")" "is not in main"
+turned_away "$(commit_of 0.4.1)" "is older than 0.4.4"
+turned_away 1111111111111111111111111111111111111111 "is not in main"
+echo "a commit that is not in main, or older than the last release: refused before the build"
+
 merge Fifth 5
 echo 'echo ready >> "$work/both"; n=0; while [ "$(wc -l < "$work/both")" -lt 2 ] && [ $n -lt 100 ]; do n=$((n + 1)); sleep 0.1; done' > "$work/during"
 scripts/release patch "$installed" "$updates" > "$work/one" 2>&1 & one=$!
