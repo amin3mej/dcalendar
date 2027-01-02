@@ -7,6 +7,7 @@ priv const RESERVE: u64 = 16_777_216
 priv const CHECKED_NS: u64 = 5_000_000_000
 priv const LOOK_ROUNDS: u64 = 60
 priv const UNREACHED: str = "?"
+priv const REFUSED: str = "!"
 priv const ANSWER_S: i64 = 30
 priv const DOWNLOAD_S: i64 = 900
 priv const LARGEST: str = "200000000"
@@ -21,7 +22,7 @@ pub shareable service Updates {
     fn version() -> str
     fn newest() -> str
     fn fetch() -> Found
-    fn acceptable(version: str) -> bool
+    fn acceptable(version: str, by_hand: bool) -> bool
     fn confirm(token: str)
     fn replace(version: str)
     fn pause_ms() -> i64
@@ -39,8 +40,9 @@ pub layer FolderUpdates(h: Home): Updates needs { std.tasks.Tasks, std.sys.Proce
     fn version() -> str { h.version.clone() }
     fn newest() -> str { newest(h) }
     fn fetch() -> Found { fetch(h) }
-    fn acceptable(version: str) -> bool {
-        let ok = acceptable(h, "${h.updates}/${version}", version)
+    fn acceptable(version: str, by_hand: bool) -> bool {
+        let tried = (std.sys.Fs.read_text("${h.updates}/attempt") ?? "").starts_with("${version} ")
+        let ok = (by_hand || !tried) && acceptable(h, "${h.updates}/${version}", version)
         if !ok { std.sys.Stdio.eprintln("Dcalendar ${h.version} did not take the update ${version}.") }
         ok
     }
@@ -58,15 +60,17 @@ pub fn update_state(args: Vec<str>) -> Update {
 
 pub fn watch_updates(ready: std.sync.Channel<str>, checks: std.sync.Channel<bool>) needs { Updates } {
     let judged = ""
+    let refused = ""
     let asked = false
     let round: u64 = 0
     while true {
-        offer(mut judged, ready)
+        if asked { judged = "" }
+        offer(mut judged, mut refused, ready, asked)
         if asked || round % LOOK_ROUNDS == 0 {
             let found = Updates.fetch()
             if found is .Kept { judged = "" }
-            offer(mut judged, ready)
-            let answer = if found is .Unreached { UNREACHED.clone() } else { "" }
+            offer(mut judged, mut refused, ready, asked)
+            let answer = if refused != "" { "${REFUSED}${refused}" } else if found is .Unreached { UNREACHED.clone() } else { "" }
             if asked { let _ = ready.send(move answer) }
         }
         round += 1
@@ -78,11 +82,13 @@ pub fn watch_updates(ready: std.sync.Channel<str>, checks: std.sync.Channel<bool
     }
 }
 
-priv fn offer(mut judged: str, ready: std.sync.Channel<str>) needs { Updates } {
+priv fn offer(mut judged: str, mut refused: str, ready: std.sync.Channel<str>, by_hand: bool) needs { Updates } {
     let offered = Updates.newest()
     if offered == judged { return }
     judged = offered.clone()
-    if offered != "" && Updates.acceptable(offered) { let _ = ready.send(offered.clone()) }
+    let good = offered != "" && Updates.acceptable(offered, by_hand)
+    refused = if good { "" } else { offered.clone() }
+    if good { let _ = ready.send(offered.clone()) }
 }
 
 pub fn take_update(mut s: State, ready: std.sync.Channel<str>, now_ns: u64) needs { Updates } {
@@ -92,7 +98,7 @@ pub fn take_update(mut s: State, ready: std.sync.Channel<str>, now_ns: u64) need
     }
     if now_ns - s.checked_ns >= CHECKED_NS { s.checked_ns = 0 }
     while ready.try_recv() is .Ok(v) {
-        if v == "" || v == UNREACHED { s.checking = false; s.checked_ns = now_ns; s.unreached = v != "" } else { s.update = .Ready { version: v.clone() } }
+        if v == "" || v == UNREACHED || v.starts_with(REFUSED) { s.checking = false; s.checked_ns = now_ns; s.unreached = v == UNREACHED; s.refused = std.text.strip_prefix(v, REFUSED) ?? "" } else { s.update = .Ready { version: v.clone() } }
     }
 }
 
@@ -229,8 +235,7 @@ priv fn newest(h: Home) -> str needs { std.sys.Fs } {
 }
 
 priv fn acceptable(h: Home, app: str, wanted: str) -> bool needs { std.sys.Process, std.sys.Fs } {
-    let refused = (std.sys.Fs.read_text("${h.updates}/attempt") ?? "").starts_with("${wanted} ")
-    !refused && (try std.sys.Fs.stat(app)) is .Ok(f) && f.kind is .Dir
+    (try std.sys.Fs.stat(app)) is .Ok(f) && f.kind is .Dir
         && newer(wanted, h.version) && version(app) == wanted && sound(app, h.signers)
         && tool("${app}${PROGRAM}", ["--headless-render", "${h.updates}/trial.png", "--frames", "2"]) is .Some(_)
 }

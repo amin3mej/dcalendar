@@ -116,6 +116,8 @@ version() { plutil -extract CFBundleShortVersionString raw "$1/Contents/Info.pli
 running() { pgrep -f "^$app/$program" || true; }
 stop() { for pid in $(pgrep -f "^$dir/.*$program"); do kill -9 "$pid" 2>/dev/null || true; done; }
 says() { grep -q "$1" "$said" 2>/dev/null; }
+says_times() { [ "$(grep -ac "$2" "$said" 2>/dev/null)" -ge "$1" ]; }
+look() { touch "$dir/look"; wait_for [ ! -e "$dir/look" ]; }
 is_version() { [ "$(version "$app")" = "$1" ]; }
 whole() { codesign --verify --deep --strict "$1"; }
 expect() { "$@" || { echo "$case: FAILED, not true: $*" >&2; exit 1; }; }
@@ -327,14 +329,59 @@ run_case() {
             expect is_version 0.9.0
             expect [ "$(running)" = "$old" ]
             expect [ "$(grep -c "did not take" "$said")" = 1 ]
+            look
+            wait_for says "is there, but it does not work on this Mac. You keep 0.9.0"
+            expect eval '! says "is ready"'
             case $1 in changed|adhoc|forged) rm -rf "$place"; if offer "$new" 2>/dev/null; then echo "$1: FAILED, it could be released"; exit 1; fi ;; esac
-            echo "$1: refused once, 0.9.0 still runs" ;;
+            echo "$1: refused by itself and by hand, 0.9.0 still runs" ;;
+        left)
+            offer "$new"
+            echo "0.10.0 cut" > "$updates/attempt"
+            start
+            wait_for says "did not take the update 0.10.0"
+            sleep 2
+            expect eval '! says "is ready"'
+            look
+            press
+            wait_for says "UpdateTrial 0.10.0 runs"
+            wait_for [ ! -e "$updates/attempt" ]
+            expect is_version 0.10.0
+            expect whole "$app"
+            echo "left: 0.10.0 was never tried, and a look by hand brought it" ;;
         crash|hang)
             offer "$new"
             start
             press
+            if [ "$1" = hang ]; then
+                wait_for [ -e "$updates/attempt" ]
+                wait_for is_version 0.10.0
+                rm "$dir/go"
+                second="$dir/Second.app"
+                make "$second" 0.9.0
+                open -gn --stderr "$dir/second" "$second"
+                wait_for [ -e "$dir/second" ]
+                wait_for grep -q "did not take the update 0.10.0" "$dir/second"
+                look
+                wait_for grep -q "Dcalendar 0.10.0 is ready" "$dir/second"
+                expect [ -e "$updates/attempt" ]
+                for pid in $(pgrep -f "^$second/$program"); do kill -9 "$pid"; done
+            fi
             old_is_back
             wait_for says "did not take the update 0.10.0"
+            if [ "$1" = crash ]; then
+                rm "$dir/go"
+                old=$(running)
+                look
+                wait_for says_times 2 "Dcalendar 0.10.0 is ready"
+                expect is_version 0.9.0
+                expect grep -q "^0.10.0 " "$updates/attempt"
+                touch "$dir/go"
+                wait_for says_times 2 "UpdateTrial 0.9.0 runs. The new version did not start"
+                wait_for eval '[ "$(running | wc -l)" -eq 1 ] && [ "$(running)" != "$old" ]'
+                expect is_version 0.9.0
+                expect whole "$app"
+                expect grep -q "^0.10.0 " "$updates/attempt"
+            fi
             echo "$1: 0.9.0 came back and said so $took s after Restart" ;;
         cut-before|cut-after)
             offer "$new"
@@ -399,7 +446,7 @@ run_case() {
 }
 
 jobs=
-for name in ${*:-sample good changed adhoc forged older equal link renamed crash hang cut-before cut-after release-during-restart full-before full-crash full-good net-good net-changed net-adhoc net-stranger net-label net-hostile net-cut net-missing net-none net-slow net-repair net-huge net-nested}; do
+for name in ${*:-sample good changed adhoc forged older equal link renamed crash hang left cut-before cut-after release-during-restart full-before full-crash full-good net-good net-changed net-adhoc net-stranger net-label net-hostile net-cut net-missing net-none net-slow net-repair net-huge net-nested}; do
     (run_case $name) & jobs="$jobs $!"
 done
 failed=0

@@ -25,8 +25,9 @@ priv fn run(folder: str, args: Vec<str>) -> u8 needs { ui.WindowHost, std.tasks.
         let told = ""
         while r.next(mut s, shell, |_, s, mut v| { dcalendar.draw(s, mut v) }, dcalendar.on) {
             dcalendar.take_update(mut s, ready, std.sys.Clock.now())
-            let line = "UpdateTrial ${s.version} runs. ${if dcalendar.notice(s) is .Some(n) { n.0.clone() } else { "" }}"
+            let line = "UpdateTrial ${s.version} runs. ${if dcalendar.notice(s) is .Some(n) { n.0.clone() } else if s.checked_ns > 0 { dcalendar.checked_words(s) } else { "" }}"
             if line != told { std.sys.Stdio.eprintln(line); told = move line }
+            if (try std.sys.Fs.remove("${folder}/look")).is_ok() { let _ = checks.send(true) }
             if s.update is .Ready && (std.sys.Fs.exists("${folder}/go") ?? false) { let _ = r.send(mut s, ui.app.MAIN, .Restart, dcalendar.on) }
             r.invalidate(ui.app.MAIN)
         }

@@ -64,7 +64,7 @@ pub struct State {
     event_menu: Option<EventMenu> = .None, copied: Option<Copied> = .None
     update: Update = .No
     chosen: str = ""
-    checking: bool = false, checked_ns: u64 = 0, unreached: bool = false
+    checking: bool = false, checked_ns: u64 = 0, unreached: bool = false, refused: str = ""
     version: str = ""
     news: Vec<Note> = [], updated_from: str = "", whats_new: Option<str> = .None, long_news: bool = false
     back: Background = Background {}
@@ -362,7 +362,12 @@ pub fn notice(s: State) -> Option<(str, str, Msg)> {
     }
     if loading { return .Some(("Loading this ${word}…", "", .Tick)) }
     if s.checking && s.update is .No { return .Some(("Looking for a new version…", "", .Tick)) }
-    if s.checked_ns > 0 && s.update is .No { .Some((if s.unreached { "Dcalendar could not look for a new version. Try again later." } else { "Dcalendar ${s.version} is the newest version." }, "", .Tick)) } else { reminder_line(s) }
+    if s.checked_ns > 0 && s.update is .No { .Some((checked_words(s), "", .Tick)) } else { reminder_line(s) }
+}
+
+pub fn checked_words(s: State) -> str {
+    if s.refused != "" { return "Dcalendar ${s.refused} is there, but it does not work on this Mac. You keep ${s.version}." }
+    if s.unreached { "Dcalendar could not look for a new version. Try again later." } else { "Dcalendar ${s.version} is the newest version." }
 }
 
 priv fn update_notice(s: State) -> Option<(str, str, Msg)> {

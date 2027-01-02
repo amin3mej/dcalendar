@@ -42,7 +42,7 @@ test "a sign-in can be stopped, refused or incomplete, and adds nothing" {
         a.tell("Sign in with Google")
         a.sees("Finish the sign-in")
         a.tell("Cancel")
-        a.sees("Connect your Google Calendar")
+        a.sees("Sign-in stopped")
         a.write("visited", "")
         a.tell("Sign in with Google")
         a.gives("visited", "state=")
@@ -735,6 +735,32 @@ test "Check for Updates looks at once, answers below every other message, and in
         a.must(a.shows("Dcalendar 0.10.0 is ready.") && a.read("replaced") == "", "a second check changes nothing and installs nothing")
         a.write("order", "Restart")
         a.gives("replaced", "0.10.0")
+        a.done()
+    }
+}
+
+test "a refused version is judged again on a look by hand, and never called the newest" {
+    provide { std.sys.Host } {
+        let a = App.new("2027-01-06T09:20:00Z")?
+        a.write("updates", "rare")
+        a.write("offer", "0.10.0")
+        a.write("refuses", "always")
+        a.signed_in_as(["ana"])
+        a.account("ana", WORK)
+        a.start()
+        a.sees("Mini month and calendars")
+        a.loses("Loading this week")
+        a.gives("judged", "0.10.0")
+        a.must(!a.shows("is ready"), "a refused version is not offered by itself")
+        a.write("github", "down")
+        a.tell("Check for Updates…")
+        a.sees("Dcalendar 0.10.0 is there, but it does not work on this Mac. You keep 0.9.0.")
+        a.must(!a.shows("newest version") && !a.shows("could not look") && !a.shows("Restart"), "only the refusal is said")
+        a.loses("does not work on this Mac")
+        a.write("refuses", "by itself")
+        a.tell("Check for Updates…")
+        a.sees("Dcalendar 0.10.0 is ready.")
+        a.must(a.read("replaced") == "", "nothing is installed without a click")
         a.done()
     }
 }
